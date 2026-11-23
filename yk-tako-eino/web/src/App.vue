@@ -2355,6 +2355,22 @@ async function loadOlderFromHint() {
                 @open="openDockFile"
               />
 
+              <!-- Flow 结果文件引用（doc/89）：file_ref 日志行解析而来（实时收口与历史
+                   回放同一渲染路径）；点开右侧文件预览，预览顶部是完整逻辑路径 + 一键复制。 -->
+              <button
+                v-if="b.fileRef"
+                type="button"
+                class="file-ref"
+                :title="b.fileRef.path"
+                @click="openDockFile(b.fileRef.path)"
+              >
+                <span class="file-ref-icon" aria-hidden="true">🗎</span>
+                <span class="file-ref-text">
+                  <span class="file-ref-title">{{ b.fileRef.title }}</span>
+                  <span class="file-ref-path">{{ b.fileRef.path }}</span>
+                </span>
+              </button>
+
               <!-- 问答记录（doc/47 §5.2）：互动本身在底部 dock，这里留的是可回看的档案。
                    方案按文档渲染（标题/列表/代码），问题连同选项与答案一起留档。 -->
               <div v-if="b.questions?.length" class="qa-stack">
@@ -2684,6 +2700,7 @@ async function loadOlderFromHint() {
           :workspace-id="activeWorkspaceId || ''"
           :session-id="sessionId || ''"
           :can-write="canWriteFlows"
+          @open-file="openDockFile"
         />
 
         <!-- 右侧工作区（doc/78）：项目目录 / 任务 / Todo 三个固定标签 + 临时文件标签；
@@ -3898,6 +3915,32 @@ button.older:hover {
   outline: none;
   border-color: var(--warn);
   box-shadow: 0 0 0 3px rgba(154, 52, 18, 0.14);
+}
+/* Flow 结果文件引用（doc/89）：改动文件行同款排法——整行可点，标题 + 逻辑路径，
+   点击在右侧文件标签打开 md 预览。 */
+.file-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--tako-border, #d8dee6);
+  border-radius: 8px;
+  background: var(--bg, #fff);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+}
+.file-ref:hover { background: var(--hover, rgba(0, 0, 0, 0.05)); }
+.file-ref-icon { flex: none; font-size: 15px; }
+.file-ref-text { display: flex; flex-direction: column; min-width: 0; }
+.file-ref-title { font-weight: 600; font-size: 13px; }
+.file-ref-path {
+  font-size: 12px;
+  color: var(--tako-muted, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 用量与复制：气泡下方一行，12px --muted，gap 8px（doc/51 §6）。 */
 .bubble-meta {

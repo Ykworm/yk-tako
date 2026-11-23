@@ -56,7 +56,9 @@ export type Row = {
   runId: RunID
   // 工具执行账本行（tool_call / tool_result）也在 runlog 里；对话界面画 user/assistant，
   // 工具行的 payload 解析成工具卡（doc/59：全部工具都进气泡）。
-  role: 'user' | 'assistant' | 'tool_call' | 'tool_result'
+  // file_ref 行（doc/89）是 Flow 终态交付的结果文件引用：text 为 {path,title} JSON，
+  // 挂在该 run 的 assistant 气泡上渲染成可点开的文件行。
+  role: 'user' | 'assistant' | 'tool_call' | 'tool_result' | 'file_ref'
   messageId?: string
   // 产出该行的 agent：空 = 主代理，非空 = 子代理名字（工具卡据此加前缀）。
   agent: string

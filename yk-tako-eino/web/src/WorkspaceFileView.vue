@@ -36,6 +36,25 @@ const downloadError = ref('')
 // 原文态（默认 false = 预览态）。**切文件时复位**：在 A 文件点了「原文」，
 // 打开 B 文件也还是原文态是 bug 不是特性。
 const showRaw = ref(false)
+// 路径复制（doc/89）：clipboard 权限被拒时退回 textarea 方案，不静默失败。
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+async function copyPath() {
+  try {
+    await navigator.clipboard.writeText(props.path)
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = props.path
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  }
+  copied.value = true
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => (copied.value = false), 1500)
+}
 
 let objectUrl = ''
 let loadToken = 0
@@ -179,6 +198,10 @@ onBeforeUnmount(release)
   <div class="file-view">
     <div class="file-head">
       <span class="file-path" :title="path">{{ path }}</span>
+      <!-- 路径复制（doc/89）：Flow 结果文件等入口进来后，用户要的是能贴走的逻辑路径。 -->
+      <button type="button" class="file-copy" @click="copyPath">
+        {{ copied ? '已复制' : '复制路径' }}
+      </button>
       <span v-if="sizeText" class="file-size">{{ sizeText }}</span>
       <!-- md 才有两种看法：预览（渲染）与原文（原始字节）。默认预览。 -->
       <div v-if="showToggle" class="file-views">
@@ -260,6 +283,19 @@ onBeforeUnmount(release)
   cursor: pointer;
 }
 .file-dl:disabled { color: var(--muted); cursor: default; }
+
+/* 路径复制：与下载同款小胶囊，复制成功短暂变「已复制」。 */
+.file-copy {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  padding: 0.15rem 0.6rem;
+  cursor: pointer;
+}
+.file-copy:hover { color: var(--ink); }
 
 /* 「预览/原文」切换：两枚小按钮，当前态高亮。 */
 .file-views {

@@ -21,6 +21,9 @@ export type FlowListItem = {
   counts: FlowCounts
   createdAt: string
   updatedAt: string
+  // 结果发布（doc/89）：published 时 resultPath 为相对 content 根的逻辑路径（可点开预览）。
+  resultPath: string
+  resultPublishStatus: string // '' / pending / publishing / published / blocked
 }
 
 export type FlowListResponse = {
@@ -89,6 +92,11 @@ export type FlowDetail = {
   startedAt: string | null
   finishedAt: string | null
   updatedAt: string
+  // 结果发布（doc/89）：resultPath 为相对 content 根的逻辑路径；blocked 时
+  // resultPublishError 带机器原因（单行），详情页据此显示「重新发布」。
+  resultPath: string
+  resultPublishStatus: string
+  resultPublishError: string
 }
 
 export type FlowStep = {
@@ -157,6 +165,14 @@ export function resumeFlow(id: FlowID): Promise<FlowControlResponse> {
 
 export function stopFlow(id: FlowID): Promise<FlowControlResponse> {
   return request<FlowControlResponse>(`/api/flows/${encodeURIComponent(id)}/stop`, { method: 'POST' })
+}
+
+// republishFlow（doc/89 §2.4）：仅 blocked 可重发，成功回置 pending（data.resultPublishStatus），
+// 实际发布由下一轮 reconcile 领走；其他状态回 400 120106。
+export type FlowRepublishResponse = { flowId: FlowID; resultPublishStatus: string }
+
+export function republishFlow(id: FlowID): Promise<FlowRepublishResponse> {
+  return request<FlowRepublishResponse>(`/api/flows/${encodeURIComponent(id)}/republish`, { method: 'POST' })
 }
 
 export type ResolveBody =

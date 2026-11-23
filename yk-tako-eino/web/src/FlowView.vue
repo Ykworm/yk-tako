@@ -5,13 +5,14 @@
 // 所有状态来自 Flow API；flows_changed 事件只触发失效重拉（mutation.ts）。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  getFlow, getFlowSteps, getFlowHistory, pauseFlow, resumeFlow, stopFlow, resolveFlowCall,
+  getFlow, getFlowSteps, getFlowHistory, pauseFlow, resumeFlow, stopFlow, resolveFlowCall, republishFlow,
   type FlowDetail, type FlowStep, type FlowEvent, type FlowCall,
 } from './flowApi'
 import { onMutation } from './mutation'
 import { ApiError } from './api'
 
 const props = defineProps<{ flowId: string; canWrite: boolean }>()
+const emit = defineEmits<{ (e: 'open-file', path: string): void }>()
 
 const detail = ref<FlowDetail | null>(null)
 const steps = ref<FlowStep[]>([])
@@ -82,6 +83,22 @@ async function control(kind: 'pause' | 'resume' | 'stop') {
     error.value = e instanceof ApiError ? e.message : '操作失败'
   } finally {
     busy.value = false
+  }
+}
+
+// 结果发布重试（doc/89 §2.4）：仅 blocked 可 republish；成功回置 pending，
+// 实际发布由下一轮 reconcile 领走，flows_changed 事件会把状态推回来。
+const republishing = ref(false)
+async function republish() {
+  if (republishing.value || !props.canWrite) return
+  republishing.value = true
+  try {
+    await republishFlow(props.flowId)
+    await reload()
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : '操作失败'
+  } finally {
+    republishing.value = false
   }
 }
 
@@ -249,6 +266,22 @@ const pendingTotal = computed(() =>
           <div v-if="detail.error" class="call-err">{{ detail.error.code }}: {{ detail.error.message }}</div>
           <pre class="flow-pre">{{ jsonText(detail.result) }}</pre>
         </template>
+        <!-- 结果发布（doc/89）：published 给文件入口（点开右侧预览，路径可复制）；
+             blocked 给机器原因 + 重新发布；pending/publishing 只显示进行中。 -->
+        <div v-if="detail.resultPublishStatus" class="flow-publish" :class="'ps-' + detail.resultPublishStatus">
+          <template v-if="detail.resultPublishStatus === 'published'">
+            <span class="fp-label">结果已发布到项目文件</span>
+            <button type="button" class="fp-file" :title="detail.resultPath"
+                    @click="emit('open-file', detail.resultPath)">{{ detail.resultPath }}</button>
+          </template>
+          <template v-else-if="detail.resultPublishStatus === 'blocked'">
+            <span class="fp-label warn">结果发布受阻{{ detail.resultPublishError ? `：${detail.resultPublishError}` : '' }}</span>
+            <button v-if="canWrite" type="button" :disabled="republishing" @click="republish">
+              {{ republishing ? '重发中…' : '重新发布' }}
+            </button>
+          </template>
+          <span v-else class="fp-label">结果发布中…</span>
+        </div>
         <div class="flow-meta">
           <span>来源 run：{{ detail.sourceRunId }}</span>
         </div>
@@ -312,6 +345,23 @@ const pendingTotal = computed(() =>
 .flow-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .flow-badge { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef; }
 .st-succeeded { background: #e6f7e6; } .st-failed { background: #fde8e8; color: #a22; }
+/* 结果发布状态（doc/89）：文件入口可点，blocked 给原因与重试。 */
+.flow-publish { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.fp-label { font-size: 12px; color: var(--tako-muted, #888); }
+.fp-label.warn { color: #a22; }
+.fp-file {
+  border: 1px solid var(--tako-border, #d8dee6);
+  border-radius: 8px;
+  background: #fff;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-file:hover { background: var(--hover, rgba(0, 0, 0, 0.05)); }
 .st-running { background: #e6f0ff; } .st-needs_review { background: #fff3d6; color: #963; }
 .flow-unresp { color: #b00; font-weight: 600; }
 .flow-goal { flex: 1; }

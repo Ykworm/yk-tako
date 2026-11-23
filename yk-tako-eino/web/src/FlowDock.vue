@@ -12,6 +12,7 @@ import { onMutation } from './mutation'
 import { readTenant } from './auth'
 
 const props = defineProps<{ workspaceId: string; sessionId: string; canWrite: boolean }>()
+const emit = defineEmits<{ (e: 'open-file', path: string): void }>()
 
 const flows = ref<FlowListItem[]>([])
 const openFlowId = ref('')
@@ -131,6 +132,9 @@ function resetFdWidth() {
       <button v-for="f in flows" :key="f.flowId" class="flow-card" @click="openFlow(f.flowId)">
         <span class="fc-status" :class="'s-' + f.status">{{ f.status }}</span>
         <span class="fc-goal">{{ f.goal }}</span>
+        <!-- 结果发布角标（doc/89）：published 提示可开（点开详情有文件入口），blocked 提示受阻。 -->
+        <span v-if="f.resultPublishStatus === 'published'" class="fc-pub" :title="f.resultPath">已发布</span>
+        <span v-else-if="f.resultPublishStatus === 'blocked'" class="fc-pub blocked">发布受阻</span>
         <span class="fc-phase">{{ f.currentPhase || '—' }}</span>
         <span class="fc-counts">
           ✓{{ f.counts.succeeded }} · ▶{{ f.counts.running }} · ✗{{ f.counts.failed }}
@@ -145,7 +149,8 @@ function resetFdWidth() {
         <button class="fp-close" @click="openFlowId = ''">← 关闭</button>
         <span class="fp-title">Dynamic Workflow</span>
       </div>
-      <FlowView :key="openFlowId" :flow-id="openFlowId" :can-write="canWrite" />
+      <FlowView :key="openFlowId" :flow-id="openFlowId" :can-write="canWrite"
+                @open-file="(p: string) => emit('open-file', p)" />
     </div>
 
     <!-- 窄轨：收起后入口仍在，带活跃 Flow 计数（形态对齐 ChatDock 的 dock-rail）。 -->
@@ -172,6 +177,9 @@ function resetFdWidth() {
 .fc-phase { color: var(--tako-muted, #888); font-size: 12px; }
 .fc-counts { font-size: 12px; color: var(--tako-muted, #666); }
 .fc-attention { color: #963; }
+/* 结果发布角标（doc/89）：published 绿、blocked 红，与 fc-status 同款小胶囊。 */
+.fc-pub { font-size: 11px; padding: 0 8px; border-radius: 9px; background: #e6f7e6; color: #2a7; }
+.fc-pub.blocked { background: #fde8e8; color: #a22; }
 
 /* 面板：≤860px = 全屏 Dialog（独立滚动、关闭后回到卡片）；>860px = Dock 内主体，宽度归 Dock 管。 */
 .flow-panel { position: fixed; inset: 0; background: #fff; z-index: 50; display: flex; flex-direction: column; }

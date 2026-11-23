@@ -63,6 +63,9 @@ export type Bubble = {
   // 都落在这里。驳回后模型重交方案会产生新 id，所以是数组而不是单字段。
   // 面板的草稿/选中态是纯视图状态，留在 App.vue，不污染对话数据。
   questions?: AskQuestion[]
+  // fileRef 是 Flow 终态交付附带的结果文件引用（doc/89：runlog 的 file_ref 行）：
+  // 一个交付 run 至多一个，挂在该 run 的第一条 assistant 气泡上，点开走 openDockFile。
+  fileRef?: FileRef
   // tools 是本轮的工具调用（doc/59）：每次调用一张卡，`web_search` / `web_fetch` /
   // `read_file` / `bash` 与技能三件同一份；默认一行摘要，展开看参数与回执原文。
   tools?: ToolCard[]
@@ -84,6 +87,10 @@ export type Bubble = {
 // output 是工具回执原文——模型看到的就是它（D33 之后技能正文是 marker，不是重新读盘）。
 // startedAt 是调用帧到的时刻：回执还没来、卡片显示「执行中 · Ns」时按它计秒。
 export type ToolCard = { callId: string; name: string; args: string; output?: string; agent?: string; startedAt?: number }
+
+// FileRef 是一条 file_ref 日志行的渲染形（doc/89 §2.3）：Flow 结果发布后交付 run 的
+// runlog 里落一行 {path,title}，path 是相对 content 根的逻辑路径（点开 md 预览用的那一份）。
+export type FileRef = { path: string; title: string }
 
 export type AskQuestion = {
   id: string
@@ -308,6 +315,20 @@ function toolRowEvent(r: Row): ToolEvent | null {
 
 // WAIT_TOOL_NAMES 与后端 waitToolNames 同词表（doc/47 §5.5）：这些调用会在正文里留下切点。
 const WAIT_TOOL_NAMES = new Set(['ask_user', 'submit_plan', 'skill_install'])
+
+// fileRefRowEvent 解 file_ref 日志行（doc/89 §2.3）：text 是 {"path":…,"title":…}
+// （已发布）或 {"status":"pending"}（发布未就位的罕见竞态）。只有带 path 的行才渲染成
+// 文件引用；status 行本期留白——入口由详情页/Flow 卡随 flows_changed 补上。
+function fileRefRowEvent(r: Row): FileRef | null {
+  if (r.role !== 'file_ref') return null
+  try {
+    const p = JSON.parse(r.text) as { path?: unknown; title?: unknown }
+    if (!p || typeof p.path !== 'string' || !p.path) return null
+    return { path: p.path, title: typeof p.title === 'string' && p.title ? p.title : p.path }
+  } catch {
+    return null
+  }
+}
 
 function isWaitToolRow(r: Row): boolean {
   const ev = toolRowEvent(r)
@@ -1018,7 +1039,10 @@ export function useChat() {
     bubbles.value = remaining
     // 工具行重挂到重建后的第一段（数组已换，attachToolRow 读到的是新的响应式元素）。
     for (const r of rows) {
-      if (!isChatRow(r)) attachToolRow(r)
+      if (!isChatRow(r)) {
+        attachToolRow(r)
+        attachFileRefRow(r)
+      }
     }
   }
 
@@ -1210,6 +1234,30 @@ export function useChat() {
     for (const ev of q) mergeTool(b, ev)
   }
 
+  // file_ref 行先于交付 run 的正文行落库：气泡还没建就排队，建第一段时挂上去
+  // （与 pendingTools 同一收法；一场交付 run 至多一个文件引用）。
+  const pendingFileRefs = new Map<RunID, FileRef>()
+
+  function attachFileRefRow(r: Row) {
+    const ref = fileRefRowEvent(r)
+    if (!ref) return
+    for (const b of bubbles.value) {
+      if (b.role === 'assistant' && b.runId === r.runId) {
+        b.fileRef = ref
+        return
+      }
+    }
+    pendingFileRefs.set(r.runId, ref)
+  }
+
+  function flushPendingFileRef(b: Bubble) {
+    if (b.role !== 'assistant' || !b.runId) return
+    const ref = pendingFileRefs.get(b.runId)
+    if (!ref) return
+    pendingFileRefs.delete(b.runId)
+    b.fileRef = ref
+  }
+
   // runlog 同时是工具执行账本（tool_call / tool_result），气泡只收对话两角色——
   // 账本行留在库里和模型输入里，不上对话页面。
   type ChatRow = Row & { role: 'user' | 'assistant' }
@@ -1300,6 +1348,7 @@ export function useChat() {
     }
     // 工具行先于正文行落库：挂到这场的第一段（doc/47 §5.5，工具卡位置不因分段改变）。
     flushPendingTools(out[0])
+    flushPendingFileRef(out[0])
     return out
   }
 
@@ -1326,6 +1375,7 @@ export function useChat() {
     for (const r of rows) {
       if (!isChatRow(r)) {
         attachToolRow(r)
+        attachFileRefRow(r)
         continue
       }
       const idx = bubbles.value.indexOf(assistant)
@@ -1349,6 +1399,7 @@ export function useChat() {
         }
       } else {
         attachToolRow(r)
+        attachFileRefRow(r)
       }
       if (r.segments?.length || (r.role === 'tool_call' && isWaitToolRow(r))) runsWithQuestions.add(r.runId)
     }
@@ -1379,7 +1430,7 @@ export function useChat() {
           for (const r of resp.rows) {
             if ((r.runlogOffset ?? 0) >= upper) continue
             if (isChatRow(r)) windowRows.push(r)
-            else if (r.role === 'tool_call' || r.role === 'tool_result') windowTools.push(r)
+            else if (r.role === 'tool_call' || r.role === 'tool_result' || r.role === 'file_ref') windowTools.push(r)
           }
           const advanced = resp.nextOffset > from
           from = resp.nextOffset
@@ -1404,6 +1455,7 @@ export function useChat() {
         bubbles.value.unshift(...built)
         for (const r of collectedTools) {
           attachToolRow(r)
+          attachFileRefRow(r)
           if (isWaitToolRow(r)) runsWithQuestions.add(r.runId)
         }
         void loadRunQuestions(runsWithQuestions)
