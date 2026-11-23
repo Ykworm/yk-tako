@@ -1,5 +1,5 @@
 {
- "version": "2026-11-20",
+ "version": "2026-11-23",
  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批",
  "note": [
   "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
@@ -8292,6 +8292,171 @@
       "code": 120001,
       "message": "找不到这个 Flow",
       "data": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "98-flow-publish",
+   "case": "用例 98",
+   "tier": "core",
+   "desc": "Flow 结果发布（doc/89）：详情新键 resultPath/resultPublishStatus/resultPublishError（键序末尾）与列表两键；republish 仅 blocked→200 pending，published/pending 回 400 120106，未知 Flow 404 120001；会话 log 行 role=file_ref 原样透出（text 键序 path→title）",
+   "steps": [
+    {
+     "op": "signup"
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "flow-pub-95"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0
+     }
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,kind,created_at) VALUES ('s_contract_95','x','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'private','chat',now()) ON CONFLICT DO NOTHING"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95','k_pub_95_a','发布验收甲','succeeded','return 1;','{}','[]','{}','{\"report_md\":\"# 甲\"}','2026-11-23-发布验收甲.md','blocked','mkdir content: 只读文件系统',now(),now()) ON CONFLICT DO NOTHING"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95b','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95b','k_pub_95_b','发布验收乙','succeeded','return 1;','{}','[]','{}','{\"ok\":true}','2026-11-23-发布验收乙.md','published','',now(),now()) ON CONFLICT DO NOTHING"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95c','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95c','k_pub_95_c','发布验收丙','succeeded','return 1;','{}','[]','{}','{\"ok\":true}','','pending','',now(),now()) ON CONFLICT DO NOTHING"
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_pub_95",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "flowId",
+       "workspaceId",
+       "sourceSessionId",
+       "sourceRunId",
+       "goal",
+       "status",
+       "health",
+       "currentPhase",
+       "script",
+       "args",
+       "allowAgents",
+       "calls",
+       "hasResult",
+       "result",
+       "error",
+       "driverEpoch",
+       "lastHeartbeatAt",
+       "createdAt",
+       "startedAt",
+       "finishedAt",
+       "updatedAt",
+       "resultPath",
+       "resultPublishStatus",
+       "resultPublishError"
+      ],
+      "data": {
+       "flowId": "fl_pub_95",
+       "status": "succeeded",
+       "health": "normal",
+       "hasResult": true,
+       "resultPath": "2026-11-23-发布验收甲.md",
+       "resultPublishStatus": "blocked",
+       "resultPublishError": "mkdir content: 只读文件系统"
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "data_items_some": {
+       "path": "flows",
+       "match": {
+        "flowId": "fl_pub_95",
+        "status": "succeeded",
+        "resultPath": "2026-11-23-发布验收甲.md",
+        "resultPublishStatus": "blocked"
+       }
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_pub_95/republish",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "flowId",
+       "resultPublishStatus"
+      ],
+      "data": {
+       "flowId": "fl_pub_95",
+       "resultPublishStatus": "pending"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_pub_95b/republish",
+     "expect": {
+      "http": 400,
+      "code": 120106,
+      "message": "Flow 结果当前状态不可重新发布",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_pub_95c/republish",
+     "expect": {
+      "http": 400,
+      "code": 120106,
+      "message": "Flow 结果当前状态不可重新发布",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_nope/republish",
+     "expect": {
+      "http": 404,
+      "code": 120001,
+      "message": "找不到这个 Flow",
+      "data": null
+     }
+    },
+    {
+     "sql": "INSERT INTO runlog_entries (id,session_id,seq,run_id,role,text,internal,created_at) VALUES ('rl_file_ref_95','s_contract_95',1,'r_file_ref_95','file_ref','{\"path\":\"2026-11-23-发布验收甲.md\",\"title\":\"发布验收甲\"}',false,now()) ON CONFLICT DO NOTHING"
+    },
+    {
+     "method": "GET",
+     "path": "/api/sessions/s_contract_95/log?runlogOffset=0",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "rows_len_equals": 1,
+      "data_items_some": {
+       "path": "rows",
+       "match": {
+        "role": "file_ref",
+        "runId": "r_file_ref_95",
+        "text": "{\"path\":\"2026-11-23-发布验收甲.md\",\"title\":\"发布验收甲\"}"
+       }
+      }
      }
     }
    ]

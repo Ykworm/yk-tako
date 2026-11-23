@@ -31,6 +31,7 @@
 | `goal_replan_live.sh` | doc/75 重规划活体：同组修订不建继任组、继任创建与 handoff／复用快照（副本逐字节）、原组未终态先停后激活、不可行／不确定／错版本／链外拒绝、8 层预算、删除原项目后继任组仍可读 | 要 |
 | `goal_replan_crash_live.sh` | doc/75 §8 双副本与崩溃活体：两副本并发创建只成功一个、同键并发回同一组、PG 插入前 kill -9 后重试收敛（孤儿目录不成组）、插入后 kill -9 由调度对账补齐并激活、原组收口后执行与交付各一次 | 要 |
 | `agent_task_live_lib.sh` | 五个 agent_task 脚本共用的底座（注册 / 拉帧 / SQL / 等待与断言帮手），**source 用，不直接执行** | — |
+| `flow_publish_live.sh` | doc/89 Flow 结果发布活体：正常发布（content/ 文件 + 头部 flowId + 详情 published + 来源会话 file_ref 日志行）／kill -9 补发（pending 残留、publishing 超时残留、真实 kill+重启+resume）／同名 -2 不覆盖／blocked 只读目录 republish 重试与 400 120106 | 要 |
 | `memory_live_lib.sh` | 六个 memory 脚本共用的底座（注册 / 拉帧 / SQL 断言），**source 用，不直接执行** | — |
 | `check-expected.sh` | 守「19v6-04 散文」与「`expected.json`」的用例号集合一致 | — |
 | `harness.py` | 三个脚本共用的底座：HTTP 调用、.env 取密钥、psql 补丁、断言计数 | — |
