@@ -2,9 +2,6 @@
   "use strict";
 
   const NS = "http://www.w3.org/2000/svg";
-  // 代码落点的链接用 GitHub 绝对地址，不用 "../../yk-tako-eino/" 这种相对路径——
-  // 相对路径在 Pages 以 doc/ 为根时会指到站点外面去，绝对地址在任何部署位置都成立。
-  const CODE_BASE = "https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/";
   const poster = new URLSearchParams(location.search).has("poster");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const body = document.body;
@@ -54,6 +51,12 @@
     const path = typeof item === "string" ? item : item.path;
     const label = typeof item === "string" ? item : (item.label || item.path);
     return `<a href="${escapeHTML(prefix + path)}">${escapeHTML(label)}</a>`;
+  }).join("");
+  // 代码落点渲染成「路径文本 + 复制按钮」：路径是给人抄进编辑器/终端的，
+  // 不做跳转——本地与线上跳法不一致，点走还会把说明页带走。
+  const codePaths = items => (items || []).map(item => {
+    const path = typeof item === "string" ? item : item.path;
+    return `<span class="code-path"><code>${escapeHTML(path)}</code><button type="button" class="copy-path" data-path="${escapeHTML(path)}" aria-label="复制路径 ${escapeHTML(path)}">复制</button></span>`;
   }).join("");
   const svgElement = (tag, attributes = {}, text) => {
     const element = document.createElementNS(NS, tag);
@@ -324,7 +327,7 @@
       ${node.facts?.length ? `<h3>关键事实</h3><dl class="detail-facts">${node.facts.map(fact => `<dt>${escapeHTML(fact[0])}</dt><dd>${inline(fact[1])}</dd>`).join("")}</dl>` : ""}
       <h3>上游</h3><p>${upstream.length ? upstream.map(escapeHTML).join("、") : "入口节点"}</p>
       <h3>下游</h3><p>${downstream.length ? downstream.map(escapeHTML).join("、") : "终点或旁路节点"}</p>
-      ${node.code?.length ? `<h3>代码落点</h3><div class="detail-links">${localLinks(node.code, CODE_BASE)}</div>` : ""}
+      ${node.code?.length ? `<h3>代码落点</h3><div class="detail-links">${codePaths(node.code)}</div>` : ""}
       ${node.docs?.length ? `<h3>现行文档</h3><div class="detail-links">${localLinks(node.docs, "../")}</div>` : ""}`;
   };
   const selectEdge = (id, keepPlaying = false) => {
@@ -416,7 +419,7 @@
         ${node.need ? `<p><strong>没有它：</strong>${inline(node.need)}</p>` : ""}
         ${node.input ? `<p><strong>输入：</strong>${inline(node.input)}</p>` : ""}
         ${node.output ? `<p><strong>输出：</strong>${inline(node.output)}</p>` : ""}
-        ${node.code?.length ? `<div class="row-links">${localLinks(node.code, CODE_BASE)}</div>` : ""}
+        ${node.code?.length ? `<div class="row-links">${codePaths(node.code)}</div>` : ""}
         ${node.docs?.length ? `<div class="row-links">${localLinks(node.docs, "../")}</div>` : ""}
       </li>`).join("")}</ul>`;
   };
@@ -478,6 +481,39 @@
     } else if (!state.selected) defaultDetail();
   });
   document.getElementById("reset")?.addEventListener("click", reset);
+  // 代码落点复制：detail 面板与移动列表会整块重渲染，所以用 document 上的委托监听，
+  // 按钮只在点的那一刻存在也不影响。剪贴板 API 在 file:// 下可能不可用，退回
+  // textarea + execCommand，保证离线直开页面也能复制。
+  const copyText = async text => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {}
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch (error) {
+      return false;
+    }
+  };
+  document.addEventListener("click", async event => {
+    const button = event.target && event.target.closest ? event.target.closest(".copy-path") : null;
+    if (!button) return;
+    const ok = await copyText(button.dataset.path || "");
+    button.textContent = ok ? "已复制" : "复制失败";
+    button.classList.toggle("copied", ok);
+    setTimeout(() => {
+      button.textContent = "复制";
+      button.classList.remove("copied");
+    }, 1400);
+  });
   document.getElementById("zoom-in")?.addEventListener("click", () => zoomAt(viewBox[2] / 2, viewBox[3] / 2, 1.2));
   document.getElementById("zoom-out")?.addEventListener("click", () => zoomAt(viewBox[2] / 2, viewBox[3] / 2, 1 / 1.2));
   document.getElementById("zoom-fit")?.addEventListener("click", () => {

@@ -37,8 +37,14 @@ const dockStyle = computed(() => {
 
 async function reload() {
   if (!props.workspaceId) return
+  // Flow 卡是会话级的：没有打开的会话就不显示任何 Flow。
+  // 不带 sessionId 去拉，后端会返回整个 workspace 的 flow——把其他会话的混进来。
+  if (!props.sessionId) {
+    flows.value = []
+    return
+  }
   try {
-    const d = await listWorkspaceFlows(props.workspaceId, props.sessionId || undefined)
+    const d = await listWorkspaceFlows(props.workspaceId, props.sessionId)
     flows.value = d.flows
   } catch {
     /* 列表拉取失败不打断聊天；下一次事件/轮询会再试 */

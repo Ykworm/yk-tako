@@ -344,6 +344,38 @@ svg { display: block; }
   text-decoration: none;
 }
 .detail-links a:hover { border-color: var(--accent); color: var(--accent-strong); }
+.code-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.code-path code {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.copy-path {
+  flex: none;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+.copy-path:hover { border-color: var(--accent); color: var(--accent-strong); }
+.copy-path.copied { border-color: var(--accent); color: var(--accent-strong); }
 .step-list { margin: 0; padding: 0; list-style: none; counter-reset: detail-step; }
 .step-list li { position: relative; padding: 7px 0 7px 29px; border-bottom: 1px solid var(--line); counter-increment: detail-step; }
 .step-list li::before {

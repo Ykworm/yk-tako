@@ -3812,9 +3812,9 @@ button.older:hover {
 }
 .bubble p { margin: 0; }
 .bubble.user .bubble-main {
-  color: var(--on-ink);
-  background: var(--ink);
-  border-radius: 14px 14px 4px 14px;
+  color: var(--ink);
+  background: #e8eaed;
+  border-radius: 18px;
 }
 .bubble.assistant .bubble-main {
   background: var(--bg-raised);
@@ -3846,38 +3846,11 @@ button.older:hover {
      也画成一行——每个气泡底部都多出一条空白。 */
   white-space: normal;
 }
-/* 气泡正文的 markdown 排版在**全局** `markdown.css`（`.md-body`）：scoped 样式不跨组件，
+/* 气泡正文的 markdown 排版在全局 `markdown.css`（`.md-body`）：scoped 样式不跨组件，
    排版要被聊天气泡与两个文件视图共用，就必须抽成全局样式表 + 一个中性类名。
-   气泡正文挂 `md-body`（模板里 `:class="MD_BODY_CLASS"`），下面这段只留**气泡专属**的深底反色。
-   用户气泡是深色底（--ink + --on-ink 字）：共享那套是给浅色助手气泡写的，
-   浅底深字的 code / pre / 表头搬进深色气泡就变成白字浅底＝隐形（doc/49 补记 #13）。
-   这里只把「浅底深字」的几项在深色气泡里反过来，助手气泡不动。 */
-.bubble.user .bubble-text :deep(code) {
-  background: rgba(245, 247, 250, 0.16);
-  border-color: rgba(245, 247, 250, 0.3);
-  color: var(--on-ink);
-}
-.bubble.user .bubble-text :deep(pre) {
-  background: rgba(0, 0, 0, 0.28);
-  border-color: rgba(245, 247, 250, 0.22);
-}
-.bubble.user .bubble-text :deep(th) {
-  background: rgba(245, 247, 250, 0.12);
-}
-.bubble.user .bubble-text :deep(th),
-.bubble.user .bubble-text :deep(td) {
-  border-color: rgba(245, 247, 250, 0.22);
-}
-.bubble.user .bubble-text :deep(blockquote) {
-  color: rgba(245, 247, 250, 0.78);
-  border-left-color: rgba(245, 247, 250, 0.3);
-}
-.bubble.user .bubble-text :deep(a) {
-  color: #a5c8ff;
-}
-.bubble.user .bubble-text :deep(hr) {
-  border-top-color: rgba(245, 247, 250, 0.22);
-}
+   气泡正文挂 `md-body`（模板里 `:class="MD_BODY_CLASS"`）。
+   用户气泡现在是浅灰底（#e8eaed），与助手气泡同属浅底，直接继承同一套 markdown 样式，
+   不再需要深底反色覆盖。 */
 @keyframes caret {
   50% { opacity: 0; }
 }
