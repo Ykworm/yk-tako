@@ -59,9 +59,13 @@ type ChatStream interface {
 	Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error)
 }
 
-// Translator 把一个 provider chunk 翻译成归一 delta 文本；ok=false = 这一帧不产生 delta
-// （空内容帧、思考帧、用法帧等），调用方跳过。
-type Translator func(chunk *schema.Message) (text string, ok bool)
+// Translator 把一个 provider chunk 翻成两路文本：
+//
+//	content   = 回复正文（进 delta 帧）
+//	reasoning = 模型的思考（进 reasoning 帧，只实时、不落库）
+//
+// ok=false = 这一帧两路都空（用法帧等），调用方跳过。
+type Translator func(chunk *schema.Message) (content, reasoning string, ok bool)
 
 // TranslatorFor 按协议给出 translator。协议值与 config 的 ProtocolName 一致
 // （provider-catalog.json 的 protocol 字段）："anthropic" → claudeChunkText，"openai" → openaiChunkText；
@@ -80,28 +84,37 @@ func TranslatorFor(protocol string) Translator {
 	}
 }
 
-// claudeChunkText：claude 组件的流式 chunk。回复正文在 Content；thinking 在 ReasoningContent，不进帧。
-func claudeChunkText(chunk *schema.Message) (string, bool) {
-	if chunk == nil || chunk.Content == "" {
-		return "", false
+// claudeChunkText：claude 组件的流式 chunk。回复正文在 Content；扩展思考（thinking）
+// 落在 ReasoningContent——本家把 thinking 块映射到 schema.Message.ReasoningContent。
+func claudeChunkText(chunk *schema.Message) (content, reasoning string, ok bool) {
+	if chunk == nil {
+		return "", "", false
 	}
-	return chunk.Content, true
+	content, reasoning = chunk.Content, chunk.ReasoningContent
+	ok = content != "" || reasoning != ""
+	return content, reasoning, ok
 }
 
-// openaiChunkText：openai 兼容组件的流式 chunk（含 DeepSeek 等）。reasoning_content 同理不进帧。
-func openaiChunkText(chunk *schema.Message) (string, bool) {
-	if chunk == nil || chunk.Content == "" {
-		return "", false
+// openaiChunkText：openai 兼容组件的流式 chunk（含 DeepSeek 等）。回复正文在 Content；
+// reasoning_content（DeepSeek reasoner / o 系列的思考）映射到 schema.Message.ReasoningContent。
+func openaiChunkText(chunk *schema.Message) (content, reasoning string, ok bool) {
+	if chunk == nil {
+		return "", "", false
 	}
-	return chunk.Content, true
+	content, reasoning = chunk.Content, chunk.ReasoningContent
+	ok = content != "" || reasoning != ""
+	return content, reasoning, ok
 }
 
-// einoChunkText：原生 eino ChatModel 的 chunk，目前与上面同读 Content，单独留一个出口备分叉。
-func einoChunkText(chunk *schema.Message) (string, bool) {
-	if chunk == nil || chunk.Content == "" {
-		return "", false
+// einoChunkText：原生 eino ChatModel 的 chunk，与上面同读 Content / ReasoningContent，
+// 单独留一个出口备分叉。
+func einoChunkText(chunk *schema.Message) (content, reasoning string, ok bool) {
+	if chunk == nil {
+		return "", "", false
 	}
-	return chunk.Content, true
+	content, reasoning = chunk.Content, chunk.ReasoningContent
+	ok = content != "" || reasoning != ""
+	return content, reasoning, ok
 }
 
 // Worker 消费 user message，流式产出 delta 帧，收完收尾（19v6-03）。
@@ -1209,7 +1222,8 @@ func usageFrame(bill *UsageBill, agent, model string) Frame {
 		Window:           bill.Window}
 }
 
-// drain 排干一条模型输出流：chunk → Translator → delta 帧；EOF 时把全部 chunk 合并成完整消息返回
+// drain 排干一条模型输出流：chunk → Translator → delta 帧（正文）+ reasoning 帧（思考，只实时、
+// 不落库、不计入帧计数）；EOF 时把全部 chunk 合并成完整消息返回
 // （T2：merged.ToolCalls 是 tool_call 帧的来源、merged.Content 是本轮 assistant 行）。
 // T3：root 与子代理的正文都走 AppendFrame，Agent 字段区分两者（root 为空串，子代理带名字）——
 // 收口锚「Σ root delta」不被子代理文本污染；定稿只认 turn。
@@ -1237,19 +1251,36 @@ func (w *Worker) drain(ctx context.Context, runID RunID, epoch int64, agent stri
 			return nil, false, err
 		}
 		chunks = append(chunks, chunk)
-		if text, ok := entry.translate(chunk); ok {
-			// root 与子代理的正文走同一个写口：Agent 字段区分两者——root 为空串，
-			// 收口锚「Σ root delta」只认空 Agent 的那些（worker.go 顶层注释 T3 帧路由）。
-			var accepted bool
-			accepted, err = w.store.AppendFrame(ctx, runID, epoch,
-				Frame{Kind: "delta", Agent: agent, Model: entry.ref, Text: text})
-			if err != nil {
-				return nil, false, err
+		if content, reasoning, ok := entry.translate(chunk); ok {
+			if content != "" {
+				// root 与子代理的正文走同一个写口：Agent 字段区分两者——root 为空串，
+				// 收口锚「Σ root delta」只认空 Agent 的那些（worker.go 顶层注释 T3 帧路由）。
+				var accepted bool
+				accepted, err = w.store.AppendFrame(ctx, runID, epoch,
+					Frame{Kind: "delta", Agent: agent, Model: entry.ref, Text: content})
+				if err != nil {
+					return nil, false, err
+				}
+				if !accepted {
+					return nil, false, nil
+				}
+				box.addFrames(1)
 			}
-			if !accepted {
-				return nil, false, nil
+			if reasoning != "" {
+				// 思考帧：与 delta 同一写口、同一 epoch 令牌、同一 Agent 归属（空 = root）。
+				// 只进 runlive、不落库（runlog / model_history / turn 都不碰——见 19v6-01 §2、
+				// doc/24）。**不计入 box.addFrames**：那计数是溢出救援的零帧判据（guard.go），
+				// 计入会把纯推理模型「还没正文就先超线」的场景从「不救」翻成「救」，是与本次无关的行为翻转。
+				var accepted bool
+				accepted, err = w.store.AppendFrame(ctx, runID, epoch,
+					Frame{Kind: "reasoning", Agent: agent, Model: entry.ref, Text: reasoning})
+				if err != nil {
+					return nil, false, err
+				}
+				if !accepted {
+					return nil, false, nil
+				}
 			}
-			box.addFrames(1)
 		}
 	}
 }

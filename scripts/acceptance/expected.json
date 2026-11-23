@@ -8325,6 +8325,7 @@
   "用例 86": "119001–119004（ES/Milvus/embedding 宕机与维度漂移的 503/409 失败信封）要外部依赖真宕才造得出，健康隔离引擎打不出；映射语义由 go test 的 dialogue_clients_test.go 钉住，信封字节由快闸 TestContractDialogueQueryBytes 钉住（文案即哨兵错误原文）。",
   "用例 95": "503 120105 需要「runner/QuickJS 缺失」的引擎（-flow-runner 指到不存在路径）才能造出；正常引擎预检通过时 /flow 创建 202。隔离实例实测字节见 tmp/85-动态工作流 curl 证据；机器断言需专用启动参数，登记启动要求：-flow-runner=/nonexistent/runner.mjs",
   "用例 96": "start_flow 幂等与回执恢复依赖真实模型行为与 kill 窗口：由 flow_crash_live.sh 活体判红（创建事务已提交/未提交两窗口、PG 按 source_run_id 计数=1、模型输入含原 toolCallId 回执），快闸只钉纯函数层",
-  "用例 93": "executionMode 合法值的 202 字节已实测（隔离实例 curl：默认/agent/flow 三种都 202 且 data 只有 sessionId→runId→messageId 三键，runs.execution_mode 落列正确）；断言器的 {wid} 捕获与租户模型密钥前置在 core tier 不可用，202 场景进 model tier 由活体覆盖"
+  "用例 93": "executionMode 合法值的 202 字节已实测（隔离实例 curl：默认/agent/flow 三种都 202 且 data 只有 sessionId→runId→messageId 三键，runs.execution_mode 落列正确）；断言器的 {wid} 捕获与租户模型密钥前置在 core tier 不可用，202 场景进 model tier 由活体覆盖",
+  "用例 97": "思考帧 reasoning（19v6-01 §2）——断言器（assert_contract.py）用 TAKO_MODEL 默认的 deepseek/deepseek-flash，不是 reasoning 模型，跑不出这条帧；帧 kind 词表由快闸 TestContractFrameKindVocabulary 钉住（10 种，含 reasoning），单帧字节由快闸 TestContractReasoningFrameBytes 钉住（期望字节取自 2026-11-23 deepseek/deepseek-reasoner 隔离引擎 8943 实跑），reasoning 只进 runlive、不落库、不计入 box.addFrames 计数；实跑实录（会出思考的模型出帧、非 reasoning 模型零帧）见 19v6-04 用例 97"
  }
 }

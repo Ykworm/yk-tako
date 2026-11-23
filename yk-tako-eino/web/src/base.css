@@ -34,7 +34,7 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   color-scheme: light;
 }
 
@@ -68,7 +68,6 @@ body {
   font-family: var(--sans);
   font-size: var(--text-md);
   line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
 }
 
 * {

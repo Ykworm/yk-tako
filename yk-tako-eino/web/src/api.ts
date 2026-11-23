@@ -16,6 +16,7 @@ export type Frame = {
   // 'question' = 等帧（doc/47 §5.2）：run 挂起等人，messageId 是 run_questions 行 id。
   // 'tool_call' / 'tool_result' = 工具帧（19v6-01 §2）：name + args / output，配对键 toolCallId。
   // 对话页把全部工具帧画成工具卡（doc/59），不按工具名筛。
+  // 'reasoning' = 思考帧（增量片段，不落库，收口/刷新即消失）：text 与 'delta' 同语义，客户端 += 追加。
   kind:
     | 'start'
     | 'delta'
@@ -24,6 +25,7 @@ export type Frame = {
     | 'resume'
     | 'task'
     | 'question'
+    | 'reasoning'
     | 'tool_call'
     | 'tool_result'
   agent?: string

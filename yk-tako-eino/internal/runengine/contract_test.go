@@ -100,6 +100,22 @@ func TestContractUsageFrameBytes(t *testing.T) {
 	}
 }
 
+// TestContractReasoningFrameBytes 钉住 reasoning 帧的字节形状（19v6-01 §2，2026-11-23 新增）。
+//
+// 期望字节取自一次真实运行（deepseek/deepseek-reasoner，2026-11-23 隔离引擎 8943 实跑）里的一条真帧：
+// 字段序与 delta 同款（eventOffset → kind → agent → model → text），无 messageId；
+// agent 空 = root，model = 产思考的生效 ref。text 是**增量片段**（客户端 += 追加），
+// 只进 runlive、不落库、不计入 box.addFrames（见 19v6-04 用例 97）。
+func TestContractReasoningFrameBytes(t *testing.T) {
+	got := mustJSON(t, Frame{
+		EventOffset: 2, Kind: "reasoning", Model: "deepseek/deepseek-reasoner", Text: "The",
+	})
+	const want = `{"eventOffset":2,"kind":"reasoning","agent":"","model":"deepseek/deepseek-reasoner","text":"The"}`
+	if got != want {
+		t.Fatalf("reasoning 帧字节 = %s\nwant %s", got, want)
+	}
+}
+
 // TestContractLogResponseBytes 钉住 runlog 响应体与行字节（19v6-01 §3）。
 func TestContractLogResponseBytes(t *testing.T) {
 	rows := []Row{
@@ -214,7 +230,7 @@ func TestContractBusinessCodes(t *testing.T) {
 	}
 }
 
-// TestContractFrameKindVocabulary 钉住帧 kind 的**词表**：八种，不多不少。
+// TestContractFrameKindVocabulary 钉住帧 kind 的**词表**：十种，不多不少。
 //
 // kind 是事件流的基本词汇表（19v6-01 §2）：客户端按 kind 分派渲染。
 // 加一种 kind 而不同步契约文档，客户端就会撞上没见过的分支——所以这里扫生产代码里
@@ -224,7 +240,7 @@ func TestContractBusinessCodes(t *testing.T) {
 var frameKindRE = regexp.MustCompile(`Frame\{Kind:\s*"([a-z_]+)"`)
 
 func TestContractFrameKindVocabulary(t *testing.T) {
-	want := []string{"delta", "question", "resume", "start", "task", "terminal", "tool_call", "tool_result", "usage"}
+	want := []string{"delta", "question", "reasoning", "resume", "start", "task", "terminal", "tool_call", "tool_result", "usage"}
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("读包目录失败：%v", err)

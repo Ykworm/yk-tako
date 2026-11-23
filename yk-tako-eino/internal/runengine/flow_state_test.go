@@ -280,6 +280,20 @@ func TestFlowAcceptStepBatch(t *testing.T) {
 	if events < 3 { // phase + agent_requested + step_accepted
 		t.Fatalf("events=%d", events)
 	}
+	// 同批 phase 条目后的 agent 快照取本批新相位（2026-11-23 实翻：
+	// 快照用了事务开头读入的旧 f.CurrentPhase，调用整体错位到上一个相位）。
+	var callPhase string
+	if err := store.db.Raw(`SELECT phase FROM flow_agent_calls WHERE flow_id='fl_accept' AND call_seq=1`).Scan(&callPhase).Error; err != nil {
+		t.Fatal(err)
+	}
+	if callPhase != "审查" {
+		t.Fatalf("call phase=%q, want 审查", callPhase)
+	}
+	var runPhase string
+	_ = store.db.Raw(`SELECT current_phase FROM flow_runs WHERE id='fl_accept'`).Scan(&runPhase)
+	if runPhase != "审查" {
+		t.Fatalf("current_phase=%q, want 审查", runPhase)
+	}
 	// 同 callSeq 不同 agent 再接受 → 拒绝（重复 callSeq）
 	if err := store.flowInsertEvaluating(ctx, "fl_accept", 2, "null"); err != nil {
 		t.Fatal(err)

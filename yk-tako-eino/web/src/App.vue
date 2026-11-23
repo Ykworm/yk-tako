@@ -503,6 +503,13 @@ function bubbleBlocks(b: Bubble): Array<'text' | 'tools'> {
   return b.toolsFirst ? ['tools', 'text'] : ['text', 'tools']
 }
 
+// 思考区块的展开态写回（19v6-01 §2）：:open 受 b.reasoningOpen 控制，@toggle 把用户点击的结果
+// 同步回字段——否则 Vue 重渲染的 open 与用户点击互相打架。**默认收起**（字段缺省 = 收起）；
+// 流式期间每来一帧只追加文本、不重置展开态，所以这里写回的手动展开/收起会保持到收口。
+function onReasoningToggle(b: Bubble, e: Event) {
+  b.reasoningOpen = (e.target as HTMLDetailsElement).open
+}
+
 function askStatusLabel(q: AskQuestion): string {
   if (q.status === 'stale') return '已失效'
   if (q.status === 'pending') {
@@ -1266,11 +1273,11 @@ async function stopCurrent(target?: Bubble) {
 }
 
 // 斜杠菜单（doc/85 §12.2；施工包 M1）：输入框以「/」开头且还没打空格时，
-// 在输入框上方列出两种执行方式。它只负责选模式——正文里 /flow 的字样由 chat.ts 的 send() 剥掉。
+// 在输入框上方列出执行方式。它只负责选模式——正文里 /flow 的字样由 chat.ts 的 send() 剥掉。
 // 触发规则与 send() 的解析规则一致：只认最前面一个指令，正文中间的 /flow 不弹菜单也不切模式。
-type ExecMode = 'agent' | 'flow'
+// 只列 /flow：agent 是默认方式（不打斜杠就是它），列出来是多余选项。
+type ExecMode = 'flow'
 const EXEC_MODES: { mode: ExecMode; label: string; desc: string }[] = [
-  { mode: 'agent', label: '/agent · 主 Agent', desc: '默认。主模型逐轮自己决定下一步，直接干活' },
   { mode: 'flow', label: '/flow · Dynamic Workflow', desc: '模型写一段受限脚本，用循环、分支与动态扇出决定派哪些子代理' },
 ]
 const slashOpen = ref(false)
@@ -2262,6 +2269,17 @@ async function loadOlderFromHint() {
                        **所有**气泡的 markdown 重新 parse + sanitize 一遍。
                        正文与工具卡谁在上按 toolsFirst 排（doc/59 §6）：runlog 的行序是
                        tool_call → tool_result → assistant，卡片先发生就先画。 -->
+                  <!-- 思考区块（19v6-01 §2 的 kind=reasoning 帧）：只实时、不落库，收口由 runlog 重建气泡后消失。
+                       思考是模型草稿，不走 markdown（半截符号会被渲染成乱码块）——纯文本插值 + pre-wrap 限高滚动。 -->
+                  <details
+                    v-if="b.role === 'assistant' && b.reasoning"
+                    class="reasoning"
+                    :open="b.reasoningOpen"
+                    @toggle="onReasoningToggle(b, $event)"
+                  >
+                    <summary>思考过程</summary>
+                    <div class="reasoning-body">{{ b.reasoning }}</div>
+                  </details>
                   <template v-for="blk in bubbleBlocks(b)" :key="`${b.key}:${blk}`">
                     <div v-if="blk === 'text'" class="bubble-text" :class="MD_BODY_CLASS" v-html="renderSafe(b.text)" v-memo="[b.text]" />
                     <!-- 工具卡（doc/59）：每调一次工具一行，默认只露摘要；展开是参数与回执原文，
@@ -2563,8 +2581,9 @@ async function loadOlderFromHint() {
               @pointercancel="onGripUp"
               @dblclick="resetComposerHeight"
             />
-            <!-- 斜杠菜单（doc/85 §12.2）：输入框以「/」开头且还没打空格时，在上方列出三种执行方式。
-                 它只负责选模式；选中后把「/xxx 」写回正文，发送时由 chat.ts 的 send() 剥掉指令本体。 -->
+            <!-- 斜杠菜单（doc/85 §12.2）：输入框以「/」开头且还没打空格时，在上方列出 /flow。
+                 agent 是默认方式，不列入菜单。它只负责选模式；选中后把「/flow 」写回正文，
+                 发送时由 chat.ts 的 send() 剥掉指令本体。 -->
             <div v-if="slashVisible" class="slash-menu" role="listbox" aria-label="执行方式">
               <button
                 v-for="(m, i) in slashMatches"
@@ -4357,6 +4376,30 @@ button.older:hover {
 /* 卡片排在正文上方时（那次调用先发生），间距换到另一边 */
 .tool-cards:first-child { margin-top: 0; }
 .tool-cards + .bubble-text { margin-top: 0.55rem; }
+/* 思考区块（19v6-01 §2 的 kind=reasoning 帧）：气泡顶部的可折叠区，muted 小字、限高可滚。
+   收口后气泡由 runlog 重建、无 reasoning 字段，整块自然消失。 */
+.reasoning {
+  margin: 0 0 0.55rem;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+.reasoning summary {
+  cursor: pointer;
+  padding: 0.3rem 0.55rem;
+  color: var(--ink-soft);
+}
+.reasoning summary::-webkit-details-marker { display: none; }
+.reasoning-body {
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0 0.55rem 0.45rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+}
 .tool-card {
   border: 1px solid var(--line);
   border-radius: 10px;

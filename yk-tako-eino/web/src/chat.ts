@@ -53,6 +53,12 @@ export type Bubble = {
   // board 是任务看板的结构态（doc/41 §5.2 的 kind=task 帧）：紧凑视图文本。
   // 它是**结构**（前端按行解析渲染状态色），不是让前端去猜自然语言回执。
   board?: string
+  // reasoning 是本轮的思考文本（19v6-01 §2 的 kind=reasoning 帧，按增量拼接）：
+  // **只实时、不落库**——收口由 runlog 重建、刷新/翻页后即消失，是有意的取舍。
+  reasoning?: string
+  // reasoningOpen 是思考区块的展开态：**默认收起**，流式期间用户点 summary 手动展开/收起
+  // （App.vue 的 onReasoningToggle 写回此字段）；段封口（state 转 done）时收回默认收起态。
+  reasoningOpen?: boolean
   // questions 是这一轮里的等人记录（doc/47 §5.2 的 kind=question 帧）：问题与方案审批
   // 都落在这里。驳回后模型重交方案会产生新 id，所以是数组而不是单字段。
   // 面板的草稿/选中态是纯视图状态，留在 App.vue，不污染对话数据。
@@ -426,15 +432,13 @@ export function useChat() {
     let text = draft.value.trim()
     const imgs = attachments.value.map((a) => a.img)
     if (!text && !imgs.length) return
-    // 斜杠选择（doc/85 §4；施工包 §12.2）：只识别输入最前面的一个指令——/agent、/flow。
+    // 斜杠选择（doc/85 §4；施工包 §12.2）：只识别输入最前面的一个指令——/flow。
+    // agent 是默认方式，不提供 /agent 指令（不打斜杠就是它）。
     // 指令只负责选执行方式，正文剥掉指令本体；普通文本中间出现的 /flow 不切模式。
-    let mode: 'agent' | 'flow' | undefined
-    for (const m of ['/flow', '/agent'] as const) {
-      if (text === m || text.startsWith(m + ' ') || text.startsWith(m + '\n')) {
-        mode = m.slice(1) as 'flow' | 'agent'
-        text = text.slice(m.length).trim()
-        break
-      }
+    let mode: 'flow' | undefined
+    if (text === '/flow' || text.startsWith('/flow ') || text.startsWith('/flow\n')) {
+      mode = 'flow'
+      text = text.slice('/flow'.length).trim()
     }
     if (!text && !imgs.length) return
     draft.value = ''
@@ -588,6 +592,7 @@ export function useChat() {
     assistant.state = 'streaming'
     assistant.startedAt = Date.now()
     assistant.text = ''
+    assistant.reasoning = ''
     delivering++
     holdBusy()
     try {
@@ -689,6 +694,8 @@ export function useChat() {
     const nextSegment = () => {
       if (!sealed) return
       current.state = 'done'
+      // 段封口（state 转 done）= 收尾：思考区块收起（用户仍可手动展开回看）。
+      current.reasoningOpen = false
       current = push({
         key: `${runId}:live:${++segIndex}`,
         runId,
@@ -746,6 +753,12 @@ export function useChat() {
             sealed = true
           }
         }
+        if (f.kind === 'reasoning' && !f.agent && f.text) {
+          // 思考帧（增量片段）：只画 root（agent 非空 = 子代理，本版不渲染，与 usage/task 同规则）。
+          // 只累加文本，**不碰展开态**——思考区块默认收起，流式期间由用户点 summary 手动展开/收起
+          // （App.vue 的 onReasoningToggle 写回）。每来一帧就置 true 会把用户刚收起的又顶开。
+          current.reasoning = (current.reasoning ?? '') + f.text
+        }
         // 工具帧（doc/59）：call 与 result 按 toolCallId 配成一张卡；子代理的也收，
         // 卡片上用 agent 字段标出是谁调的。封口后的工具帧属于下一段。
         const tev = toolFrameEvent(f)
@@ -788,6 +801,7 @@ export function useChat() {
     b.state = 'streaming'
     b.startedAt = Date.now()
     b.text = ''
+    b.reasoning = ''
     // resume 帧的 text 是整段正文：续跑把这场收敛成单段（doc/47 §5.5），
     // 旧的实时段由收口时的 runlog 重建，避免「resume 正文 + 旧段」并存。
     for (let i = bubbles.value.length - 1; i >= 0; i--) {

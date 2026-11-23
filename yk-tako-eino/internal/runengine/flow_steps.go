@@ -345,6 +345,9 @@ func (s *Store) flowAcceptStep(ctx context.Context, flowID string, epoch int64, 
 					name, flowID).Error; err != nil {
 					return err
 				}
+				// f 在事务开头读入（锁行时的旧相位）：同批后续 agent 调用的相位快照
+				// 必须取本批新相位，否则紧跟 phase() 的调用全部落到上一个相位。
+				f.CurrentPhase = name
 			case "log":
 				text, _ := item["text"].(string)
 				if len(text) > flowMaxLogEntryBytes {
