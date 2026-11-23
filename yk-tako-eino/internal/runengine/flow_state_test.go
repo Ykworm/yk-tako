@@ -334,6 +334,46 @@ func TestFlowReplayStateTail(t *testing.T) {
 	}
 }
 
+// TestFlowResumeTailReinsert 钉 doc/89 施工 2c 翻出的 doc/85 v1 缺口：崩溃恢复用原输入
+// 重放 evaluating 尾行时，flowInsertEvaluating 不得再插一条（撞 flow_steps_pkey 让
+// resume_tail 直接 failed）——同 (flow_id, step_seq) 的行必须原样复用（evaluating 固定
+// 约束），新 stepSeq 照常插入。
+func TestFlowResumeTailReinsert(t *testing.T) {
+	store := newTestStore(t, testLease, testTTL)
+	defer store.Close()
+	ctx := context.Background()
+	insertFlowSession(t, store, "s_reins")
+	future := time.Now().Add(30 * time.Second)
+	insertFlowRow(t, store, "fl_reins", "running", "s_reins", "k_reins", &future)
+	if err := store.db.Exec(
+		`INSERT INTO flow_steps (flow_id, step_seq, status, agent_output_json, created_at)
+		 VALUES ('fl_reins', 1, 'evaluating', '{"callSeq":1,"ok":true,"result":"x"}', now())`).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 恢复路径：同 seq 同输出重放 → 幂等，不报错、行数不变、原输出不被改写。
+	if err := store.flowInsertEvaluating(ctx, "fl_reins", 1, `{"callSeq":1,"ok":true,"result":"x"}`); err != nil {
+		t.Fatalf("tail reinsert must be idempotent: %v", err)
+	}
+	var n int
+	if err := store.db.Raw(
+		`SELECT count(*) FROM flow_steps WHERE flow_id='fl_reins' AND step_seq=1`).Scan(&n).Error; err != nil || n != 1 {
+		t.Fatalf("tail rows = %d, want 1 (err=%v)", n, err)
+	}
+	var out string
+	if err := store.db.Raw(
+		`SELECT agent_output_json FROM flow_steps WHERE flow_id='fl_reins' AND step_seq=1`).Scan(&out).Error; err != nil {
+		t.Fatal(err)
+	}
+	if out != `{"callSeq":1,"ok":true,"result":"x"}` {
+		t.Fatalf("tail output rewritten: %q", out)
+	}
+	// 同 Flow 同时至多一条 evaluating（部分唯一索引 flow_steps_one_evaluating）：
+	// 尾行未接受前，新 evaluating 仍被挡——幂等改动没削弱这条闸。
+	if err := store.flowInsertEvaluating(ctx, "fl_reins", 2, `{"callSeq":2,"ok":true,"result":"y"}`); err == nil {
+		t.Fatal("second evaluating while tail open must be rejected")
+	}
+}
+
 // TestFlowWriteCallResultOldEpoch 覆盖 P1-8：旧 driver epoch 写回 0 行。
 func TestFlowWriteCallResultOldEpoch(t *testing.T) {
 	store := newTestStore(t, testLease, testTTL)

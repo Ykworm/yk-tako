@@ -114,10 +114,15 @@ func derefStr(p *string) string {
 
 // flowInsertEvaluating 写 evaluating 行（固定 stepSeq 与 agent_output；施工包 §7）。
 // 唯一索引 flow_steps_one_evaluating 挡住第二条。
+// ON CONFLICT DO NOTHING：崩溃恢复重放 evaluating 尾行时（flow_service.go 的
+// resume_tail 分支，用原输入重求），同 (flow_id, step_seq) 的 evaluating 行已存在——
+// 「一旦写 evaluating 就固定」（flowNextReadyResult 的约束）要求原行原样复用，
+// 重插一条只会撞 flow_steps_pkey。driver 每 Flow 单写者 + seq 单调，正常新步不会撞。
 func (s *Store) flowInsertEvaluating(ctx context.Context, flowID string, seq int64, agentOutputJSON string) error {
 	return s.db.WithContext(ctx).Exec(
 		`INSERT INTO flow_steps (flow_id, step_seq, status, agent_output_json, created_at)
-		 VALUES (?, ?, 'evaluating', ?, now())`,
+		 VALUES (?, ?, 'evaluating', ?, now())
+		 ON CONFLICT (flow_id, step_seq) DO NOTHING`,
 		flowID, seq, agentOutputJSON).Error
 }
 
