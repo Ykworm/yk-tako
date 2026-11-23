@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -44,37 +44,37 @@
 <h2 id="2-现状盘点代码事实2026-10-16-核对">2. 现状盘点（代码事实，2026-10-16 核对）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事实</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>账单真身 <code>schema.TokenUsage</code>（PromptTokens / CompletionTokens / ReasoningTokens 等），粘在 state assistant 消息的 <code>ResponseMeta.Usage</code> 上，内存态、不落库、跨场读不回</td>
 <td>eino v0.9.21 <code>schema/message.go</code> L448/L535；读取点 <code>midfold.go</code> L310–344（doc/24 落地）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>usageEstimate</code> 四读数（baseline/visible/delta/total）今天只喂折叠触发判定和 stdout 日志行 <code>compact usage …</code></td>
 <td><code>midfold.go</code> L298–405</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>帧五种 kind（start/delta/tool_call/tool_result/terminal），只进 Redis <code>tk:runlive:&lt;runID&gt;</code>，随 lease TTL 消亡；<strong>没有任何帧带 token 信息</strong></td>
 <td><code>types.go</code> L31–42、<code>redisstore.go</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>定稿历史 = PG <code>runlog_entries</code>（user / assistant / tool_call / tool_result 行），<strong><code>payload</code> 列已存在</strong>（今天只有工具扩展行用）</td>
 <td><code>pgstore.go</code> L82–96</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>窗口 = CLI 旗标 <code>compact-window</code>（默认 256000），limit = <code>window − min(window/5, 16384)</code></td>
 <td><code>cmd/yktako/main.go</code> L47/L93、<code>compact.go</code> L138–143</td>
 </tr>
-<tr>
+<tr class="even">
 <td>前端只认 start/delta/terminal 三种帧，零用量展示</td>
 <td><code>web/src/chat.ts</code> L186–187、<code>web/src/api.ts</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>token 进 HTTP 的唯一先例：413 响应体 <code>{error:"message_too_large", limit, tokens}</code></td>
 <td><code>server.go</code> L104、<code>worker.go</code> L622–634</td>
 </tr>
@@ -128,7 +128,7 @@
 <h2 id="6-分阶段与-todos-草案点头后建-tmp-台账开拍">6. 分阶段与 todos 草案（点头后建 tmp 台账开拍）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>Action</th>
 <th>改什么</th>
 <th>怎么验收（第一行打跑着的东西）</th>
@@ -136,19 +136,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1（契约拍）</td>
 <td>worker 回执点压 <code>usage</code> 帧进 runlive；frames 端点零改动自然透出；无账单不发帧</td>
 <td>4c 的 curl 两条：frames 期望含 usage 帧；伪造无账单厂商路径见帧缺席</td>
 <td>~40 行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td><code>web/src/api.ts</code> Frame 类型扩 usage；<code>chat.ts</code> 渲染气泡小字 <code>↑2.9k ↓63 · 2910/256k (1%)</code>，&gt;70% 橙、&gt;90% 红</td>
 <td>两个窗口：发消息看小字，深聊到高占比看变色</td>
 <td>~60 行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3（阶段二）</td>
 <td>EndRun 定稿时 assistant 行 payload 带 usage JSON；log 端点解出注入；前端历史行同款渲染</td>
 <td>4c 阶段二 curl + 两个窗口回看历史</td>

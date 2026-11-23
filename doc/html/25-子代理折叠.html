@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -75,29 +75,29 @@
 <h2 id="7-处置已推荐点头开工可当定案">7. 处置（已推荐，点头开工可当定案）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项</th>
 <th>拍板</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>per-name 互斥</td>
 <td><strong>采纳</strong>。同名委派串行化；异名仍可并行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>给上游供 repro/PR</td>
 <td><strong>采纳</strong>。治根走 #1177</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>强制重建绷带</td>
 <td><strong>不做</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>per-delegation 重装</td>
 <td><del>不做</del> <strong>翻案（2026-10-23）：壳化变体落地</strong>——装载输入与观测面维持 run 级，只有实例推迟到每次委派（<code>subagentShell</code>，agents.go）；resume 与之共用装配核</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>WrapModel 换模型</td>
 <td><strong>后话</strong>，本拍不碰</td>
 </tr>

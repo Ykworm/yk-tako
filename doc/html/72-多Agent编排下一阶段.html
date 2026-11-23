@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -44,29 +44,29 @@
 <h3 id="21-本期四条完整能力">2.1 本期四条完整能力</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>线</th>
 <th>用户得到什么</th>
 <th>系统必须证明什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>有界计划修订</td>
 <td>中间结果可以追加后续工作，不必重开一组</td>
 <td>已完成工作不重跑；依赖不提前；过期修订被拒绝；累计节点与修订次数有上限；最终仍只交付一次</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Task HITL</td>
 <td>在任务详情里回答执行者的问题</td>
 <td>问题按 Task 隔离；答案写回正确工具调用；普通回答不触发崩溃 resume；等待超时按 <code>input_timeout</code> 失败收口</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>左侧任务入口与“需要我处理”</td>
 <td>不打开任务页也能发现待答、计划待决策、中断与交付失败</td>
 <td>提醒及时；点击定位准确；数量以 PG 现读为准；主会话现有问答不被插队</td>
 </tr>
-<tr>
+<tr class="even">
 <td>事件唤醒与慢速对账</td>
 <td>有新工作时更快发现，事件故障时仍能最终推进</td>
 <td>Redis 只叫醒；事件丢失不丢工作；多副本不重复执行</td>
@@ -87,7 +87,7 @@
 <p>本方案中几个对象都可能被口语叫作“通知”，它们的真身和用途不同：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>对象</th>
 <th>真身</th>
 <th>谁消费</th>
@@ -95,25 +95,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Task 问题</td>
 <td><code>run_questions</code> 的一行，含 <code>run_id / session_id / tool_call_id / status</code></td>
 <td>Task 执行者和回答问题的用户</td>
 <td>具体问什么、答到哪个工具调用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>协调通知</td>
 <td><code>agent_notifications</code> 的一行</td>
 <td>Task 调度器</td>
 <td>是否该在来源会话创建协调／交付 run</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>浏览器提醒</td>
 <td>既有 <code>/api/events</code> 上的 <code>{seq,type,id,at}</code></td>
 <td>浏览器</td>
 <td>哪个 Task／编排组变了、该重拉什么</td>
 </tr>
-<tr>
+<tr class="even">
 <td>调度唤醒</td>
 <td>内部 Redis Stream 的一条提示</td>
 <td>各引擎副本的 Task 调度器</td>
@@ -386,34 +386,34 @@
   报告组 · 交付失败</code></pre>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>处理项 <code>kind</code></th>
 <th>PG 中的判定事实</th>
 <th>点击后的动作</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>question</code></td>
 <td>当前 Task run 有活跃 pending 问题</td>
 <td>打开该 Task 的问题区，按 FIFO 回答</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>plan_review</code></td>
 <td>编排组 <code>plan_hold=true</code></td>
 <td>打开编排详情，查看当前图与修订历史，显式继续或要求 mAgent 复核</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>interrupted</code></td>
 <td>Task 当前 run 租约过期，读侧为 interrupted</td>
 <td>打开 Task 详情，走既有显式恢复</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>delivery_failed</code></td>
 <td>编排组 <code>delivery_status=failed</code></td>
 <td>打开编排与来源会话查看失败；按 doc/73 由人工显式恢复，不自动重试</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>publication_blocked</code>（doc/74 增）</td>
 <td>隔离组最终 Task <code>blocked</code> 且 <code>errorCode</code> 是通用发布三码</td>
 <td>打开 Task 发布面板，按 doc/74 调 <code>retry-publication</code>；没有通知行，不重跑父 Task</td>

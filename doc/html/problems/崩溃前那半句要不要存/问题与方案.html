@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -43,7 +43,7 @@
 <p>要换的是「正文从哪拿」和「活判看什么」两件事。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -51,49 +51,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>EndRun 正文源</td>
 <td>A <code>GET tk:draft</code></td>
 <td>零改动</td>
 <td>定稿依赖 Redis 可用性；Redis 故障即丢整场回答</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 参数里现成的 <code>pending[""]</code>（内存 turn 累计）</td>
 <td>与 draft 逐字节同源；PG 事务照常提交</td>
 <td>依赖「turn 累计」这一约定</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>C 读 <code>run_journal</code> 拼正文</td>
 <td>PG 真源</td>
 <td>多一次读、多一个失败面，而 turn 已经在参数里</td>
 </tr>
-<tr>
+<tr class="even">
 <td>活判哨兵</td>
 <td>A <code>EXISTS draft</code></td>
 <td>简单</td>
 <td>缓存被逐出 = 判死；最后一枪后写空回复</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>B <code>EXISTS runlive</code></td>
 <td>键一定在</td>
 <td>terminal 后还有 300s TTL，旧执行者能在收尾后继续追加；把帧流契约与判活绑死</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>C <code>runepoch == epoch</code></td>
 <td>回答「我还是不是这一代的执行者」</td>
 <td>要改名、改测试</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>删法</td>
 <td>A 先换正文源、再换哨兵</td>
 <td>可逐字节对照</td>
 <td>两个不可发布的中间态：A1 后 draft 只写不读，A2 后 APPEND 可能重建无 TTL 的孤儿键</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 一次性删干净</td>
 <td>无中间态</td>
@@ -105,29 +105,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>拒写出口顺手把 status 改成 error 吗？</td>
 <td>只改名 <code>live</code>→<code>accepted</code>，不改行为</td>
 <td>四个 <code>!accepted</code> 出口仍直接 return；「被逐出算失败还是可接受的部分定稿」是产品判断，另案</td>
 </tr>
-<tr>
+<tr class="even">
 <td>崩溃前那半截 delta 持久化吗？</td>
 <td>不存，随 resume 丢弃</td>
 <td>每个 delta 写 PG 会把 at-most-once 改成 at-least-once，需要新持久化层与幂等语义；doc/30 已裁 at-most-once</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>保留 draft 只当缓存 / 加 <code>TAKO_DRAFT</code> 开关？</td>
 <td>不做</td>
 <td>「要不要一个缓存」不是运维选择，是结构决定</td>
 </tr>
-<tr>
+<tr class="even">
 <td>正文写入的字节怎么保证不变？</td>
 <td>用单测与活体对账替代过渡态</td>
 <td>一次性删除的风险由「逐字节等价证明 + 六件单测 + 五场活体」吸收</td>

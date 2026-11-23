@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -40,74 +40,74 @@
 <p><strong>用例索引</strong>（修订⑨ 后 13 个；★ = 帧路径在 v5 里变了）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>场景</th>
 <th>变化</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1 ★</td>
 <td>首次打开 + 首次发消息</td>
 <td>首条消息才铸会话（202 回带 id）；流在其后挂载</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2 ★</td>
 <td>发消息时已有 run 在跑</td>
 <td><strong>修订⑨：409 <code>session_busy</code> + 客户端本地队列 + <code>run_terminal</code> 后补投</strong>（取代原排队/合并）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3 ★</td>
 <td>刷新页面</td>
 <td>与用例 11 合并成同一条路径；Snapshot 无 <code>queued</code> 字段</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4 ★</td>
 <td><del>多标签页 / 多设备同步</del></td>
 <td><strong>删除（修订⑩）</strong>：跨端同步后置，用例随之后置、编号保留不重排</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>5 ★</td>
 <td>进程重启</td>
 <td>EventSource 自动重连 + Last-Event-ID；<strong>无 inbox 续答</strong>（修订⑨）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>6 ★</td>
 <td>审批挂起期间投递</td>
 <td><strong>修订⑨：一律 409 <code>session_busy</code></strong>（原「收件箱照收」）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>7 ★</td>
 <td>停止</td>
 <td><strong>修订⑨：停止后自动开跑 = 客户端队列补投</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>8</td>
 <td>删会话</td>
 <td>流被断开的方式不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>9</td>
 <td>未登记 / 已删 sessionId</td>
 <td>不变</td>
 </tr>
-<tr>
+<tr class="even">
 <td>10</td>
 <td>滚到顶翻历史</td>
 <td>不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>11 ★</td>
 <td>SSE 单独断线重连</td>
 <td>Last-Event-ID 自动续传，不再依赖前端记游标</td>
 </tr>
-<tr>
+<tr class="even">
 <td>12</td>
 <td>run 中途压缩</td>
 <td>不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>13</td>
 <td>inject 插话（后置能力）</td>
 <td>不变</td>

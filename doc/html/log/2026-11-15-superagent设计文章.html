@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -61,19 +61,19 @@
 <p>环境：群聊 + GitHub CI 消息流，单次约 300 条消息、其中约 20 条工作请求；编码动作用只消耗时间的工具代替。 每种方案重复 5 次。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>方案</th>
 <th>p50</th>
 <th>p95</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Super-agent</td>
 <td>12.4 分钟</td>
 <td>15.7 分钟</td>
 </tr>
-<tr>
+<tr class="even">
 <td>单 Session + Subagent（中性提示词）</td>
 <td>—</td>
 <td>29.5 分钟</td>
@@ -87,33 +87,33 @@
 <h2 id="经典概念的对应官方结语没有提出全新理论">经典概念的对应（官方结语：没有提出全新理论）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>经典思想</th>
 <th>在 Super-agent 里的位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Fast Path / Slow Path</td>
 <td>程序规则先筛噪音，LLM 只判候选</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Cache + Inline &amp; Spill</td>
 <td>上下文窗口当缓存管，决定什么留窗口、什么换出</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>引用图 / 多跳展开</td>
 <td>Trigger、Thread、Worker 各赋唯一 ID，按需展开（官方叫 Chain of Recall）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Speculative Execution</td>
 <td>群里还在讨论，后台已提修复 PR</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>存算分离</td>
 <td>云端执行循环 + 端侧轻量 daemon</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Control Loop</td>
 <td>Watchdog</td>
 </tr>

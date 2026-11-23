@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -90,53 +90,53 @@ Acme owner 邀请 Bob
 <h3 id="11-代码现状2026-10-18-核对">1.1 代码现状（2026-10-18 核对）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事实</th>
 <th>出处</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>HTTP 面不止四个：<code>/api/runs</code>（POST/stop/resume）、<code>/api/runs/:id</code>（status）、<code>frames</code>、<code>stream</code>、<code>/api/sessions/:id</code>（status/log）、<code>/api/mcp/servers</code>、<code>/api/media</code>、<code>/api/memory/*</code>；全部无鉴权</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/server.go#L61-L90">server.go:61-90</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>sessions</code> 只有 <code>ID/Title/CreatedAt</code>，没有 tenant/user</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/pgstore.go#L26">pgstore.go:26</a></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>POST 带 sessionId 只查“存在吗”，不查“是谁的”</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/server.go#L187">server.go:187</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>AcquireRun</code> 无条件 <code>INSERT sessions ... ON CONFLICT DO NOTHING</code>，不看 tenant/user</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/store.go#L136">store.go:136</a></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>SessionStatus</code>/<code>ReadLog</code>/<code>StopRun</code> 只按 sessionId/runId</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/pgstore.go#L179">pgstore.go:179</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/pgstore.go#L348">pgstore.go:348</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/store.go#L571">store.go:571</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>ReadFrames</code> 只按 runId 读 Redis，不查归属</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/redisstore.go#L169">redisstore.go:169</a></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>notes 按全局 workspace 分区，与 session/user 无关</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L106">notes.go:106</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td>notes 的快照/定位/写入都只看 workspace</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L336">notes.go:336</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L350">notes.go:350</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L614">notes.go:614</a></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>file tools/bash/memory 在 <code>NewWorker</code> 启动时捕获一个全局 workspace</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/worker.go#L163">worker.go:163</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/worker.go#L179">worker.go:179</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/worker.go#L191">worker.go:191</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理并发闸是进程级 channel，全部租户共享</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/agents.go#L258">agents.go:258</a></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>-dev</code> 默认 true，dev/reset 全局清库</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/cmd/yktako/main.go#L95">main.go:95</a></td>
 </tr>
@@ -468,7 +468,7 @@ GET  /api/auth/me
 <p>业务码 6 位。前两位是模块：<code>11</code> 身份，<code>12</code> 会话与运行，<code>13</code> 配额。身份模块里 <code>1110xx</code> 是参数，<code>1111xx</code> 是登录与 token，<code>1112xx</code> 是权限，<code>1114xx</code> 是冲突，<code>1119xx</code> 是这一模块里的内部失败。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>情况</th>
 <th>HTTP</th>
 <th>code</th>
@@ -476,181 +476,181 @@ GET  /api/auth/me
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>成功</td>
 <td>200/201</td>
 <td><code>0</code></td>
 <td>空。204 没有 body</td>
 </tr>
-<tr>
+<tr class="even">
 <td>请求体不是合法 JSON</td>
 <td>400</td>
 <td><code>111001</code></td>
 <td>请求格式不对</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>邮箱或密码不符合要求</td>
 <td>400</td>
 <td><code>111002</code></td>
 <td>邮箱或密码不符合要求</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工作区名称是空的</td>
 <td>400</td>
 <td><code>111003</code></td>
 <td>请填写工作区名称</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>登录失败（含账号停用，不透露哪一个错）</td>
 <td>401</td>
 <td><code>111101</code></td>
 <td>账号或密码不正确</td>
 </tr>
-<tr>
+<tr class="even">
 <td>没带 token</td>
 <td>401</td>
 <td><code>111102</code></td>
 <td>请先登录</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>token 签名错或被改过</td>
 <td>401</td>
 <td><code>111103</code></td>
 <td>登录已失效，请重新登录</td>
 </tr>
-<tr>
+<tr class="even">
 <td>access token 过期</td>
 <td>401</td>
 <td><code>111104</code></td>
 <td>登录已过期，请重新登录</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>refresh 不存在、过期或已撤销</td>
 <td>401</td>
 <td><code>111105</code></td>
 <td>登录已失效，请重新登录</td>
 </tr>
-<tr>
+<tr class="even">
 <td>不是该工作区的有效成员</td>
 <td>403</td>
 <td><code>111201</code></td>
 <td>你不是这个工作区的成员</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>角色不够</td>
 <td>403</td>
 <td><code>111203</code></td>
 <td>没有权限做这件事</td>
 </tr>
-<tr>
+<tr class="even">
 <td>看得到会话但不是本人，尝试写或停止</td>
 <td>403</td>
 <td><code>111204</code></td>
 <td>只有本人能修改</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>邮箱已注册</td>
 <td>409</td>
 <td><code>111401</code></td>
 <td>这个邮箱已经注册</td>
 </tr>
-<tr>
+<tr class="even">
 <td>邀请无效/过期/已撤销</td>
 <td>404</td>
 <td><code>111405</code></td>
 <td>邀请无效或已过期</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>已经是该工作区成员</td>
 <td>409</td>
 <td><code>111406</code></td>
 <td>已经是这个工作区的成员</td>
 </tr>
-<tr>
+<tr class="even">
 <td>邀请不能授予 owner</td>
 <td>400</td>
 <td><code>111407</code></td>
 <td>邀请不能授予所有者</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>模型未配置，或 ref 解析失败</td>
 <td>409</td>
 <td><code>111408</code></td>
 <td>这个工作区的模型还不可用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具名不在池里，或租户子代理的 allow 超出根助手</td>
 <td>400</td>
 <td><code>111409</code></td>
 <td>工具策略里有不认识的工具；子代理越权时是「子代理不能使用根助手没有的工具」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>MCP 密钥没配，或环境里直接放了密文</td>
 <td>400</td>
 <td><code>111410</code></td>
 <td>有一项 MCP 密钥还没配；密文直放时是「MCP 环境不能直接放密文」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>自定义 MCP 连不上</td>
 <td>503</td>
 <td><code>111411</code></td>
 <td>自定义 MCP 连不上</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>同名助手已经有租户配置</td>
 <td>409</td>
 <td><code>111412</code></td>
 <td>这个名字已经有一份配置</td>
 </tr>
-<tr>
+<tr class="even">
 <td>需要工作区但 token 里没有</td>
 <td>409</td>
 <td><code>111402</code></td>
 <td>请先选择工作区</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会变成最后一个 owner</td>
 <td>409</td>
 <td><code>111403</code></td>
 <td>至少要留一个所有者</td>
 </tr>
-<tr>
+<tr class="even">
 <td>会变成最后一个平台管理员</td>
 <td>409</td>
 <td><code>111404</code></td>
 <td>至少要留一个平台管理员</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会话不可见</td>
 <td>404</td>
 <td><code>112001</code></td>
 <td>找不到这场会话</td>
 </tr>
-<tr>
+<tr class="even">
 <td>run 不可见</td>
 <td>404</td>
 <td><code>112002</code></td>
 <td>找不到这次运行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>agent 不可见</td>
 <td>404</td>
 <td><code>112003</code></td>
 <td>找不到这个 agent</td>
 </tr>
-<tr>
+<tr class="even">
 <td>配额超限</td>
 <td>429</td>
 <td><code>113001</code></td>
 <td>这个工作区的额度用完了</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>登录或刷新太频繁</td>
 <td>429</td>
 <td><code>113002</code></td>
 <td>操作太频繁，请稍后再试</td>
 </tr>
-<tr>
+<tr class="even">
 <td>身份模块内部失败</td>
 <td>500</td>
 <td><code>111901</code></td>
@@ -672,25 +672,25 @@ GET  /api/auth/me
 <h3 id="62-租户角色">6.2 租户角色</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>角色</th>
 <th>能做什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>owner</strong></td>
 <td>租户生命周期、成员、所有权转移、配额/账单、租户 API key、删除租户</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>admin</strong></td>
 <td>模型/provider、MCP、沙箱、工具、agent 配置、成员日常管理；不能删租户/改 owner</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>member</strong></td>
 <td>建/跑自己的 session，建自己的 agent，上传文件；用团队共享 agent；只看自己的 session</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>viewer</strong></td>
 <td>只读团队共享的 agent/资源；不能跑、不能建</td>
 </tr>
@@ -700,54 +700,54 @@ GET  /api/auth/me
 <h3 id="63-资源可见性">6.3 资源可见性</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>资源</th>
 <th>读</th>
 <th>写/管理</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>session private</strong></td>
 <td>owner</td>
 <td>owner</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>session tenant-visible</strong></td>
 <td>同 tenant 所有 active member</td>
 <td>owner（多人协作以后再加 <code>session_members</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>session metadata（列表/用量）</strong></td>
 <td>owner；tenant admin 可看元数据</td>
 <td>不改内容</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>agent private</strong></td>
 <td>creator</td>
 <td>creator</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>agent tenant-visible</strong></td>
 <td>同 tenant member</td>
 <td>creator/admin</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>agent builtin</strong></td>
 <td>同 tenant member</td>
 <td>tenant admin</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>notes user</strong></td>
 <td>本人</td>
 <td>本人</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>notes tenant</strong></td>
 <td>同 tenant member</td>
 <td>owner/admin（模型默认不能写）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>workspace/files</strong></td>
 <td>tenant 内按 session/agent 规则</td>
 <td>tenant 内按角色</td>
@@ -800,45 +800,45 @@ GET  /api/auth/me
 <h3 id="71-会话-api-的访问规则">7.1 会话 API 的访问规则</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>端点</th>
 <th>规则</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>POST /api/runs</code> 不带 sessionId</td>
 <td>在 active tenant 建 private session，owner=当前 user</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/sessions</code></td>
 <td>只列自己的；tenant admin 的“元数据列表”另开，不含正文</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/sessions/:id</code></td>
 <td>owner；tenant-visible 可读；其他 404</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/sessions/:id/log</code></td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/runs/:id/frames</code></td>
 <td>run→session→同上；无权 200 <code>gone</code>，不泄露</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/runs</code> 带 sessionId</td>
 <td>owner 才能投；tenant-visible 非 owner 403；跨 tenant 404</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>POST /api/runs/:id/stop</code></td>
 <td>owner；tenant-visible 非 owner 403；跨 tenant 404</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>PATCH /api/sessions/:id</code> visibility</td>
 <td>owner；改成 tenant 需 owner/admin 确认（产品）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>DELETE /api/sessions/:id</code></td>
 <td>owner/admin；软删；保留审计</td>
 </tr>
@@ -847,7 +847,7 @@ GET  /api/auth/me
 <p><strong>现有端点不止四个。</strong> A1 不是“只守 runs/sessions”，而是给下面这张表的每一行定归属；没有归属模型的端点先保守收紧，不能默认放行：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>端点</th>
 <th>数据</th>
 <th>A1 先怎么守</th>
@@ -855,37 +855,37 @@ GET  /api/auth/me
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>/api/runs</code> POST/stop/resume、<code>/api/runs/:id</code>、<code>frames</code>、<code>stream</code></td>
 <td>session/run</td>
 <td>按 session owner/visibility；跨 tenant 404；无权 frames/stream 200 gone</td>
 <td>A1</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>/api/sessions/:id</code>、<code>/log</code></td>
 <td>session</td>
 <td>按 session owner/visibility</td>
 <td>A1</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>/api/mcp/servers</code></td>
 <td>全局 <code>mcp.json</code></td>
 <td>先只允许 <code>system_admin</code>；普通用户 403</td>
 <td>A6 改成租户级 MCP 配置后再开 admin/member</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>/api/media</code></td>
 <td>全局 media 根</td>
 <td>先只允许 <code>system_admin</code>（或 dev-only）；没有 owner 元数据前不对普通用户开</td>
 <td>A4 按 tenant/session 路径落盘后再开</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>/api/memory/items</code>、<code>jobs</code>、<code>dialogue</code>、<code>recall</code></td>
 <td>全局 memory</td>
 <td>先只允许 <code>system_admin</code>；recall 也不对普通用户开</td>
 <td>A3 按 tenant/user scope 后再开</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>/api/dev/*</code></td>
 <td>dev 全局</td>
 <td>保持 dev-only；<code>-dev=false</code> 不注册；只绑 loopback</td>
@@ -919,49 +919,49 @@ GET  /api/auth/me
 <p>其他读/写入口同理：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>方法</th>
 <th>现在</th>
 <th>改成</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>Exists</code></td>
 <td>id only</td>
 <td>保留内部存在性；新增 <code>SessionVisibleTo(id, identity)</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>SessionStatus</code></td>
 <td>id only</td>
 <td>查 session 的 tenant/user/visibility；无权 404</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>ReadLog</code></td>
 <td><code>Exists(id)</code></td>
 <td><code>SessionVisibleTo</code>；无权 404</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>ReadFrames</code></td>
 <td>runId only</td>
 <td>先 <code>RunSession(runID)</code>，再 <code>SessionVisibleTo</code>；无权 200 gone</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>StopRun</code></td>
 <td>runId only</td>
 <td>先 <code>RunSession</code>，owner 校验；无权 404/403</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>writeNote</code></td>
 <td>workspace</td>
 <td><code>identity + scope</code>；user scope owner，tenant scope admin</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>listLiveNotes</code></td>
 <td>workspace</td>
 <td><code>tenant + scope + user</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>Reset</code></td>
 <td>全局</td>
 <td>保持 dev-only 全局</td>
@@ -988,54 +988,54 @@ GET  /api/auth/me
 <h3 id="82-写入定位删除的-sql-点位">8.2 写入、定位、删除的 SQL 点位</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>点位</th>
 <th>现状</th>
 <th>要改</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>writeNote</code> 起手读</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L206">notes.go:206</a></td>
 <td>带 tenant/scope/user</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>locateLiveNote</code></td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L336">notes.go:336</a></td>
 <td>带 tenant/scope/user；否则 Bob 可按 content 删 Alice 的笔记</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>DELETE</code> / <code>UPDATE superseded_by</code></td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L238">notes.go:238</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L267">notes.go:267</a></td>
 <td><code>WHERE id=? AND tenant_id=?</code>（scope 已由 locate 限定）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>两条 INSERT</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L261">notes.go:261</a>、<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L280">notes.go:280</a></td>
 <td>带 tenant/user/scope</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写后重读</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L288">notes.go:288</a></td>
 <td>带 tenant/scope/user</td>
 </tr>
-<tr>
+<tr class="even">
 <td>主快照</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L614">notes.go:614</a></td>
 <td>读 tenant + user</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理快照</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/agents.go#L397">agents.go:397</a></td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>notes_live</code> 索引</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L108">notes.go:108</a></td>
 <td><code>(tenant_id, scope, user_id, workspace)</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>上限子 / advisory lock</td>
 <td><a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/notes.go#L202">notes.go:202</a></td>
 <td>上限按 scope；锁 key 至少含 tenant+scope</td>
@@ -1248,79 +1248,79 @@ GET  /api/auth/me
 <p><strong>已拍（2026-10-18）</strong>：支持团队功能；A6 做团队后端 API，团队前端页面独立 loop。 <strong>2026-10-21 收口核对</strong>：下表「推荐」列的取值已在 A0–A6 里按推荐落地——access TTL 15min 且 refresh 旋转、 <code>kind=personal</code> / <code>kind=team</code> 两者都有（个人先行）、session 默认 private 且显式 <code>visibility=tenant</code>、 团队记忆 user 默认（tenant 由 owner/admin 管）、任何登录用户可建团队、租户默认不可信（A5 沙箱）、 多副本 workspace 走共享 POSIX 卷、团队邀请走邮箱+链接。标「不做 / 以后」的那几行是<strong>终态裁定，不是待办</strong>。 <strong>A7 剩下的那些已整批拍掉</strong>：团队计费、API key、SSO、账单、组织共享 2026-10-22 用户裁不做——与运行时关系不大的商业化、合规项，移出路线图（旧成功体换信封那一笔 已由 <a href="40-响应信封统一.html">doc/40</a> 在 2026-10-22 落地，与本批无关）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>决定</th>
 <th>推荐</th>
 <th>影响</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>团队功能</td>
 <td><strong>已拍支持；A6 后端、前端独立 loop</strong></td>
 <td>A6 范围</td>
 </tr>
-<tr>
+<tr class="even">
 <td>tenant 是团队空间还是个人空间</td>
 <td><strong>两者都要：<code>kind=personal</code> / <code>kind=team</code>；个人先行</strong></td>
 <td>表结构/注册流程</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>session 默认可见性</td>
 <td><strong>private；显式 <code>visibility=tenant</code></strong></td>
 <td>访问规则/前端</td>
 </tr>
-<tr>
+<tr class="even">
 <td>团队记忆</td>
 <td><strong>user 默认；tenant 由 owner/admin 管</strong></td>
 <td>notes scope/模型工具</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>团队创建权限</td>
 <td>任何登录用户可建；平台管理员可禁用</td>
 <td>滥用/配额</td>
 </tr>
-<tr>
+<tr class="even">
 <td>租户是否可信</td>
 <td><strong>默认不可信；A5 沙箱</strong></td>
 <td>A4/A5 闸门</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>多副本 workspace</td>
 <td>共享 POSIX 卷；以后对象存储</td>
 <td>部署/成本</td>
 </tr>
-<tr>
+<tr class="even">
 <td>access/refresh TTL</td>
 <td>15min / 30d；refresh 旋转</td>
 <td>安全/体验</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>团队邀请方式</td>
 <td>邮箱 + 链接；A6</td>
 <td>产品流程</td>
 </tr>
-<tr>
+<tr class="even">
 <td>团队计费</td>
 <td><strong>不做</strong>（2026-10-22 裁，2026-10-23 复核维持）——原推荐「按 tenant；A7」作废</td>
 <td>商业化（不做了）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>API key</td>
 <td><strong>不做</strong>（同上）——原推荐「以后；独立 principal」作废；真要对外卖再翻案</td>
 <td>集成（不做了）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>管理员读会话</td>
 <td>不做；support access 审计</td>
 <td>隐私</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>个人 tenant 删除</td>
 <td>不删；可归档</td>
 <td>数据保留</td>
 </tr>
-<tr>
+<tr class="even">
 <td>跨 tenant 移动资源</td>
 <td>不做；复制/导入</td>
 <td>权限简化</td>

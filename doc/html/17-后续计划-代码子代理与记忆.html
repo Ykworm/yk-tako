@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -157,7 +157,7 @@
 <p>出事的时间线——两个 goroutine 各自做①②③，调度随便穿插，最坏的一种：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>时刻</th>
 <th>goroutine A（甲的 run）</th>
 <th>goroutine B（乙的 run）</th>
@@ -165,37 +165,37 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>t1</td>
 <td>①取到甲的柄</td>
 <td></td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td>t2</td>
 <td>②写入甲的柄</td>
 <td></td>
 <td><strong>甲的柄</strong></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>t3</td>
 <td></td>
 <td>①取到乙的柄</td>
 <td>甲的柄</td>
 </tr>
-<tr>
+<tr class="even">
 <td>t4</td>
 <td></td>
 <td>②写入乙的柄</td>
 <td><strong>乙的柄</strong></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>t5</td>
 <td>③读 msgConf → <strong>把乙的柄装进甲的图</strong></td>
 <td></td>
 <td>乙的柄</td>
 </tr>
-<tr>
+<tr class="even">
 <td>t6</td>
 <td></td>
 <td>③读 msgConf → <strong>把甲的柄装进乙的图</strong></td>
@@ -226,39 +226,39 @@
 <p><strong>per-run 可变的维度与 eino 的承载方式（2026-10-16 讨论回填）。</strong> once/frozen 架构对「跨 run 变化」只友好两种回答：<strong>ctx 驱动的间接层</strong>或<strong>per-run 装配</strong>；凡 per-run 要变的维度都该走这两条路，写字段是违例。按维度对表（eino v0.9.21，行号均已核实）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>维度</th>
 <th>per-run 可变?</th>
 <th>eino 的承载</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>模型（每次调用生效哪个）</td>
 <td>产品可选</td>
 <td><code>WrapModel</code> 包装链（<code>handler.go:254</code>，<code>wrappers.go:1049/1137</code> 每调用执行）；<code>ModelFailoverConfig</code>；或槽位里放「路由器模型」按 ctx 分发</td>
 </tr>
-<tr>
+<tr class="even">
 <td>消息/指令</td>
 <td>tako 需要</td>
 <td><code>BeforeModelRewriteState</code>（<code>handler.go:171</code>）改写 state；或构造时自定义 <code>GenModelInput</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>工具清单</td>
 <td>可能</td>
 <td><code>BeforeAgent</code> 改 <code>ChatModelAgentContext</code> 副本（<code>handler.go:90-127</code>），<code>toolUpdated</code> 走 <code>WithToolList</code> + 每 run 重采 toolInfos</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具拓扑（空→非空）</td>
 <td>—</td>
 <td>触发 <code>rebuildGraph</code>，当场重建 run func = 全新 msgConf（见下两段）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>cancelCtx</td>
 <td>必须</td>
 <td><strong>无通道</strong> → 写在共享 msgConf 上 = #1177</td>
 </tr>
-<tr>
+<tr class="even">
 <td>maxIterations / 模型槽位 / agentName</td>
 <td>—</td>
 <td>不在 <code>ChatModelAgentContext</code> 可改字段内，只有新实例</td>
@@ -331,34 +331,34 @@ action=replace 是用户改了口，用快照里那条 content 全文定位旧�
 <h3 id="71-怎样才算接得上以后的-hermes">7.1 怎样才算接得上以后的 Hermes</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>以后要接的</th>
 <th>本版留出的缝</th>
 <th>本版不建的</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>当轮才想起的旧笔记，接在用户消息末尾</td>
 <td>系统提示里只有起手快照，没有按这句话检索出来的文字</td>
 <td>检索函数、向量表</td>
 </tr>
-<tr>
+<tr class="even">
 <td>事后另一个模型检查要不要记</td>
 <td>写入只有一个函数，字数上限和隐形字符检查在函数里面</td>
 <td>第二个模型、第二张表</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>压缩前把即将丢掉的消息交出去提取</td>
 <td>摘要提示词里多一句「规矩按原句留下」。提取若要入库，仍走那个写入函数</td>
 <td>压缩前再调一次模型</td>
 </tr>
-<tr>
+<tr class="even">
 <td>多用户</td>
 <td>表按 workspace 分。以后要按人分，加列，不换表</td>
 <td><code>user_id</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>coder</code> 这类新规格</td>
 <td>工具在父池里。新规格的白名单要显式写上 <code>memory</code> 才看得见</td>
 <td><code>coder.md</code></td>

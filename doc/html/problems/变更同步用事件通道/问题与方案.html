@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -40,7 +40,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -48,25 +48,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 每个 tab 定时全量重拉</td>
 <td>轮询列表接口</td>
 <td>零新概念</td>
 <td>绝大多数请求白跑；实时性差；删除类变更仍有窗口期</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B WebSocket</td>
 <td>双向长连接</td>
 <td>客户端也能推</td>
 <td>客户端只收不发（发言走 POST），WS 的重连/协议成本换不到东西</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 事件流 + 状态重拉（选定）</td>
 <td>服务端推「谁改了什么 id」，client 收到就作废本地状态并重拉</td>
 <td>覆盖跨机跨端；事件不带状态，流丢了也不分叉</td>
 <td>需要新端点 + 新 Redis 键 + 横切写口契约</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 事件携带完整状态</td>
 <td>事件里带会话标题、项目名、技能内容，client 直接用</td>
 <td>省一次重拉</td>
@@ -78,34 +78,34 @@
 <h2 id="3-两步走broadcastchannel-半步sse-一步">3. 两步走：BroadcastChannel 半步，SSE 一步</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th>Loop A · BroadcastChannel</th>
 <th>Loop B · 账号级 SSE</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>覆盖范围</td>
 <td>同机同 origin 的 tab</td>
 <td>跨机、跨端、将来 IM/cron 入口</td>
 </tr>
-<tr>
+<tr class="even">
 <td>通知源</td>
 <td>删东西的那个 tab 自己广播</td>
 <td>服务端 <code>XADD tk:events:&lt;tid&gt;</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>后端改动</td>
 <td>零</td>
 <td>新端点 + 新 Redis 键 + 三个写口</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工期</td>
 <td>半天</td>
 <td>一个正经 loop</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>两者关系</td>
 <td><strong>同一个 <code>handleMutation</code> 失效函数</strong>，两个通知源都喂它</td>
 <td>同左</td>
@@ -117,24 +117,24 @@
 <h2 id="4-失效处理函数只做三件事">4. 失效处理函数只做三件事</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事件</th>
 <th>动作</th>
 <th>不做的后果</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>workspace_deleted</code></td>
 <td>清落点记忆（若落点 == id）；项目页开着就重拉列表</td>
 <td>症状三原样复发</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>session_deleted</code></td>
 <td>若正是当前打开的会话 → 气泡区换「已被删除」提示条并断 reconcile；项目页开着则移除该行</td>
 <td>对着尸体发言，发出去吃 404</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>workspace_renamed</code></td>
 <td>项目页开着就重拉列表（落点只存 id 不受影响）</td>
 <td>名不对版，刷新才好</td>
@@ -148,54 +148,54 @@
 <pre><code>data: {&quot;seq&quot;:&quot;1729628000000-0&quot;,&quot;type&quot;:&quot;session_deleted&quot;,&quot;id&quot;:&quot;s_01M…&quot;,&quot;at&quot;:&quot;2026-10-23T02:13:20Z&quot;}</code></pre>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>细节</th>
 <th>裁定</th>
 <th>为什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>承载</td>
 <td>Redis Stream <code>tk:events:&lt;tid&gt;</code>，<code>MAXLEN ~ 1000</code> 有界截断，<strong>易失</strong></td>
 <td>事件丢了 client 下次全量拉就追回真相。这是<strong>第三个</strong>临时键，作为契约变更显式登记进 doc/16 §2c</td>
 </tr>
-<tr>
+<tr class="even">
 <td>为什么落 Redis 不落进程内 channel</td>
 <td>写口所在副本 <code>XADD</code>，任何副本的 SSE 连接都能 <code>XREAD</code></td>
 <td>进程内状态上线即失效；多副本天然安全，无「事件必须经过哪个进程」的调度问题</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>created 类事件</td>
 <td><strong>不发</strong></td>
 <td>新会话/新项目主要与创建者自己有关，列表页重拉即可覆盖；created 事件是噪音</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>skills_changed</code>（2026-10-28 追加）</td>
 <td>发；<code>id</code> 是技能名不是行 id</td>
 <td>技能是跨 run 生效的租户级状态：一个窗口装了/删了技能，改的是「下一场 run 的目录」。<code>use_skill</code>/<code>read_skill</code> 只读，<strong>不发</strong>（每场 run 几十次，会冲成噪音）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写口横切契约</td>
 <td>自本方案起，新增「删除/改名/不可忽略的状态翻转」类端点必须同时接事件写口，或显式登记不发的原因</td>
 <td>「契约」与「一个端点」的区别：不接写口，流就是空的，端点成摆设</td>
 </tr>
-<tr>
+<tr class="even">
 <td>SSE 鉴权</td>
 <td><code>GET /api/events?access_token=&lt;jwt&gt;</code>（EventSource 不能自定义头）</td>
 <td>gin 日志只记 Path，不长期留存 token</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>事件落 PG</td>
 <td><strong>不做</strong></td>
 <td>易失设施不背持久化；要对账用审计表，那是另一条线</td>
 </tr>
-<tr>
+<tr class="even">
 <td>离线推送（APNs/邮件/Webhook）</td>
 <td><strong>不做</strong></td>
 <td>等 IM 入口（doc/16 #8b）再议</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>协同编辑/状态同步</td>
 <td><strong>不做</strong>（doc/42 已拍）</td>
 <td>本方案只管删除/改名这类离散变更</td>
@@ -210,19 +210,19 @@
 <p>对照实验（<code>TAKO_ACCESS_TTL=20s</code> 的隔离引擎，页面静止到 token 过期再重启引擎）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th><code>/api/auth/refresh</code></th>
 <th><code>/api/events</code></th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>修之前</td>
 <td>0 次</td>
 <td>401 × 7（每 3 秒）、200 × 0 —— 事件流实际是死的</td>
 </tr>
-<tr>
+<tr class="even">
 <td>修之后</td>
 <td>1 次（200）</td>
 <td>401 × 0、200 × 1 —— 一次刷新后自愈</td>
@@ -236,61 +236,61 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/events.go:41</code></td>
 <td><code>eventsMaxLen = 1000</code>：流容量</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/events.go:44</code></td>
 <td><code>keyEvents</code>：<code>tk:events:&lt;tid&gt;</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/events.go:48</code></td>
 <td><code>Server.publishEvent</code>：写口（<code>XADD</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/events.go:54</code></td>
 <td><code>Store.PublishEvent</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/events.go:97</code></td>
 <td><code>Server.getEvents</code>：SSE handler</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/server.go</code></td>
 <td><code>GET /api/events</code> 路由注册</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/auth.go</code></td>
 <td><code>?access_token=</code> query 兜底鉴权</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/product_api.go</code></td>
 <td>删除/改名写口接事件</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/contract_test.go</code></td>
 <td><code>TestContractStreamEventBytes</code> 钉事件字节</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/mutation.ts</code></td>
 <td><code>handleMutation</code> 唯一失效入口 + <code>ensureEventStream</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/src/api.ts</code>、<code>chat.ts</code>、<code>App.vue</code>、<code>ProjectsView.vue</code></td>
 <td>三个源（BroadcastChannel / EventSource / 自愈重试）接线</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>scripts/acceptance/events_live.sh</code></td>
 <td>活体判红</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scripts/acceptance/sse_reconnect.sh</code></td>
 <td>重连死循环回归网</td>
 </tr>

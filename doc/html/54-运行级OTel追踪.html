@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -70,25 +70,25 @@
 <p>一条名为 <code>invoke_agent yktako</code> 的 span。A6 之前它是 trace 的根；A6 之后它是 HTTP 入口 span 的子 span，trace 的根变成入口 span（§2.4）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项</th>
 <th>值</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>span 名</td>
 <td><code>invoke_agent yktako</code>（语义约定：<code>{gen_ai.operation.name} {gen_ai.agent.name}</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>span kind</td>
 <td><code>CLIENT</code>（语义约定对 invoke_agent 的规定）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>resource</td>
 <td><code>service.name=yktako</code>、<code>service.instance.id=&lt;hostname&gt;:&lt;pid&gt;</code>（多副本下区分执行者）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>状态</td>
 <td>正常收尾 <code>OK</code>；<code>error</code> 终态 <code>ERROR</code>；用户停止 <code>Unset</code>（不是失败也不是成功）</td>
 </tr>
@@ -104,7 +104,7 @@
 <p><code>service.name</code> / <code>service.instance.id</code> 来自 OTel 的资源语义约定（不是 GenAI 命名空间）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>属性</th>
 <th>取值</th>
 <th>含义（接收端拿它干什么）</th>
@@ -113,175 +113,175 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>gen_ai.operation.name</code></td>
 <td><code>invoke_agent</code></td>
 <td>这条记录代表哪种 GenAI 操作；<code>invoke_agent</code> = 一次 agent 调用（区别于模型调用的 <code>chat</code>、工具执行的 <code>execute_tool</code>）</td>
 <td>常量</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.agent.name</code></td>
 <td><code>yktako</code></td>
 <td>被调用的 agent 名；run 级只标主代理，子代理的模型调用在 A4 的 <code>chat</code> 子 span 里出现</td>
 <td>常量（与 <code>newRunAgent</code> 的 <code>Name</code> 同值）</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>gen_ai.provider.name</code></td>
 <td>模型 ref 的前缀，如 <code>deepseek</code></td>
 <td>模型厂商，接收端按它分组统计</td>
 <td>生效 ref（<code>rootRef</code>）按 <code>/</code> 切开</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.request.model</code></td>
 <td>模型 ref 的后缀，如 <code>deepseek-flash</code></td>
 <td>请求的模型名；语义约定要求厂商放 <code>provider.name</code>，这里只放模型</td>
 <td>同上</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>gen_ai.conversation.id</code></td>
 <td><code>sessionId</code></td>
 <td>会话 ID，Loop 用它把同一会话的多场 run 串在一起</td>
 <td>run 参数</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.run.id</code></td>
 <td><code>runId</code></td>
 <td>tako 的 run 主键，从 Loop 跳回库里查帧与日志</td>
 <td>run 参数</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.run.epoch</code></td>
 <td>租约代数（1 = 首发，&gt;1 = 续跑）</td>
 <td>区分同一 run 的第几次执行；续跑是另一条 trace</td>
 <td>run 参数</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.model.ref</code></td>
 <td>完整生效 ref，如 <code>deepseek/deepseek-flash</code></td>
 <td>tako 内部原样的模型标识；拆成 provider/model 两列会丢「这就是 tako 配置里那一串」的对应关系</td>
 <td>同上</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.tenant.id</code></td>
 <td>租户 ID</td>
 <td>多租户下按租户聚合 run（失败率、耗时、用量）</td>
 <td><code>principalFromCtx</code></td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.workspace.id</code></td>
 <td>项目 ID</td>
 <td>项目维度的业务归组：用户换了会话继续同一件事，仍能按项目找回（§2.5）；为空不写</td>
 <td><code>store.SessionWorkspaceID(ctx, sessionId)</code></td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>gen_ai.usage.input_tokens</code></td>
 <td>Σ <code>promptTokens</code></td>
 <td>本 run 输入 token 总数（主代理 + 子代理），用于成本与用量看板</td>
 <td><code>turn</code> 里全部带账单的 assistant 条目（含子代理）</td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.usage.output_tokens</code></td>
 <td>Σ <code>completionTokens</code></td>
 <td>本 run 输出 token 总数</td>
 <td>同上</td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.usage.scope</code></td>
 <td><code>conversation</code></td>
 <td>钉死这两个 token 的口径 = 对话账本（= usage 帧/runlog 的 <code>turn</code> 求和），不含折叠摘要与记忆抽取；接收端对账时按这个口径（§2.3）</td>
 <td>常量</td>
 <td>起手</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.input.messages</code></td>
 <td>JSON 字符串（semconv 消息数组）</td>
 <td>本轮用户原文（召回注入前，业务输入）；开关关时不写</td>
 <td>run 级 trace 容器里的本轮 user 行</td>
 <td>内容开关开时，召回前</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>gen_ai.output.messages</code></td>
 <td>JSON 字符串（semconv 消息数组）</td>
 <td>本轮 root agent 的 assistant 产出（含 tool_call parts）；子代理条目不进根输出</td>
 <td><code>turn</code> 里 <code>Agent==""</code> 的 assistant 条目</td>
 <td>内容开关开时，收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.system_instructions</code></td>
 <td>JSON 字符串（<code>[{"type":"text",...}]</code>）</td>
 <td>本轮系统提示词；开关关时不写</td>
 <td><code>w.instruction(ctx)</code></td>
 <td>内容开关开时，解析后</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.content.truncated</code></td>
 <td><code>true</code></td>
 <td>内容属性被体积上限截断过；接收端据此知道内容不完整</td>
 <td>内容序列化 helper</td>
 <td>写内容时</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.conversation.compacted</code></td>
 <td><code>true</code></td>
 <td>本 run 是否折过历史；语义约定要求只在确定折过时写 <code>true</code>，<strong>不写 <code>false</code></strong></td>
 <td>本 run 产生过折叠产物（<code>foldBox.stagedList()</code> 非空）</td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>error.type</code></td>
 <td><code>run_error</code></td>
 <td>失败分类，接收端按它做错误分组；本篇只有这一个粗分类，拿得到更细的错误码再细分</td>
 <td><code>status=error</code> 时写</td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.run.status</code></td>
 <td><code>complete</code> / <code>error</code> / <code>stopped</code></td>
 <td>最终态；用户停止由停止端点翻库，所以要从库里回读，不能只信本地变量</td>
 <td>收尾时读 <code>runs.status</code></td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.run.turns</code></td>
 <td>assistant 条目数</td>
 <td>这场 run 模型回了几轮，用于识别「话多/空转」</td>
 <td><code>turn</code></td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.run.tool_calls</code></td>
 <td>模型请求的工具调用数</td>
 <td>这场 run 调了几次工具</td>
 <td><code>turn</code> 里 assistant 条目的 <code>ToolCalls</code> 长度求和</td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.run.frames</code></td>
 <td>本 run 帧数</td>
 <td>本 run 往 runlive 写了多少帧</td>
 <td><code>foldBox.frameCount()</code></td>
 <td>收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.run.start_delay_ms</code></td>
 <td>毫秒数（≥0）</td>
 <td>「服务收到请求 → run 起跑」的延迟，把入口 span 与 run span 之间那段空隙变成一个可检索的数（§2.4）</td>
 <td>A6 随 ctx 带入的入口起手时刻</td>
 <td>起手（A6 起）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>cozeloop.span_type</code></td>
 <td><code>agent</code></td>
 <td>Loop 私有的归类标签，决定这条 span 在时间线上显示成 AGENT 类型</td>
@@ -295,25 +295,25 @@
 <p>开关不自己起名，用 OTel GenAI 规范定义的 <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code>（Content capture configuration）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>值</th>
 <th>行为</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>NO_CONTENT</code>（规范默认）</td>
 <td>不写任何内容属性</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>SPAN_ONLY</code></td>
 <td>只在 span 上写内容；本篇用它（<code>.env</code> 已写 <code>SPAN_ONLY</code>，等价于你说的「默认 true」）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>SPAN_AND_EVENT</code></td>
 <td>规范允许；tako 不产出内容事件，退化为 <code>SPAN_ONLY</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>EVENT_ONLY</code></td>
 <td>规范允许；tako 不产出内容事件，等于关闭</td>
 </tr>
@@ -323,54 +323,54 @@
 <p><strong>写哪些、写在哪：</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>span</th>
 <th>属性</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>run 根 span</td>
 <td><code>gen_ai.input.messages</code></td>
 <td>本轮用户原文（召回注入前，业务输入）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>run 根 span</td>
 <td><code>gen_ai.output.messages</code></td>
 <td>本轮 root agent 的 assistant 产出（含 tool_call parts）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>run 根 span</td>
 <td><code>gen_ai.system_instructions</code></td>
 <td>本轮系统提示词</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>chat</code> 子 span（A4）</td>
 <td>同上三个</td>
 <td>该次调用真正的 wire 输入/输出；system 单独拆出</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>execute_tool</code>（A5）</td>
 <td><code>gen_ai.tool.call.arguments</code> / <code>gen_ai.tool.call.result</code></td>
 <td>工具入参与结果</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>search_memory</code>（A7）</td>
 <td><code>gen_ai.memory.query.text</code> / <code>gen_ai.memory.records</code></td>
 <td>召回查询与命中的记忆条目</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>retrieval</code>（A7）</td>
 <td><code>gen_ai.retrieval.query.text</code> / <code>gen_ai.retrieval.documents</code></td>
 <td>召回查询与命中的历史对话块</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tako.step.compact</code>（A7）</td>
 <td>不额外写</td>
 <td>摘要正文在它的 <code>chat</code> 子 span 的 output 里</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.step.memory_extract</code>（A9）</td>
 <td>不额外写</td>
 <td>抽取输入/输出在它的 <code>chat</code> 子 span 里</td>
@@ -384,7 +384,7 @@
 <h4 id="大厂是怎么处理的2026-10-31-查官方文档">大厂是怎么处理的（2026-10-31 查官方文档）</h4>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>产品</th>
 <th>默认行为</th>
 <th>关掉/打开的开关</th>
@@ -392,31 +392,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>OTel GenAI 语义约定</td>
 <td><strong>默认不记录</strong>：规范原文的建议就是「不要记录指令、输入或输出」；内容字段标为 Opt-In，并写明可能含敏感数据</td>
 <td>标准 env <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code>，值 <code>NO_CONTENT</code> / <code>SPAN_ONLY</code> / <code>EVENT_ONLY</code> / <code>SPAN_AND_EVENT</code></td>
 <td>SDK/厂商实现；规范还建议生产环境把内容存外部、span 里只放引用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>LangSmith</td>
 <td><strong>默认记录</strong>：trace 里带模型的 inputs/outputs</td>
 <td><code>LANGSMITH_HIDE_INPUTS</code> / <code>LANGSMITH_HIDE_OUTPUTS</code>，或 Client 的 <code>hide_inputs</code> / <code>hide_outputs</code></td>
 <td>SDK 发送之前，按 trace 类型过滤</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Langfuse</td>
 <td>记录；但提供<strong>数据离开应用前的掩码</strong>机制</td>
 <td>SDK hook / OTel processor 做 masking 与截断</td>
 <td>应用进程内、导出之前；官方明说不内置 PII 识别，规则要自己写</td>
 </tr>
-<tr>
+<tr class="even">
 <td>OpenAI Agents SDK</td>
 <td><strong>默认记录</strong>：generation/function span 带输入输出，<code>trace_include_sensitive_data</code> 默认 <code>True</code></td>
 <td><code>RunConfig.trace_include_sensitive_data=False</code> 或同名环境变量</td>
 <td>SDK 导出之前，一次性关掉全部敏感数据</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Azure AI Foundry</td>
 <td>内容捕获由<strong>显式环境变量</strong>控制</td>
 <td><code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT</code>（如开发期用 <code>SPAN_AND_EVENT</code>）</td>
@@ -456,7 +456,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p><strong>先把三个名字都带「记忆」的动作分开</strong>——它们不在同一条路上，混淆了就会问出「记忆抽取是不是从 BM25 取相似度高的记忆」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>动作</th>
 <th>方向</th>
 <th>何时跑</th>
@@ -465,21 +465,21 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>折叠摘要（compact）</td>
 <td>写</td>
 <td>run 中途，历史超窗时</td>
 <td><code>compact.go</code> 的 <code>summarizer.attempt</code></td>
 <td>一条摘要行替换掉一批历史消息，之后进后续 prompt</td>
 </tr>
-<tr>
+<tr class="even">
 <td>记忆抽取（extract）</td>
 <td>写</td>
 <td>run <strong>结束后</strong>，<code>memory_jobs</code> 异步任务</td>
 <td><code>store.go:737</code> 登记 → <code>memory.go:187</code> 轮询 → <code>memory.go:336</code> <code>Generate</code></td>
 <td>写 <code>memory_items</code> 表</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>记忆召回（recall）</td>
 <td>读</td>
 <td>run <strong>起手</strong>时</td>
@@ -494,19 +494,19 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p>tako 里同时存在两个账本，口径不同：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>账本</th>
 <th>内容</th>
 <th>今天在哪能看到</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 对话账本</td>
 <td>每条进入对话历史的 assistant 消息的 provider usage（主代理 + 子代理）</td>
 <td><code>turn</code> → runlog 行 + runlive 的 usage 帧</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 本进程为这场 run 触发的全部模型调用</td>
 <td>A + 折叠摘要 +（run 结束后异步跑的）记忆抽取</td>
 <td>没有单一字段；A4 后本 run trace 里的 <code>chat</code> 求和 = A + 折叠；记忆抽取是另一条独立 trace（根是 A9 的 <code>tako.step.memory_extract</code>），不在本 run 的 trace 里</td>
@@ -528,25 +528,25 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p>A6 补一条 HTTP 入口 span：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项</th>
 <th>值</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>span 名</td>
 <td><code>POST /api/runs</code> / <code>POST /api/runs/:id/resume</code>（<code>{method} {route}</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>span kind</td>
 <td><code>SERVER</code>（OTel HTTP 语义：入站请求）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>起止</td>
 <td>请求进入 handler 链时起手；响应写完（202/401/404/409/…) 时收尾</td>
 </tr>
-<tr>
+<tr class="even">
 <td>属性</td>
 <td><code>http.request.method</code>、<code>http.route</code>、<code>url.path</code>、<code>http.response.status_code</code></td>
 </tr>
@@ -574,24 +574,24 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p>按范围从窄到宽有三个键：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>要回答的问题</th>
 <th>用哪个键</th>
 <th>怎么用</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>同一场对话里的多次提问</td>
 <td><code>gen_ai.conversation.id = sessionId</code></td>
 <td>用户在同一个会话里补发消息时，<code>POST /api/runs</code> 带同一个 <code>sessionId</code>，但会铸一个新 <code>runId</code> → 新 trace、同一个 conversation.id。Loop 里按它搜，两场 run 按时间排在一起</td>
 </tr>
-<tr>
+<tr class="even">
 <td>同一场 run 的多次执行（续跑）</td>
 <td><code>tako.run.id</code> + <code>tako.run.epoch</code></td>
 <td>崩溃/停止后续跑沿用同一个 runId，epoch 递增；每次执行是一条独立 trace，按 run.id 搜得到全部代数</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>同一个项目里的多场会话</td>
 <td><code>tako.workspace.id</code></td>
 <td>用户换了新会话（新 sessionId）继续同一件事时，会话仍挂在同一个项目下；按项目搜能收拢（同一项目里也可能有别的任务，这是粗归组）</td>
@@ -608,7 +608,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p>run 根 span 只回答「整场多久」，A4/A5 只回答「模型/工具各自多久」。中间还有几段既不调模型也不是工具的动作：准入、装历史、召回、折叠、定稿、后台记忆抽取。它们可能各自吃掉几百毫秒，出问题时却只能在一行日志里猜。A7–A9 给它们各开一条 INTERNAL 子 span，父 span 是 run 根 span；不改任何业务行为。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>步骤</th>
 <th>span 名</th>
 <th>语义</th>
@@ -618,7 +618,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>配额</td>
 <td><code>tako.step.quota</code></td>
 <td>自有步骤</td>
@@ -626,7 +626,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>worker.run</code> 的 quota 检查</td>
 <td>A8</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目目录</td>
 <td><code>tako.step.workspace</code></td>
 <td>自有步骤</td>
@@ -634,7 +634,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>runWorkspace</code> + 配额 reserve</td>
 <td>A8</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>装历史</td>
 <td><code>tako.step.history</code></td>
 <td>自有步骤</td>
@@ -642,7 +642,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>ModelMessages</code> 调用处（两条 prepareInput 路径）</td>
 <td>A8</td>
 </tr>
-<tr>
+<tr class="even">
 <td>召回总</td>
 <td><code>tako.step.recall</code></td>
 <td>自有步骤</td>
@@ -650,7 +650,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>recall.go</code> <code>Store.Recall</code></td>
 <td>A7</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>线一记忆</td>
 <td><code>search_memory</code></td>
 <td><code>gen_ai.operation.name=search_memory</code>、<code>gen_ai.memory.store.id=tako-memory</code>、<code>gen_ai.memory.record.count</code></td>
@@ -658,7 +658,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>recallMemoryItems</code></td>
 <td>A7</td>
 </tr>
-<tr>
+<tr class="even">
 <td>线二对话</td>
 <td><code>retrieval</code></td>
 <td><code>gen_ai.operation.name=retrieval</code>、<code>gen_ai.data_source.id=pg_search</code></td>
@@ -666,7 +666,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>recallDialogueItems</code></td>
 <td>A7</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>折叠</td>
 <td><code>tako.step.compact</code></td>
 <td>自有步骤</td>
@@ -674,7 +674,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>foldInput</code></td>
 <td>A7</td>
 </tr>
-<tr>
+<tr class="even">
 <td>定稿</td>
 <td><code>tako.step.finalize</code></td>
 <td>自有步骤</td>
@@ -682,7 +682,7 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>EndRun</code> defer</td>
 <td>A8</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>记忆抽取</td>
 <td><code>tako.step.memory_extract</code></td>
 <td>自有步骤</td>
@@ -731,17 +731,17 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p><strong>怎么接</strong>：同一份 OTLP span，再来一个 exporter，互不影响：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>变量</th>
 <th>用途</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>LANGFUSE_PUBLIC_KEY</code> / <code>LANGFUSE_SECRET_KEY</code></td>
 <td>Basic 认证的用户名与密码</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>LANGFUSE_BASE_URL</code></td>
 <td>例 <code>https://us.cloud.langfuse.com</code>；实际打到 <code>&lt;base&gt;/api/public/otel/v1/traces</code>，额外带 <code>x-langfuse-ingestion-version: 4</code></td>
 </tr>
@@ -754,29 +754,29 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <p><strong>映射（2026-11-01 真 run 实测，非文档推断）</strong>：Langfuse 直接认 <code>gen_ai.*</code>，不需要另写 adapter：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>tako 发的</th>
 <th>Langfuse 落成</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>span 名 <code>invoke_agent yktako</code> + <code>gen_ai.operation.name=invoke_agent</code></td>
 <td><code>AGENT</code>（根）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>gen_ai.conversation.id</code></td>
 <td>观测上的 <code>sessionId</code>（按会话归组）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>span 名 <code>chat &lt;model&gt;</code></td>
 <td><code>GENERATION</code>，带 model、usage（input/output/total）、<code>input</code>/<code>output</code> 消息数组</td>
 </tr>
-<tr>
+<tr class="even">
 <td>span 名 <code>execute_tool &lt;name&gt;</code></td>
 <td><code>TOOL</code>，名字裁成 <code>&lt;name&gt;</code>，带参数与回执、latency</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tako.*</code>、<code>cozeloop.span_type</code></td>
 <td>落 <code>metadata.attributes.*</code>（Loop 私有标签不干扰 Langfuse 分类）</td>
 </tr>
@@ -802,7 +802,7 @@ GET &lt;base&gt;/api/public/v2/metrics</code></pre>
 <h2 id="5-落地步骤">5. 落地步骤</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>步</th>
 <th>做什么</th>
 <th>解决了什么</th>
@@ -810,55 +810,55 @@ GET &lt;base&gt;/api/public/v2/metrics</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td><code>internal/observability</code> 装配（env → OTLP exporter → TracerProvider，缺配置即 noop；解析 <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code> 并提供内容序列化 helper）+ <code>POST /api/dev/trace-check</code> 发一条样例根 span（开关开时带样例 input/output/system，验证 JSON 与体积上限）并 ForceFlush</td>
 <td>先证明「令牌 + 空间 ID + 端点 + 属性名 + 内容开关」这条管道通；不通时能隔离在观测层</td>
 <td><code>curl -X POST /api/dev/trace-check</code> → <code>{"code":0,...,"data":{"traceId":"&lt;32 hex&gt;","exported":true}}</code>；Loop 按 traceId 搜到 <code>invoke_agent yktako</code>，内容开关开时能看到 <code>gen_ai.input.messages</code>/<code>output.messages</code>；把 env 改成 <code>NO_CONTENT</code> 重起 → 同一条探针没有内容属性；清空 COZELOOP env → <code>exported:false</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td><code>worker.run</code> 起手开 span、收尾写属性；<code>runs.status</code> 回读；<code>tako.workspace.id</code> 回读；根 span 内容属性（本轮用户原文 / root assistant 输出 / 系统提示词）；日志打 traceId</td>
 <td>把真 run 的会话/租户/项目/用量/状态/业务输入输出装进记录</td>
 <td>curl 起一场真 run → 完成后 Loop 搜 <code>conversation.id=&lt;sessionId&gt;</code>；<code>gen_ai.usage.*</code> 与 <code>/api/runs/{id}/frames</code> 的 usage 帧求和逐值相等；<code>tako.workspace.id</code> 与 <code>sessions.workspace_id</code> 一致；内容开时三个内容属性可 JSON 解析，<code>NO_CONTENT</code> 时一个都没有</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3</td>
 <td>doc/54 收口、doc/README 索引、doc/16 基线、<code>.env</code> 注释与启动日志说明（含内容开关与 A7–A9 已登记）</td>
 <td>状态与真源一致，下一场会话知道第一段已落地、后续拍已登记</td>
 <td><code>bash scripts/check-master-plan.sh</code> 通过；A1/A2 两条 curl 复打仍绿</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A4（第二段，A3 绿后接）</td>
 <td>模型调用子 span：包装 <code>model.BaseChatModel</code>，每次调用一条 <code>chat {model}</code> CLIENT span，写 <code>gen_ai.response.time_to_first_chunk</code>、usage、<code>gen_ai.response.finish_reasons</code>；内容开关开时写 <code>gen_ai.system_instructions</code> / <code>input.messages</code> / <code>output.messages</code>；TTFT/TPOT 从这里出</td>
 <td>run 级只有总时长，TTFT/TPOT 是推理调用层的度量；内容属性落到每次真实调用上</td>
 <td>curl 起一场流式 run → Loop 里 run span 下出现 <code>chat &lt;model&gt;</code> 子 span；<code>time_to_first_chunk</code> 非空且 &lt; 总时长；<code>(总时长 − TTFT) / (output_tokens − 1)</code> 与手算值一致；内容开时 input/output 可解析，output 含 tool_call parts</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A5</td>
 <td>工具执行子 span：在 <code>journalInvokableTool.InvokableRun</code> 最外层（早于所有 early return）开 <code>execute_tool {name}</code> INTERNAL span，写 <code>gen_ai.operation.name=execute_tool</code>、<code>gen_ai.tool.name</code>、<code>gen_ai.tool.call.id</code>；内容开时写 <code>gen_ai.tool.call.arguments</code> / <code>result</code>；工具报错被 <code>wrapToolErrors</code> 转成文本 → 仍算 OK，取消/中断 → Unset</td>
 <td>run 总时长能拆成模型时间与工具时间，直接看出「哪次工具等了三分钟」</td>
 <td>curl 起一场会调工具（如 <code>get_time</code>）的 run → Loop 里 run span 下出现 <code>execute_tool &lt;name&gt;</code>；<code>gen_ai.tool.call.id</code> 与 frames 里该次 tool_call 的 id 相同；子 span 时长 &gt; 0 且 &lt; run span 总时长；内容开时 arguments/result 非空</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A6</td>
 <td>HTTP 入口 span：两条铸 run 路由（<code>POST /api/runs</code>、<code>POST /api/runs/:runId/resume</code>）在 <code>authn</code> 之前挂中间件，开 SERVER span；把 span context + 起手时刻带给 worker，run span 挂成子 span；写 <code>tako.run.start_delay_ms</code></td>
 <td>trace 从「服务收到请求」开始，准入延迟与排队空隙可见；失败请求也有记录</td>
 <td>curl 起一场 run → Loop 里一条 trace 的根是 <code>POST /api/runs</code>、子 span 是 <code>invoke_agent yktako</code>；<code>tako.run.start_delay_ms</code> 非负；用无 token 打 <code>POST /api/runs</code> → 只有入口 span、<code>http.response.status_code=401</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7（步骤 span 第一批）</td>
 <td>召回与折叠：<code>Store.Recall</code> 开 <code>tako.step.recall</code>，两线各开 <code>search_memory</code> / <code>retrieval</code> 子 span（带记录数；内容开时带 query/records/documents）；<code>foldInput</code> 开 <code>tako.step.compact</code>（加 trigger 参数 initial/midfold/rescue，写输入/摘要 token、drop runs、结果），摘要 <code>chat</code> span 挂成它的子 span</td>
 <td>回答「召回花了多久、折叠花了多久」，并把召回两线拆开；折叠总时长能减去模型时长得到本地耗时</td>
 <td>curl 起一场记忆打开的 run → Loop 里 <code>tako.step.recall</code> 下有 <code>search_memory</code> + <code>retrieval</code>，三者时长均 ≥0；用 <code>-compact-window 1000</code> 起隔离引擎跑长会话 → 出现 <code>tako.step.compact</code>，其下出现摘要 <code>chat</code>；根 span 的 usage 仍与 usage 帧相等；内容开时 records/documents 非空</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A8（步骤 span 第二批）</td>
 <td>准入/装历史/定稿：<code>tako.step.quota</code>、<code>tako.step.workspace</code>、<code>tako.step.history</code>（两条 prepareInput 路径）、<code>tako.step.finalize</code>（EndRun defer，包住整笔事务）</td>
 <td>把 run 开始前和结束时的本地耗时与水落可见，解释「总时长里还有哪几段」</td>
 <td>curl 起一场 run → Loop 里 run span 下出现 quota/workspace/history/finalize 四条子 span；finalize 时长 &gt; 0；quota 早退时 run span 下仍能看到 <code>tako.step.quota</code> 与失败原因</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A9（步骤 span 第三批）</td>
 <td>后台记忆抽取：<code>processMemoryJob</code> 开 <code>tako.step.memory_extract</code>（独立 trace 的根），把 ctx 传给 <code>Generate</code>，让 A4 的 <code>chat</code> span 挂成子 span；写 job/run/session/attempt/item 数</td>
 <td>记忆抽取的模型耗时与本地解析/写库耗时可见，且明确它不属于 run trace</td>

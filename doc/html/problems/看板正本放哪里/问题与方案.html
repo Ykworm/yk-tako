@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -38,7 +38,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -46,25 +46,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 内存 Store（旧线 doc/01）</td>
 <td>进程内 map + eino session 镜像</td>
 <td>零 I/O、实现最简单</td>
 <td>进程退出即清空；多副本下各看各的；崩溃续跑全丢。旧线正是死在这里</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B PG 正本 + 四工具（选定）</td>
 <td><code>run_tasks</code> 表为唯一真源，工具 handler 直写行</td>
 <td>崩得掉、续得上、多副本共享；会话内跨 run 可续做</td>
 <td>每次工具调用一次 DB 写；需要 run 内自增序号</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 从帧/running 内存重建</td>
 <td>看板不落库，每次从 runlive 帧回放</td>
 <td>不新增表</td>
 <td>帧只活 300 秒；多副本读不到别人的帧；等于没存</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 落在 mh 里当一条消息</td>
 <td>把看板当普通 assistant 文本存进模型消息</td>
 <td>复用现有存储</td>
@@ -77,29 +77,29 @@
 <p>四把工具、一个状态词表，不重新发明：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>工具</th>
 <th>签名</th>
 <th>干什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>TaskCreate</code></td>
 <td><code>(subject, description?, activeForm?) → taskId</code></td>
 <td>建一行，返回 <code>task_no</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>TaskUpdate</code></td>
 <td><code>(taskId, status?, …)</code></td>
 <td>改状态 / 字段</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>TaskList</code></td>
 <td><code>()</code></td>
 <td>当前看板紧凑视图（+ 上一场未完成段）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>TaskGet</code></td>
 <td><code>(taskId)</code></td>
 <td>单行详情</td>
@@ -112,69 +112,69 @@
 <h2 id="4-同族小裁定">4. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>注入方式</td>
 <td><strong>静态注册</strong>进一手工具池，不走旧线的动态 middleware</td>
 <td>v6 没有「只在有看板语义下才有意义」的状态——每个 run 都是干活 run。子代理通过既有 <code>tools:</code>/<code>exclude_tools:</code> 自行裁剪</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Plan 层要不要重建</td>
 <td><strong>不重建</strong>。Plan 只是提示词约定的口述方案</td>
 <td>doc/01 既定；v1 没有人审 gate。<code>enter_plan_mode</code>/<code>submit_plan</code> 是 doc/47 另起的一拍，不是看板的一部分</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>要不要 Action↔︎Task 双射</td>
 <td><strong>不做</strong></td>
 <td>「要硬进度：收窄执行模型，不要在开放 ReAct 上做语义对齐」（doc/01 §6）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>模型漏 Update 时自动勾选</td>
 <td><strong>不做</strong></td>
 <td>同上；语义对齐不可靠，宁可显式漏</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Graph 拓扑强制顺序</td>
 <td><strong>不做</strong></td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="even">
 <td>前端怎么渲染</td>
 <td>tool_result 文本带紧凑视图（给模型），另发 <code>kind=task</code> 帧（给前端）</td>
 <td>前端解析自然语言文本一换措辞就渲染错；帧是结构，文本是给人和模型的。词表 7→8</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>用户说的「第 N 步」指什么</td>
 <td>页面看到的 <code>task_no</code>（<code>#%d [%s] %s</code>），<strong>不是</strong>技能正文的步骤编号</td>
 <td>两者不保证对齐，必须在文档里说清</td>
 </tr>
-<tr>
+<tr class="even">
 <td>上一场的看板在新 run 里看不见怎么办</td>
 <td><code>TaskList</code> 额外带「上一场」段：同租户同会话、最近一个<strong>有任务</strong>的 run、只列未完成行</td>
 <td>D34（2026-10-28）。取「最近一个有任务的」而非「最近一个 run」——后者就是当前这场，等于取空。全完成只回一行提示</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写操作回执带不带上一场</td>
 <td><strong>不带</strong>，只有显式 <code>TaskList</code> 才有</td>
 <td>否则每建/改一条任务就把上一场的说明重付一遍 token</td>
 </tr>
-<tr>
+<tr class="even">
 <td>「上一场」靠什么续上</td>
 <td><code>description</code> 语义升级为「<strong>这一步具体做什么</strong>」</td>
 <td>这是 schema 文案 + 提示词约定，<strong>靠模型自觉、不是结构闸</strong>；兜底是重读技能正文</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>任务归哪个技能</td>
 <td><code>run_tasks.skill_name</code> 列，唯一写入点是 <code>TaskCreate</code>，按本 run 最近一次成功 <code>use_skill</code> 盖戳</td>
 <td>D32。不用 <code>Subject</code> 前缀编码（前缀脆、与序号挤在一起）；程序不代建任务</td>
 </tr>
-<tr>
+<tr class="even">
 <td>行的生命周期</td>
 <td>完成不删（只改 <code>status</code>）；删除单位是<strong>会话</strong>不是 run</td>
 <td>全仓 <code>DELETE FROM</code> 没有一条指向 <code>run_tasks</code>。<strong>今天的缺口</strong>：<code>sweepDeletedSessionBatch</code> 只清 <code>run_model_messages</code>，<code>run_tasks</code>/<code>run_questions</code> 都没进清单</td>
@@ -187,49 +187,49 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/tasktools.go:30</code></td>
 <td><code>RunTask</code> struct（PG 表 <code>run_tasks</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/tasktools.go:87</code></td>
 <td><code>Store.CreateTask</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/tasktools.go:136</code></td>
 <td><code>Store.ListTasks</code>（按 run）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/tasktools.go:154</code></td>
 <td><code>Store.PreviousBoardRun</code>（会话续做读）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/tasktools.go:164</code></td>
 <td><code>Store.ListOpenTasks</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/tasktools.go:185</code></td>
 <td><code>taskBoardView</code>：紧凑视图</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/tasktools.go:213</code></td>
 <td><code>taskReceipt</code>：写操作回执（不带上一场）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/tasktools.go:220</code></td>
 <td><code>previousBoardView</code>：上一场段</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/tasktools.go:251</code></td>
 <td><code>emitTaskFrame</code>：<code>kind=task</code> 帧</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/tasktools.go:321</code></td>
 <td>四把工具的构造函数</td>
 </tr>

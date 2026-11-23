@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -34,7 +34,7 @@
 <p>客户端要跑通的最小循环只有一件事：<strong>投一条消息，轮询看着回复一点点生成、定稿</strong>。 支撑它需要且仅需要四个 API：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>API</th>
 <th>干什么</th>
@@ -42,25 +42,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td><code>POST /api/runs</code></td>
 <td>创建一场 run（= 投递消息启动执行；含首条消息懒创建会话）</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td><code>GET /api/sessions/{sessionId}</code></td>
 <td>状态查询：有没有活 run + runlog 高水位</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td><code>GET /api/runs/{runId}/frames</code></td>
 <td>拉某场 run 的<strong>生成中帧</strong></td>
 <td><code>eventOffset</code>（run 内）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td><code>GET /api/sessions/{sessionId}/log</code></td>
 <td>拉 <strong>定稿历史</strong>记录</td>
@@ -129,7 +129,7 @@ Content-Type: application/json
 <li><code>eventOffset=N</code> 返回该 run 中 offset &gt; N 的帧，升序，<strong>单批最多 W 条</strong>；缺省或 <code>=0</code> 即从 <code>start</code> 起（新客户端从零看到整段生成，超长回复分几批拉完）。</li>
 <li><code>nextOffset</code> = 本批最大 offset；<strong>空则 = N</strong>（客户端直接拿它当下次的 <code>eventOffset</code>）。被 W 截断时它就是本批末帧的 offset，续拉即补齐。</li>
 <li><strong>W 与 log 共用同一条规则</strong>，不做特例：frames 本身有界于单条回复长度，上限对它只是防「超长回复把一次响应撑爆」。</li>
-<li><strong>帧有七种 <code>kind</code></strong>，顺序即真实事件序（<code>tool_call</code>/<code>tool_result</code> 夹在 <code>delta</code> 之间）：
+<li><strong>帧有十种 <code>kind</code></strong>，顺序即真实事件序（<code>tool_call</code>/<code>tool_result</code> 夹在 <code>delta</code> 之间）：
 <ul>
 <li><code>start</code>：run 开头，带 <code>messageId</code>（这条回复绑哪个客户端气泡）。</li>
 <li><code>delta</code>：<code>text</code> 是<strong>增量片段</strong>（非累计全文）。</li>
@@ -137,12 +137,17 @@ Content-Type: application/json
 <li><code>tool_result</code>：工具执行完回来，<strong>非流式</strong>——一次调用一条帧。<code>name</code> = 工具名；<code>output</code> = 工具输出文本。</li>
 <li><code>usage</code>：账单帧（<strong>2026-10-18 落地，doc/27 §4a</strong>）。每枪一帧，数值列 = <code>promptTokens</code> / <code>completionTokens</code> / <code>reasoningTokens</code> / <code>totalTokens</code> / <code>window</code>（同 <code>UsageBill</code> 逐字段拷贝）； <code>agent</code>/<code>model</code> = 产出该枪的 agent 与生效 ref。<strong>多枪时取最后一帧</strong>（= 下一枪的基线）。</li>
 <li><code>resume</code>：续跑种子帧（<strong>2026-10-21 落地，doc/30 §8.3</strong>）。崩溃后接管那场 run 时， runlive 被 <code>seedResume</code> 删掉重建，<strong>第一条就是它</strong>。<strong>它的 <code>text</code> 是账本里已产出的整段正文， 不是增量片段</strong>——语义与 <code>delta</code> 相反：客户端必须<strong>替换</strong>（<code>=</code>）而不是追加（<code>+=</code>）， 否则会把崩溃前的正文重复拼一遍。续跑后追加的正文走正常 <code>delta</code> 帧。</li>
+<li><code>task</code>：任务看板的气动帧（<strong>doc/41 §5.2</strong>）。<code>text</code> = 当前全量看板的紧凑视图（模型的眼睛同一份文本, 前端按行解析渲染状态色）；写操作触发，顶层另带 <code>skillName</code>（触发这次写入的那一行所属技能，空串省略；doc/52 B5）。</li>
+<li><code>question</code>：等人帧（<strong>doc/47 §5.2</strong>）。<code>messageId</code> = <code>run_questions</code> 行 id；<code>name</code> = 发起工具 （<code>ask_user</code> / <code>submit_plan</code>）；<code>args</code> = 模型给出的原始参数 JSON（前端从它解析 <code>options</code>）。它把当前段封口、挂起等人。</li>
+<li><code>reasoning</code>：思考帧（<strong>2026-11-23 落地</strong>）。<code>text</code> = 模型的思考<strong>增量片段</strong>（与 <code>delta</code> 同语义： 客户端 <code>+=</code> 追加）。<strong>不落库、不进 box 帧计数</strong>：它只进 runlive（随 runlive 过期/清走而消失）， 不产生 runlog 行、不进 <code>model_history</code>——刷新/翻页/收口重建后即消失，是有意的取舍（思考不进任何持久库）。 字节样例（与 <code>delta</code> 同形状，只是 <code>kind</code> 与内容物不同）：
+<pre><code>{&quot;eventOffset&quot;:9,&quot;kind&quot;:&quot;reasoning&quot;,&quot;agent&quot;:&quot;&quot;,&quot;model&quot;:&quot;deepseek/deepseek-reasoner&quot;,&quot;text&quot;:&quot;先看需求，再决定查不查历史…&quot;}</code></pre>
+产出条件：模型在流式 <code>chunk.ReasoningContent</code> 里给了思考（DeepSeek reasoner / Claude 扩展思考等）—— 不发思考的模型一条 <code>reasoning</code> 帧都没有，帧面与页面逐字节不变。</li>
 <li><code>terminal</code>：见下条。</li>
-<li>客户端按 <code>kind</code> 分派，<strong>未知 kind 必须忽略而非报错</strong>——七种之外将来还会长（这七种是截至 2026-10-21 的全集，不是不变集合）。</li>
+<li>客户端按 <code>kind</code> 分派，<strong>未知 kind 必须忽略而非报错</strong>——十种之外将来还会长（这十种是截至 2026-11-23 的全集，不是不变集合）。<code>task</code> / <code>question</code> / <code>reasoning</code> 的字节规则分别真源在 doc/41 §5.2 / doc/47 §5.2 / 本条；帧 kind 全集由 <code>contract_test.go</code> 的词表测试钉住。</li>
 </ul></li>
 <li><strong>每帧带 <code>agent</code></strong>：产出该帧的 agent 名，<strong>空 = root</strong>（主 agent）。任何帧都带它（含 <code>start</code>/<code>terminal</code>）——委派的子代理帧带子代理名（T3 已落地，样例见下），客户端不解析也知道「这帧不属主线程」。</li>
 <li><strong>每帧带 <code>model</code></strong>：产出该帧的模型身份——<code>厂商/模型</code> 形态的生效 ref（与 <code>TAKO_MODEL</code> 同一词表）。主 agent 帧 = 主模型 ref；子代理帧 = 该规格的生效模型 ref（规格 <code>model:</code> 写 <code>default</code>/<code>inherit</code>/<code>继承</code> 时，生效的就是主模型，帧上写主模型的 ref——规格语义见 <code>19v6-05</code> §4）。空 = 非模型产物（<code>start</code>/<code>terminal</code>）。与 <code>agent</code> 同为恒在字段：客户端不解析也知道「这帧由哪个模型生成」。</li>
-<li><strong>委派场景样例</strong>（T3；字节规则不变，<code>kind</code> 取值同上面七种）：root 的 <code>tool_call</code>/<code>tool_result</code> 帧 <code>name</code> = 子代理名（<code>args</code> = 委派任务描述原文），两帧之间夹子代理自己的帧流（<code>delta</code>/<code>tool_call</code>/<code>tool_result</code> 逐条带子代理名与它的生效 ref）：
+<li><strong>委派场景样例</strong>（T3；字节规则不变，<code>kind</code> 取值同上面十种）：root 的 <code>tool_call</code>/<code>tool_result</code> 帧 <code>name</code> = 子代理名（<code>args</code> = 委派任务描述原文），两帧之间夹子代理自己的帧流（<code>delta</code>/<code>tool_call</code>/<code>tool_result</code> 逐条带子代理名与它的生效 ref）：
 <pre><code>{&quot;eventOffset&quot;:4,&quot;kind&quot;:&quot;delta&quot;,&quot;agent&quot;:&quot;researcher&quot;,&quot;model&quot;:&quot;deepseek/deepseek-flash&quot;,&quot;text&quot;:&quot;…&quot;},
 {&quot;eventOffset&quot;:5,&quot;kind&quot;:&quot;tool_result&quot;,&quot;agent&quot;:&quot;&quot;,&quot;model&quot;:&quot;deepseek/deepseek-flash&quot;,&quot;name&quot;:&quot;researcher&quot;,&quot;output&quot;:&quot;…（回传终稿；超上限已裁剪、尾带 omitted 提示——19v6-05 §4）&quot;}</code></pre></li>
 <li><code>status</code> ∈ <code>generating</code>（还没 terminal）/ <code>done</code>（本批或已含 terminal）/ <code>gone</code>（<code>runlive</code> 键已过期删除）：
@@ -195,7 +200,7 @@ Content-Type: application/json
 <li>字段序 = <code>liveRunId</code> → <code>runlogOffset</code> → <code>lastRunStatus</code> → <code>lastRunId</code> → <code>workspaceId</code>（Go 结构体声明序）。</li>
 </ul>
 <h2 id="5-get-apirunsrunidstream--帧面的-sse-运输doc312026-10-18-落地">5. <code>GET /api/runs/{runId}/stream</code> —— 帧面的 SSE 运输（doc/31，2026-10-18 落地）</h2>
-<p>第五个端点：同一帧面的<strong>第二种运输方式</strong>（<code>text/event-stream</code>），面向外部消费方（「一次 GET，读到 terminal 为止」）。真源与帧形状与 §2 完全同一份（runlive LIST、<code>ReadFrames</code>、七种 kind 原样透传、<code>id:</code> = eventOffset），契约字节、tail/心跳机制、gone 语义、边界情形表、验收实录的真源在 <strong>doc/31</strong>——本节只登记存在性与关系，不复制条款（同一机制一份真源）。</p>
+<p>第五个端点：同一帧面的<strong>第二种运输方式</strong>（<code>text/event-stream</code>），面向外部消费方（「一次 GET，读到 terminal 为止」）。真源与帧形状与 §2 完全同一份（runlive LIST、<code>ReadFrames</code>、十种 kind 原样透传、<code>id:</code> = eventOffset），契约字节、tail/心跳机制、gone 语义、边界情形表、验收实录的真源在 <strong>doc/31</strong>——本节只登记存在性与关系，不复制条款（同一机制一份真源）。</p>
 <p>与四 API 的关系一句话：<strong>拉是正确性，流是优化</strong>。流不承诺可靠送达，续传把手 = <code>Last-Event-ID</code>（同一 <code>eventOffset</code> 游标的第二种读法，没有第二个游标抽象）。</p>
 
 </main>

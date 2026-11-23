@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -93,34 +93,34 @@
 <p>A3 的五拍：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>内容</th>
 <th>状态</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A3-1</td>
 <td>用户图发送：最后一条 user 的占位 → image part；历史 user 占位改成元数据说明行</td>
 <td>✅ 2026-10-20</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A3-2</td>
 <td>工具回执发送：最后一条 user 之后的 tool 回执 → tool 角色 image part；按 ToolCallID 只发一次</td>
 <td>✅ 2026-10-20</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3-3</td>
 <td>第一枪闸：当前 run 的 user 图只还原第一枪，后续枪不重复背</td>
 <td>✅ 2026-10-20</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A3-4</td>
 <td>目录 <code>vision</code> 标记 + <code>TAKO_MEDIA_SEND</code> 总开关 + <code>deepseek-flash</code> 目录条目修正</td>
 <td>✅ 2026-10-20</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3-5</td>
 <td>图片 token 计数（按 DeepSeek v41 口径进窗口）</td>
 <td>✅ 2026-10-20</td>

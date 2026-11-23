@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -66,33 +66,33 @@
 <h3 id="12-散落在各处的相关论断均早于-doc16仍然成立">1.2 散落在各处的相关论断（均早于 doc/16，仍然成立）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>原文摘要</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>doc/03 §5 L104</td>
 <td>产品能力路线顺序：任务看板 → 上下文管理 → <strong>子代理</strong> → 记忆 → 断点恢复与流式 → 多入口统一路由 → 多用户/多 Agent</td>
 </tr>
-<tr>
+<tr class="even">
 <td>doc/05 §2.2 表 L138</td>
 <td>能力表 #5 子代理：参考实现 <code>subagents/</code> + ADK，状态 ⬜</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>doc/05 L146</td>
 <td>节奏纪律：「一层没站稳不跳层」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>doc/08 §4 L125</td>
 <td><strong>「子代理优先用 DeepAgent 的 <code>TaskTool</code>（隔离上下文，硬隔离软调度）」</strong>——机制级论断（要的是隔离语义）；旧线产品从未采用 <code>deep.New</code> 整包（2026-10-08 专项核查，见 §3.4）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>doc/04 L110</td>
 <td>「（子代理、断点恢复、多入口）会反复碰到」Graph 管确定性 / Agent 管自主性的分界问题</td>
 </tr>
-<tr>
+<tr class="even">
 <td>doc/16 §5 L146</td>
 <td>T1 排序：<strong>子代理（#5）← 当前重心。借鉴 Pi 工具即子代理挂载 + Hermes skills_hub 注册/演化</strong></td>
 </tr>
@@ -115,19 +115,19 @@
 <h3 id="21-两层结构bundled-library-与-workspace">2.1 两层结构：bundled library 与 workspace</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>位置</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>内置库（bundled）</td>
 <td><code>Octop/src/octop/infra/agents/subagents/library/{en,zh}/&lt;division&gt;/*.md</code></td>
 <td><strong>490 个 .md 规格</strong>，20 个 division（academic / design / engineering / finance / game-development / gis / hr / legal / marketing / paid-media / product / project-management / sales / security / spatial-computing / specialized / supply-chain / support / testing），来源 agency-agents 项目，en/zh 双语文档对</td>
 </tr>
-<tr>
+<tr class="even">
 <td>agent 工作区（per-agent）</td>
 <td><code>agents/**/*.md</code>（harness workspace 内）</td>
 <td>每个 agent 实际生效的子代理定义；<strong>删文件 = 卸载</strong>（再 <code>reload_subagents()</code> 或重启生效）</td>
@@ -138,44 +138,44 @@
 <h3 id="22-规格文件格式canonical-表在-harness-pkgbuiltinagentsreadmemd">2.2 规格文件格式（canonical 表在 <code>harness-pkg/.../builtin/agents/README.md</code>）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>字段</th>
 <th>必填</th>
 <th>语义</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>description</code></td>
 <td><strong>是</strong></td>
 <td>主 agent 何时该派它的路由依据（<code>task</code> 工具的描述里就列这个）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>name</code></td>
 <td>否</td>
 <td>catalog 显示名</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>id</code></td>
 <td>否</td>
 <td><strong><code>subagent_type</code></strong>；缺省时从文件路径推导（loader 里 <code>meta.get("id") or slug_from_agent_path(...)</code>；此 slug 即运行时 <code>SubAgent["name"]</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>emoji</code></td>
 <td>否</td>
 <td>catalog 图标，缺省 🤖</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>model</code></td>
 <td>否</td>
 <td><code>provider:model</code> 覆盖</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tools</code></td>
 <td>否</td>
 <td>四种形态：省略 / <code>inherit</code>（= 继承父池）；白名单列表；<code>[]</code>（空集）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>skills</code></td>
 <td>否</td>
 <td>该子代理的技能根目录</td>
@@ -273,37 +273,37 @@
 <h2 id="6-素材位置索引">6. 素材位置索引</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>素材</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>tako 设计原点</td>
 <td><code>doc/16-能力复刻总规划.md</code> §3（+ §5 排序）；doc/08 §4；doc/03 §5；doc/05 §2.2</td>
 </tr>
-<tr>
+<tr class="even">
 <td>v6 现状与差距口径</td>
 <td><code>doc/log/2026-10-07-v6-gap-handoff.md</code> §2.1（B 桶）/ §3（前置=工具循环）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>旧线子代理痕迹</td>
 <td><code>doc/09-设计了解.md</code> §5（root 过滤/前缀）；<code>doc/10</code> §4.2；<code>doc/11</code> §4.2</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Octop 壳（库+API）</td>
 <td><code>ref-agent/Octop/src/octop/infra/agents/subagents/</code>（catalog.py + library/ 490 md）；<code>ref-agent/Octop/src/octop/api/routers/subagents.py</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>harness 运行时</td>
 <td><code>harness-pkg/harness-agent/harness_agent/subagents/loader.py</code>；<code>.../agent.py</code> <code>_resolve_subagents</code>(~L1596)；<code>.../middleware/tool_order.py</code>；<code>.../builtin/agents/README.md</code>（权威字段表）+ <code>en/general-purpose.md</code>（默认种子）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Eino 深挖入口</td>
 <td><code>~/go/pkg/mod/github.com/cloudwego/eino@v0.9.21/adk/prebuilt/deep/</code>（deep.go / task_tool.go / prompt.go / types.go）；<code>.../adk/agent_tool.go</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>v6 存储接缝</td>
 <td><code>yk-tako-eino/internal/runengine/pgstore.go</code>（<code>RunModelMessage.Role/ID</code>、<code>RunlogEntry.Role</code> 注释）</td>
 </tr>

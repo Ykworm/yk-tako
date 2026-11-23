@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -38,7 +38,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -46,31 +46,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A PG 目录表 + 内容存表</td>
 <td>每次委派一行，消息序列序列化进列</td>
 <td>查询强、跨会话 SQL 聚合方便</td>
 <td>与运行现场（文件）两份真源；写表与跑并行要事务；清理要清两处；跨副本多一层一致性</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 纯 wire 文件（选定）</td>
 <td>每实例一份 JSONL，目录布局 + 首行 metadata + 尾行 terminal 当索引</td>
 <td>少一张表、少一类清扫、少一层一致性缝；<code>tail -f</code> 能看过程；删会话随 <code>.tako/</code> 级联回收</td>
 <td>跨会话 SQL 聚合审计没有；定位靠约定，读错约定就找不到</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 只存折叠后的摘要</td>
 <td>把三行摘要落库</td>
 <td>便宜</td>
 <td>追问需要的是过程与工具结果，摘要里没有；等于把故事一原样保留</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 事件溯源 journal（Kimi wire 形态的完整版）</td>
 <td>每行一条事件、重放折状态</td>
 <td>可回放、可审计</td>
 <td>引擎级改造；与 Redis 帧流 / runlog 形成第二、第三真源；resume 只需消息序列，不需要事件粒度</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>E 更简单：不给入口</td>
 <td>保持「跑完即弃」</td>
 <td>零改动</td>
@@ -81,21 +81,21 @@
 <p>选 B。判断依据不是「文件比数据库好」，而是<strong>索引是否必须是一张独立的表</strong>。这里定位一个实例只需要三件事，而且三件都天然长在文件上：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>要定位什么</th>
 <th>从哪读</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>哪个实例</td>
 <td>文件名 <code>&lt;sa_id&gt;.jsonl</code>（<code>sa_</code> + ULID，创建时铸，免并发撞号）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>哪个规格 / 哪场 run / 是否续跑</td>
 <td>首行 <code>metadata</code>（<code>agent_name</code>、<code>model_ref</code>、<code>run_id</code>、<code>resumed_from</code>、<code>created_at</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>是否完整、何时结束</td>
 <td>尾行 <code>terminal</code>（<code>status</code>、<code>result</code>、<code>finished_at</code>）→ 完整档案的标志</td>
 </tr>
@@ -104,31 +104,31 @@
 <p>目录布局 <code>sessions/&lt;sid&gt;/.tako/subagents/</code> 本身就是「按会话」这层索引。真需要跨会话聚合时，从 metadata 反向同步出一张表即可——那是查询需求出现后的加法，不是今天的必需。</p>
 <h2 id="3-档案的真身与四个消费方">3. 档案的真身与四个消费方</h2>
 <p><strong>一行 JSONL 长这样</strong>：</p>
-<div class="sourceCode" id="cb1"><pre class="sourceCode jsonl"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;metadata&quot;</span><span class="fu">,</span><span class="dt">&quot;sa_id&quot;</span><span class="fu">:</span><span class="st">&quot;sa_…&quot;</span><span class="fu">,</span><span class="dt">&quot;agent_name&quot;</span><span class="fu">:</span><span class="st">&quot;researcher&quot;</span><span class="fu">,</span><span class="dt">&quot;model_ref&quot;</span><span class="fu">:</span><span class="st">&quot;deepseek/…&quot;</span><span class="fu">,</span><span class="dt">&quot;run_id&quot;</span><span class="fu">:</span><span class="st">&quot;r_…&quot;</span><span class="fu">,</span><span class="dt">&quot;resumed_from&quot;</span><span class="fu">:</span><span class="st">&quot;sa_…或空&quot;</span><span class="fu">,</span><span class="dt">&quot;protocol&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;created_at&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">}</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;message&quot;</span><span class="fu">,</span><span class="dt">&quot;msg&quot;</span><span class="fu">:{</span> <span class="er">…assistant，含</span> <span class="er">tool_calls…</span> <span class="fu">}}</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;message&quot;</span><span class="fu">,</span><span class="dt">&quot;msg&quot;</span><span class="fu">:{</span> <span class="er">…tool</span> <span class="er">结果…</span> <span class="fu">}}</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;terminal&quot;</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;complete&quot;</span><span class="fu">,</span><span class="dt">&quot;result&quot;</span><span class="fu">:</span><span class="st">&quot;…回传终稿…&quot;</span><span class="fu">,</span><span class="dt">&quot;finished_at&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">}</span></span></code></pre></div>
+<pre class="jsonl"><code>{&quot;type&quot;:&quot;metadata&quot;,&quot;sa_id&quot;:&quot;sa_…&quot;,&quot;agent_name&quot;:&quot;researcher&quot;,&quot;model_ref&quot;:&quot;deepseek/…&quot;,&quot;run_id&quot;:&quot;r_…&quot;,&quot;resumed_from&quot;:&quot;sa_…或空&quot;,&quot;protocol&quot;:1,&quot;created_at&quot;:&quot;…&quot;}
+{&quot;type&quot;:&quot;message&quot;,&quot;msg&quot;:{ …assistant，含 tool_calls… }}
+{&quot;type&quot;:&quot;message&quot;,&quot;msg&quot;:{ …tool 结果… }}
+{&quot;type&quot;:&quot;terminal&quot;,&quot;status&quot;:&quot;complete&quot;,&quot;result&quot;:&quot;…回传终稿…&quot;,&quot;finished_at&quot;:&quot;…&quot;}</code></pre>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>消费方</th>
 <th>动作</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>委派工具</td>
 <td>铸 <code>sa_id</code> → 建目录 + 写 metadata → 每轮模型往返后<strong>追加</strong>消息行 → 终态（含 error）写 terminal → 回传文本带「本次委派实例：sa_…」。中断（ctx 取消/panic）<strong>不写 terminal</strong>，文件留成半成品</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>resume_subagent</code> 工具</td>
 <td><code>{id}</code> 拼路径，或 <code>{agent}</code> glob 取该规格最新<strong>带 terminal</strong> 的实例 → 校验未过窗、消息逐条可解析（末尾半截行丢掉）→ 反序列化 → <code>GenModelInput</code> 注入 <code>[历史…, 新指令]</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>清扫器</td>
 <td>glob 各租户 <code>sessions/*/.tako/subagents/*.jsonl</code> → 有 terminal 且过窗 → 删；无 terminal 且 <code>created_at</code> 过窗 → 删（孤儿）；其余跳过。只删文件，不碰表</td>
 </tr>
-<tr>
+<tr class="even">
 <td>查询端点</td>
 <td><code>GET /api/sessions/:id/subagents</code> → glob + 读 metadata/末行组装 JSON，标 <code>complete</code> / <code>interrupted</code>，权限同 SessionAccess</td>
 </tr>
@@ -146,69 +146,69 @@
 <h2 id="5-同族小裁定doc39-4-的-s-as-k">5. 同族小裁定（doc/39 §4 的 S-a…S-k）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>档案存哪</td>
 <td><strong>纯 wire 文件，无 PG 表</strong></td>
 <td>约定即索引；跨会话聚合审计暂缺，真需要时反向同步出表</td>
 </tr>
-<tr>
+<tr class="even">
 <td>resume 入口</td>
 <td><strong>模型侧工具 <code>resume_subagent</code></strong>，<code>{id}</code> 或 <code>{agent}</code> 两种寻址</td>
 <td>模型不必记 ULID——回传文本与对话内容就是它的记忆</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>可见范围</td>
 <td><strong>先限同会话</strong></td>
 <td>文件挂会话目录，SessionAccess 拦会话即拦文件</td>
 </tr>
-<tr>
+<tr class="even">
 <td>行格式</td>
 <td><strong>消息粒度 JSONL</strong>（metadata / message / terminal）</td>
 <td>消息是 resume 的最小充分单元；不用事件粒度</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>resume 产出</td>
 <td><strong>新实例</strong>，新 metadata 的 <code>resumed_from</code> 指回原档案</td>
 <td>原现场不可变，链条可追溯</td>
 </tr>
-<tr>
+<tr class="even">
 <td>运行环境跟谁</td>
 <td><strong>跟当前 run</strong>：作业根用当前 run 的，模型/工具池按当前租户 profile 重新装配</td>
 <td>档案只带知识与上下文，不带目录/模型绑定</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>过期与清扫</td>
 <td><strong>继承 doc/37 的 <code>-archive-ttl</code></strong>（默认 7 天），清扫第三类只删文件</td>
 <td>同一个数、同一套窗口，不另立</td>
 </tr>
-<tr>
+<tr class="even">
 <td>半截重接</td>
 <td><strong>不做</strong>（v4 反转）</td>
 <td>工具副作用幂等成本 &gt; 干净重跑；对齐 doc/30</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写入时机</td>
 <td><strong>每轮模型往返后追加</strong>；写失败只记日志</td>
 <td>追加 O(1)；档案是增强不是正确性依赖；并发同名委派各写各文件</td>
 </tr>
-<tr>
+<tr class="even">
 <td>实例 id</td>
 <td><strong><code>sa_</code> + ULID</strong></td>
 <td>免并发撞号；metadata、回传、参数三处一致</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>与 Kimi 的关系</td>
 <td><strong>取形态、不取协议</strong></td>
 <td>取「每实例一份、追加写、metadata 首行 + terminal 尾行、版本号」；不取事件溯源与 replay 引擎</td>
 </tr>
-<tr>
+<tr class="even">
 <td>折叠后的正文</td>
 <td>不进档案</td>
 <td>wire 是过程记录；折叠是模型输入的优化，不反向改写档案</td>
@@ -220,57 +220,57 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/subagent_wire.go:50</code></td>
 <td><code>newSubagentID</code>（<code>sa_</code> + ULID）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/subagent_wire.go:59</code></td>
 <td><code>subagentWireDir</code>（会话目录下 <code>.tako/subagents</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/subagent_wire.go:103</code></td>
 <td><code>openSubagentWire</code>（建文件 + 写 metadata）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/subagent_wire.go:171</code></td>
 <td><code>finish</code>（写 terminal 行）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/subagent_wire.go:191/207/225</code></td>
 <td><code>appendRange</code> / <code>appendBefore</code> / <code>appendAfter</code>（每轮追加）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/subagent_wire.go:270-303</code></td>
 <td><code>wireAppendHandler</code>（挂 middleware 链）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/resume_subagent.go:176-224</code></td>
 <td><code>locateSubagentArchive</code>（按 id / agent 定位）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/resume_subagent.go:299</code></td>
 <td><code>validateSubagentArchive</code>（terminal、窗口、解析完整性）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/resume_subagent.go:269</code></td>
 <td><code>dropPartialTail</code>（丢弃末尾半行）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/agents.go:427</code></td>
 <td><code>runSubagentGuarded</code>（委派与 resume 共用后半段）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/agents.go:472</code></td>
 <td>中断时不写 terminal（半成品）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/archive_sweep.go:235</code></td>
 <td><code>sweepSubagentFiles</code>（清扫第三类：只删文件）</td>
 </tr>

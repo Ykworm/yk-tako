@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,7 +42,7 @@
 <h3 id="11-后端已有契约不改">1.1 后端已有契约（不改）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>动作</th>
 <th>端点</th>
 <th>成功体</th>
@@ -50,49 +50,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>我的项目列表</td>
 <td><code>GET /api/workspaces</code></td>
 <td><code>{"code":0,"message":"","data":{"workspaces":[{id,name,createdAt,visibility,owner}]}}</code></td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td>建项目</td>
 <td><code>POST /api/workspaces</code></td>
 <td>201 <code>{data:{workspace}}</code></td>
 <td>400 <code>114003</code>「请填写项目名称」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>改名</td>
 <td><code>PATCH /api/workspaces/:id</code></td>
 <td>200 <code>{data:{workspace}}</code></td>
 <td>404 <code>114001</code>；400 <code>114003</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>删项目</td>
 <td><code>DELETE /api/workspaces/:id</code></td>
 <td>200 <code>{data:{status:"deleted"}}</code></td>
 <td>409 <code>114005</code> 默认项目 / 409 <code>114006</code> 有活 run；404 <code>114001</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>项目下会话</td>
 <td><code>GET /api/sessions?workspaceId=&lt;wid&gt;</code></td>
 <td><code>{data:{sessions:[{id,title,visibility,owner,createdAt,workspaceId}]}}</code></td>
 <td>404 <code>114001</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>删会话</td>
 <td><code>DELETE /api/sessions/:id</code></td>
 <td>200 <code>{data:{status:"deleted"}}</code></td>
 <td>409 <code>114007</code> 有活 run；404 <code>112001</code>；403 <code>111204</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理档案</td>
 <td><code>GET /api/sessions/:id/subagents</code></td>
 <td><code>{data:{subagents:[{saId,agentName,status,createdAt,finishedAt?}]}}</code></td>
 <td>404 <code>112001</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>在项目里开新对话</td>
 <td><code>POST /api/runs</code> 带 <code>workspaceId</code></td>
 <td><code>{sessionId,runId,messageId}</code></td>
@@ -211,33 +211,33 @@
 <h2 id="6-文件清单">6. 文件清单</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>作用</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/src/api.ts</code></td>
 <td>项目/会话/子代理的类型与请求函数；<code>postRuns</code> 增加可选 <code>workspaceId</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/web/src/chat.ts</code></td>
 <td>当前项目（按租户 localStorage）、<code>openSession</code>、新对话带 <code>workspaceId</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/src/ProjectsView.vue</code></td>
 <td>项目页：列表/新建/改名/删除/项目下会话</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/web/src/ConfirmDialog.vue</code></td>
 <td>删除确认弹窗（遮罩、Escape、焦点、错误文案）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/src/App.vue</code></td>
 <td>第四页导航、项目页挂载、子代理条与「继续」、当前会话/项目联动</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/README.md</code>、<code>doc/16</code>、<code>doc/35</code>、<code>doc/37</code>、<code>doc/39</code></td>
 <td>状态与指针收口</td>
 </tr>

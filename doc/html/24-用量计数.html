@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,6 +42,7 @@
 <p>第一次模型调用返回时，DeepSeek 这类思考模型把长思考写在 <code>ReasoningContent</code> 里，正文在 <code>Content</code>。eino 的 openai 组件发下一轮请求时，把这个字段原样放进 assistant 消息。思考因此进入下一次的真实请求。</p>
 <p>mid-run 折叠的计数走 <code>convertState</code>：<code>ModelMessage</code> 只有 <code>Text</code> 和 <code>ToolCalls</code>，<code>ReasoningContent</code> 不进这一行。<code>countInput</code> 把思考数成 0。自测偏小被放行，厂商按真实长度拒收或吃掉窗口。</p>
 <p><code>ReasoningContent</code> <strong>今天不落任何表</strong>：<code>drain</code> 只把 <code>merged.Content</code> 和 <code>ToolCalls</code> 写入 <code>TurnEntry</code>；<code>EndRun</code> 进 <code>run_model_messages</code> / <code>runlog_entries</code> 的也只有正文侧。思考只活在本场 ADK <code>state.Messages</code> 里。跨场从库读回，下一场 Run 没有它。</p>
+<p><strong>2026-11-23 补充（思考给前端看那一拍）</strong>：本篇的「滤思考」（<code>midfold.go</code> 的 <code>stripReasoning</code>）只管<strong>发回模型的输入</strong>；模型思考另开 <code>reasoning</code> 帧给前端<strong>实时</strong>看（帧字节真源在 <code>19v6-01</code> §2），走的是与 <code>delta</code> 同一条写口、<strong>同样不落库</strong>——它只进 <code>runlive</code>，随定稿/过期清走。两条路互不相干：一条防思考重发回模型（本节），一条把思考露出给本租户前端（19v6-01 §2）。所以思考仍然不进 runlog / <code>model_history</code>，本节的计数口径不变。</p>
 <h3 id="12-复审项有账单时能不能少做全量-bpe">1.2 复审项：有账单时能不能少做全量 BPE</h3>
 <p><code>19v6-07</code> 第 1 节挂着：有上一笔 Usage 时，用账单加 delta 替代全量自测，并与 schema 是否计入绑定。本篇收成这条复审，且与 1.1 的滤思考一起裁。</p>
 <h2 id="2-今天-countinput-数什么parts-清单">2. 今天 <code>countInput</code> 数什么（parts 清单）</h2>
@@ -73,25 +74,25 @@
 <p>账单是厂商对<strong>上一次请求</strong>的回执，在收到响应时出现，不是发送瞬间就有。eino 放在 <code>schema.ResponseMeta.Usage</code>。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>字段（eino 名）</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>PromptTokens</code></td>
 <td>这次<strong>输入</strong>：system、历史、tool 消息、tool_calls、schema，以及若未滤时重发的思考</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>CompletionTokens</code></td>
 <td>这次<strong>输出</strong>：正文、本轮思考、模型给出的 tool_calls</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>TotalTokens</code></td>
 <td>二者之和（若厂商给了）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>ReasoningTokens</code>（若有）</td>
 <td>输出里思考的子集，已含在 <code>CompletionTokens</code> 里</td>
 </tr>

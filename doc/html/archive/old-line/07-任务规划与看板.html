@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -44,29 +44,29 @@
 <p>官方实现是 Python 的 <code>TodoListMiddleware</code>（<code>langchain.agents.middleware</code>，deepagents 直接引用）； 我们精读过的是它的 JS 移植（<code>agents/middleware/todoListMiddleware.js</code>，约 100 行有效代码），四个零件与 Python 版一致：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>零件</th>
 <th>机制</th>
 <th>作用</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>状态频道</td>
 <td><code>stateSchema: z.object({ todos: ...default([]) })</code></td>
 <td>给 agent 状态图加 <code>todos</code> 频道</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>write_todos</code> 工具</td>
 <td>返回 <code>Command({ update: { todos, messages } })</code></td>
 <td><strong>全量替换</strong>清单 + 回执 ToolMessage</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>提示词注入</td>
 <td><code>wrapModelCall</code> 里拼 <code>systemMessage</code></td>
 <td>教模型什么时候该用、什么时候别用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>并行防守</td>
 <td><code>afterModel</code> 检查一轮内 <code>write_todos</code> 调用数</td>
 <td>&gt;1 次就全部换成错误 ToolMessage</td>
@@ -96,7 +96,7 @@
 <h3 id="41-三层不并成一层">4.1 三层，不并成一层</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>是什么</th>
 <th>谁写</th>
@@ -104,19 +104,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>Plan</strong></td>
 <td>给人审的方案（背景、步骤、文件、风险）</td>
 <td>模型 + 用户改</td>
 <td>文档结构</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>Tasks</strong></td>
 <td>执行期勾选看板</td>
 <td>模型用记账工具</td>
 <td><strong><code>taskId</code></strong>（自增数字）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>Actions</strong></td>
 <td><code>bash</code> / 读写文件等干活工具</td>
 <td>模型按 ReAct 选</td>
@@ -131,29 +131,29 @@
 <h3 id="42-记账协议四个工具">4.2 记账协议（四个工具）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>工具</th>
 <th>入参</th>
 <th>返回</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>TaskCreate</code></td>
 <td><code>subject</code>、<code>description?</code>、<code>activeForm?</code></td>
 <td>新建行 + <code>taskId</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>TaskUpdate</code></td>
 <td><code>taskId</code>、<code>status?</code>、<code>subject?</code>、<code>description?</code>、<code>activeForm?</code></td>
 <td>按 id patch（空串字段不动）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>TaskList</code></td>
 <td>—</td>
 <td>全部未删除任务</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>TaskGet</code></td>
 <td><code>taskId</code></td>
 <td>单条</td>
@@ -169,19 +169,19 @@
 <h3 id="43-存储正本--镜像">4.3 存储：正本 + 镜像</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>角色</th>
 <th>生命周期</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>middleware 自持 <code>*Store</code>（mutex + map + 自增计数器）</td>
 <td><strong>正本</strong>：四个工具直接读写</td>
 <td>agent 建一次 → 跨 REPL 轮次存活</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>adk.AddSessionValue(SessionKey, snapshot)</code></td>
 <td><strong>镜像</strong>：每次变更后全量写入</td>
 <td>interrupt 时随 runContext gob 进 checkpoint</td>
@@ -200,44 +200,44 @@
 <h2 id="5-与官方-write_todos-的对照">5. 与官方 <code>write_todos</code> 的对照</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>维度</th>
 <th>DeepAgent <code>write_todos</code></th>
 <th>本仓库 taskboard</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>清单存放</td>
 <td>session（<code>deep_agent_session_key_todos</code>）</td>
 <td>middleware 自持 <code>Store</code> 正本 + session 镜像</td>
 </tr>
-<tr>
+<tr class="even">
 <td>更新粒度</td>
 <td>整表替换</td>
 <td>按 <code>taskId</code> patch</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>主键</td>
 <td>无（靠数组顺序/文案）</td>
 <td>自增数字 <code>taskId</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>同轮并发</td>
 <td><code>afterModel</code> 并行防守：一轮 &gt;1 次调用就全部换成错误回执</td>
 <td><code>Store</code> 全方法加锁 + <code>ExecuteSequentially</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>催更</td>
 <td>无</td>
 <td>工具回执尾部催更块</td>
 </tr>
-<tr>
+<tr class="even">
 <td>依赖图</td>
 <td>无（eino <code>PlanTask</code> 有 <code>blockedBy</code> + 环检测）</td>
 <td>有意不做（只做看板，不做编排器）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>提示词位置</td>
 <td>中间件注入 systemMessage</td>
 <td><code>Instruction</code>（全局约定）+ tool description（工具级约束）</td>
@@ -247,39 +247,39 @@
 <h2 id="6-实现状态与落点">6. 实现状态与落点</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>部分</th>
 <th>落点</th>
 <th>状态</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Store 正本（Task/Patch/Status、自增 id、deleted 过滤、Snapshot）</td>
 <td><code>internal/taskboard/taskboard.go</code></td>
 <td>✅ Task 1（6 个单测，<code>-race</code> 通过）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>四工具 + 回执/看板/催更输出</td>
 <td><code>internal/taskboard/tools.go</code></td>
 <td>✅ Task 2（7 个单测）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>middleware（<code>BeforeAgent</code> 注入）+ <code>Instruction</code></td>
 <td><code>internal/taskboard/middleware.go</code></td>
 <td>✅ Task 3（2 个单测）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>流式投影（分类归 <code>adkrun</code>（<code>IsBoardTool</code>），打印归 REPL sink）</td>
 <td><code>internal/adkrun/event.go</code> + <code>cmd/yktako/sink.go</code></td>
 <td>✅ Task 4；T1 重构后落点</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>集成测试（假模型走真实图 + checkpoint 里能 gob 解出账本）</td>
 <td><code>internal/taskboard/integration_test.go</code></td>
 <td>✅ Task 5（3 个集成测试，<code>-race</code> 通过）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>入口接线（<code>Handlers = [taskboard] + guard</code>，<code>ExecuteSequentially</code>）</td>
 <td><code>cmd/yktako/main.go</code></td>
 <td>✅ Task 6</td>

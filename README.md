@@ -10,16 +10,17 @@ tako **不是知识库产品**：记忆与检索只支撑 Agent 工作。它也*
 
 ## 架构导览
 
-**在线文档站**：<https://tako.docs.yktea.fun/> —— 四张可交互说明页，加上全部文档的网页版（每个 md 一页）。改 `doc/` 里的东西推 main 就自动重新发布。
+**在线文档站**：<https://tako.docs.yktea.fun/> —— 五张可交互说明页，加上全部文档的网页版（每个 md 一页）。改 `doc/` 里的东西推 main 就自动重新发布。
 
 [![tako 系统架构总览](doc/assets/tako-architecture.png)](https://tako.docs.yktea.fun/assets/tako-architecture.html)
 
-四张说明页，点开即用：
+五张说明页，点开即用：
 
 - [系统架构总览](https://tako.docs.yktea.fun/assets/tako-architecture.html)：谁把什么交给谁，同步执行与异步任务怎样接成一条交付链。
 - [单场 run 生命周期](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html)：创建、模型工具循环、九种帧、定稿、等人、压缩与显式续跑。
 - [长任务与多 Agent 编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html)：持久 Task、依赖、shared/isolated、后台 bash、发布、通知与重规划。
 - [数据、状态与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html)：PostgreSQL 表、四类 Redis 临时状态、项目 content/runtime、会话 wire 与记忆双模式。
+- [Flow 求值 step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html)：driver 与 QuickJS runner 的五拍循环、flow 四表、14 步真实回放与恢复重放。
 
 离线看：克隆仓库后用浏览器打开 `doc/assets/` 下的同名 HTML，无需构建或联网（GitHub 上点 HTML 文件只会显示源码，所以上面的链接指向线上站）。
 

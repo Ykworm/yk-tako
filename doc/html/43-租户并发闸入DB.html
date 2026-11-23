@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -41,24 +41,24 @@
 <p>租户 A 现在有 7 场在跑（上限 8，还差 1 场）。张三和李四在同一秒各点一次发送：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>时刻</th>
 <th>张三</th>
 <th>李四</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>t0</td>
 <td>数活 run = 7</td>
 <td>数活 run = 7（张三那笔还没提交，数不到）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>t0</td>
 <td>7 &lt; 8 → 放行</td>
 <td>7 &lt; 8 → 也放行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>t1</td>
 <td>插 run 行 → 活 run 变 8</td>
 <td>插 run 行 → 活 run 变 <strong>9</strong></td>
@@ -71,29 +71,29 @@
 <h2 id="2-修前的代码事实">2. 修前的代码事实</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>事实</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>product_api.go</code> <code>overQuota</code></td>
 <td>数一遍（<code>CountLiveRuns</code>）→ 比上限 → 放行。<strong>数与放行是两次独立的事，中间没有任何锁。</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>scope.go</code> <code>CountLiveRuns</code></td>
 <td><code>SELECT COUNT(*) FROM runs r JOIN sessions s ... WHERE s.tenant_id=$1 AND r.status='running' AND r.lease_until &gt; now()</code>。纯读，无锁。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code> <code>postRuns</code></td>
 <td><code>overQuota</code> 在<strong>抢闸之前</strong>调用（早退 429）。</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>store.go</code> <code>AcquireRun</code></td>
 <td>真正插 <code>runs</code> 行的地方（另开一笔 PG 事务）。闸本体 = 会话级部分唯一索引 <code>one_live_run_per_session</code> 冲突 → 409。<strong>会话闸在 DB 里是对的</strong>；错的是它只管「一场会话」，不管「一个租户」。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scope.go</code> <code>trySubagentSlot</code></td>
 <td>同族的另一道闸：用 Redis <code>INCR</code>（原子）而不是进程内信号量——已经是对的形态。</td>
 </tr>
@@ -130,7 +130,7 @@
 <h3 id="41-互斥锁取哪把">4.1 互斥锁取哪把</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>取法</th>
 <th>写法</th>
 <th>优点</th>
@@ -138,13 +138,13 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>顾问锁（<strong>定案</strong>）</td>
 <td><code>SELECT pg_advisory_xact_lock(hashtextextended($1, 0))</code></td>
 <td>事务级、随提交/回滚自动释放（进程死了不留残留）；<strong>不依赖任何表行存在</strong>；不挡租户改名字/归档</td>
 <td>要知道它是 PG 能力；调试要在 <code>pg_locks</code> 里看 advisory lock</td>
 </tr>
-<tr>
+<tr class="even">
 <td>租户行锁</td>
 <td><code>SELECT max_concurrent_runs FROM tenants WHERE id=$1 FOR UPDATE</code></td>
 <td>看得见、与上限同一行</td>
@@ -164,7 +164,7 @@
 <h3 id="43-错误映射字节不变">4.3 错误映射（字节不变）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>情形</th>
 <th>HTTP</th>
 <th>code</th>
@@ -172,19 +172,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>租户并发已满（<strong>新增的 DB 闸</strong>）</td>
 <td>429</td>
 <td>113001</td>
 <td>这个工作区的额度用完了</td>
 </tr>
-<tr>
+<tr class="even">
 <td>日 token 配额用完（原有）</td>
 <td>429</td>
 <td>113001</td>
 <td>这个工作区的额度用完了</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>同一会话已有活 run</td>
 <td>409</td>
 <td>112101</td>
@@ -200,24 +200,24 @@
 <h2 id="6-验收">6. 验收</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>落点</th>
 <th>断什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>存储层回归（PG 真跑）</td>
 <td><code>store_test.go</code> <code>TestTenantGateConcurrent</code></td>
 <td>8 个 goroutine 同抢一个上限 2 的租户 → 恰好 2 放行、6 个 <code>errTenantFull</code>、库里活 run 恰好 2、被拒的请求零痕迹。<strong>把闸摘掉这条立刻红</strong>（放行 8）——已实测。</td>
 </tr>
-<tr>
+<tr class="even">
 <td>活体（HTTP 字节）</td>
 <td><code>scripts/acceptance/tenant_gate.sh</code></td>
 <td>上限 2 的租户并发打 4 次 <code>POST /api/runs</code> → 恰好 2 个 202、2 个 429，429 的响应体逐字 <code>{"code":113001,"message":"这个工作区的额度用完了","data":null}</code>；库里 run 行数与会话行数都 = 上限。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>快闸</td>
 <td><code>contract_test.go</code></td>
 <td>本篇<strong>不改契约字节</strong>，快闸无新增项（业务码值本来就在码表里）。</td>
@@ -227,24 +227,24 @@
 <p>改前 vs 改后的活体对照（同一发并发四打，上限 2）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th>修前</th>
 <th>修后</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>响应</td>
 <td>4 × <code>202</code></td>
 <td>2 × <code>202</code> + 2 × <code>429</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>库里 run 行</td>
 <td>4</td>
 <td>2</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>当时活着的 run</td>
 <td>4（上限 2）</td>
 <td>2</td>

@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -47,24 +47,24 @@
 <p>前提：guard 规则表先在<strong>工具执行前</strong>扫参数，扫出命中清单（Finding）。按模式：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>模式</th>
 <th>命中</th>
 <th>无命中</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>warn</code></td>
 <td>命中任意规则：打印 ⚠️ 告警后放行</td>
 <td>放行</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>block</code></td>
 <td>命中达拦截级别（Critical/High）：不执行，拦截文案作为工具结果回给模型（不打扰人）；命中未达级别：放行</td>
 <td>放行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>require_approval</code>（默认）</td>
 <td>命中达拦截级别（Critical/High/Medium）：暂停问人，批准→执行、拒绝→拒绝文案作为工具结果回给模型；命中未达级别：放行</td>
 <td>放行</td>
@@ -82,39 +82,39 @@
 <h3 id="32-组件与文件改动">3.2 组件与文件改动</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>改动</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>maf/src/Guard.cs</code></td>
 <td>新增</td>
 <td><code>Severity</code>/<code>Rule</code>/<code>Mode</code>/<code>Finding</code>/<code>Engine</code>（<code>Guard</code>、<code>ShouldBlock</code>、<code>Configure</code>、<code>Mode</code>）+ <code>DefaultRules</code> 10 条移植（含 <code>commentLine</code>/Excludes 语义）+ <code>FormatFindings</code>（对齐 Eino <code>formatFindings</code>，≤5 条，带 snippet/remediation）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>maf/src/BasicTools.cs</code></td>
 <td>修改</td>
 <td>加假 shell 工具 <code>execute(string command)</code>：不真执行，返回「（演示用假 shell）将执行：&lt;命令&gt;」类回执</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>maf/Program.cs</code></td>
 <td>修改</td>
 <td>① <code>execute</code> 注册时用 <code>ApprovalRequiredAIFunction</code> 包一层；② builder 链追加 <code>UseToolApproval(new ToolApprovalAgentOptions { AutoApprovalRules = [guardRule] })</code>，追加位置在最内层（贴近 <code>ChatClientAgent</code>），保持 Nudge 最外不破坏「一轮」语义；③ REPL 增审批回路与 <code>/mode</code> 命令</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>maf/tests/YkTako.MafL2.Tests.csproj</code> + <code>maf/tests/GuardEngineTests.cs</code></td>
 <td>新增</td>
 <td>xunit 2.4.2（本地缓存，离线可还原）单测规则引擎：命中/排除/三模式/片段截取，不打模型</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>maf/README.md</code></td>
 <td>修改</td>
 <td>状态行标注限定解冻；机制映射表、文件列表、实测记录各补一条</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/10-MAF审批回路与Eino对照.md</code></td>
 <td>新增</td>
 <td>实现记录 + MAF vs Eino 逐点对比（最终版）</td>

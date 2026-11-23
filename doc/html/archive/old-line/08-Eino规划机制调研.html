@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -36,34 +36,34 @@
 <p>Eino 把这个问题拆成了<strong>三套东西</strong>，而不是在 <code>write_todos</code> 上加一条同轮互斥。 官方自己把分界写得很硬：<strong>Graph 管确定性，Agent 管自主性，不要用静态编排去假装动态决策。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>你要的约束</th>
 <th>Eino 放哪</th>
 <th>硬不硬</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>复杂任务先列清单</td>
 <td>DeepAgent <code>write_todos</code> / <code>PlanTask</code></td>
 <td>软，prompt + 工具</td>
 </tr>
-<tr>
+<tr class="even">
 <td>同一轮不要写两份全量清单</td>
 <td>未做 LangChain 那种 afterModel 并行防守；<code>PlanTask</code> 只是写文件互斥</td>
 <td>半硬，防的是文件竞争</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>干活工具跑完再标 completed</td>
 <td><strong>不在 WriteTodos 里做</strong></td>
 <td>——</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Planner 不能同时当 Executor</td>
 <td><code>planexecute.New</code> + Sequential/Loop</td>
 <td><strong>硬</strong>，节点顺序</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子任务上下文别污染主计划</td>
 <td>DeepAgent <code>TaskTool</code> 隔离子 Agent</td>
 <td>硬隔离，软调度</td>
@@ -110,7 +110,7 @@
 <p>底层 compose 分三档：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>API</th>
 <th>环</th>
 <th>边的含义</th>
@@ -118,19 +118,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Chain</td>
 <td>无</td>
 <td>顺序</td>
 <td>简单管道</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Graph</td>
 <td>可有环</td>
 <td>边既是控制流也是数据流</td>
 <td>ReAct 那种 think→act→observe</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Workflow</td>
 <td><strong>无环</strong>（<code>AllPredecessor</code>）</td>
 <td>控制流和数据流可分开，字段映射</td>
@@ -142,29 +142,29 @@
 <p>现成的 planexecute 预构建（本仓库 L2 用过，<code>github.com/cloudwego/eino/adk/prebuilt/planexecute</code>， 全部在 <code>plan_execute.go</code> 一个文件里）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>符号</th>
 <th>位置</th>
 <th>说明</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>Plan</code> 接口</td>
 <td><code>:45</code></td>
 <td><code>FirstStep()</code> + JSON 序列化；Executor/Replanner 只断言接口</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>defaultPlan</code></td>
 <td><code>:77</code></td>
 <td><strong>未导出</strong>，所以自写实现满足 <code>Plan</code> 即可（我们当时的 Gate 就这么做）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>PlanToolInfo</code> / <code>RespondToolInfo</code></td>
 <td><code>:113</code> / <code>:130</code></td>
 <td>强制 <code>tool_choice</code> 的两个工具定义</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>NewPlanner</code> / <code>NewExecutor</code></td>
 <td><code>:437</code> / <code>:510</code></td>
 <td>三段式的前两段；Replanner 同文件后续</td>
@@ -208,25 +208,25 @@
 <p>实测（deepseek/deepseek-flash）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>输入</th>
 <th>行为</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>1+1 等于几</code></td>
 <td>Gate respond 直接答复，Loop 不执行 ✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>现在几点</code></td>
 <td>2 步计划（点名真实工具）→ 执行 → 答复 ✅（原为 5 步注水）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>复杂句（查时间→算乘法→写总结）</td>
 <td>3 步计划 → 逐步执行 → 更新计划 → 答复 ✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>乘积再加 100</code>（多轮指代）</td>
 <td>plan → 下游结合历史算出 7,006,752 ✅</td>
 </tr>

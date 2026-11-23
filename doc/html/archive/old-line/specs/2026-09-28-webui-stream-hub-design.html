@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -71,7 +71,7 @@
 <p>跑完时，终局信封与档案更新在同一个事务里：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>结局</th>
 <th>终局 kind</th>
 <th>档案</th>
@@ -79,25 +79,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>成功（<code>err == nil</code>）</td>
 <td><code>complete</code></td>
 <td><code>status=completed</code>，<code>is_completed=1</code>，写入本轮产出</td>
 <td>读到用户消息与产出</td>
 </tr>
-<tr>
+<tr class="even">
 <td>运行失败</td>
 <td><code>error</code></td>
 <td><code>status=completed</code>，<code>is_completed=1</code>，不写产出</td>
 <td>不读这轮</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>用户停止</td>
 <td><code>stop</code></td>
 <td><code>status=completed</code>，<code>is_completed=1</code>，不写产出</td>
 <td>不读这轮</td>
 </tr>
-<tr>
+<tr class="even">
 <td>进程死在终局之前</td>
 <td>无终局信封</td>
 <td>启动对账改为 <code>status=failed</code>，<code>is_completed</code> 仍为 0</td>
@@ -205,29 +205,29 @@ POST /api/stop {session, run}
 <p>下表是 T3 完成之后的语义。T1 只保证「写进去了」；断线仍会取消 run，终局为 <code>error</code>。 T2 能把已经落盘的行按游标读回来，包括这场已经结束的 run。T3 才让断线不再取消 run。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>原语义（冻结）</th>
 <th>新语义（T3 起）</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>断线即这一轮作废</td>
 <td>断线只结束这个读者；run 继续。重连带最后收到的 seq</td>
 </tr>
-<tr>
+<tr class="even">
 <td>停止 = abort fetch</td>
 <td>停止 = <code>POST /api/stop</code> 取消 run 上下文；退出路径写一条 <code>stop</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>一个会话一个观众</td>
 <td>一个会话 N 个读者，各自一份 <code>(run, from)</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>409 靠 <code>session.active</code> 布尔</td>
 <td>409 靠 <code>liveRun</code>（带 runID，检查先于 SSE 响应头）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>档案在内存、completed 无处标</td>
 <td>开跑插入档案行；终局与 <code>is_completed</code> 同一事务</td>
 </tr>
@@ -261,19 +261,19 @@ POST /api/stop {session, run}
 <p>第 3 节已吃掉的项不再挂在这里：续传游标（D1）、档案写入时点（D7）、 审批入流（第 5 节，请求与回执各一种 kind）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>问题</th>
 <th>决定</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>N1</td>
 <td>事件粒度：语义级，还是另加一种 token delta</td>
 <td>仍是语义级事件。助手正文在同一条消息上逐字变长，不另加 delta 种类</td>
 </tr>
-<tr>
+<tr class="even">
 <td>N2</td>
 <td>旧 run 的 <code>event_log</code> 与档案删不删</td>
 <td>先不设限。有真实体积后再按 run 清理</td>

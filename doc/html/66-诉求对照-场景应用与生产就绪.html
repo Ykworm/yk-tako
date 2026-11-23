@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -157,44 +157,44 @@
 <h4 id="版本对象碎片化且缺运行配置快照">版本对象：碎片化，且缺「运行配置快照」</h4>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>对象</th>
 <th>今天在哪</th>
 <th>有没有版本</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>系统提示词</td>
 <td>代码常量（<code>internal/config/model.go:18</code>）</td>
 <td>跟二进制走</td>
 </tr>
-<tr>
+<tr class="even">
 <td>计划模式提示词</td>
 <td>代码常量（<code>internal/runengine/plangate.go</code>）</td>
 <td>跟二进制走</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Agent 规格</td>
 <td><code>agent_defaults</code> / <code>tenant_agents</code> 行</td>
 <td><code>agent_defaults.Version</code> 自增；<code>tenant_agents</code> 无版本列</td>
 </tr>
-<tr>
+<tr class="even">
 <td>模型</td>
 <td>模型 ref + 厂商目录文件</td>
 <td>无版本对象</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>工具</td>
 <td>二进制里的注册代码</td>
 <td>无版本元数据</td>
 </tr>
-<tr>
+<tr class="even">
 <td>技能</td>
 <td><code>skill_rows</code></td>
 <td>无版本列</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>RAG</td>
 <td>派生索引 <code>dialogue_chunks</code></td>
 <td>无策略版本；可 <code>--rebuild-dialogue</code> 重建</td>

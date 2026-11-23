@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -49,44 +49,44 @@
 <h2 id="3-责任分工先钉死谁不做什么">3. 责任分工：先钉死谁不做什么</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>角色</th>
 <th>负责</th>
 <th>明确不负责</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>LLM／mAgent</strong></td>
 <td>拆解目标；决定 A/B/C、依赖与并行关系；表达需要共享还是隔离工作区；给出通用验证要求；处理执行中的语义冲突</td>
 <td>不决定宿主路径、数据库列或 Git 引用名；不直接证明创建、验证或发布已经成功</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>Task／DAG 模型</strong></td>
 <td>保存目标、内容、执行者、依赖、状态、结果摘要和结果版本</td>
 <td>不知道 branch、commit、worktree、repo path 或文件哈希</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>WorkspaceProvider</strong></td>
 <td>根据项目真实形态实现隔离工作区；准备基线与 Task 目录；生成对应 prompt 补充；保存不可变结果；实现合并、读取、发布与清理</td>
 <td>不决定 DAG，不改变 Task 业务状态，不绕过 run 权限</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>运行引擎</strong></td>
 <td>调度与领取 run；调用 Provider；校验当前 run／epoch；执行通用结果验收；协调项目准入与发布；驱动恢复、事件和交付</td>
 <td>不把 Provider 的内部字段复制进 PG，不用 prompt 代替程序检查</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>system prompt 补充</strong></td>
 <td>告诉执行者当前工作区怎样使用、何时提交结果、如何运行验证和处理冲突</td>
 <td>不是安全边界，不是执行事实，不是恢复记录</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>PG</strong></td>
 <td>保存通用业务状态、当前执行者、结果版本、发布状态与执行代次</td>
 <td>不保存 Git 分支、commit、仓库路径或目录文件哈希</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>共享持久卷</strong></td>
 <td>保存工作区、Provider 状态、不可变结果和发布恢复记录</td>
 <td>不参与 DAG 裁决，不取代 PG 的多副本执行协调</td>
@@ -116,39 +116,39 @@ shared → 按同一套 Provider 选择准备 `work/shared`（doc/76 §4：share
 <p>Provider 不是一段提示词，也不是一张数据库表。它是引擎调用的一组文件与版本操作，输入是组、Task 和现有结果版本，输出是可执行工作现场或可读取结果。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>操作</th>
 <th>输入 → 输出</th>
 <th>不完成会怎样</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>准备编排组</td>
 <td>原项目与编排组 ID（<code>orchestrationId</code>）→ 编排组基线、Provider 状态目录</td>
 <td>没有共同起点，无法判断发布时是否覆盖新工作</td>
 </tr>
-<tr>
+<tr class="even">
 <td>准备 Task</td>
 <td>组基线、父 Task 的结果版本 → 当前 Task 的工作目录与 prompt 补充</td>
 <td>执行者没有独立现场，或下游拿不到父结果</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>接受结果</td>
 <td>当前 work、Task ID、resultRevision → 不可变结果引用与产物入口</td>
 <td>模型说完成但结果可能继续变化，恢复时找不到</td>
 </tr>
-<tr>
+<tr class="even">
 <td>读取结果</td>
 <td>Task ID + resultRevision + 产物路径 → 该版本的文件字节</td>
 <td>主项目同路径文件可能不是当时结果</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>发布结果</td>
 <td>最终不可变结果 → 原项目已更新，或明确受阻原因</td>
 <td>结果只停留在内部工作区，用户项目得不到它</td>
 </tr>
-<tr>
+<tr class="even">
 <td>恢复与清理</td>
 <td>组目录、实际文件／版本状态 → 可继续现场或安全清理</td>
 <td>崩溃后只能靠重做，清理可能删掉唯一工作</td>
@@ -358,53 +358,53 @@ workspaces:
 <p>已落地。通用 Task 侧的接缝（全部在 <code>internal/runengine/</code>）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>实际落点</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>agent_task_graph.go</code></td>
 <td>通用 workspaceMode／verifyCommand 创建输入与幂等计划 hash（省略 = shared，旧字节不变）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>agent_task_api.go</code> / <code>agent_task_tools.go</code></td>
 <td>通用创建输入、详情读面（workspace 摘要由 <code>workspace_view.go</code> 现读拼装）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>agent_task_artifact.go</code>（新增）</td>
 <td><code>GET /api/tasks/:id/artifact</code> 与 <code>POST /api/tasks/:id/retry-publication</code> 两个端点</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>agent_task_scheduler.go</code> / <code>agent_task_runner.go</code></td>
 <td>调度仍归引擎；领取／恢复前经 <code>workspace_engine.go</code> 调 Provider 准备工作现场；submit_task_result 经 wrapToolErrors 入池</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>agent_task_store.go</code> / <code>agent_task_types.go</code></td>
 <td>通用结果版本、当前 run／epoch、发布状态列与枚举（pending/publishing/blocked/published）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>agent_task_attention.go</code></td>
 <td>通用 <code>publication_blocked</code> 处理项（不出现 Git 专属业务状态）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>worker.go</code></td>
 <td>将 Provider 返回的工作目录装入 WorkspaceRef；WorkspaceID 保持原项目</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>sandbox.go</code> / <code>bash.go</code> / <code>bashspill.go</code></td>
 <td>按 Provider 声明开放工作目录与执行环境路径，不开放原始仓库管理目录；验证命令复用同一 bash 沙箱</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>store.go</code> / <code>pgstore.go</code></td>
 <td>通用项目发布准入、发布代次（publicationEpoch）与删除保护</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/{TasksView.vue,App.vue,api.ts}</code></td>
 <td>通用工作区、验证、发布受阻面板、不可变产物与「项目当前文件」入口</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scripts/acceptance/workspace_{git,directory,publication,crash}_live.sh</code>（新增）</td>
 <td>Git／Directory／发布协调／崩溃四场活体</td>
 </tr>
@@ -473,53 +473,53 @@ internal/runengine/workspace_view.go        # 详情/列表的 workspace 摘要�
 <h2 id="15-开工前需要点头的责任裁决">15. 开工前需要点头的责任裁决</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>决策</th>
 <th>本稿结论</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Task 是否认识 Git</td>
 <td>否；Task 与 DAG 永远通用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>谁决定拆任务与隔离需求</td>
 <td>LLM</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>谁选择 Git 或 Directory</td>
 <td>WorkspaceProvider 根据真实项目与通用隔离请求选择</td>
 </tr>
-<tr>
+<tr class="even">
 <td>谁实际创建工作区</td>
 <td>引擎调用 Provider 执行，不是 prompt 自己完成</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Git 状态是否进 PG</td>
 <td>否；Git 引用与 Provider 文件承担</td>
 </tr>
-<tr>
+<tr class="even">
 <td>PG 还管什么</td>
 <td>通用 Task、run、结果版本、执行代次、发布状态与项目准入</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>prompt 管什么</td>
 <td>只指导模型配合，不提供安全、完成或恢复保证</td>
 </tr>
-<tr>
+<tr class="even">
 <td>非 Git 怎么办</td>
 <td>DirectoryProvider 完整支持，不自动 git init</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>同组 Git 隔离边界</td>
 <td>原始仓库硬隔离；同组共享中间仓库元数据，是合作写者</td>
 </tr>
-<tr>
+<tr class="even">
 <td>多文件目录发布</td>
 <td>单文件原子替换 + 发布恢复记录，不宣称整体原子</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>默认行为</td>
 <td>shared，现有 Task 与普通聊天不变</td>
 </tr>

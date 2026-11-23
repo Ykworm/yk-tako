@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,7 +42,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -50,13 +50,13 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 保留 <code>private</code> / <code>tenant</code> 双值，做共享项目</td>
 <td>团队叙事完整</td>
 <td>要权限矩阵 + 并发闸 + 附件可见性传导，且仍不是协同编辑</td>
 <td>等于做另一个产品</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 项目只写 <code>private</code>，共享退役</td>
 <td>归属简单、无跨成员并发</td>
 <td>对外故事少一条</td>
@@ -74,29 +74,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>并发写怎么防？</td>
 <td>允许并发，flock + 内容指纹，冲突显式失败</td>
 <td>详见 <code>doc/problems/同项目并发写文件怎么防</code>；跨机靠指纹「事后发现」，不能事前串行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>索引 <code>one_live_run_per_workspace</code> 先删还是先发代码？</td>
 <td><strong>先发新代码（保留 409 兜底），再删索引</strong></td>
 <td>先删索引会让旧代码把冲突翻译成 500/未知错误，出现坏行为窗口；先发码则窗口内用户看到的仍是 409，行为不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>表上的 <code>visibility</code> 列删不删？</td>
 <td>保留但只写 <code>private</code></td>
 <td>删列要 DDL；保留列 + 端点 404 已足够，避免迁移风险</td>
 </tr>
-<tr>
+<tr class="even">
 <td>前端项目页还显示成员共享吗？</td>
 <td>不显示；邀请流、成员页与项目页彻底分开</td>
 <td>否则用户会以为还能共享</td>

@@ -22,13 +22,13 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
 <h1 id="85--dynamic-workflowflow">85 · Dynamic Workflow（Flow）</h1>
 <blockquote>
-<p>性质：<strong>方案（待点头；Flow arena 最终综合稿）</strong>。base 为本文，移植 86-GPT 的 QuickJS-WASM 执行、未知副作用处理与严格结果契约，吸收 86-ds 的运行时前置能力验证；综合记录见 <a href="log/2026-11-20-Flow-Arena最终综合.html">Flow arena 最终综合记录</a>。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，第一版只保留临时 <code>/flow</code>。同日拍定本期采用 QuickJS-WASM 执行 JS，Node 只负责宿主通信与进程边界；动态计划与多 Agent 并非 Flow 独有，跨任务编排复用留到下一期根据真实需求另立方案。 状态：⬜ 未施工；本文只定义方案，不授权 coding。用户确认范围后，主 Agent 另写 <code>tmp/85-动态工作流/施工包.md</code> 交审，施工包点头后才能开始实现。 日期：2026-11-21（补齐恢复准入、多处理项、后台命令归属、资源保护、模式分工与移动端操作；文档复核明确重放不重复落库、规划提示词替换与 options 存储，删除缓存展示残留；均为待审设计，未实跑）。 代码落点：—（未施工；预计落点见 §11）。 参照：Claude Code <a href="https://code.claude.com/docs/zh-CN/workflows">Dynamic workflows</a>；本地概念澄清见 <a href="log/2026-11-14-异步委派与DAG讨论.html">2026-11-14 讨论记录</a>。参照外部行为，不把 Claude 未公开的内部存储与实现当成事实。 与 doc/82 的关系：doc/82 当时拍定「不增加用户可见 DAG 模式、不引入 JS 执行器」。本方案若获点头，将只对这两条形成新决定；bash、wait_task、现有 JSON DAG 与其余可靠性边界继续有效，施工时同步补记 doc/82。</p>
+<p>性质：<strong>方案（待点头；Flow arena 最终综合稿）</strong>。base 为本文，移植 86-GPT 的 QuickJS-WASM 执行、未知副作用处理与严格结果契约，吸收 86-ds 的运行时前置能力验证；综合记录见 <a href="log/2026-11-20-Flow-Arena最终综合.html">Flow arena 最终综合记录</a>。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，第一版只保留临时 <code>/flow</code>。同日拍定本期采用 QuickJS-WASM 执行 JS，Node 只负责宿主通信与进程边界；动态计划与多 Agent 并非 Flow 独有，跨任务编排复用留到下一期根据真实需求另立方案。 状态：⬜ 未施工；本文只定义方案，不授权 coding。用户确认范围后，主 Agent 另写 <code>tmp/85-动态工作流/施工包.md</code> 交审，施工包点头后才能开始实现。 日期：2026-11-21（补齐恢复准入、多处理项、后台命令归属、资源保护、模式分工与移动端操作；文档复核明确重放不重复落库、规划提示词替换与 options 存储，删除缓存展示残留；均为待审设计，未实跑）。2026-11-22 删去 <code>/dag</code> 用户入口，模式收窄为 <code>agent|flow</code>：多节点 DAG 不再作为独立模式，回到主 Agent 的 <code>create_orchestration</code> 工具承担。 代码落点：—（未施工；预计落点见 §11）。 参照：Claude Code <a href="https://code.claude.com/docs/zh-CN/workflows">Dynamic workflows</a>；本地概念澄清见 <a href="log/2026-11-14-异步委派与DAG讨论.html">2026-11-14 讨论记录</a>。参照外部行为，不把 Claude 未公开的内部存储与实现当成事实。 与 doc/82 的关系：doc/82 当时拍定「不增加用户可见 DAG 模式、不引入 JS 执行器」。本方案若获点头，将只对这两条形成新决定；bash、wait_task、现有 JSON DAG 与其余可靠性边界继续有效，施工时同步补记 doc/82。</p>
 </blockquote>
 <h2 id="0-一句话与本质">0. 一句话与本质</h2>
 <p>增加第三种执行方式 <strong>Flow</strong>：用户通过 <code>/flow</code> 给出目标后，模型编写一段<strong>受限 JavaScript</strong>；脚本用循环、分支、<code>await</code> 和动态扇出决定接下来做什么，每次 <code>agent()</code> 由 Go 启动或接回一个普通子代理。一次 Flow 只保存一份不可变脚本，PostgreSQL 保存求值 step、调用历史与结果；崩溃后逐步重放已保存输入并核对整批输出，已执行工作不重复。</p>
@@ -38,7 +38,7 @@
 <p>先澄清一个前提：**Todo 只记录主 Agent 的计划，本身不执行工作。**真正执行工作的是主 Agent、普通子代理或持久 Task。主 Agent 可以根据 Todo 和中间结果创建多个执行单元、用 <code>wait_task</code> 读取结果、修改 Todo，或通过 <code>revise_orchestration</code> 追加工作。因此，「动态计划 + 多 Agent」不是 Flow 独有能力。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>方式</th>
 <th>谁决定下一步</th>
 <th>适合什么</th>
@@ -46,19 +46,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>主 Agent + Todo</td>
 <td>主模型逐轮决定</td>
 <td>路线需要不断根据语义判断调整，例如复杂修复与方案探索</td>
 <td>中间结果和协调过程持续占用主上下文，重复协调需要反复调用模型</td>
 </tr>
-<tr>
+<tr class="even">
 <td>普通子代理</td>
 <td>被调用的一次 ReAct 执行</td>
 <td>独立上下文内能完成的一件工作</td>
 <td>父 Agent 等最终结果，不能由外层程序做大规模动态扇出</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>JSON DAG + 持久 Task</td>
 <td>引擎按 PG 中当前已知的节点和边调度，主模型可按真实结果有界修订</td>
 <td>真实依赖需要程序保证，例如测试、Lint 都完成后才能发布</td>
@@ -90,7 +90,7 @@
 <li>JS 是执行控制逻辑，不把 Flow 强行转换为静态 DAG，也不要求保存 nodes/edges。</li>
 <li>Go 向 JS 暴露内部「执行普通 subagent」宿主 API；JS 不直接执行 bash、文件、MCP 或网络工具。</li>
 <li>普通 subagent 继续复用现有 Agent 规格与 Go 执行能力；Flow 只新增外层控制与持久调用。</li>
-<li><code>/agent</code>、<code>/dag</code>、<code>/flow</code> 是三个可见入口；Flow 与现有 JSON DAG 是不同执行契约。</li>
+<li><code>/flow</code> 是显式入口；不输入斜杠时默认走 agent 模式。Flow 与现有 JSON DAG 是不同执行契约。</li>
 <li>页面以阶段、调用轨迹和结果为主，不做 A2UI，不把 Mermaid 当运行协议。</li>
 <li>第一版采用纯 JavaScript，不引入 TypeScript 擦除或转译步骤。</li>
 <li>Flow 只能调用普通 Agent；第一版不允许 Flow 嵌套 Flow。</li>
@@ -99,7 +99,7 @@
 <h3 id="22-本文给出仍需随方案一起确认的默认选择">2.2 本文给出、仍需随方案一起确认的默认选择</h3>
 <ul>
 <li><strong>Node 子进程 + stdio NDJSON + QuickJS-WASM</strong>，而不是 Node 直接执行模型脚本或 Go 进程内嵌入 JS 引擎。Node 只负责宿主通信、协议与进程边界，模型脚本在固定的 QuickJS-WASM 中执行；通过 QuickJS 的待处理作业接口主动驱动并排空本轮 Promise 作业，不能用 <code>setImmediate</code> 猜测求值边界。代价是生产运行同时新增 Node.js 与 QuickJS-WASM 依赖，并须验证 JS 兼容性、宿主 Promise 桥接和资源限制。</li>
-<li>斜杠是显式选择：<code>/agent</code> 不暗中把当前请求切成 <code>/dag</code> 或 <code>/flow</code>，主 Agent 也不通过委派工具创建 Flow。主 Agent 可以建议用户换模式。</li>
+<li>斜杠是显式选择：<code>/agent</code> 不暗中把当前请求切成 <code>/flow</code>，主 Agent 也不通过委派工具创建 Flow。主 Agent 可以建议用户换模式。</li>
 <li>普通崩溃恢复沿用产品的<strong>显式继续</strong>语义，不做服务端无限制自动重放；调度对账负责发现中断、保留状态和防止重复。</li>
 <li>一次 Flow 的 JS 与 args 在创建后不可变，不开放运行中人工编辑、脚本 revision、跨 revision 缓存复用或历史 prompt 修改。</li>
 <li>不设置 JS 执行时间或步数自动判定；提供持久执行历史、心跳和用户停止。进程 CPU/内存、Agent 数、并发与费用仍须有资源上限，不能让观测代替保护。</li>
@@ -115,7 +115,7 @@
 <h2 id="3-范围与非目标">3. 范围与非目标</h2>
 <h3 id="31-第一版完整范围">3.1 第一版完整范围</h3>
 <ul>
-<li>对话输入框提供 <code>/agent</code>、<code>/dag</code>、<code>/flow</code>；不输入时默认 <code>/agent</code>。</li>
+<li>对话输入框提供 <code>/flow</code>；不输入时默认 agent 模式。</li>
 <li><code>/flow</code> 规划 run 中提供 <code>start_flow</code>，模型提交目标、不可变脚本、参数和允许调用的普通 Agent 名单。</li>
 <li>Go 启动固定、可信的 Node 通信 runner，通过 stdio 交换有界消息；模型脚本只作为数据交给 runner，由其中的 QuickJS-WASM 执行。</li>
 <li>JS 提供 <code>agent / parallel / pipeline / phase / log / args</code>，支持动态循环、分支和结构化结果。</li>
@@ -144,10 +144,10 @@
 <li>不复制一套简化 Agent 执行器，不改变现有 JSON DAG、同步子代理和后台 bash 的产品语义。</li>
 <li>不在第一版新增 Flow 专属 worktree、跨结果文件合并或已发布版本替换；文件读写继续走普通 Agent 现有权限与写入保护，未来确有并行修改需求另立方案。</li>
 </ul>
-<h2 id="4-三个用户入口">4. 三个用户入口</h2>
+<h2 id="4-两个用户入口">4. 两个用户入口</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>命令</th>
 <th>展示名称</th>
 <th>控制逻辑</th>
@@ -156,21 +156,14 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>/agent</code></td>
 <td>主 Agent</td>
 <td>主模型逐轮决定</td>
 <td>现有 run、run_tasks、子代理 wire、单件持久 Task</td>
-<td>直接工作、Todo、同步委派与单件 delegate_task/wait_task；不能创建多节点 DAG 或 Flow</td>
+<td>直接工作、Todo、同步委派与单件 delegate_task/wait_task，以及 create_orchestration 的多节点 DAG 编排、有界修订与继任组；不能创建 Flow</td>
 </tr>
-<tr>
-<td><code>/dag</code></td>
-<td>声明式 DAG</td>
-<td>模型提交 JSON 节点和边</td>
-<td>现有 agent_orchestrations / agent_tasks / links</td>
-<td>使用 create_orchestration，保留有界修订与继任组</td>
-</tr>
-<tr>
+<tr class="even">
 <td><code>/flow</code></td>
 <td>Dynamic Workflow</td>
 <td>一份不可变脚本与脚本变量</td>
@@ -179,10 +172,10 @@
 </tr>
 </tbody>
 </table></div>
-<p>斜杠不是只改前端颜色或提示词标签。创建 run 时把 <code>executionMode=agent|dag|flow</code> 持久化，worker 据此装配允许的工具；resume 读取同一字段，不能刷新后变成另一种模式。</p>
-<p>对现有默认行为的变化必须如实记录：<code>/agent</code> 不再临时创建 JSON DAG，用户明确 <code>/dag</code> 才进入该路径；只有用户明确 <code>/flow</code> 才创建 Flow。</p>
-<p>单件 <code>delegate_task</code> 与 <code>wait_task</code> 继续可组合；其内部单节点编排记录不等于用户选择多节点 DAG。<code>/agent</code> 仍可对已存在且有权限的组使用 <code>revise_orchestration/continue_orchestration</code>，但 <code>create_orchestration/create_successor_orchestration</code> 只在 <code>/dag</code> 的用户 run 开放，<code>start_flow</code> 只在 <code>/flow</code> 开放。</p>
-<p>内部 Task 执行、计划复核、结果交付与 Flow 子执行先按持久身份确定职责，不套用普通用户 <code>/agent</code> 的创建限制。计划复核保留现有决策工具，交付只读；恢复沿用同一职责。否则自动生成的计划复核 run 默认 agent，会被模式过滤剪掉本来需要的改图工具。</p>
+<p>斜杠不是只改前端颜色或提示词标签。创建 run 时把 <code>executionMode=agent|flow</code> 持久化，worker 据此装配允许的工具；resume 读取同一字段，不能刷新后变成另一种模式。</p>
+<p>多节点 DAG 编排不是独立的用户入口，而是主 Agent 可用的一个工具（<code>create_orchestration</code>）：它保留有界修订与继任组。用户不需要为了编排多 Agent 切换模式——<code>/agent</code> 就能做；只有明确要一段可恢复的后台脚本时才用 <code>/flow</code>。</p>
+<p>单件 <code>delegate_task</code> 与 <code>wait_task</code> 继续可组合；其内部单节点编排记录不等于用户选择多节点 DAG。<code>/agent</code> 可对已存在且有权限的组使用 <code>revise_orchestration/continue_orchestration</code>，也可用 <code>create_orchestration/create_successor_orchestration</code> 新建多节点 DAG 或继任组；<code>start_flow</code> 只在 <code>/flow</code> 开放。</p>
+<p>内部 Task 执行、计划复核、结果交付与 Flow 子执行先按持久身份确定职责，不套用普通用户 <code>/agent</code>／<code>/flow</code> 的分工。计划复核保留现有决策工具，交付只读；恢复沿用同一职责。</p>
 <h2 id="5-端到端业务链">5. 端到端业务链</h2>
 <h3 id="51-flow一次性动态工作流">5.1 <code>/flow</code>：一次性动态工作流</h3>
 <pre class="text"><code>用户输入 /flow + 目标
@@ -245,29 +238,29 @@ FlowCallOutcome =
 <p><code>agent.options</code> 第一版只认：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>字段</th>
 <th>必填</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>agent</code></td>
 <td>是</td>
 <td>普通 Agent 名，必须在 Flow 的 allowAgents 快照内，且 runtime=agent</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>key</code></td>
 <td>否</td>
 <td>人可读稳定标识，只用于页面、日志与诊断；同一 Flow 内不得重复，不参与跨版本比较</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>label</code></td>
 <td>否</td>
 <td>页面短标题，不改变执行身份</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>outputSchema</code></td>
 <td>否</td>
 <td>子代理最终结构化输出约束；缺省返回文本</td>
@@ -457,54 +450,54 @@ text / payload_json / created_at</code></pre>
 <p>以下只是施工面地图，不表示已经实现：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>领域</th>
 <th>现有接缝</th>
 <th>预计新增/调整</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>子代理执行</td>
 <td><code>agents.go</code>、<code>agent_task_runner.go</code>、<code>worker.go</code></td>
 <td>抽共享持久 Agent 执行服务；Flow 不直接复用无持久身份的内存等待</td>
 </tr>
-<tr>
+<tr class="even">
 <td>运行模式</td>
 <td><code>server.go</code> run 创建、<code>worker.go</code> 工具装配、<code>agent_task_tools.go</code> 执行方式提示</td>
-<td>持久 executionMode，按 agent/dag/flow 收窄工具与提示</td>
+<td>持久 executionMode，按 agent/flow 收窄工具与提示</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Flow 运行时</td>
 <td>无</td>
 <td><code>flow_{types,store,service,runner,protocol,recovery,api,tools}.go</code>；固定 Node 通信 runner + QuickJS-WASM 与协议测试</td>
 </tr>
-<tr>
+<tr class="even">
 <td>沙箱</td>
 <td><code>sandbox.go</code>、<code>subprocesspath.go</code>、<code>bash.go</code></td>
 <td>专用无网络 Flow runner profile；macOS/Linux 分流与拒绝路径</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>通知与事件</td>
 <td><code>agent_task_delivery.go</code>、<code>events.go</code>、<code>questions.go</code> 等现有持久机制</td>
 <td>Flow 来源、完成通知、处理提醒和 flows_changed；不复制内存通知</td>
 </tr>
-<tr>
+<tr class="even">
 <td>存储</td>
 <td><code>pgstore.go</code>、<code>store.go</code> 的迁移、租约、容量与删除级联</td>
 <td>Flow 四表（run/call/step/event）、不可变脚本、求值 step、唯一约束、执行历史、项目/会话删除与归档清理</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>观测</td>
 <td><code>trace.go</code>、<code>trace_run.go</code>、<code>internal/observability/</code></td>
 <td>Flow 根、求值 step、宿主调用、重放核对、执行历史与心跳属性</td>
 </tr>
-<tr>
+<tr class="even">
 <td>前端</td>
 <td><code>App.vue</code>、<code>ChatDock.vue</code>、<code>api.ts</code>、<code>chat.ts</code>、<code>mutation.ts</code></td>
 <td>斜杠命令、Flow 卡、<code>FlowView.vue</code>、执行历史、阶段/调用轨迹、心跳、脚本与停止操作</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>验收</td>
 <td><code>contract_test.go</code>、<code>scripts/acceptance/expected.json</code> 与现有 Task/crash 脚本</td>
 <td>Flow 契约用例和 <code>flow_{single,dynamic,crash,replica,security,history,incident}_live.sh</code></td>
@@ -528,7 +521,7 @@ POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incident
 <p>所有新 JSON 接口使用统一 <code>{code,message,data}</code>；HTTP 状态、业务码、data 键序、错误文案、权限与幂等冲突在施工包定义并进入 <code>expected.json</code> 和 <code>contract_test.go</code>。本文不把未实跑示例字节冒充已验收契约。</p>
 <p>新业务码施工落地时同批登记到现行唯一真源 <code>doc/40 §4</code>，同步端点与机器验收；<code>doc/28 §5.4</code> 只保留历史出处，不重复维护 Flow 码表。收尾清单中的 doc/40 更新包含这项登记，不是只更新验收文件。</p>
 <h3 id="122-页面">12.2 页面</h3>
-<p>聊天输入框的斜杠菜单只展示三个执行方式及简短解释；<code>/agent</code> 是默认，不需要用户重复输入。</p>
+<p>聊天输入框的斜杠菜单只展示 <code>/flow</code> 及简短解释；agent 是默认模式，不需要用户输入指令。</p>
 <p>Flow 在对话中显示一张普通卡：目标、状态、当前 phase、Agent 成功/运行/失败数与打开入口。桌面点击在右侧工作区打开 Flow 标签；≤860px 点击打开全屏 Dialog，复用同一个 FlowView，包含：</p>
 <ul>
 <li><strong>历史</strong>：按 eventSeq 展示 phase、log、step accepted、Agent 请求/等待/结果、重放、恢复、失败和停止；可按 stepSeq 打开每个 step 的 agent_output 与完整 agent_input 批次；</li>
@@ -583,10 +576,10 @@ POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incident
 <li>暂停时不再创建新调用，在途结果保留；停止后无后台复活；显式恢复才继续。</li>
 <li>常规重规划在同一 Flow 内追加新 callSeq，旧 prompt 和结果不变；独立完整重跑使用新 Flow，不复用旧缓存。</li>
 <li>恶意脚本尝试读文件、开网络、起进程、超 Agent 配额与跨租户 Agent时被拒绝；纯 JS 死循环时历史停在最后活动、心跳失联，用户停止能杀进程组且资源约束生效，不依赖时间/步数自动判死。</li>
-<li>浏览器完成 <code>/agent /dag /flow</code> 斜杠选择、Flow 卡、持久执行历史、阶段轨迹、只读脚本、心跳、暂停/停止/恢复和通知交付；手机从 Flow 卡打开全屏 Dialog，实际完成停止、恢复与证据处理，关闭后后台继续且无横向溢出。</li>
+<li>浏览器完成 <code>/agent /flow</code> 斜杠选择、Flow 卡、持久执行历史、阶段轨迹、只读脚本、心跳、暂停/停止/恢复和通知交付；手机从 Flow 卡打开全屏 Dialog，实际完成停止、恢复与证据处理，关闭后后台继续且无横向溢出。</li>
 <li>一个子 run 多个未知工具、多个未知 call 同时存在时逐项处理，未全部解决不得恢复；旧 run 恢复端点不能绕过；expired running 原 run 接管，error 经证据处理建立续接 run，原终态不变；stop/resolve/resume 并发不复活停止工作；放弃以 outcome_abandoned 回 JS。</li>
 <li>Flow 子 Agent 的后台命令终态不生成内部会话交付 run；命令未收口不接受调用成功，停止覆盖旧续接 run 的命令。普通聊天与 Task 通知回归保持原语义。</li>
-<li><code>/agent</code> 保留单件 Task/等待/已有组操作，不能新建多节点 DAG 或 Flow；内部计划复核首次运行与恢复都保留决策工具。Linux 实测 cgroup CPU/总内存限制，macOS 实测占空比与 RSS 检测延迟、越限峰值和监督进程失联清理，不能用 nice/V8 堆设置替代。</li>
+<li><code>/agent</code> 保留现有全部能力（单件 Task/等待、<code>create_orchestration</code> 的多节点 DAG 编排与已有组操作），不能创建 Flow；内部计划复核首次运行与恢复都保留决策工具。Linux 实测 cgroup CPU/总内存限制，macOS 实测占空比与 RSS 检测延迟、越限峰值和监督进程失联清理，不能用 nice/V8 堆设置替代。</li>
 </ol>
 <h3 id="143-收尾命令">14.3 收尾命令</h3>
 <div class="sourceCode" id="cb14"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>

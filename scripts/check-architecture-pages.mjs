@@ -12,7 +12,8 @@ const PAGES = new Map([
   ["overview", "tako-architecture.html"],
   ["run", "tako-run-lifecycle.html"],
   ["orchestration", "tako-orchestration.html"],
-  ["data", "tako-data-model.html"]
+  ["data", "tako-data-model.html"],
+  ["flow", "tako-flow-driver.html"]
 ]);
 const errors = [];
 const stats = { nodes: 0, edges: 0, links: 0, code: 0, docs: 0 };
@@ -140,6 +141,9 @@ for (const [page, name] of PAGES) {
   }
   if (page === "data") {
     mustContain(["tk:runlive:<runId>", "tk:runepoch:<runId>", "tk:events:<tid>", "tk:agent-task-wake", "Redis Stream", "content/", "runtime/", "USER.md", "MEMORY.md"], "存储机制");
+  }
+  if (page === "flow") {
+    mustContain(["flow_runs", "flow_steps", "flow_agent_calls", "flow_events", "evaluating", "accepted", "committed", "pendingCount", "replay_mismatch", "unjoined_calls", "callSeq"], "Flow 求值 step 机制");
   }
   const stalePatterns = [
     [/Redis\s+Pub\/Sub/i, "把 Redis 事件写成 Pub/Sub"],

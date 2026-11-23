@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -95,21 +95,21 @@
 <h3 id="51-后端三个文件">5.1 后端（三个文件）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>改动</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/server.go</code></td>
 <td>路由不变（无新端点）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/agent_task_api.go</code></td>
 <td><code>listWorkspaceAgentTasks</code> 读 <code>c.Query("sessionId")</code>，透传给 store</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/agent_task_store.go</code></td>
 <td><code>ListWorkspaceTasks(ctx, p, workspaceID, sessionID string)</code>：<code>sessionID != ""</code> 时追加子查询</td>
 </tr>
@@ -128,25 +128,25 @@
 <h3 id="52-前端四个文件">5.2 前端（四个文件）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>改动</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>web/src/api.ts</code></td>
 <td><code>listWorkspaceTasks(workspaceId, sessionId?)</code>：<code>sessionId</code> 非空时拼 <code>?sessionId=</code>（<code>encodeURIComponent</code>），空串/省略时字节与今天一致</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/TasksView.vue</code></td>
 <td>新 prop <code>activeSessionId?: string | null</code>；列表头加两档切换（本地 <code>scope: 'session' | 'project'</code>，默认见 §4.3）；<code>loadTasks()</code> 按 scope 决定传不传 sessionId；空态文案分两种；<code>watch(scope)</code> 与 <code>watch(props.activeSessionId)</code> 重拉列表；收到带 <code>taskId</code>/<code>orchestrationId</code> 的定位（<code>applyFocus</code>）或手动换项目时 scope 落「本项目全部」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/src/ChatDock.vue</code></td>
 <td>新 prop <code>sessionId</code>；转发 <code>:active-session-id</code> 给 TasksView；TasksView 的 <code>:key</code> 由 <code>workspaceId</code> 改成 <code>${workspaceId}:${sessionId ?? ''}</code>（换会话即重来，与换项目同一套语义）；<code>scope === 'session'</code> 时处理条加「需要我处理 · 本项目」标题</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/App.vue</code></td>
 <td>给任务页 <code>TasksView</code> 与 ChatDock 挂载点都传 <code>:session-id="sessionId"</code>（<code>sessionId</code> 是 App 已有的 computed）</td>
 </tr>

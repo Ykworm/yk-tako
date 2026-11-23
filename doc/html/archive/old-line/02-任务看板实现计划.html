@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -1435,49 +1435,49 @@
 <h2 id="附任务-规格对照自审用">附：任务-规格对照（自审用）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>doc/01 规格条目</th>
 <th>落点</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>§2 四工具 + 状态值 + 约束在 description</td>
 <td>Task 2</td>
 </tr>
-<tr>
+<tr class="even">
 <td>§2 输出 = 回执 + 看板 + 催更</td>
 <td>Task 2（withBoard/board/nudge）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>§3 Store 正本 + session 镜像 + gob 注册</td>
 <td>Task 1（Store/init）、Task 2（mirror）、Task 5（probe + checkpoint 断言）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>§3 mutex 防并行写坏</td>
 <td>Task 1（Store 方法全加锁 + 并发测试）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>§4 流式投影</td>
 <td>Task 4（adkrun + IsBoardTool）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>§4 ExecuteSequentially</td>
 <td>Task 6</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>§5 middleware BeforeAgent 注入 + Instruction</td>
 <td>Task 3、Task 6</td>
 </tr>
-<tr>
+<tr class="even">
 <td>§5 删除清单</td>
 <td>Task 7</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>§7 测试计划</td>
 <td>Task 1/2/3/5</td>
 </tr>
-<tr>
+<tr class="even">
 <td>文档（README/AGENTS.md）</td>
 <td>Task 8</td>
 </tr>
@@ -1488,44 +1488,44 @@
 <p>本计划定稿后，owner 追加了一项要求：把随定案删除的旧文档（01–06 +《设计了解》）<strong>按新方向重写进新系列</strong>， 先于代码任务完成。执行记录与结果：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>新篇</th>
 <th>来源</th>
 <th>处理</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>03-立项与命名</td>
 <td>旧《01-项目立项讨论》</td>
 <td>抹掉被推翻的中间状态；路径改现状（<code>ref-agent/Octop</code>、<code>ref-agent/WeKnora</code>）；补"为什么回到 Eino"的指针</td>
 </tr>
-<tr>
+<tr class="even">
 <td>04-技术路线</td>
 <td>旧《02-技术路线讨论》</td>
 <td>保留 T-Mem 两期方案、LangGraph.js vs Eino 对比与 LangGraph→Eino 映射表；两次反转压成"反转记"</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>05-Octop架构剖析与生长式复刻</td>
 <td>旧《03-架构剖析与移植Plan》</td>
 <td>壳/芯分层与组件清单照旧；"L0–L8 学习阶梯"改成产品能力路线（9 项，标注状态）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>06-工具安全层</td>
 <td>旧《04-L1-工具安全层》</td>
 <td>机制分析、溯源纠错、踩坑、实测保留；入口改 <code>cmd/yktako</code>；删 TS 时代残句；规则表/单测现状按代码重写</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>07-任务规划与看板</td>
 <td>旧《05-L2-任务规划》</td>
 <td>问题与参考实现照旧；结论换成"三层分离 + 看板"；两条旧软约束线 + 硬编排线记为退场</td>
 </tr>
-<tr>
+<tr class="even">
 <td>08-Eino规划机制调研</td>
 <td>旧《06-Eino规划机制调研与路线定案》</td>
 <td>三套机制对照与"Graph 管确定性"结论全保留；planexec / Gate 段落改决策记录</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>09-设计了解</td>
 <td>旧《设计了解》</td>
 <td>机制笔记保留并刷新锚点；新增 <code>BeforeAgent</code> 注入、session 值随 checkpoint 落盘两节</td>

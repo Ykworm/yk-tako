@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -118,21 +118,21 @@
 <p><strong>崩溃兼容 = journal 重放的第三分支</strong>（取 doc/41 A5 档案）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>账本 intent 对到的行</th>
 <th>重放行为</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>无行</td>
 <td>维持现状：<code>interruptedResultText</code> 回注，不重跑（at-most-once）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>pending</code></td>
 <td><strong>重新挂起</strong>：重发 question 帧（seedResume 已清空 runlive，天然幂等），继续轮询</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>answered</code></td>
 <td><strong>注回答案/批准</strong>：内容作为该次调用的 tool_result（submit_plan 行附带退出 plan mode），模型继续跑</td>
 </tr>
@@ -145,34 +145,34 @@
 <p>两个 loop 一条根：<strong>人是外部输入源，进入系统的唯一形态是消息/行</strong>；等待的现场永远在库里，进程里的等待者只是可重建的临时雇员。外部参照的分族：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>参照</th>
 <th>形态</th>
 <th>我们取什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>eino HITL（官方 8 示例）</td>
 <td>图挂起 + gob checkpoint + 地址重入</td>
 <td>场景清单（plan 审核=示例 6 族、追问=示例 4 族）；<strong>不取</strong> checkpoint/寻址系统（v6 无可重入执行图，doc/30 §15）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>kimi-code plan mode 全套</td>
 <td>EnterPlanMode 工具（模型自主）+ plan guard 运行时拦写 + ExitPlanMode waitUntil 人审</td>
 <td><strong>全套机制对标</strong>（P 线 = 它在 v6 的移植）；<strong>不取</strong> waitUntil 进程内等待（批准等待复用 Q 的轮询 + resume）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>kimi-code / dsh 的 ask 工具</td>
 <td>进程内 promise park</td>
 <td>工具形态与提示词惯例；<strong>不取</strong> park 载体</td>
 </tr>
-<tr>
+<tr class="even">
 <td>dsh timed ask_user_question</td>
 <td>调用以 <code>{pending:true}</code> 完成、答案作为后续 turn 的 user message</td>
 <td>「工具不等人，等人落成消息」的同路证据；我们选了更强的同轮注回（理由 = 工具契约完整性 + run 连续性）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>doc/41 Loop A</td>
 <td>三拍 + CAS + resume 第三分支</td>
 <td><strong>直接取档施工</strong>（Q 线 = 换名复活；P 线 = 共用其表）</td>
@@ -197,64 +197,64 @@
 <p><strong><code>run_questions</code></strong>（P/Q 共用的多副本阵地）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>列</th>
 <th>类型</th>
 <th>说明</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>id</td>
 <td>string ULID <code>qs_</code></td>
 <td>主键；同时进 question 帧的 <code>messageId</code> 字段</td>
 </tr>
-<tr>
+<tr class="even">
 <td>tenant_id / workspace</td>
 <td>string</td>
 <td>可见性过滤键（对齐全部 PG 表的 scope 口径）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>run_id / session_id</td>
 <td>string</td>
 <td>回属；resume 重放按 run_id 对账</td>
 </tr>
-<tr>
+<tr class="even">
 <td>tool_call_id</td>
 <td>string</td>
 <td>发起这次等待的工具调用 id；resume 重放按它把 journal 里缺结果的 intent 对到行上（空串 = 对不上，按无行处理）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>kind</td>
 <td>string</td>
 <td><code>question</code>（ask_user 追问）/ <code>plan</code>（submit_plan 方案审批）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>question</td>
 <td>string</td>
 <td>等人内容全文：question 行=问题；plan 行=方案全文</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>args</td>
 <td>string</td>
 <td>工具原始参数 JSON（question 帧的 args 同源；前端刷新后从 list 端点重建问题时靠它解析 options）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>status</td>
 <td>string</td>
 <td><code>pending → answered</code>；run 终态后清扫器收 <code>stale</code>（挂 doc/37 同一轮）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>answer</td>
 <td>string</td>
 <td>答案全文（点快捷选项=选项文本）；plan 行 approve 时=编辑后的方案全文（未编辑空串），revise 时=人的修改意见（可空）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>decision</td>
 <td>string</td>
 <td>plan 行专用：<code>approve</code> / <code>revise</code>；question 行恒空串。approve 退出 plan mode，revise 保持</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>created_at / answered_at</td>
 <td>—</td>
 <td>审计面</td>
@@ -266,7 +266,7 @@
 <p><code>contract_test.go</code> 词表测试同步改（快闸显式同步点）。新帧复用现有 Frame 字段不加列——P/Q 共用一个 kind，语义=「run 在等这人这一行」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>kind</th>
 <th>name</th>
 <th>args</th>
@@ -276,7 +276,7 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>question</code></td>
 <td>发起工具名（<code>ask_user</code> / <code>submit_plan</code>）</td>
 <td>原始参数 JSON（含可选 <code>options</code>）</td>
@@ -290,29 +290,29 @@
 <h3 id="53-端点信封走-doc40全部新增既有端点字节零变更">5.3 端点（信封走 doc/40；全部新增，既有端点字节零变更）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>端点</th>
 <th>契约（成功体在 <code>data</code>）</th>
 <th>失败码（新增 <strong><code>15</code> 人审与问答段</strong>，doc/40 §4.2 补行）</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>GET /api/runs/:id/questions?status=pending</code></td>
 <td><code>[{questionId,runId,toolCallId,kind,question,args?,status,answer?,decision?,createdAt}]</code>（plan 行的 <code>question</code> 字段存方案全文；<code>toolCallId</code> 让历史按 runlog 的人等工具行把卡挂回正确段；<code>args</code> 是工具原始参数 JSON，前端刷新后靠它重建 options；<code>answer</code> 对 question/plan/install 三类都返回——question 行是用户原文，plan 行是编辑后的方案/驳回意见；<code>decision</code> 给已答方案行标明批准/驳回；前端据 <code>kind</code> 渲染）</td>
 <td>400 <code>111002</code>（status 不在 pending/answered/stale）；404 <code>112002</code>（run 不在）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/questions/:id/answer</code> body <code>{answer,decision?}</code></td>
 <td><code>{questionId,status}</code>（plan 行：approve 时 answer=编辑后方案全文、未编辑空串；revise 时 answer=修改意见、可空。question 行不接受 decision；plan 行 decision 缺省=approve）</td>
 <td>400 <code>111002</code>（decision 不在 approve/revise，或 question 行带了 decision）；404 <code>115002</code>（行不存在）；409 <code>115101</code>（已答过/失效——CAS 影响 0 行）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>POST /api/dev/question-check</code>（仅 -dev）body <code>{runId,status?}</code></td>
 <td>只读诊断：<code>{runId,total,rows:[{questionId,kind,status,toolCallId}]}</code></td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/dev/plan-gate-check</code>（仅 -dev）body <code>{tool,planMode?}</code></td>
 <td><code>{planMode,deny}</code>——走真 <code>isMutatingTool</code> 与真守卫判定路径（不依赖模型）。<code>write_file</code> → <code>{planMode:true,deny:true}</code>；<code>read_file</code> → <code>{planMode:true,deny:false}</code>；显式 <code>planMode:false</code> → <code>{planMode:false,deny:false}</code></td>
 <td>—</td>
@@ -324,7 +324,7 @@
 <p>不新增消息类端点。<strong>Loop Q</strong>：答案提交走 answer 端点——快捷选项按钮与自由文本框提交的都是 answer 字符串。<strong>Loop P</strong>：方案卡在对话流里以文档态展示，输入区上方的审核面板给三条路（2026-10-23 按 kimi 交互重做）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>人的动作</th>
 <th>body</th>
 <th>行状态</th>
@@ -332,19 +332,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>批准执行</td>
 <td><code>{answer:"",decision:"approve"}</code></td>
 <td>answered / approve</td>
 <td>「方案已批准，按方案执行。」→ plan mode 退出，写工具放行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>编辑后批准</td>
 <td><code>{answer:"&lt;改后全文&gt;",decision:"approve"}</code></td>
 <td>answered / approve</td>
 <td>批准文本 + 「用户的修改：\n&lt;改后全文&gt;」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>退回修改</td>
 <td><code>{answer:"&lt;意见，可空&gt;",decision:"revise"}</code></td>
 <td>answered / revise</td>
@@ -378,7 +378,7 @@
 <h3 id="loop-q--ask_user等人机器底座">Loop Q · ask_user（等人机器底座）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>怎么验收（curl 第一）</th>
@@ -386,31 +386,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Q1</td>
 <td><code>run_questions</code> 表（含 kind 列）+ list/answer 端点 + <code>seed-question</code> dev 探针 + doc/40 码段补行（<code>15</code> 段：115002/115101）</td>
 <td><code>seed-question</code> 造行 → <code>answer</code> 答 → 行 answered；再 <code>answer</code> 拿 409 <code>115101</code>；<code>answer</code> 不存在的 id 拿 404 <code>115002</code></td>
 <td>一答终答的 CAS 成立，码段进表</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Q2</td>
 <td>ask_user 工具入池（三拍）+ <code>kind=question</code> 帧（词表 8→9，args 带原始参数 JSON 含 options）+ 系统提示词段（含 options 约定）+ 金样 <code>TestShippedAgentSpecToolGuards</code> 同步</td>
 <td>活体：起 run 引导模型中途调 ask_user → 帧见 <code>kind=question</code>（name=ask_user、text=问题、args 含 options）、run 仍 running、<code>questions?status=pending</code> 见行 → curl <code>answer</code> → run complete 且 tool_result 帧含答案；「模型是否会调 ask_user / 给 options」登记 <code>declared_not_asserted</code>（同 doc/41 用例 8 先例）</td>
 <td>三拍全回路：落行-发帧-等答-注回</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Q3</td>
 <td>前端问题交互（2026-10-23 按 kimi 重做）：对话流里留「问题档案」（编号选项 + 你的回答）；待答面板挂在输入区上方——编号选项 <code>→ [n]</code>、自由文本「其他」、数字键快选、Enter 提交、多条待答可翻页；刷新后从 <code>questions?status=pending</code> 重建</td>
 <td>浏览器：有 options 场景面板渲染编号按钮、数字键选中 / Enter 提交即续跑；无 options 场景文本框提交续跑；刷新页面面板与档案都还在</td>
 <td>人能答，两种答案形态闭环，且交互对齐 kimi</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Q4</td>
 <td>resume 重放第三分支（无行/pending/answered 三分支，覆盖两种 kind）+ <code>scripts/acceptance/question_crash.sh</code>（对齐 taskboard_crash.sh 先例）</td>
 <td>活体：ask_user 挂起中 <code>kill -9</code> → interrupted → resume（202）→ 帧重发 → <code>answer</code> → run complete；脚本可重跑判红</td>
 <td>挂起现场活得过进程死亡</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Q5</td>
 <td>契约收口：词表测试、expected.json 登记、<code>check-expected.sh</code>、<code>go test</code>+<code>go vet</code>+活体全套；<code>seed-question</code> 转只读 <code>question-check</code></td>
 <td>两台机器全绿</td>
@@ -421,7 +421,7 @@
 <h3 id="loop-p--plan-gate守卫--两工具叠在等人机器上">Loop P · plan gate（守卫 + 两工具，叠在等人机器上）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>怎么验收（curl 第一）</th>
@@ -429,19 +429,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>P1</td>
 <td><code>runs.plan_mode</code> 列 + <code>isMutatingTool</code> 黑名单纯函数 + planGuardHandler（journal 外 deny 写/执行）+ enter_plan_mode 工具（置位+指引）+ <code>plan-gate-check</code> dev 探针 + 提示词「何时进模式」段 + 金样同步（researcher 名单 +enter/submit 两把）</td>
 <td>第一行硬断言（不依赖模型）：<code>curl -X POST "$TAKO/api/dev/plan-gate-check" -d '{"tool":"write_file"}'</code> → <code>deny:true</code>；<code>{"tool":"read_file"}</code> → <code>deny:false</code>。活体 smoke：进模式后尝试写 → 帧见拒绝文本 tool_result、runlog 无写入；「模型何时进模式」登记 <code>declared_not_asserted</code></td>
 <td>进模式后写的硬保证成立且不依赖模型行为</td>
 </tr>
-<tr>
+<tr class="even">
 <td>P2</td>
 <td>submit_plan 工具（三拍复用等人机器：kind=plan 行 → 帧 → 轮询；decision=approve 注回 + plan_mode 置 false；decision=revise 注回驳回文、模式保持）+ 提示词出方案/改方案段 + 看板工具在计划模式内放行（TaskCreate/TaskUpdate）</td>
 <td>活体：进模式 → 侦察 → 用 TaskCreate 建看板 → submit_plan → 帧见 kind=question(name=submit_plan)、run 挂起、list 见 kind=plan pending → curl <code>answer {decision:"revise"}</code> → 模型收到驳回文、模式仍开、改完重新 submit_plan（新行）；再 <code>answer {decision:"approve"}</code> → run complete，后续帧见写工具<strong>真执行</strong>（守卫已放行）</td>
 <td>方案-批准/驳回-执行全链路</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>P3</td>
 <td>前端方案交互（2026-10-23 按 kimi 重做）：对话流里方案卡用 <code>PlanDoc</code> 按文档渲染（标题/列表/表格/代码块/状态 chip）；输入区上方审核面板给<strong>批准 / 编辑后批准 / 退回修改（带意见）</strong>；驳回后旧卡留「已驳回 + 意见」，新方案另起一卡</td>
 <td>浏览器：submit_plan 挂起出卡；不编辑批准 → 模型按原方案执行；编辑后批准 → 模型按修改版执行；退回修改 → 模型改完重新提交，新卡出现、旧卡标已驳回</td>

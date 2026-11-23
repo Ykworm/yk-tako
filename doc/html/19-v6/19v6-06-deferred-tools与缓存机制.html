@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -58,25 +58,25 @@
 <h3 id="41-名字无标准">4.1 名字（无标准）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>出处</th>
 <th>叫法</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Anthropic</td>
 <td>deferred tool loading + Tool Search（<code>tool_search_tool_bm25_20251119</code> / regex 变体）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>OpenAI</td>
 <td>tool search（Responses API，<code>{"type":"tool_search"}</code> + <code>defer_loading</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>eino 抽象</td>
 <td><code>WithDeferredTools</code> / <code>WithToolSearchTool</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>pi</td>
 <td>ToolExposure 的 deferred 档 + tool_search 扩展</td>
 </tr>
@@ -85,7 +85,7 @@
 <h3 id="42-完整链路请求携带式-hostedopenai-文档--eino-ext-源码实证">4.2 完整链路（请求携带式 hosted，OpenAI 文档 + eino-ext 源码实证）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>步骤</th>
 <th>执行者</th>
@@ -95,7 +95,7 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>0</td>
 <td>目录组装</td>
 <td>客户端（eino wrapper 每轮附加 <code>WithDeferredTools</code>）</td>
@@ -103,7 +103,7 @@
 <td>请求 tools 数组：全量 schema + <code>defer_loading</code> 标记 + <code>{type:"tool_search"}</code></td>
 <td>provider 本轮知道库存</td>
 </tr>
-<tr>
+<tr class="even">
 <td>1</td>
 <td>扣留暂存</td>
 <td>provider 网关</td>
@@ -111,7 +111,7 @@
 <td>暂存区（deferred schema 隔离，<strong>不进 KV key</strong>）</td>
 <td>目录保管在上下文外</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2</td>
 <td>前缀预填充</td>
 <td>provider</td>
@@ -119,7 +119,7 @@
 <td>前缀 KV；模型开局视野</td>
 <td>建立恒定可缓存前缀</td>
 </tr>
-<tr>
+<tr class="even">
 <td>3</td>
 <td>检索词生成</td>
 <td>模型</td>
@@ -127,7 +127,7 @@
 <td>query / paths（hosted 下为内部信号）</td>
 <td>模型唯一发言点：搜什么</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>4</td>
 <td>索引检索</td>
 <td>provider 检索索引</td>
@@ -135,7 +135,7 @@
 <td>命中的工具 schema</td>
 <td>BM25/regex 机械匹配（无任何智能成分）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>5</td>
 <td>末尾注入</td>
 <td>provider 基础设施</td>
@@ -143,7 +143,7 @@
 <td>追加在<strong>上下文末尾</strong>（只增区）</td>
 <td>模型看见 schema 且前缀不动</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>6</td>
 <td>工具调用生成</td>
 <td>模型</td>
@@ -151,7 +151,7 @@
 <td>普通 function_call / tool_use</td>
 <td>与常声明工具同构</td>
 </tr>
-<tr>
+<tr class="even">
 <td>7</td>
 <td>工具执行</td>
 <td>客户端</td>
@@ -159,7 +159,7 @@
 <td>tool result（下轮 messages 追加）</td>
 <td>客户端常规职责，零特殊逻辑</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>8</td>
 <td>事件记录</td>
 <td>provider → 客户端</td>
@@ -187,7 +187,7 @@
 <p>原则：<strong>变更只能落在「只增不改」的尾部，或干脆不落在模型上下文里。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>路线</th>
 <th>工具变更落在哪</th>
 <th>前缀旧段</th>
@@ -195,19 +195,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>前缀外通道</td>
 <td>provider 暂存区（不进 KV key）</td>
 <td>原样</td>
 <td><code>defer_loading</code>（Anthropic / OpenAI / DeepSeek）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>尾部追加</td>
 <td>messages 尾部</td>
 <td>原样</td>
 <td>Anthropic <code>tool_addition</code>（inline-tools beta）；OpenAI <code>additional_tools</code>；Kimi <code>messages[].tools</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>认损</td>
 <td>tools 段中段</td>
 <td><strong>被破坏</strong>（发现期）</td>
@@ -218,7 +218,7 @@
 <h2 id="5-厂商支持矩阵2026-10-08-实证">5. 厂商支持矩阵（2026-10-08 实证）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>厂商</th>
 <th>支持</th>
 <th>形态</th>
@@ -226,37 +226,37 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Anthropic</td>
 <td>✅</td>
 <td><code>defer_loading</code> + 内置 BM25/Regex tool search + inline-tools beta</td>
 <td>✅ 已接（claude.go 翻译 defer_loading 与 tool search 工具）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>OpenAI</td>
 <td>✅（Responses API，gpt-5.4+）</td>
 <td>hosted + client-executed 两式 + namespaces + <code>additional_tools</code></td>
 <td>❌ <strong>组件未翻译</strong>（API 有、组件没有）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>DeepSeek</td>
 <td>✅</td>
 <td>Messages API 认 <code>defer_loading</code>（服务端 400 校验："at least one tool must have defer_loading=false"）</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Kimi</td>
 <td>✅（私有变体）</td>
 <td>消息级工具声明 <code>messages[].tools</code>：已加载工具从顶层 tools[] 剥离、schema 走消息通道</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Gemini</td>
 <td>❌</td>
 <td>仅标准 function calling（feature request 仍开）</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Qwen / 豆包 / GLM</td>
 <td>❌ 未见</td>
 <td>仅标准 function calling（托管 web_search 是厂商自带工具，与用户工具 deferred 无关）</td>

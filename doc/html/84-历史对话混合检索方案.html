@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -48,24 +48,24 @@
 <p>当前有三种不同的数据，不能混用读取方式：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>数据</th>
 <th>当前职责</th>
 <th>本方案边界</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>resident 硬性指令与用户偏好</td>
 <td>每场全量进 system prompt</td>
 <td>不检索、不修改</td>
 </tr>
-<tr>
+<tr class="even">
 <td>active 长期记忆</td>
 <td>判重、改口、冲突与 supersede 历史链</td>
 <td>代码逻辑不改</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>dialogue_chunks</code> 历史对话原文</td>
 <td>查“当时具体怎么说的”</td>
 <td>本次唯一施工面</td>
@@ -138,69 +138,69 @@ run 完成
 <p>一个业务事件对应两条目标任务：<code>target=es</code> 与 <code>target=milvus</code>，使两边能独立领取、重试和完成。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>字段</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>id</code></td>
 <td><code>dij_&lt;ULID&gt;</code>，目标任务主键</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>event_id</code></td>
 <td>同一业务事件的稳定 ID，两个目标共用；用于消息去重</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>run_id</code> / <code>session_id</code></td>
 <td>来源 run 与会话，也是 Redpanda 分区键</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tenant_id</code> / <code>user_id</code> / <code>workspace_id</code></td>
 <td>真实归属，delete 任务同样保留</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>target</code></td>
 <td><code>es</code> / <code>milvus</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>kind</code></td>
 <td><code>upsert</code> / <code>delete</code> / <code>move</code>（仅改项目元数据）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>index_version</code></td>
 <td>索引与初始化代次</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>embedding_model</code></td>
 <td>本任务模型；delete 可为空</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>status</code></td>
 <td><code>pending</code> / <code>running</code> / <code>done</code> / <code>failed</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>attempts</code> / <code>next_attempt_at</code></td>
 <td>尝试次数和下次可执行时间，退避 1/5/30 分钟</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>claim_epoch</code> / <code>lease_until</code></td>
 <td>该目标任务的执行代次和租约，默认 2 分钟并续约</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>published_at</code> / <code>done_at</code></td>
 <td>投递与完成时间，分别用于 relay 对账和完成判定</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>last_error</code></td>
 <td>最近一次机器可读错误，不含正文与密钥</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>trace_parent</code></td>
 <td>来源 run 到消费者的 trace 透传</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>created_at</code> / <code>updated_at</code></td>
 <td>审计时间</td>
 </tr>
@@ -317,7 +317,7 @@ TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH</code></pre>
 <p>错误码：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>code</th>
 <th>HTTP</th>
 <th>message</th>
@@ -325,31 +325,31 @@ TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>119001</code></td>
 <td>503</td>
 <td>历史对话词法索引不可用</td>
 <td>ES 或 mapping 失败</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>119002</code></td>
 <td>503</td>
 <td>历史对话向量索引不可用</td>
 <td>Milvus 或 collection 失败</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>119003</code></td>
 <td>503</td>
 <td>历史对话向量生成服务不可用</td>
 <td>embedding 失败或响应非法</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>119004</code></td>
 <td>409</td>
 <td>向量模型或维度已变化，请重建对话索引</td>
 <td>维度或模型指纹不兼容</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>119005</code></td>
 <td>409</td>
 <td>当前未启用历史对话混合检索</td>

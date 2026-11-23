@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -261,19 +261,55 @@
 <li>不删 <code>RestoreMessage</code>（等 MQ 落地后再删）</li>
 </ul>
 <h2 id="7-任务清单">7. 任务清单</h2>
-<ul class="task-list">
-<li><label><input type="checkbox" checked="" />1. logdb.go：新增 HistoryRun、HistoryPage 类型</label></li>
-<li><label><input type="checkbox" checked="" />2. logdb.go：实现 HistoryPage 方法</label></li>
-<li><label><input type="checkbox" checked="" />3. logdb_test.go：新增历史分页测试</label></li>
-<li><label><input type="checkbox" checked="" />4. server.go：新增 handleHistory 路由</label></li>
-<li><label><input type="checkbox" checked="" />5. server_test.go：新增历史接口测试</label></li>
-<li><label><input type="checkbox" checked="" />6. index.html：删除备份相关代码</label></li>
-<li><label><input type="checkbox" checked="" />7. index.html：新增历史懒加载代码</label></li>
-<li><label><input type="checkbox" checked="" />8. index.html：更新空态文案</label></li>
-<li><label><input type="checkbox" checked="" />9. 更新 doc/10 §4.4</label></li>
-<li><label><input type="checkbox" checked="" />10. 更新 superpowers plan 任务 8</label></li>
-<li><label><input type="checkbox" checked="" />11. 更新 superpowers spec D1</label></li>
-<li><label><input type="checkbox" checked="" />12. 删除 doc/14</label></li>
+<ul>
+<li>☒
+<ol type="1">
+<li>logdb.go：新增 HistoryRun、HistoryPage 类型</li>
+</ol></li>
+<li>☒
+<ol start="2" type="1">
+<li>logdb.go：实现 HistoryPage 方法</li>
+</ol></li>
+<li>☒
+<ol start="3" type="1">
+<li>logdb_test.go：新增历史分页测试</li>
+</ol></li>
+<li>☒
+<ol start="4" type="1">
+<li>server.go：新增 handleHistory 路由</li>
+</ol></li>
+<li>☒
+<ol start="5" type="1">
+<li>server_test.go：新增历史接口测试</li>
+</ol></li>
+<li>☒
+<ol start="6" type="1">
+<li>index.html：删除备份相关代码</li>
+</ol></li>
+<li>☒
+<ol start="7" type="1">
+<li>index.html：新增历史懒加载代码</li>
+</ol></li>
+<li>☒
+<ol start="8" type="1">
+<li>index.html：更新空态文案</li>
+</ol></li>
+<li>☒
+<ol start="9" type="1">
+<li>更新 doc/10 §4.4</li>
+</ol></li>
+<li>☒
+<ol start="10" type="1">
+<li>更新 superpowers plan 任务 8</li>
+</ol></li>
+<li>☒
+<ol start="11" type="1">
+<li>更新 superpowers spec D1</li>
+</ol></li>
+<li>☒
+<ol start="12" type="1">
+<li>删除 doc/14</li>
+</ol></li>
 </ul>
 
 </main>

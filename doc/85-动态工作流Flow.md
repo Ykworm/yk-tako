@@ -59,7 +59,7 @@ DAG 并不要求一开始穷举全部未来工作。现有系统已经支持追�
 1. JS 是执行控制逻辑，不把 Flow 强行转换为静态 DAG，也不要求保存 nodes/edges。
 2. Go 向 JS 暴露内部「执行普通 subagent」宿主 API；JS 不直接执行 bash、文件、MCP 或网络工具。
 3. 普通 subagent 继续复用现有 Agent 规格与 Go 执行能力；Flow 只新增外层控制与持久调用。
-4. `/agent`、`/flow` 是两个可见入口；Flow 与现有 JSON DAG 是不同执行契约。
+4. `/flow` 是显式入口；不输入斜杠时默认走 agent 模式。Flow 与现有 JSON DAG 是不同执行契约。
 5. 页面以阶段、调用轨迹和结果为主，不做 A2UI，不把 Mermaid 当运行协议。
 6. 第一版采用纯 JavaScript，不引入 TypeScript 擦除或转译步骤。
 7. Flow 只能调用普通 Agent；第一版不允许 Flow 嵌套 Flow。
@@ -88,7 +88,7 @@ Claude Code 的 Dynamic workflows 除了大规模脚本协调，还强调把脚�
 
 ### 3.1 第一版完整范围
 
-- 对话输入框提供 `/agent`、`/flow`；不输入时默认 `/agent`。
+- 对话输入框提供 `/flow`；不输入时默认 agent 模式。
 - `/flow` 规划 run 中提供 `start_flow`，模型提交目标、不可变脚本、参数和允许调用的普通 Agent 名单。
 - Go 启动固定、可信的 Node 通信 runner，通过 stdio 交换有界消息；模型脚本只作为数据交给 runner，由其中的 QuickJS-WASM 执行。
 - JS 提供 `agent / parallel / pipeline / phase / log / args`，支持动态循环、分支和结构化结果。
@@ -519,7 +519,7 @@ POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incident
 
 ### 12.2 页面
 
-聊天输入框的斜杠菜单只展示三个执行方式及简短解释；`/agent` 是默认，不需要用户重复输入。
+聊天输入框的斜杠菜单只展示 `/flow` 及简短解释；agent 是默认模式，不需要用户输入指令。
 
 Flow 在对话中显示一张普通卡：目标、状态、当前 phase、Agent 成功/运行/失败数与打开入口。桌面点击在右侧工作区打开 Flow 标签；≤860px 点击打开全屏 Dialog，复用同一个 FlowView，包含：
 

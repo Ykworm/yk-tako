@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -87,37 +87,37 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 <h2 id="6-边界情形">6. 边界情形</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>情形</th>
 <th>行为</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>run 不存在 / TTL 已过期</td>
 <td>200 + <code>gone</code> 事件 + 关（与 frames 的 200 <code>gone</code> 同语义）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>连接建立时 run 已 terminal</td>
 <td>存量推完（含 terminal）即关</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>消费方读得慢（回压）</td>
 <td>Write 阻塞 → tail 停摆，不丢帧；断开重连从 Last-Event-ID 补</td>
 </tr>
-<tr>
+<tr class="even">
 <td>连接中途断（客户端侧）</td>
 <td>服务端 ctx 取消即退出，无清理义务——每连接零状态</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>连接中途断（服务端侧）</td>
 <td>同上断流；消费方重连补发</td>
 </tr>
-<tr>
+<tr class="even">
 <td>error / stopped 结局</td>
 <td>terminal 帧照推（status 字段区分），推完关</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理委派帧</td>
 <td>原样推（带 <code>agent</code>/<code>model</code>），消费方自决渲染</td>
 </tr>

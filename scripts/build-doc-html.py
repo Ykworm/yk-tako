@@ -54,6 +54,7 @@ ASSET_PAGES = [
     ("tako-run-lifecycle.html", "run 生命周期"),
     ("tako-orchestration.html", "长任务编排"),
     ("tako-data-model.html", "数据与存储"),
+    ("tako-flow-driver.html", "Flow step 驱动"),
 ]
 
 A_EL = re.compile(r"<a\b([^>]*)>(.*?)</a>", re.S)

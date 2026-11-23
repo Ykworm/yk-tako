@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -98,29 +98,29 @@ run_tasks → GET /api/runs/:id/tasks（新增）→ 右侧「Todo」标签（�
 <p>派生规则（与折叠的 file-ops 完全同源）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>输入</th>
 <th>处理</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>工具名在 <code>firstPartyFileEffects</code></td>
 <td><code>write_file</code>/<code>create_directory</code>/<code>bash</code>… → 写入；<code>edit_file</code>/<code>move_file</code> → 编辑；<code>read_*</code> → 读取，不进清单；<code>memory</code> 等显式 none → 不计</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具名不在声明表</td>
 <td>沿用前缀表（<code>write/edit/create/save/append/touch</code> → 写入，<code>read/cat/ls/...</code> → 读取）；有路径但判不出意图 → 记为写入（歧义按强信号记，与折叠一致）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>路径来源</td>
 <td>参数里的 <code>path</code> 字段 + <code>bash</code> 的 <code>command</code> 写意图扫描（重定向、<code>cp/mv</code>、<code>tee/touch/mkdir/install</code>、<code>sed/perl -i</code>、<code>dd of=</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>只保留可打开的</td>
 <td>必须能解析到当前项目 <code>content/</code> 下、<code>stat</code> 到普通文件；绝对路径、含 <code>..</code> 段、<code>.tako/</code>、<code>.media/</code>、目录、当前已不存在的路径一律剔除</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>去重与顺序</td>
 <td>按首次出现顺序；同一路径再次出现不换位置，<code>op</code> 取最后一次</td>
 </tr>
@@ -188,37 +188,37 @@ run_tasks → GET /api/runs/:id/tasks（新增）→ 右侧「Todo」标签（�
 <h2 id="6-前端施工面">6. 前端施工面</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>变更</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>web/src/api.ts</code></td>
 <td>两个新类型的封装 <code>getRunChangedFiles(runId)</code>、<code>getRunTasks(runId)</code>；沿用现有 <code>listWorkspaceFiles</code>、<code>workspaceFileUrl</code>、<code>authFetch</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/App.vue</code></td>
 <td>用 <code>ChatDock</code> 替换内联 <code>.task-dock</code>；把 <code>taskDockOpen</code>、<code>dockFocus</code>、<code>dockReloadNonce</code>、<code>attentionItems</code> 传给工作区；新增 <code>dockFileRequest</code>（<code>workspaceId/path/nonce</code>）与「打开文件」的入口；气泡结尾挂 <code>RunChangedFiles</code>；<code>Todo</code> 条改为仅窄屏显示</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/src/ChatDock.vue</code>（新）</td>
 <td>标签壳：固定三标签 + 文件标签、收起轨道、换行不滚动的标签条；持有文件标签列表与当前标签；消费 <code>dockFileRequest</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/WorkspaceTree.vue</code>（新）</td>
 <td>懒加载目录树、展开/收起、刷新、错误态（含 409 117116 文案）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/src/WorkspaceFileView.vue</code>（新）</td>
 <td>文本/图片/其它三档查看；加载失败与超限文案；下载链接</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/RunTodoPanel.vue</code>（新）</td>
 <td>读 §5.2，空态与错误态；看板变化（气泡上的 <code>task</code> 帧文本）与工作区重拉信号触发刷新</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/src/RunChangedFiles.vue</code>（新）</td>
 <td>读 §5.1、模块级按 <code>runId</code> 缓存；渲染文件条目与「写入/编辑」标记，<code>emit('open', path)</code></td>
 </tr>

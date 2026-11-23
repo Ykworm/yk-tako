@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -291,7 +291,7 @@ created_at</code></pre>
 <h2 id="10-通知进度失败与最终交付走不同路径">10. 通知：进度、失败与最终交付走不同路径</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事件</th>
 <th>程序动作</th>
 <th>协调 Agent</th>
@@ -299,43 +299,43 @@ created_at</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>搜索、读写文件等普通进度</td>
 <td>写执行 run 账本与事件，Task 详情可查</td>
 <td>不唤醒</td>
 <td>不唤醒</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A 成功，B 未完成</td>
 <td>保存 A 结果，C 继续 pending</td>
 <td>不唤醒</td>
 <td>不唤醒</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A、B 都成功</td>
 <td>C 进入 ready，等待执行容量</td>
 <td>不必逐件介入</td>
 <td>不唤醒</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 确定失败</td>
 <td>B failed，未开始的后代 blocked</td>
 <td>唤醒并给出失败事实</td>
 <td>仅需要用户决策或无法继续时通知</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>B 执行中断</td>
 <td>派生 interrupted，不允许 C 提前</td>
 <td>通知恢复决策，不自动重跑未知副作用</td>
 <td>按恢复权限与产品策略通知</td>
 </tr>
-<tr>
+<tr class="even">
 <td>C 提交最终结果</td>
 <td>保存结果与版本</td>
 <td>唤醒协调者检查原目标</td>
 <td>协调者确认后进入最终交付</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>最终交付完成</td>
 <td>持久记录已交付</td>
 <td>不再重复唤醒</td>
@@ -434,41 +434,41 @@ created_at</code></pre>
 <h2 id="16-仍需点头的决策与推荐值">16. 仍需点头的决策与推荐值</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>决策</th>
 <th>V1 推荐</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>mAgent 兼任还是独立协调 Agent</td>
 <td>V1 优先 mAgent 兼任，减少一层持久协调上下文；逻辑角色仍分开</td>
 </tr>
-<tr>
+<tr class="even">
 <td>初始 DAG 是否整组原子创建</td>
 <td>是，使用编排组级 <code>idempotencyKey + plan_hash</code> 防重</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>节点内容、执行者与依赖是否不可改</td>
 <td>是，动态计划修订后置</td>
 </tr>
-<tr>
+<tr class="even">
 <td>结果如何裁决</td>
 <td>执行 Agent 显式提交，程序校验交接契约，协调者判断原目标</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>何时唤醒协调者</td>
 <td>普通进度不唤醒；关键失败、执行中断与最终结果唤醒</td>
 </tr>
-<tr>
+<tr class="even">
 <td>中断是否自动重试</td>
 <td>否，V1 坚持显式 resume</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>独立 Task 与编排组的归属形状</td>
 <td>施工包采用单节点编排组，统一来源会话、幂等与交付；不让一个字段混指会话与 Agent</td>
 </tr>
-<tr>
+<tr class="even">
 <td>是否加入 skipped</td>
 <td>不加入，V1 只使用 cancelled 与 blocked 覆盖对应事实</td>
 </tr>

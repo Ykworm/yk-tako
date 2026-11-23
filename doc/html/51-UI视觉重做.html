@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -43,17 +43,17 @@
 <h2 id="1-拍板2026-10-24">1. 拍板（2026-10-24）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项</th>
 <th>取值</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>视觉方向</td>
 <td><strong>中性现代风</strong>：浅灰白底、白色卡片、1px 细边、单一蓝色强调色；去掉米色与暖阴影</td>
 </tr>
-<tr>
+<tr class="even">
 <td>手机 ≤860px</td>
 <td><strong>抽屉式</strong>：顶栏只留 品牌 / 新对话 / 菜单；导航 + 项目树 + 账户进左侧抽屉；聊天占满屏</td>
 </tr>
@@ -80,44 +80,44 @@
 <p>字阶与间距（同样进 <code>:root</code>）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>名称</th>
 <th>值</th>
 <th>用在哪</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>--text-xs</code></td>
 <td>12px</td>
 <td>时间、kicker、徽标</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>--text-sm</code></td>
 <td>13px</td>
 <td>按钮、侧栏、次要说明</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>--text-base</code></td>
 <td>14px</td>
 <td>卡片正文、表单</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>--text-md</code></td>
 <td>15px</td>
 <td>对话正文</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>--text-lg</code></td>
 <td>17px</td>
 <td>卡片标题、区块标题</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>--text-xl</code></td>
 <td>22px</td>
 <td>页面标题</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>--space-1..6</code></td>
 <td>4 / 8 / 12 / 16 / 24 / 32px</td>
 <td>全站间距</td>
@@ -176,7 +176,7 @@
 <p><code>node tmp/51-UI重做/verify.mjs all</code>，同一账号打开有问答的会话逐档量（Playwright 无头，Node 22）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>档位</th>
 <th>溢出</th>
 <th>正文对比度</th>
@@ -186,7 +186,7 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1440×900</td>
 <td>0</td>
 <td>16.88:1（<code>--on-ink</code> on <code>--ink</code>）</td>
@@ -194,7 +194,7 @@
 <td>4/8/14/16/50%</td>
 <td>28/32 · 30/34</td>
 </tr>
-<tr>
+<tr class="even">
 <td>1024×768</td>
 <td>0</td>
 <td>同上</td>
@@ -202,7 +202,7 @@
 <td>同上</td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>700×900</td>
 <td>0</td>
 <td>同上</td>
@@ -210,7 +210,7 @@
 <td>同上</td>
 <td>32 · —（树在抽屉里）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>390×844</td>
 <td>0</td>
 <td>同上</td>

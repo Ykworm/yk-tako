@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,7 +42,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -50,31 +50,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 继续用字母 <code>t</code> + CSS</td>
 <td>现状</td>
 <td>零改动</td>
 <td>品牌与产品不一致；定稿素材闲置；主屏幕图标缺失</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 内联进组件（base64 / 大段 <code>&lt;svg&gt;</code>）</td>
 <td>把 Logo 塞进 <code>App.vue</code></td>
 <td>少一个静态文件</td>
 <td>每次渲染重复携带；favicon / apple-touch-icon 仍需要独立文件；改图要改组件</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 静态资产进 <code>web/public/brand/</code> + 三处引用（选定）</td>
 <td>复制三份定稿资产；<code>index.html</code> 接 favicon 与 apple-touch-icon；侧栏与登录页换成同一横向 Logo</td>
 <td>一条稳定路径（<code>/brand/...</code>）；页面与标签/主屏幕同源；回滚只需删目录 + 还原两个文件</td>
 <td>多三份二进制/矢量资产；两处品牌要同时换，漏一处会出现两套</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 顺便把整套 UI 换成燕麦焦糖主题</td>
 <td>改 token / 全局配色</td>
 <td>「统一」</td>
 <td>产品配色是另一条已验收的设计线（doc/51 中性现代风）；品牌替换借机改主题会把两件事的验收混在一起</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>E 建原生 iOS 工程 + 完整 AppIcon</td>
 <td>拷 <code>AppIcon.appiconset</code> 进 iOS target</td>
 <td>原生图标完整</td>
@@ -86,39 +86,39 @@
 <h2 id="3-接线的四个落点">3. 接线的四个落点</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>落点</th>
 <th>做法</th>
 <th>为什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>web/public/brand/tako-mark.svg</code></td>
 <td>独立图形，作 favicon</td>
 <td>Vite 从 <code>/brand/...</code> 直接提供静态文件，无需打包</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/public/brand/tako-logo-horizontal.svg</code></td>
 <td>横向 Logo，<strong>字标已轮廓化</strong></td>
 <td>不依赖访问者本机是否装 Menlo；否则换台电脑字标就变字体</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>web/public/brand/tako-apple-touch-icon.png</code></td>
 <td>180×180 方形图标（源 <code>icon-iphone-60@3x.png</code>）</td>
 <td>iOS「添加到主屏幕」要 PNG，不吃 SVG</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/index.html</code></td>
 <td>加 SVG favicon + apple-touch-icon 两个 <code>&lt;link&gt;</code>，保留 <code>theme-color</code> 与标题</td>
 <td>标签页与主屏幕先于页面内容可见</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>App.vue</code> 登录后侧栏 <code>.brand</code></td>
 <td>用横向 Logo 替换字母 <code>t</code>；保留「工作区」副标或等价可访问名称</td>
 <td>主工作台入口的品牌</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>App.vue</code> 未登录 <code>.gate-copy</code></td>
 <td>同一张横向 Logo；保留 <code>h1</code> 语义或等价可访问标题</td>
 <td>冷启动第一眼；两处必须同一套</td>
@@ -130,59 +130,59 @@
 <h2 id="4-同族小裁定">4. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>资产放哪</td>
 <td><strong><code>web/public/brand/</code></strong>，不放 <code>tmp/</code>、不内联</td>
 <td><code>tmp/</code> 不入库且会被清理；内联解决不了 favicon / 主屏幕图标</td>
 </tr>
-<tr>
+<tr class="even">
 <td>改名后的 PNG 叫什么</td>
 <td><code>tako-apple-touch-icon.png</code></td>
 <td>语义化命名，避免把 <code>icon-iphone-60@3x</code> 这种源文件名带进代码面</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>字标用字体还是轮廓</td>
 <td><strong>轮廓化 SVG</strong></td>
 <td>不依赖访问者本机字体；跨平台一致</td>
 </tr>
-<tr>
+<tr class="even">
 <td>换不换产品配色</td>
 <td><strong>不换</strong></td>
 <td>doc/51 已定中性现代风；品牌是图形与字标，不是主题</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>登录页与侧栏</td>
 <td><strong>同一套横向 Logo</strong></td>
 <td>两处不同会出现「两个品牌」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>旧 <code>.mark</code> 样式</td>
 <td><strong>本拍清掉</strong>，不留两套</td>
 <td>否则下次改品牌会漏改一处</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>是否建 iOS 工程</td>
 <td><strong>不建</strong></td>
 <td>没有 target；完整 AppIcon 留在素材 ZIP</td>
 </tr>
-<tr>
+<tr class="even">
 <td>可访问性</td>
 <td>保留 <code>h1</code> 或等价标题、图形 <code>aria-hidden</code></td>
 <td>图形不是文字，读屏要读得到「tako」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>验收方式</td>
 <td>先 curl 静态字节，再看浏览器两处 + 窄屏</td>
 <td>资产先能被 HTTP 打到，页面才谈得上引用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>要不要改 <code>doc/</code></td>
 <td><strong>不改</strong>（当时判断）</td>
 <td>这是视觉资产接入，不是产品能力增减；本次补录进问题库以保住决策</td>
@@ -194,37 +194,37 @@
 <p><strong>当前代码事实（2026-10-31 核实）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>状态</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/public/</code></td>
 <td><strong>不存在</strong>（资产未入库）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/web/index.html</code></td>
 <td><strong>无</strong> favicon / apple-touch-icon 链接</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/src/App.vue:1272</code></td>
 <td>侧栏仍是 <code>&lt;span class="mark"&gt;t&lt;/span&gt;</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/web/src/App.vue:1468</code></td>
 <td>登录页仍是 <code>&lt;span class="mark lg"&gt;t&lt;/span&gt;</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/web/src/App.vue:3213-3214</code></td>
 <td>窄屏 <code>.brand</code> 与 <code>.brand-sub</code> 的现有规则</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tmp/tako-brand/final/tako-logo-horizontal.svg</code></td>
 <td>定稿横向 Logo（字标轮廓化）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>tmp/tako-brand/final/AppIcon.appiconset/</code></td>
 <td>完整 iOS 图标集（本拍只取 180px 一张）</td>
 </tr>

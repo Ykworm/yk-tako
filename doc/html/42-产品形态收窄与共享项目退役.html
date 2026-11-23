@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -43,24 +43,24 @@
 <h3 id="02-为什么现在要收窄三个理由只有一条致命">0.2 为什么现在要收窄：三个理由，只有一条致命</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>理由</th>
 <th>成立吗</th>
 <th>说明</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>共享文件的多人在线同时修改</strong></td>
 <td><strong>成立，且致命</strong></td>
 <td>这是<strong>另一个产品</strong>：协同编辑要 CRDT/OT、在线状态、冲突合并、版本历史、撤销重做。tako 现在的形态是「agent 写文件 + 帧流回页面」，<strong>没有这个地基</strong>。</td>
 </tr>
-<tr>
+<tr class="even">
 <td>权限是问题</td>
 <td>可解，不致命</td>
 <td>可见性模型已经在（<code>workspaces.visibility</code> 两值 + 三处判定），真要做不难。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>共享目录的存储是问题</td>
 <td>可解，不致命</td>
 <td>配额与计量都已有（租户级整树统计），要做只是加粒度。</td>
@@ -84,39 +84,39 @@
 <h2 id="1-名词准入操作定义后文只用这几个词">1. 名词准入（操作定义，后文只用这几个词）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>名词</th>
 <th>真身（长什么样）</th>
 <th>谁能碰</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>租户</strong></td>
 <td><code>tenants</code> 表的一行 = 一个组织；<code>users</code> 表里 <code>tenant_id</code> 指向它</td>
 <td>管理员 + 成员</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>成员</strong></td>
 <td><code>users</code> 表一行 = 一个员工账号；<code>tenant_members</code> 记谁在租户里</td>
 <td>本人</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>项目</strong></td>
 <td><code>workspaces</code> 表一行 = 成员自己的一个工作项目；物理目录 <code>tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/</code>；<strong>只有属主可见</strong>（<code>visibility</code> 恒为 <code>private</code>）。<strong>一个项目里有多场会话，项目的文件由这些会话共享。</strong></td>
 <td>只有属主</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>会话</strong></td>
 <td><code>sessions</code> 表一行 = 项目里的一场对话；物理目录 <code>tenants/&lt;tid&gt;/sessions/&lt;sid&gt;/</code>，<strong>只放会话自己的档案</strong>（<code>.tako/</code> 子代理 wire、<code>.media/</code>）</td>
 <td>只有属主</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>产出</strong></td>
 <td>agent 写出的文件（报告、代码、中间件）</td>
 <td>落在<strong>项目</strong>目录里，不在会话目录里</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>闸</strong></td>
 <td>一条 PG 部分唯一索引，插不进去就是撞了</td>
 <td>闸在库里，不在进程里</td>
@@ -126,29 +126,29 @@
 <p><strong>产品叫法 ↔︎ 代码叫法</strong>（本文统一用产品叫法，代码里仍叫 workspace／工作区）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>本文说</th>
 <th>代码/表里叫</th>
 <th>备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>项目</td>
 <td><code>workspaces</code> 表 / <code>workspace_id</code> 列 / <code>workspaceDir()</code></td>
 <td><strong>不打算改代码命名</strong>——改名的收益是零，代价是全仓字符串替换与迁移风险</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目目录</td>
 <td><code>tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/</code></td>
 <td>物理路径不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>默认项目</td>
 <td><code>workspaces.is_default = true</code> 的那一行</td>
 <td>今天叫「默认工作区」（doc/35 §0 第 6 条），它本来就是 <code>private</code>，退役后正好接上</td>
 </tr>
-<tr>
+<tr class="even">
 <td>跨成员共享项目</td>
 <td><code>visibility = 'tenant'</code> 的项目</td>
 <td><strong>本次退役的那个</strong>（本文 §3.1）。它与上面的「项目」不是一回事：上面的是个人的，这个是多人可见的</td>
@@ -163,7 +163,7 @@
 <h3 id="21-三层三个单位">2.1 三层三个单位</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>单位</th>
 <th>文件归属</th>
@@ -173,7 +173,7 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>租户</td>
 <td>租户</td>
 <td>全树</td>
@@ -181,7 +181,7 @@
 <td>租户删除</td>
 <td>租户并发闸（<strong>待修</strong>，见 §4.3）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目</td>
 <td><strong>项目（= 资源管理单位）</strong></td>
 <td>项目目录</td>
@@ -189,7 +189,7 @@
 <td>删项目 = 递归删目录 + 连带删它下面的会话目录</td>
 <td><strong>本次退役</strong></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会话</td>
 <td>会话</td>
 <td>会话目录（只有档案）</td>
@@ -214,17 +214,17 @@
 <p><strong>先说清楚退役后剩下什么</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>原闸挡的场景</th>
 <th>退役后</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>两个<strong>员工</strong>同时改同一目录（A 的产物被 B 的 <code>rm -rf</code> 删掉）</td>
 <td><strong>不存在了</strong>——项目是个人的，别人进不来</td>
 </tr>
-<tr>
+<tr class="even">
 <td>同一个<strong>人</strong>的两场会话同时写同一个文件</td>
 <td>仍在。后果：自己覆盖自己，或一场会话的 <code>rm -rf</code> 删掉另一场的产物</td>
 </tr>
@@ -239,7 +239,7 @@
 <p><strong>Kimi 的三层</strong>（<code>packages/agent-core-v2/</code>）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>实现</th>
 <th>干什么</th>
@@ -247,25 +247,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>① 同文件写串行</td>
 <td><code>src/agent/toolExecutor/toolScheduler.ts:17-70</code> + <code>src/tool/toolContract.ts:184-206</code>（<code>ToolAccesses.conflict</code>）</td>
 <td>每个工具声明它对文件的访问集（读/写/搜 + 路径）；两个调用<strong>有一个是写且路径重叠</strong> → 后来的排队等前面的跑完</td>
 <td><strong>文件</strong>（不是项目/工作区）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>② 未声明访问集 = 访问一切</td>
 <td><code>src/agent/toolExecutor/toolExecutorService.ts:438</code>：<code>execution.accesses ?? ToolAccesses.all()</code></td>
 <td><strong>bash 没声明访问集 → 按「访问一切」算 → 与所有文件操作串行</strong>（bash 能动一切，所以它必须独占）</td>
 <td>工具级</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>③ 内容锚定的乐观并发</td>
 <td><code>src/app/edit/fileEditService.ts</code>（read → apply <code>old_string</code> → write）+ <code>src/agent/tools/edit/edit.md</code></td>
 <td>Edit 锚定<strong>精确 old_string</strong>；文件被改过 → 报 <code>old_string not found</code> → 模型必须重读。契约里还明写：「<strong>写锁只保证同文件编辑按响应顺序串行，串行化不能让陈旧的 old_string 变有效</strong>」</td>
 <td>字段级</td>
 </tr>
-<tr>
+<tr class="even">
 <td>④ Write 禁增量覆盖</td>
 <td><code>src/agent/tools/os/write/write.md</code></td>
 <td>「<strong>Write is NOT ALLOWED for incremental changes to existing files</strong> … Use Edit instead」+「Read before overwriting an existing file」→ 增量修改必须走 Edit</td>
@@ -276,34 +276,34 @@
 <p><strong>抄哪几层，抄不了哪一层</strong>（这是关键，不能照抄）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>Kimi 的层</th>
 <th>tako 现状</th>
 <th>结论</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>① 同文件写串行（<strong>进程内</strong>）</td>
 <td>Eino ToolsNode 默认并行；跨 run 更是<strong>跨进程/跨副本</strong></td>
 <td><strong>抄，但换手段</strong>：进程内 mutex 只管一个进程 → 改用 <strong>flock</strong>（OS 级，同机跨进程跨副本都串），比 Kimi 强一档</td>
 </tr>
-<tr>
+<tr class="even">
 <td>② bash = 访问一切 → 独占</td>
 <td>tako 无「访问集」概念</td>
 <td><strong>不抄</strong>——被下面的 ④ 覆盖；且 bash 超时 30 秒（<code>bash.go:16</code>），让它持全局锁会<strong>30 秒内阻塞整个项目的文件写</strong>（Kimi 是单进程桌面应用，才敢这么干）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>③ Edit 内容锚定</td>
 <td><strong>tako 的 <code>edit_file</code> 已经是同款</strong>（<code>filetools.go:255-270</code>：<code>OldText</code> 精确匹配，不匹配就报错让模型重读）</td>
 <td><strong>已有 ✓</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>④ Write 禁增量覆盖</td>
 <td><strong>Kimi 那条其实是 prompt 级</strong>（<code>writeTool.ts:88-92</code> 的实现是 <code>fs.writeText(path, content)</code>——整份覆盖、零检查）；tako 的 <code>write_file</code> 同样无约束（<code>filetools.go:120-140</code>）</td>
 <td><strong>抄，但要做成程序级</strong>（tako 的 ③ 比 Kimi 的 ④ 还硬）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>⑤ 真 CAS（版本号 + 原子递增）</td>
 <td>无</td>
 <td><strong>抄，但版本号用文件系统指纹</strong>（<code>(mtime, size, sha256)</code>）：零状态、跨机天然成立、不碰 PG</td>
@@ -332,7 +332,7 @@
 <h3 id="31-跨成员共享项目退役">3.1 跨成员共享项目退役</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>位置</th>
 <th>现状</th>
@@ -340,49 +340,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>S1</td>
 <td><code>pgstore.go:146</code> <code>Workspace.Visibility</code></td>
 <td><code>default:'private'</code>，两值</td>
 <td><strong>列保留，不写 <code>tenant</code></strong>（用户 2026-10-22 拍板）。删列要迁存量行，收益只有"少一列"</td>
 </tr>
-<tr>
+<tr class="even">
 <td>S2</td>
 <td><code>pgstore.go:185-186</code>（<code>scope=tenant</code> 列举）</td>
 <td><code>GET /api/workspaces?scope=tenant</code> 列全租户可见项目</td>
 <td><strong>scope 参数退役</strong>：只列属主的（<code>scope</code> 参数本身可以留着当 no-op，或直接删参数 → 字节要定）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>S3</td>
 <td><code>pgstore.go:262 / 294 / 411</code>（可见性判定）</td>
 <td><code>(user_id = ? OR visibility = 'tenant')</code></td>
 <td>简化为 <code>user_id = ?</code>（三处）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>S4</td>
 <td><code>product_api.go:120</code>（<code>scope=tenant</code> 注释与分支）</td>
 <td>同 S2</td>
 <td>同 S2</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>S5</td>
 <td><code>product_api.go:176</code>（创建时的 visibility 校验）</td>
 <td>允许 <code>private</code>／<code>tenant</code></td>
 <td>只允许 <code>private</code>；传 <code>tenant</code> → <strong>回什么字节要定</strong>（建议 400 <code>111001</code> 理由「不再支持团队可见」）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>S6</td>
 <td><code>server.go:97</code> <code>PATCH /api/workspaces/:id/visibility</code></td>
 <td>改可见性的端点</td>
 <td><strong>端点退役</strong>：回什么字节要定（建议 404 <code>114001</code>「找不到这个项目」——端点不存在与目标不存在同形）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>S7</td>
 <td><code>web/src/</code></td>
 <td><strong>前端一行都没调过 workspaces 端点</strong>（项目目录页本来就没做，doc/35 头注写明「项目目录的前端页面明确不在本篇」）</td>
 <td><strong>前端零改动</strong>；反而<strong>省掉</strong>「项目目录页」这个前端欠账（doc/16 §5.1 第 4 项要改；<strong>2026-10-23 已由 <a href="44-前端三处欠账.html">doc/44</a> 落地</strong>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>S8</td>
 <td><code>web/src/Configure.vue:445</code></td>
 <td>有 <code>visibility</code> 下拉（private/tenant）</td>
@@ -394,7 +394,7 @@
 <h3 id="32-项目闸退役">3.2 项目闸退役</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>位置</th>
 <th>现状</th>
@@ -402,31 +402,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>G1</td>
 <td><code>pgstore.go:512-515</code> <code>one_live_run_per_workspace</code></td>
 <td>部分唯一索引（<code>workspace_id</code> WHERE <code>status='running'</code>）</td>
 <td><strong>索引删除</strong>，但<strong>必须两拍</strong>（顺序有讲究，见下）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>G2</td>
 <td><code>store.go:233-256</code>（<code>AcquireRun</code> 抢闸段）</td>
 <td><code>SAVEPOINT project_gate</code> + 唯一冲突 → 判 <code>errGateBusy</code> / <code>errProjectBusy</code></td>
 <td><strong>冲突兜底保留</strong>（不再区分"项目忙"），等 G1 的索引删掉后它自然永不触发</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>G3</td>
 <td><code>server.go:417-419</code></td>
 <td>409 <code>114004</code>「项目正在另一场会话里运行」</td>
 <td><strong>分支退役</strong>（统一并到会话忙的码）。该码未进 <code>19v6-01</code>／<code>19v6-04</code>，也未进 <code>scripts/acceptance/expected.json</code> → <strong>契约字节影响面小</strong>（核过）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>G4</td>
 <td><code>auth.go:167</code> <code>codeWorkspaceBusy = 114004</code></td>
 <td>常量</td>
 <td><strong>退役</strong>（码表 doc/40 §4 同步标退役或留空）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>G5</td>
 <td><code>product_api.go:215</code> <code>codeWorkspaceBusyLive = 114006</code></td>
 <td>删项目时有活 run → 409</td>
@@ -438,24 +438,24 @@
 <p>唯一索引是<strong>数据库层面强制</strong>的——代码不做任何检查，INSERT 撞了照样报错。所以两件事的顺序会决定"中间那段时间用户看到什么"：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>顺序</th>
 <th>中间窗口里发生什么</th>
 <th>后果</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>先删索引，再发新代码</strong></td>
 <td>索引没了 → 老代码的"冲突分支"永远不触发 → 老副本<strong>静默放行</strong>两场并发</td>
 <td>闸的保护提前消失（窗口 = 从 DDL 到滚动完成）。<strong>不报错，但保护没了</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>先发新代码（且不留兜底），再删索引</strong></td>
 <td>索引还在 → 新代码的 INSERT 撞唯一约束 → <strong>没人翻译这个错误 → 500</strong></td>
 <td>用户看到"服务暂时不可用"（随机：老副本 409、新副本 500）。<strong>报错，但是错的那种</strong></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>先发新代码（保留 409 兜底），再删索引</strong> ✅</td>
 <td>索引还在 → 新旧代码都把冲突翻译成 409 → <strong>用户看到的与今天一模一样</strong>；索引删掉后两边都不再冲突 → 并发真的放开</td>
 <td><strong>没有坏行为的窗口</strong></td>
@@ -475,33 +475,33 @@
 <h3 id="41-文档">4.1 文档</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>改什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>doc/16</code></td>
 <td>① §0 加护栏「不做协同编辑」；② 新增 §0.2「产品形态与资源模型」（四句话 + 三层表）；③ §2 能力表 #9 备注里的「组织共享」移出、#12 语义改成「个人项目」、#13 跟着调；④ §5.1 第 3 项去掉「组织共享」、第 4 项去掉「项目目录页」、<strong>撤销「乐观并发 v1 不做」</strong>（若 §8 开放问题 1 通过）；⑤ §0.1 那句「剩下的是产品外围」要改（另见 §4.4）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/28</code></td>
 <td>§15 同步：并行会话 2026-10-22 已把「团队计费 / API key / SSO / 组织共享 / 审计导出」整组移出路线图；<strong>本文落地的是「组织共享」那一半的技术侧退役</strong>（代码与契约），商业化那几项不归本文</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/35</code></td>
 <td>整篇的「共享」语义降级为「个人项目」；A7d 那一条（项目闸）标退役；补「产出落项目层、会话目录只放档案」的新形状</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/36</code></td>
 <td>团队前端的「工作区切换」面重新界定：切的是<strong>我自己的项目</strong>，不是同事的项目（前端本来就没做项目页，实际影响小）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/41</code></td>
 <td>§7「不做沙箱」补一句前提：<strong>闸退役依赖本文的 bash 审批闸</strong>；§3.1 的 gate 规则里「写类文件工具目标在工作区外 → ask」的口径要跟新的项目语义对齐</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/README</code></td>
 <td>新增 42 行；同批同步 16／28／35／36／41 五行</td>
 </tr>
@@ -531,34 +531,34 @@
 <h2 id="5-数据与迁移">5. 数据与迁移</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>数据</th>
 <th>现状</th>
 <th>处置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>workspaces.visibility = 'tenant'</code> 的行</td>
 <td>开发库可能有，线上待查</td>
 <td><strong>迁成 <code>private</code></strong>（一行 UPDATE），或保留列但不再读（两者都安全，因为判定改成只看 <code>user_id</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>workspaces.is_default</code> 行</td>
 <td>每（租户，用户）一行，<code>private</code></td>
 <td><strong>不动</strong>，它就是新的"默认项目"</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>sessions.workspace_id</code> 指向的项目</td>
 <td>会话挂载点</td>
 <td><strong>保留</strong>（项目仍在，只是变成个人的）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目目录里的文件</td>
 <td>已有产出</td>
 <td><strong>不动</strong>（形状本来就对，只是语义从"共享"变"个人"）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>runs.workspace_id</code> 列</td>
 <td>闸的载体 + 删除闸要用</td>
 <td><strong>保留列</strong>（<code>114006</code> 删除闸还在用），<strong>只删索引</strong></td>
@@ -572,7 +572,7 @@
 </blockquote>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>怎么验收（curl 第一）</th>
@@ -580,49 +580,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>R0</td>
 <td>（前置）doc/41 Loop A 的 A1–A4 落地</td>
 <td><code>POST /api/dev/seed-approval</code> 造行 → <code>POST /api/approvals/:id/decide</code> 批 → bash 调用真的执行了</td>
 <td>危险 bash 已经有人点头这道闸</td>
 </tr>
-<tr>
+<tr class="even">
 <td>R1a</td>
 <td>✅ <strong>已落地（2026-10-22）</strong>：可见性判定三处简化（<code>pgstore.go</code> 的 <code>seeVisibleWorkspace</code> / <code>lockWorkspace</code> / <code>VisibleWorkspace</code>）+ <code>scope=tenant</code> 列举退役（<code>ListWorkspaces</code> 只列属主，scope 参数保留但已退役）</td>
 <td><code>GET /api/workspaces</code> → 只列属主的</td>
 <td>跨成员可见性真的断了</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>R1b</td>
 <td>✅ <strong>已落地（2026-10-22）</strong>：<code>PATCH /api/workspaces/:id/visibility</code> 端点退役（<strong>留着路由恒回 404 <code>114001</code></strong>——摘掉路由会让 gin 的默认 404 接管，前端的信封拆包器接不住）；<code>SetWorkspaceVisibility</code> 存储方法退役（留档在注释里）；<strong>游离会话强制挂默认项目</strong>（新会话在 <code>postRuns</code> 里挂默认项目；存量游离会话在下一场 run 时归位）</td>
 <td><code>PATCH /api/workspaces/&lt;id&gt;/visibility</code> → 404 <code>114001</code>；新会话 <code>workspaceId</code> 非空</td>
 <td>对外契约：不再有"团队可见"，也不再有"游离会话"</td>
 </tr>
-<tr>
+<tr class="even">
 <td>R2a</td>
 <td>✅ <strong>已落地（2026-10-22）</strong>：唯一约束冲突统一回 <code>errGateBusy</code>（不再有"项目忙"的专属语义），索引暂不动的过渡拍</td>
 <td>同一项目连投两条 → 409</td>
 <td>行为零变化的过渡拍（为 R2b 铺路）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>R2b</td>
 <td>✅ <strong>已落地（2026-10-22）</strong>：迁移处 <code>DROP INDEX IF EXISTS one_live_run_per_workspace</code>（幂等，每次启动跑一遍）；业务码 <code>114004</code> 与它的 409 分支退役（doc/40 §4.1 已登记）</td>
 <td>同一项目连投两条 → <strong>两条都 202</strong></td>
 <td>项目内不再整层排队</td>
 </tr>
-<tr>
+<tr class="even">
 <td>R2c</td>
 <td><strong>同文件冲突防护</strong>（展开在 <code>tmp/文件写入并发/</code>，七拍：W1 指纹+基准表 → W4a 锁封装 → W2 write 判据 → W4b edit/move 接入 → W3 edit 基准+单测 → W5 文案 → W6 收口）：<strong>flock 写锁</strong>（粒度=文件；同机全串，跨机看存储——CephFS/NFSv4 ✓）+ <strong>写前指纹比对</strong>（判据 = 从磁盘现算的 sha256，&gt;64MB 降级为 mtime+size 且显式标注弱判据；<strong>比对必须在锁内</strong>）+ run 级基准表（键 = agent 名 + 绝对路径）</td>
 <td>两场会话同时改同一文件 → 后者收到「它跟你读到的不一样了，先 read_file 或改用 edit_file」而不是静默覆盖；同机两场并发写 → flock 串行</td>
 <td>闸退役后不留下静默覆盖</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>R3</td>
 <td>文档同批：doc/16（§0 护栏 + §0.2 形态 + §2 表 + §5.1 + <strong>§0.1 判断句改写</strong>）、doc/28、doc/35、doc/36、doc/41、doc/README</td>
 <td><code>./scripts/check-master-plan.sh</code> 通过；<code>doc/16</code> §0.1 的判断句已改</td>
 <td>总纲的"现状"是真的</td>
 </tr>
-<tr>
+<tr class="even">
 <td>R4</td>
 <td>全量回归 + 活体验收</td>
 <td><code>go test ./internal/runengine</code> + <code>go vet</code> + <code>npm run typecheck</code> + <code>npm run build</code> + <code>assert_contract.py</code> + <code>check-expected.sh</code> 全绿</td>
@@ -644,7 +644,7 @@
 <h2 id="8-开放问题2026-10-22-已全部拍完">8. 开放问题（2026-10-22 已全部拍完）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>问题</th>
 <th>结论</th>
@@ -652,37 +652,37 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td>闸退役后，项目内同文件冲突怎么收？</td>
 <td><strong>四件事</strong>：flock 同机写锁（粒度=文件）+ Edit 内容锚定（已有）+ <code>write_file</code> 写前比对指纹 + <strong>版本号用文件系统指纹</strong>（<code>mtime</code>+<code>size</code>+<code>sha256</code>，不用 PG 版本号列）。<strong>bash 独占不做</strong>（被写前比对覆盖，且 30s 持锁会阻塞全项目）。<strong>不追求 100% 原子</strong>——跨机极窄窗口靠"显式失败"兜，要 100% 就得把闸请回来。展开施工见 <code>tmp/文件写入并发/</code>（W1–W6，待点头）</td>
 <td>§2.4 / <code>tmp/文件写入并发/</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td>游离会话（不挂项目）保留还是退役？</td>
 <td><strong>强制挂默认项目</strong>——不再提供"游离"这个选项（否则它就是孤儿制造机）</td>
 <td>§2.2 / R1b</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td><code>workspaces.visibility</code> 列留还是删？</td>
 <td><strong>留</strong>（不写 <code>tenant</code>）——删列要迁存量行，收益只有"少一列"</td>
 <td>§3.1 S1</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td>索引删除的顺序？</td>
 <td><strong>两拍</strong>：R2a 代码侧统一回 409（索引不动，行为零变化）→ R2b 执行 <code>DROP INDEX</code>（并发才真的放开）。理由与三种顺序的后果对比见 §3.2 的表</td>
 <td>§3.2 / R2a、R2b</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>5</td>
 <td>租户并发闸那条（§4.3）同批做吗？</td>
 <td><strong>不同批</strong>。它是<strong>租户内总并发</strong>的闸（保护算力与 API 成本），不是"租户之间"的闸，与本文退役的项目闸是两码事。<strong>它现在是读-判-写有竞态、且被单个成员占满就挡住全租户</strong>——仍建议修，但另开一笔</td>
 <td>§4.3</td>
 </tr>
-<tr>
+<tr class="even">
 <td>6</td>
 <td>doc/16 §0.1 那句"剩下的是产品外围"怎么改？</td>
 <td><strong>已改（2026-10-22）</strong>：两条地基欠账（失败留痕、召回块活过折叠）都已还 → 判断句改为「核心循环已经跑通——成功路径、失败路径、长对话路径三条都验过；剩下的是产品外围；地基还欠审批闸与任务看板」</td>

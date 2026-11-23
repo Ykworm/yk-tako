@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -66,7 +66,7 @@
 <h2 id="3-裁定一览">§3 裁定一览</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>决策点</th>
 <th>裁定</th>
@@ -74,67 +74,67 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>D1</td>
 <td>检测①</td>
 <td>报错文本正则表（24 条命中 + 4 条排除，<strong>先排除后命中</strong>），照抄 WeKnora overflow.go</td>
 <td>溢出的救援动作是特定的（压了重试一次）；误判成普故障 = 这轮白死，误判成限流 = 同一份超窗请求重试到耗尽</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D2</td>
 <td>检测②</td>
 <td>drain EOF 读 <code>ResponseMeta</code> 三子检：(a) prompt &gt; window；(b) length + completion=0 + prompt ≥ 99%窗；(c) length + 0&lt;completion&lt;自请预算——<strong>(c) 暂缺</strong>，启用条件登记 §5</td>
 <td>主循环今天不自请 max_tokens ⇒ 没有「自请预算」可比；宁漏不误</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D3</td>
 <td>一期救援面</td>
 <td><strong>只救 run-start 拒收</strong>：谓词 = event.Err 命中① ∧ 本 run 零帧 ∧ 未救过 → worker 重跑整条 agent.Run 一次</td>
 <td>零帧 ⇒ 无副作用可重复（start 帧在 POST 侧、工具未执行、turn 为空）；有帧后重跑 = 帧重复 + 写工具双执行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D4</td>
 <td>救援折叠目标线</td>
 <td>foldInput 原链强制进入；<strong>目标线真值校准</strong>：limit' = 被拒/被掐输入估算 × 4/5；①的报错文本能提出窗真值时取更紧者（×4/5）；提不出 = 盲降这一档</td>
 <td>救援的全部前提就是「limit 这个数本身不可信」——拿同一个 limit 当验收线 = 用谎言校对谎言</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D5</td>
 <td>一次性闸</td>
 <td>一面 <code>overflowRecovered</code> per run，①②共用；重试再溢出 → 正常错误出口</td>
 <td>第二次溢出说明病因不是历史大小（WeKnora 同判）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D6</td>
 <td>落库</td>
 <td>强折产物走 staged 变量替换，EndRun 唯一写点原样；<strong>必须落库</strong></td>
 <td>不落库 = 下条消息重撞同一堵墙（戏二的死循环闭环）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D7</td>
 <td>②不救本答</td>
 <td>截断答案原样保留、run 正常 complete、响亮日志 + 强折备下轮；②强折失败<strong>不杀 run</strong>（日志登记，答案已在手）</td>
 <td>帧面 append-only 无撤回帧，重发 = 半截+全文粘连的可见事故 + mh 合并文损坏</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D8</td>
 <td>mid-run 救援 + trimToolResults</td>
 <td><strong>二期</strong>，依赖 19v6-10 的 state 机制；trim 有效域诚实登记 §8</td>
 <td>中途下刀要消息粒度三件套（10 的施工面）；Run fold 的 n=0 候选里没有 trim 的靶子</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D9</td>
 <td>预留重裁</td>
 <td><strong>三期</strong>：reserve = min(window/5, 16384)，limit = window − reserve；两处计算收一个函数；闸门 = 一期在真 provider 上真兜住过一次</td>
 <td>预留与修复层互为替代（19v6-07 §1 原裁）；16384 出处 = WeKnora settings.go 固定 16k</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D10</td>
 <td>失败哲学落点</td>
 <td>维持干净 A（登记的待裁就此关闭）；救援链自身失败 = 原始错误原样走 error 出口 + 分类日志</td>
 <td>n 降档循环已是「折半重试」的泛形（B 无新增面）；Degraded 三层标记前提仍缺（19v6-07 §3 存档不动）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D11</td>
 <td>计数口径</td>
 <td>不动：cl100k 全量 BPE，schema 不计入原样登记</td>
@@ -272,24 +272,24 @@ token limit exceeded                                  通用</code></pre>
 <p><strong>答：不涉及。全是 HTTP 协议层的元数据，跟模型的"思考内容"无关。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>信号</th>
 <th>真身</th>
 <th>类比</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>报错文本 <code>"maximum context length is 128000 tokens..."</code></td>
 <td>provider HTTP 响应体里的错误消息字符串</td>
 <td>外卖 app 显示"商家拒单：超出配送范围"</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>prompt_tokens</code></td>
 <td><code>ResponseMeta.Usage.PromptTokens</code>，整数</td>
 <td>订单上的"本次配送里程"</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>finish_reason=length</code></td>
 <td><code>ResponseMeta.FinishReason</code>，字符串枚举</td>
 <td>订单状态"超时取消"（平台元数据，不是厨师脑内步骤）</td>
@@ -308,7 +308,7 @@ token limit exceeded                                  通用</code></pre>
 <p><strong>数了：</strong> <code>system</code> + 每条消息的 <code>Text</code> 字段。 <strong>缺两样：</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>缺的东西</th>
 <th>真身</th>
 <th>能补吗</th>
@@ -316,13 +316,13 @@ token limit exceeded                                  通用</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>ToolCalls</strong></td>
 <td><code>ModelMessage.ToolCalls []schema.ToolCall</code>，还原成请求体是 JSON</td>
 <td><strong>能补</strong>（已裁 = 19v6-10 D3 把 tool_calls JSON 并进 countInput 基数，随其施工落地；本篇 §0 括注同口径）</td>
 <td>现状只数了 Text——补法：遍历 <code>m.ToolCalls</code> 数 <code>Function.Name</code> + <code>Function.Arguments</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>工具 schema</strong></td>
 <td>每次请求重发的工具声明清单（name/description/parameters JSON）</td>
 <td><strong>难补</strong></td>

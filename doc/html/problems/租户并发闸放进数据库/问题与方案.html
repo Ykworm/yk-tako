@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -35,24 +35,24 @@
 <p>租户 A 现在有 7 场在跑（上限 8，还差 1 场）。张三和李四在同一秒各点一次发送：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>时刻</th>
 <th>张三</th>
 <th>李四</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>t0</td>
 <td>数活 run = 7</td>
 <td>数活 run = 7（张三那笔还没提交，数不到）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>t0</td>
 <td>7 &lt; 8 → 放行</td>
 <td>7 &lt; 8 → 也放行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>t1</td>
 <td>插 run 行 → 活 run 变 8</td>
 <td>插 run 行 → 活 run 变 <strong>9</strong></td>
@@ -64,7 +64,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -72,19 +72,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 槽位唯一索引</td>
 <td><code>runs</code> 加 <code>tenant_id</code> + <code>slot_no</code>，部分唯一索引 <code>(tenant_id, slot_no) WHERE status='running'</code>；抢闸时 0..max-1 挨个试插</td>
 <td>「冲突即满」字面成立；DB 挡住任何写者</td>
 <td>要 DDL + 存量回填；<code>running</code> 但租约已过的僵尸行会永久占槽，要另加全租户清扫；上限 N 仍由应用选槽号保证</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B DB 互斥 + 计数</td>
 <td>同一笔 <code>AcquireRun</code> 事务里：拿租户锁 → 数活 run → 插 <code>runs</code> 行</td>
 <td>同上限、同副本数下不可能超发；无 DDL、无迁移；计数口径与今天逐字相同，僵尸行照旧不算活</td>
 <td>「满」的证据是计数不是索引冲突；每次抢闸多一次锁等待</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C SERIALIZABLE + 40001 重试</td>
 <td>把抢闸事务提到 SERIALIZABLE，靠 SSI 检出冲突后重试</td>
 <td>无需锁语句</td>
@@ -97,7 +97,7 @@
 <p><strong>锁取哪把。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>取法</th>
 <th>写法</th>
 <th>好处</th>
@@ -105,13 +105,13 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>租户行锁</td>
 <td><code>SELECT max_concurrent_runs FROM tenants WHERE id=$1 FOR UPDATE</code></td>
 <td>看得见、与上限同一行</td>
 <td>要求 tenants 行存在（单测里的 <code>t_test</code> 就没有）；会挡 <code>RenameTenant</code> / <code>ArchiveTenant</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>顾问锁（定案）</td>
 <td><code>SELECT pg_advisory_xact_lock(hashtextextended($1,0))</code></td>
 <td>事务级、提交/回滚自动释放；不依赖任何表行存在；不挡租户改名/归档</td>

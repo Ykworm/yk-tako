@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="tako Flow 的求值 step 驱动：以真实跑通的 fl_01M83HYJHJDHT6R19GMJKD2GMB 为例，展示 driver 与 QuickJS runner 的五拍循环、整批提交、领工顺序与恢复重放。">
+<title>tako · Flow 求值 step 驱动</title>
+<!-- seo:head:start -->
+<meta name="description" content="tako Flow 的求值 step 驱动：以真实跑通的 fl_01M83HYJHJDHT6R19GMJKD2GMB 为例，展示 driver 与 QuickJS runner 的五拍循环、整批提交、领工顺序与恢复重放。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/assets/tako-flow-driver.html" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="tako · Flow 求值 step 驱动 · tako 文档" />
+<meta property="og:description" content="tako Flow 的求值 step 驱动：以真实跑通的 fl_01M83HYJHJDHT6R19GMJKD2GMB 为例，展示 driver 与 QuickJS runner 的五拍循环、整批提交、领工顺序与恢复重放。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/assets/tako-flow-driver.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="tako · Flow 求值 step 驱动 · tako 文档" />
+<meta name="twitter:description" content="tako Flow 的求值 step 驱动：以真实跑通的 fl_01M83HYJHJDHT6R19GMJKD2GMB 为例，展示 driver 与 QuickJS runner 的五拍循环、整批提交、领工顺序与恢复重放。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<!-- seo:head:end -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='26' width='12' height='12' rx='2' fill='%23543A29'/%3E%3Crect x='26' y='8' width='12' height='12' rx='2' fill='%23BB7738'/%3E%3Crect x='26' y='26' width='12' height='12' rx='2' fill='%23543A29'/%3E%3Crect x='26' y='44' width='12' height='12' rx='2' fill='%23BB7738'/%3E%3Crect x='44' y='26' width='12' height='12' rx='2' fill='%23543A29'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="tako-architecture.css">
+</head>
+<body data-page="flow" data-view="diagram">
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <a class="brand" href="tako-architecture.html" aria-label="tako 系统架构总览"><svg class="brand-grid" viewBox="0 0 62 56" aria-hidden="true"><g fill="#BB7738"><rect x="28" y="8" width="9" height="9" rx="2"/><rect x="28" y="42" width="9" height="9" rx="2"/><rect x="39" y="42" width="9" height="9" rx="2"/></g><g fill="#543A29"><rect x="6" y="25" width="9" height="9" rx="2"/><rect x="17" y="25" width="9" height="9" rx="2"/><rect x="28" y="25" width="9" height="9" rx="2"/><rect x="39" y="25" width="9" height="9" rx="2"/><rect x="50" y="25" width="9" height="9" rx="2"/></g></svg><span class="brand-word">tako</span></a>
+  <nav class="page-nav" aria-label="系统说明页面"><a data-page="overview" href="tako-architecture.html">系统总览</a><a data-page="run" href="tako-run-lifecycle.html">单场 run</a><a data-page="orchestration" href="tako-orchestration.html">长任务与编排</a><a data-page="data" href="tako-data-model.html">数据与存储</a><a data-page="flow" href="tako-flow-driver.html">Flow step 驱动</a></nav>
+  <div class="baseline">核对至 2026-11-23<br>代码基线 8994272</div>
+</header>
+<main class="page-main" id="main">
+  <section class="hero">
+    <div><p class="kicker">FLOW · EVALUATION STEP PROTOCOL</p><h1>引擎怎样一步步驱动 Flow</h1><p class="hero-lede">Flow 的 JS 不是进程里随便跑完的：driver 每次只喂给 runner 一个结果，收回整批行为，PG 一个短事务收下这一拍，之后才让新调用真的开工。这张图用一条真实跑通的 Flow（14 步、13 个调用、60 条事件）把这条循环走一遍——崩溃后能不重做已成功工作，靠的就是每拍都先落库。</p><div class="hero-actions"><a class="button button-primary" href="../html/85-动态工作流Flow.html">阅读方案 doc/85</a><a class="button" href="tako-run-lifecycle.html">对照单场 run 生命周期</a><a class="button" href="../html/19-v6/19v6-04-验收-curl.html">活体验收 19v6-04</a></div></div>
+    <aside class="hero-aside"><p>播放会按真实时间线走完 16 拍：创建、领取、step 1 五拍全周期、整批提交的 step 2、逐个补位、returned 收尾。下半页给出五拍协议、14 步全量回放表与关键机制。</p><dl><dt>案例</dt><dd>fl_01M83…2GMB · succeeded</dd><dt>求值 step</dt><dd>14 步 · 5 分 42 秒</dd><dt>调用</dt><dd>13 个 · 全部 succeeded</dd><dt>执行代次</dt><dd>epoch=1 · 未换副本</dd></dl></aside>
+  </section>
+  <div class="workspace">
+    <aside class="controls" aria-label="图解控制">
+      <section class="control-section"><p class="control-title">阅读方式</p><div class="view-switch"><button class="button" data-view-choice="diagram" aria-pressed="true">图解</button><button class="button" data-view-choice="list" aria-pressed="false">列表</button></div></section>
+      <section class="control-section"><label class="search-label" for="search">查找环节或代码</label><input class="search-input" id="search" type="search" placeholder="例如 evaluating / committed"><p class="search-status" id="search-status" aria-live="polite"></p></section>
+      <section class="control-section filters"><p class="control-title">数据流类型</p><div class="filter-list" id="filters"></div></section>
+      <section class="control-section control-help"><p class="control-title">怎么读</p><p class="control-note">实线是驱动主链路（选输入 → 求值 → 整批接受 → 领工 → 确认），虚线是崩溃后的恢复重放。点连线看协议消息，点节点看四张表与 runner；播放键按真实 14 步走。</p></section>
+    </aside>
+    <section class="diagram-stage" aria-label="Flow 求值 step 驱动交互图"><div class="diagram-toolbar"><div class="toolbar-group"><button class="button playback-control" id="play" type="button" aria-pressed="false">播放链路</button><button class="button playback-control" id="previous-step" type="button">上一步</button><button class="button playback-control" id="next-step" type="button">下一步</button><button class="button" id="reset" type="button">重置</button></div><div class="toolbar-group"><button class="button" id="zoom-out" type="button" aria-label="缩小">−</button><span class="zoom-value" id="zoom-value">100%</span><button class="button" id="zoom-in" type="button" aria-label="放大">+</button><button class="button" id="zoom-fit" type="button">适应</button></div></div><svg class="diagram" id="diagram" role="group"></svg><p class="diagram-hint">滚轮缩放 · 空白拖拽 · Tab 聚焦 · Enter 选中</p></section>
+    <aside class="detail-panel" id="detail" aria-live="polite"><p>正在读取本地页面数据…</p></aside>
+    <section class="mobile-view" id="mobile-view" aria-label="Flow 求值 step 驱动列表"></section>
+  </div>
+  <div class="content-sections" id="content-sections"></div>
+
+<!-- static-outline:start -->
+<section class="static-outline" id="static-outline" aria-labelledby="static-outline-title">
+<style>
+.static-outline { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid rgba(84,58,41,.22); }
+.static-outline h2 { font-size: 1.3rem; margin: 0 0 .4rem; color: #543A29; }
+.static-outline > p { font-size: .9rem; opacity: .8; margin: 0 0 1rem; }
+.static-outline h3.outline-band { font-size: 1rem; margin: 1.6rem 0 .6rem; color: #543A29; }
+.static-outline .outline-grid { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+.static-outline .outline-item { border: 1px solid rgba(84,58,41,.18); border-radius: .5rem; padding: .7rem .85rem; background: rgba(255,255,255,.55); }
+.static-outline h4 { font-size: .95rem; margin: 0 0 .3rem; }
+.static-outline .outline-sub { font-weight: 400; font-size: .8rem; opacity: .65; }
+.static-outline p { font-size: .84rem; line-height: 1.6; margin: .25rem 0; }
+.static-outline .outline-summary { opacity: .9; }
+.static-outline .outline-key { display: inline-block; min-width: 5.2em; margin-right: .45em; font-size: .78rem; opacity: .7; }
+.static-outline .outline-facts { margin: .3rem 0; padding-left: 1.1rem; font-size: .82rem; }
+@media (max-width: 40rem) { .static-outline .outline-grid { grid-template-columns: 1fr; } }
+</style>
+<h2 id="static-outline-title">文字版：全部模块清单</h2>
+<p>上面的图解由 JavaScript 绘制；下面是同一批模块的纯文字清单，便于检索、复制与外部引用。内容与图一致，由 <code>scripts/build-doc-html.py</code> 从本页的 <code>page-data</code> 生成。</p>
+<h3 class="outline-band">规划与观察（3）</h3>
+<div class="outline-grid">
+<article class="outline-item">
+<h4>斜杠规划 run <span class="outline-sub">executionMode=flow · start_flow</span></h4>
+<p class="outline-summary">用户发 /flow + 目标后创建普通规划 run，模型只有 start_flow 一个工具：提交目标、不可变脚本、args 与 allowAgents，同事务写 PG 后规划 run 立即结束，后台 Flow 独立推进。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>没有独立的创建契约，脚本就得在主上下文里同步跑完，来源会话会被整段协调过程占住。</p>
+<p class="outline-row"><span class="outline-key">输入</span>用户输入 /flow 与目标文本。</p>
+<p class="outline-row"><span class="outline-key">输出</span>flow_runs 的 queued 行（本例 14:37:00 创建）。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_tools.go</code> <code>internal/runengine/worker.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · Flow 方案</a></p>
+</article>
+<article class="outline-item">
+<h4>FlowController 对账 <span class="outline-sub">reconcileOnce · 领取与收口</span></h4>
+<p class="outline-summary">循环做四件事：领取 queued Flow 起 driver、结算终态 run 的调用结果、停止与暂停收口、pausing 兜底。双副本靠租约领取，同一流只有一个有效 driver。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>没有对账，崩溃后留在 queued 的 Flow 永远没人驱动，或两个副本同时起 driver 跑出两份子代理。</p>
+<p class="outline-row"><span class="outline-key">输入</span>PG 里 queued / running / stopping / pausing 的 flow_runs 行。</p>
+<p class="outline-row"><span class="outline-key">输出</span>driver goroutine（携带 driver_lease_epoch）与幂等的状态收口。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_service.go</code> <code>internal/runengine/flow_store.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · 执行与恢复</a></p>
+</article>
+<article class="outline-item">
+<h4>来源会话页面 <span class="outline-sub">Flow 卡 · FlowView 观察</span></h4>
+<p class="outline-summary">创建即返回，来源会话可以继续别的对话。页面轮询 /api/flows 的 detail、steps、history，收到 flows_changed 只失效重拉 PG——事件不带状态，PG 才是权威。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>若把事件正文当完整状态，丢一条事件页面就永远停在旧画面。</p>
+<p class="outline-row"><span class="outline-key">输入</span>GET /api/flows/:id 与 /steps、/history；flows_changed 只触发重拉。</p>
+<p class="outline-row"><span class="outline-key">输出</span>四 tab 视图（历史/调用/脚本/结果）、心跳与停止操作。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>web/src/FlowView.vue</code> <code>web/src/flowApi.ts</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/46-变更同步与事件通道.html">doc/46 · 变更事件</a></p>
+</article>
+</div>
+<h3 class="outline-band">flowDriver 主循环（一个 Flow 一个有效驱动者）（6）</h3>
+<div class="outline-grid">
+<article class="outline-item">
+<h4>起 driver + runner <span class="outline-sub">ClaimQueuedFlow → spawnRunner</span></h4>
+<p class="outline-summary">领取后起 flowDriver goroutine，spawn 固定 Node 子进程，首条 start 消息带脚本、args 与限额。runner 置于无网络沙箱，driver 生命周期与租约一致。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>没有独立子进程，模型脚本就与引擎同进程同权限，一次 OOM 会带走整个引擎。</p>
+<p class="outline-row"><span class="outline-key">输入</span>flow_runs 行（脚本、args、epoch）。</p>
+<p class="outline-row"><span class="outline-key">输出</span>可对话的 runner 进程与 start 确认。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_service.go</code> <code>flow-runner/runner.mjs</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · 运行时</a></p>
+</article>
+<article class="outline-item">
+<h4>历史重放核对 <span class="outline-sub">epoch+1 · accepted 逐条喂入比对</span></h4>
+<p class="outline-summary">恢复时新 driver 从 step 1 起把历史 accepted 的原输出逐条喂给 runner，比对整批 agent_input、控制输出与 pendingCount；历史全对才接回未完成调用。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>不比对就继续执行，等于信进程内存；偏离的历史一旦照跑，已成功的 12 个调研会重做一遍。</p>
+<p class="outline-row"><span class="outline-key">输入</span>flow_steps 里全部 accepted 行与 evaluating 尾行。</p>
+<p class="outline-row"><span class="outline-key">输出</span>比对一致进入正常步进；任一偏离 failed/replay_mismatch。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_steps.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §9.2 恢复</a></p>
+</article>
+<article class="outline-item">
+<h4>步进主循环 <span class="outline-sub">选输入 · evaluating · evaluate</span></h4>
+<p class="outline-summary">每圈先查控制状态，再取一个 settled_step_seq 为空的终态结果当下一步输入；先写 flow_steps 的 evaluating 行固定输入，才把 evaluate 发给 runner。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>先执行后落库，崩溃时「这步吃什么」只活在进程内存里，恢复无从重放。</p>
+<p class="outline-row"><span class="outline-key">输入</span>null（step 1）或一个已落定的调用结果。</p>
+<p class="outline-row"><span class="outline-key">输出</span>flow_steps 的 evaluating 行与下行 evaluate 消息。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_service.go</code> <code>internal/runengine/flow_steps.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §7 协议</a></p>
+</article>
+<article class="outline-item">
+<h4>收尾与控制 <span class="outline-sub">returned 接受 · pausing/stopping</span></h4>
+<p class="outline-summary">returned 且 pendingCount=0 被接受才写 final_result 与终态、发 flow_finished 通知；每圈先查 pausing/stopping，翻转即退出 runner，清理归对账。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>JS 自己 return 就算完成，会把没收拢调用的半成品当成功交付给来源会话。</p>
+<p class="outline-row"><span class="outline-key">输入</span>returned 批次与 flow_runs 控制状态。</p>
+<p class="outline-row"><span class="outline-key">输出</span>succeeded 终态、final_result、flows_changed。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_service.go</code> <code>internal/runengine/flow_api.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §9.3 状态机</a></p>
+</article>
+<article class="outline-item">
+<h4>提交后才领工 <span class="outline-sub">flowLaunchAcceptedCalls</span></h4>
+<p class="outline-summary">accepted 事务提交后才领取批次里的 agent 调用：按 callSeq 校验 allowAgents 与预算，绑定独立执行 session/run 再启动；执行中且健康的只接回，不建第二件。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>提交前就启动 Agent，等于让未被 PG 接受的批次产生真实工作，崩溃后无法证明该接回还是该重做。</p>
+<p class="outline-row"><span class="outline-key">输入</span>accepted step 的 agent_input 批次。</p>
+<p class="outline-row"><span class="outline-key">输出</span>flow_agent_calls 的调用行与子代理执行 run。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_steps.go</code> <code>internal/runengine/agent_task_runner.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §9.1 调用执行</a></p>
+</article>
+<article class="outline-item">
+<h4>整批 accepted 事务 <span class="outline-sub">flowAcceptStep · 一拍全收或全拒</span></h4>
+<p class="outline-summary">校验 step、驱动 epoch、预算与 agent_input 顺序后，一个短事务把 step 改 accepted，同事务写调用行与事件；任一非法整批拒绝，新 agent_input 不得执行。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>一拍拆成多次提交，崩溃在中间会留下「step 已接受、调用没身份」的窗口，恢复对不上账。</p>
+<p class="outline-row"><span class="outline-key">输入</span>runner 返回的整批 agent_input 与状态。</p>
+<p class="outline-row"><span class="outline-key">输出</span>flow_steps.accepted 行 + flow_agent_calls 调用行 + flow_events 历史。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_steps.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §7 第 4 拍</a></p>
+</article>
+</div>
+<h3 class="outline-band">Node runner · QuickJS-WASM（2）</h3>
+<div class="outline-grid">
+<article class="outline-item">
+<h4>QuickJS 排空作业 <span class="outline-sub">恢复执行 · 缓冲整批输出</span></h4>
+<p class="outline-summary">runner 在 QuickJS-WASM 内从输入处恢复执行，主动排空可运行的 Promise 作业；期间只缓冲 agent/phase/log/return，不执行任何新 Agent，整批连同 state 与 pendingCount 一次返回。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>只按完成顺序逐条 resolve，同一检查点可能走出不同的后续调用，恢复时就对不上历史。</p>
+<p class="outline-row"><span class="outline-key">输入</span>evaluate 消息（stepSeq + 一个结果或 null）。</p>
+<p class="outline-row"><span class="outline-key">输出</span>step 消息：整批 agent_input + waiting/returned/thrown + pendingCount。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>flow-runner/runner.mjs</code> <code>flow-runner/guest.mjs</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §6 脚本契约</a></p>
+</article>
+<article class="outline-item">
+<h4>stdio NDJSON 协议 <span class="outline-sub">每行有界 · 未知消息即失败</span></h4>
+<p class="outline-summary">下行 start / evaluate / committed / cancel，上行 step / heartbeat / protocol_error。stdout 只准协议，诊断只能去 stderr；重复终态或版本不符立即失败。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>stdout 混进日志文本，一行脏输出会把整条协议流解析断。</p>
+<p class="outline-row"><span class="outline-key">输入</span>driver 的消息与 runner 的回执。</p>
+<p class="outline-row"><span class="outline-key">输出</span>有序的消息流与心跳（只更新健康展示，不参与裁决）。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>flow-runner/protocol.mjs</code> <code>internal/runengine/flow_service.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §7 协议</a></p>
+</article>
+</div>
+<h3 class="outline-band">PostgreSQL · flow 四表（执行状态正本）（4）</h3>
+<div class="outline-grid">
+<article class="outline-item">
+<h4>flow_runs <span class="outline-sub">租约 · 心跳 · 终态 · 不可变脚本</span></h4>
+<p class="outline-summary">一个 Flow 一行：目标、状态、不可变脚本与 args、driver 租约与心跳、最终结果。本例 14:37:00 创建、14:42:42 结束，epoch 全程为 1。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_store.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §8.1</a></p>
+</article>
+<article class="outline-item">
+<h4>flow_steps <span class="outline-sub">evaluating | accepted 求值事实</span></h4>
+<p class="outline-summary">每拍一行：输入（agent_output）、整批输出（agent_input）、state、pendingCount。本例 14 行全部 accepted，首行输入为 null，第 14 行 state=returned。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_steps.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §8.3</a></p>
+</article>
+<article class="outline-item">
+<h4>flow_agent_calls <span class="outline-sub">调用身份与结果</span></h4>
+<p class="outline-summary">一次 agent() 调用一行：prompt、options、状态、结果与绑定的执行 session/run。本例 13 行全部 succeeded，callSeq 在请求产生时分配。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_store.go</code> <code>internal/runengine/flow_steps.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §8.2</a></p>
+</article>
+<article class="outline-item">
+<h4>flow_events <span class="outline-sub">append-only 执行历史</span></h4>
+<p class="outline-summary">页面历史的来源：60 条事件按真实发生顺序追加，不通过重放 events 重新裁决业务状态。本例 14 条 step_accepted、13 组 requested/running/result。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_store.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §8.4</a></p>
+</article>
+</div>
+<h3 class="outline-band">子代理执行 · 护栏与交付（3）</h3>
+<div class="outline-grid">
+<article class="outline-item">
+<h4>researcher 子代理 <span class="outline-sub">独立 session/run · 模型工具循环</span></h4>
+<p class="outline-summary">每个调用独立上下文与 journal，剔除委派与 Flow 创建工具；结果写回必须匹配当前 run 与执行代次，旧执行者不能覆盖。本例 13 个调用全部 succeeded。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>没有持久执行身份，恢复时无法区分「已完成的调用」与「跑丢了的调用」，只能盲目重跑。</p>
+<p class="outline-row"><span class="outline-key">输入</span>领工绑定的 prompt、Agent 快照与预算。</p>
+<p class="outline-row"><span class="outline-key">输出</span>settle 回 flow_agent_calls 的结果，并成为下一步的输入。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/agents.go</code> <code>internal/runengine/agent_task_runner.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/39-子代理持久化与resume.html">doc/39 · 子代理持久化</a></p>
+</article>
+<article class="outline-item">
+<h4>沙箱与资源护栏 <span class="outline-sub">seatbelt/bwrap · 监督进程杀组</span></h4>
+<p class="outline-summary">runner 在无网络沙箱内启动，Node、QuickJS 与脚本只读；独立监督进程建立进程组，管占空比与 RSS 采样，越限杀组并记资源故障。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>没有沙箱与资源上限，死循环或恶意脚本可以吃满机器；保护不可用时 Flow 拒绝执行而不是裸跑。</p>
+<p class="outline-row"><span class="outline-key">输入</span>runner 进程组与限额配置。</p>
+<p class="outline-row"><span class="outline-key">输出</span>可审计的资源故障与被守住的宿主边界。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/flow_service.go</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/85-动态工作流Flow.html">doc/85 · §6.3 边界</a></p>
+</article>
+<article class="outline-item">
+<h4>交付与通知 <span class="outline-sub">flow_finished · flows_changed</span></h4>
+<p class="outline-summary">完成走既有持久通知链（kind=flow_finished，dedup 按 flowId），复用交付恢复保证最多一次业务收尾；状态翻转另发 flows_changed，只让前端失效重拉。</p>
+<p class="outline-row"><span class="outline-key">为什么需要它</span>另造一套内存通知，崩溃窗口里通知会丢且无法补发。</p>
+<p class="outline-row"><span class="outline-key">输入</span>终态写入与状态翻转。</p>
+<p class="outline-row"><span class="outline-key">输出</span>来源会话的持久通知与前端重拉信号。</p>
+<p class="outline-row"><span class="outline-key">代码落点</span><code>internal/runengine/agent_task_delivery.go</code> <code>web/src/mutation.ts</code></p>
+<p class="outline-row"><span class="outline-key">现行文档</span><a href="../html/46-变更同步与事件通道.html">doc/46 · 事件通道</a></p>
+</article>
+</div>
+</section>
+<!-- static-outline:end -->
+
+<noscript>
+
+<div class="noscript-note">交互图需要 JavaScript。可直接阅读 <a href="../html/85-动态工作流Flow.html">doc/85 · 动态工作流 Flow</a>、<a href="../html/19-v6/19v6-04-验收-curl.html">19v6-04 · 活体验收</a> 和 <a href="tako-run-lifecycle.html">单场 run 生命周期</a>。</div></noscript>
+</main>
+<footer class="page-footer"><p>本页讲 Flow 的求值 step 驱动；方案真源、状态机与验收命令以 doc/85 和 19v6-04 为准。</p><p><code>doc/assets/tako-flow-driver.html · 2026-11-23</code></p></footer>
+<script type="application/json" id="page-data">
+{
+  "title":"Flow 求值 step 驱动",
+  "diagramLabel":"driver 与 QuickJS runner 的求值 step 协议，以真实 Flow 为例",
+  "viewBox":[0,0,1470,940],
+  "flows":{"primary":"驱动主链路","support":"支撑读写","recovery":"恢复重放"},
+  "bands":[
+    {"title":"规划与观察","subtitle":"/flow 规划 run 创建后台 Flow；来源会话只观察不接管","x":40,"y":30,"w":1390,"h":150},
+    {"title":"flowDriver 主循环（一个 Flow 一个有效驱动者）","subtitle":"领取 → 起 runner → 五拍步进 → 收尾","x":40,"y":200,"w":900,"h":285},
+    {"title":"Node runner · QuickJS-WASM","subtitle":"固定版本 · stdio NDJSON · 无网络沙箱内执行脚本","x":980,"y":200,"w":450,"h":285},
+    {"title":"PostgreSQL · flow 四表（执行状态正本）","subtitle":"step、调用、历史都在这里；Node 内存不是恢复真源","x":40,"y":505,"w":1390,"h":215},
+    {"title":"子代理执行 · 护栏与交付","subtitle":"按 AgentSpec 起独立 session/run，结果 settle 回调用行","x":40,"y":740,"w":1390,"h":165}
+  ],
+  "nodes":[
+    {"id":"slash-run","title":"斜杠规划 run","subtitle":"executionMode=flow · start_flow","band":"规划与观察","x":70,"y":85,"w":360,"h":80,"summary":"用户发 /flow + 目标后创建普通规划 run，模型只有 start_flow 一个工具：提交目标、不可变脚本、args 与 allowAgents，同事务写 PG 后规划 run 立即结束，后台 Flow 独立推进。","need":"没有独立的创建契约，脚本就得在主上下文里同步跑完，来源会话会被整段协调过程占住。","input":"用户输入 /flow 与目标文本。","output":"flow_runs 的 queued 行（本例 14:37:00 创建）。","code":["internal/runengine/flow_tools.go","internal/runengine/worker.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · Flow 方案"}]},
+    {"id":"reconcile","title":"FlowController 对账","subtitle":"reconcileOnce · 领取与收口","band":"规划与观察","x":560,"y":85,"w":380,"h":80,"summary":"循环做四件事：领取 queued Flow 起 driver、结算终态 run 的调用结果、停止与暂停收口、pausing 兜底。双副本靠租约领取，同一流只有一个有效 driver。","need":"没有对账，崩溃后留在 queued 的 Flow 永远没人驱动，或两个副本同时起 driver 跑出两份子代理。","input":"PG 里 queued / running / stopping / pausing 的 flow_runs 行。","output":"driver goroutine（携带 driver_lease_epoch）与幂等的状态收口。","code":["internal/runengine/flow_service.go","internal/runengine/flow_store.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · 执行与恢复"}]},
+    {"id":"observe","title":"来源会话页面","subtitle":"Flow 卡 · FlowView 观察","band":"规划与观察","x":1060,"y":85,"w":340,"h":80,"summary":"创建即返回，来源会话可以继续别的对话。页面轮询 /api/flows 的 detail、steps、history，收到 flows_changed 只失效重拉 PG——事件不带状态，PG 才是权威。","need":"若把事件正文当完整状态，丢一条事件页面就永远停在旧画面。","input":"GET /api/flows/:id 与 /steps、/history；flows_changed 只触发重拉。","output":"四 tab 视图（历史/调用/脚本/结果）、心跳与停止操作。","code":["web/src/FlowView.vue","web/src/flowApi.ts"],"docs":[{"path":"html/46-变更同步与事件通道.html","label":"doc/46 · 变更事件"}]},
+    {"id":"spawn","title":"起 driver + runner","subtitle":"ClaimQueuedFlow → spawnRunner","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":70,"y":258,"w":280,"h":95,"summary":"领取后起 flowDriver goroutine，spawn 固定 Node 子进程，首条 start 消息带脚本、args 与限额。runner 置于无网络沙箱，driver 生命周期与租约一致。","need":"没有独立子进程，模型脚本就与引擎同进程同权限，一次 OOM 会带走整个引擎。","input":"flow_runs 行（脚本、args、epoch）。","output":"可对话的 runner 进程与 start 确认。","code":["internal/runengine/flow_service.go","flow-runner/runner.mjs"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · 运行时"}]},
+    {"id":"replay","title":"历史重放核对","subtitle":"epoch+1 · accepted 逐条喂入比对","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":390,"y":258,"w":250,"h":95,"summary":"恢复时新 driver 从 step 1 起把历史 accepted 的原输出逐条喂给 runner，比对整批 agent_input、控制输出与 pendingCount；历史全对才接回未完成调用。","need":"不比对就继续执行，等于信进程内存；偏离的历史一旦照跑，已成功的 12 个调研会重做一遍。","input":"flow_steps 里全部 accepted 行与 evaluating 尾行。","output":"比对一致进入正常步进；任一偏离 failed/replay_mismatch。","code":["internal/runengine/flow_steps.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §9.2 恢复"}]},
+    {"id":"cycle","title":"步进主循环","subtitle":"选输入 · evaluating · evaluate","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":680,"y":258,"w":230,"h":95,"summary":"每圈先查控制状态，再取一个 settled_step_seq 为空的终态结果当下一步输入；先写 flow_steps 的 evaluating 行固定输入，才把 evaluate 发给 runner。","need":"先执行后落库，崩溃时「这步吃什么」只活在进程内存里，恢复无从重放。","input":"null（step 1）或一个已落定的调用结果。","output":"flow_steps 的 evaluating 行与下行 evaluate 消息。","code":["internal/runengine/flow_service.go","internal/runengine/flow_steps.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §7 协议"}]},
+    {"id":"finish","title":"收尾与控制","subtitle":"returned 接受 · pausing/stopping","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":70,"y":378,"w":280,"h":85,"summary":"returned 且 pendingCount=0 被接受才写 final_result 与终态、发 flow_finished 通知；每圈先查 pausing/stopping，翻转即退出 runner，清理归对账。","need":"JS 自己 return 就算完成，会把没收拢调用的半成品当成功交付给来源会话。","input":"returned 批次与 flow_runs 控制状态。","output":"succeeded 终态、final_result、flows_changed。","code":["internal/runengine/flow_service.go","internal/runengine/flow_api.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §9.3 状态机"}]},
+    {"id":"launch","title":"提交后才领工","subtitle":"flowLaunchAcceptedCalls","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":390,"y":378,"w":250,"h":85,"summary":"accepted 事务提交后才领取批次里的 agent 调用：按 callSeq 校验 allowAgents 与预算，绑定独立执行 session/run 再启动；执行中且健康的只接回，不建第二件。","need":"提交前就启动 Agent，等于让未被 PG 接受的批次产生真实工作，崩溃后无法证明该接回还是该重做。","input":"accepted step 的 agent_input 批次。","output":"flow_agent_calls 的调用行与子代理执行 run。","code":["internal/runengine/flow_steps.go","internal/runengine/agent_task_runner.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §9.1 调用执行"}]},
+    {"id":"accept","title":"整批 accepted 事务","subtitle":"flowAcceptStep · 一拍全收或全拒","band":"flowDriver 主循环（一个 Flow 一个有效驱动者）","x":680,"y":378,"w":230,"h":85,"summary":"校验 step、驱动 epoch、预算与 agent_input 顺序后，一个短事务把 step 改 accepted，同事务写调用行与事件；任一非法整批拒绝，新 agent_input 不得执行。","need":"一拍拆成多次提交，崩溃在中间会留下「step 已接受、调用没身份」的窗口，恢复对不上账。","input":"runner 返回的整批 agent_input 与状态。","output":"flow_steps.accepted 行 + flow_agent_calls 调用行 + flow_events 历史。","code":["internal/runengine/flow_steps.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §7 第 4 拍"}]},
+    {"id":"drain","title":"QuickJS 排空作业","subtitle":"恢复执行 · 缓冲整批输出","band":"Node runner · QuickJS-WASM","x":1010,"y":258,"w":390,"h":95,"summary":"runner 在 QuickJS-WASM 内从输入处恢复执行，主动排空可运行的 Promise 作业；期间只缓冲 agent/phase/log/return，不执行任何新 Agent，整批连同 state 与 pendingCount 一次返回。","need":"只按完成顺序逐条 resolve，同一检查点可能走出不同的后续调用，恢复时就对不上历史。","input":"evaluate 消息（stepSeq + 一个结果或 null）。","output":"step 消息：整批 agent_input + waiting/returned/thrown + pendingCount。","code":["flow-runner/runner.mjs","flow-runner/guest.mjs"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §6 脚本契约"}]},
+    {"id":"proto","title":"stdio NDJSON 协议","subtitle":"每行有界 · 未知消息即失败","band":"Node runner · QuickJS-WASM","x":1010,"y":378,"w":390,"h":85,"summary":"下行 start / evaluate / committed / cancel，上行 step / heartbeat / protocol_error。stdout 只准协议，诊断只能去 stderr；重复终态或版本不符立即失败。","need":"stdout 混进日志文本，一行脏输出会把整条协议流解析断。","input":"driver 的消息与 runner 的回执。","output":"有序的消息流与心跳（只更新健康展示，不参与裁决）。","code":["flow-runner/protocol.mjs","internal/runengine/flow_service.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §7 协议"}]},
+    {"id":"flow_runs","title":"flow_runs","subtitle":"租约 · 心跳 · 终态 · 不可变脚本","band":"PostgreSQL · flow 四表（执行状态正本）","x":70,"y":560,"w":310,"h":145,"lines":["driver_lease_epoch=1 · last_heartbeat_at","script / args 创建后不可变","final_result · finished_at"],"summary":"一个 Flow 一行：目标、状态、不可变脚本与 args、driver 租约与心跳、最终结果。本例 14:37:00 创建、14:42:42 结束，epoch 全程为 1。","code":["internal/runengine/flow_store.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §8.1"}]},
+    {"id":"flow_steps","title":"flow_steps","subtitle":"evaluating | accepted 求值事实","band":"PostgreSQL · flow 四表（执行状态正本）","x":430,"y":560,"w":310,"h":145,"lines":["(flow_id, step_seq) 唯一","evaluating 行固定本步输入","accepted 后只重算比对，不原地改"],"summary":"每拍一行：输入（agent_output）、整批输出（agent_input）、state、pendingCount。本例 14 行全部 accepted，首行输入为 null，第 14 行 state=returned。","code":["internal/runengine/flow_steps.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §8.3"}]},
+    {"id":"flow_agent_calls","title":"flow_agent_calls","subtitle":"调用身份与结果","band":"PostgreSQL · flow 四表（执行状态正本）","x":790,"y":560,"w":310,"h":145,"lines":["(flow_id, call_seq) 唯一 · node_key 同 Flow 唯一","created_step_seq → settled_step_seq 成对","结果写回匹配当前 run 与执行代次"],"summary":"一次 agent() 调用一行：prompt、options、状态、结果与绑定的执行 session/run。本例 13 行全部 succeeded，callSeq 在请求产生时分配。","code":["internal/runengine/flow_store.go","internal/runengine/flow_steps.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §8.2"}]},
+    {"id":"flow_events","title":"flow_events","subtitle":"append-only 执行历史","band":"PostgreSQL · flow 四表（执行状态正本）","x":1150,"y":560,"w":270,"h":145,"lines":["phase / log / step_accepted","agent_requested / running / result","event_seq 只表展示顺序"],"summary":"页面历史的来源：60 条事件按真实发生顺序追加，不通过重放 events 重新裁决业务状态。本例 14 条 step_accepted、13 组 requested/running/result。","code":["internal/runengine/flow_store.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §8.4"}]},
+    {"id":"child","title":"researcher 子代理","subtitle":"独立 session/run · 模型工具循环","band":"子代理执行 · 护栏与交付","x":330,"y":795,"w":370,"h":95,"summary":"每个调用独立上下文与 journal，剔除委派与 Flow 创建工具；结果写回必须匹配当前 run 与执行代次，旧执行者不能覆盖。本例 13 个调用全部 succeeded。","need":"没有持久执行身份，恢复时无法区分「已完成的调用」与「跑丢了的调用」，只能盲目重跑。","input":"领工绑定的 prompt、Agent 快照与预算。","output":"settle 回 flow_agent_calls 的结果，并成为下一步的输入。","code":["internal/runengine/agents.go","internal/runengine/agent_task_runner.go"],"docs":[{"path":"html/39-子代理持久化与resume.html","label":"doc/39 · 子代理持久化"}]},
+    {"id":"sandbox","title":"沙箱与资源护栏","subtitle":"seatbelt/bwrap · 监督进程杀组","band":"子代理执行 · 护栏与交付","x":760,"y":795,"w":290,"h":95,"summary":"runner 在无网络沙箱内启动，Node、QuickJS 与脚本只读；独立监督进程建立进程组，管占空比与 RSS 采样，越限杀组并记资源故障。","need":"没有沙箱与资源上限，死循环或恶意脚本可以吃满机器；保护不可用时 Flow 拒绝执行而不是裸跑。","input":"runner 进程组与限额配置。","output":"可审计的资源故障与被守住的宿主边界。","code":["internal/runengine/flow_service.go"],"docs":[{"path":"html/85-动态工作流Flow.html","label":"doc/85 · §6.3 边界"}]},
+    {"id":"notify","title":"交付与通知","subtitle":"flow_finished · flows_changed","band":"子代理执行 · 护栏与交付","x":1110,"y":795,"w":290,"h":95,"summary":"完成走既有持久通知链（kind=flow_finished，dedup 按 flowId），复用交付恢复保证最多一次业务收尾；状态翻转另发 flows_changed，只让前端失效重拉。","need":"另造一套内存通知，崩溃窗口里通知会丢且无法补发。","input":"终态写入与状态翻转。","output":"来源会话的持久通知与前端重拉信号。","code":["internal/runengine/agent_task_delivery.go","web/src/mutation.ts"],"docs":[{"path":"html/46-变更同步与事件通道.html","label":"doc/46 · 事件通道"}]}
+  ],
+  "edges":[
+    {"id":"F01","from":"slash-run","to":"flow_runs","kind":"primary","label":"start_flow 同事务落库","short":"F01 · 创建 queued","description":"同一事务写 flow_runs（goal、状态）、不可变 script/args、来源关系与 (source_run_id, create_idempotency_key) 唯一约束——规划 run 恢复时重放 start_flow 也造不出第二个 Flow。","fromSide":"bottom","fromFraction":0.9,"toSide":"top","toFraction":0.9,"labelAt":[300,475]},
+    {"id":"F02","from":"reconcile","to":"flow_runs","kind":"primary","label":"领取 queued · 租约 epoch","short":"F02 · 领取","description":"ClaimQueuedFlow 用租约把 queued 行交给一个副本，driver 携带 driver_lease_epoch 启动；双副本下旧 driver 的写因代次不符失效。","fromSide":"bottom","fromFraction":0.15,"toSide":"top","toFraction":0.5,"labelAt":[555,474]},
+    {"id":"F03","from":"cycle","to":"flow_agent_calls","kind":"support","label":"读状态 · 续租心跳 · 取就绪结果","short":"F03 · 就绪结果","description":"每圈先读 flow_runs 状态（watchLease 续租并更新 last_heartbeat_at），再取 settled_step_seq 为空的终态结果当下一步输入；没有就绪结果就等待。","fromSide":"right","fromFraction":0.25,"toSide":"top","channel":935,"labelAt":[870,474]},
+    {"id":"F04","from":"cycle","to":"flow_steps","kind":"primary","label":"写 evaluating 固定输入","short":"F04 · 先落库","description":"flowInsertEvaluating：先把本步 agent_output 写进 flow_steps 再发 evaluate。崩溃也留得下「这步该吃什么输入」，恢复从这里重放。","fromSide":"bottom","fromFraction":0,"toSide":"top","toFraction":0.69,"labelAt":[655,497]},
+    {"id":"F05","from":"cycle","to":"proto","kind":"primary","label":"evaluate / committed 下行","short":"F05 · 下行","description":"每步只发一个 null 或一个 Agent 结果（evaluate），runner 收到前不执行该步；整批提交后回 committed，runner 收到确认前不接下一个结果。","fromSide":"right","fromFraction":0.25,"toSide":"left","toFraction":0.35,"labelAt":[960,352]},
+    {"id":"F06","from":"drain","to":"cycle","kind":"primary","label":"step 整批上行","short":"F06 · 批次","description":"QuickJS 排空作业后一次返回整批 agent_input（agent/phase/log）与 state、pendingCount。先缓冲后执行，批次内顺序固定，重放逐字节比对的就是它。","fromSide":"left","fromFraction":0.65,"toSide":"right","toFraction":0.8,"labelAt":[963,497]},
+    {"id":"F07","from":"cycle","to":"accept","kind":"primary","label":"校验后整批提交","short":"F07 · 提交","description":"校验批次属于当前 Flow、epoch 与预算，agent_input 顺序与已存调用一致；不合法整批拒绝，批次里的行为绝不执行。","fromSide":"bottom","fromFraction":0.5,"toSide":"top","labelAt":[795,368]},
+    {"id":"F08","from":"accept","to":"flow_steps","kind":"primary","label":"accepted · 调用 · 事件同事务","short":"F08 · 一拍三表","description":"flowAcceptStep 一个短事务：step 改 accepted、按 callSeq 写 flow_agent_calls 调用行、追加 flow_events 历史。三张表同生共死，恢复对账按同一份事实。","fromSide":"bottom","fromFraction":0.5,"toSide":"top","toFraction":0.5,"labelAt":[700,514]},
+    {"id":"F09","from":"accept","to":"launch","kind":"primary","label":"提交后才领工","short":"F09 · 顺序保证","description":"事务提交并回 committed 之后才领取调用。未被接受的批次不产生新工作；已有健康执行只接回，已成功的只读结果。","fromSide":"left","toSide":"right","labelAt":[660,474]},
+    {"id":"F10","from":"launch","to":"child","kind":"primary","label":"绑定独立 session/run 启动","short":"F10 · 领工","description":"一个事务绑定执行 session/run，提交后启动子代理；本例 14:37:01 起 researcher 逐个开跑，并发上限由脚本 pipeline(concurrency=4) 决定。","fromSide":"bottom","fromFraction":0.15,"toSide":"top","toFraction":0.19,"labelAt":[410,496]},
+    {"id":"F11","from":"child","to":"flow_agent_calls","kind":"primary","label":"结果 settle 落库","short":"F11 · 结果回写","description":"子代理终态后 flowSettleCall 按当前 run 与执行代次写回结果，行变成就绪结果，等 driver 在下一拍取走——结果先进 PG，不直接递给 JS。","fromSide":"top","fromFraction":0.62,"toSide":"bottom","toFraction":0.52,"labelAt":[820,731]},
+    {"id":"F12","from":"cycle","to":"finish","kind":"primary","label":"returned 接受 → 收尾","short":"F12 · 完成","description":"returned 且 pendingCount=0 的批次被接受后写 final_result、finished_at 与 succeeded 终态，并发 flow_finished 通知；本例 14:42:42 收尾，总耗时 5 分 42 秒。","fromSide":"bottom","fromFraction":0.1,"toSide":"top","toFraction":0.8,"labelAt":[420,368]},
+    {"id":"F13","from":"finish","to":"notify","kind":"primary","label":"flow_finished + flows_changed","short":"F13 · 通知","description":"完成走既有持久通知链（kind=flow_finished，dedup=flow_finished:<flowId>）；状态翻转另发 flows_changed。两者都不带完整状态，前端收到后重拉 PG。","fromSide":"left","toSide":"left","channel":52,"labelAt":[62,730]},
+    {"id":"F14","from":"notify","to":"observe","kind":"support","label":"flows_changed → 重拉 PG","short":"F14 · 页面收口","description":"SSE 推到浏览器后 FlowView 重拉 detail/steps/history；非终态 3 秒轮询兜底。页面从不拿事件正文当状态，PG 对账兜住丢事件。","fromSide":"right","toSide":"right","channel":1450,"labelAt":[1370,496]},
+    {"id":"F15","from":"replay","to":"cycle","kind":"recovery","label":"恢复：accepted 逐步重放","short":"F15 · 重放核对","description":"崩溃后续跑：新 driver 从 step 1 起逐条喂入历史 accepted 的原输出，经同一条 evaluate 通道比对整批输出；历史全对才进入正常步进，任一偏离 failed/replay_mismatch。","fromSide":"right","toSide":"left","labelAt":[660,368],"dash":true}
+  ],
+  "steps":[
+    {"edge":"F01","title":"创建后台 Flow","text":"规划 run 只有 `start_flow`：同事务写入 goal、225 行不可变脚本、`args {concurrency:4, topicCount:12}` 与 allowAgents `[researcher]`，状态 queued；规划 run 立即结束，来源会话可继续别的对话（14:37:00）。"},
+    {"edge":"F02","title":"对账领取，起 driver","text":"FlowController 对账领取 queued，起 driver（epoch=1，全程未换副本），spawn 固定 Node runner 并发 start 消息——脚本作为数据交给 QuickJS-WASM，不是拼进 `node -e`。"},
+    {"edge":"F04","title":"step 1 · 输入固定为 null","text":"首步输入固定为 `null`。Go 先写 flow_steps 第 1 行（evaluating），把「这步吃什么」钉死在 PG，再发 evaluate——崩溃也留得下重放依据。"},
+    {"edge":"F05","title":"evaluate 下行","text":"`evaluate {stepSeq:1, agent_output:null}` 经 stdio 发给 runner；runner 收到这条之前不会开始本步执行。"},
+    {"edge":"F06","title":"排空后整批上行","text":"JS 从头执行到首个 await，QuickJS 排空可运行作业，缓冲返回整批 3 条：`phase{① 主题规划}` + `log{由 researcher 生成 12 个…}` + `agent#1{plan-1}`，state=waiting，pendingCount=1。"},
+    {"edge":"F07","title":"整批 accepted 短事务","text":"校验后一个短事务：step 1 改 accepted、写 callSeq 1 调用行（node_key=plan-1）、追加 agent_requested 与 step_accepted 事件——3 条输出一次全收，任一非法整批拒绝。"},
+    {"edge":"F09","title":"提交后才领工","text":"顺序是硬的：accepted 事务提交并回 `committed` 之后才领取调用。提交前不产生新工作，崩溃后对账才有据可依。"},
+    {"edge":"F10","title":"启动独立子代理","text":"14:37:01 绑定独立执行 session/run 启动 researcher（callSeq 1，带 PLAN_SCHEMA 的 outputSchema），独立上下文跑「设计 12 个互不重叠主题」。"},
+    {"edge":"F11","title":"结果 settle 落库","text":"14:37:28 researcher 完成，结果按当前 run 与执行代次写回 flow_agent_calls（settled_step_seq=2），行变成就绪结果——结果先进 PG，不直接递给 JS。"},
+    {"edge":"F03","title":"选下一个输入","text":"driver 取 `settled_step_seq` 为空的终态结果：callSeq 1 的 12 主题 JSON 成为 step 2 的输入；就绪池里没有别的结果就等待。"},
+    {"edge":"F06","title":"step 2 · 一拍 6 条","text":"整批返回 6 条：`log{第 1 轮得到 12 个合格主题}` + `phase{② 并行调研，concurrency=4}` + `agent#2–#5`（research-r1-0…3）。callSeq 在请求产生时按序锁定，一个事务 accepted。"},
+    {"edge":"F09","title":"一次领 4 工","text":"一个事务提交 4 个调用后逐个绑 session/run（14:37:28 同秒启动），占满并发 4。此后 step 3–13 每个结果只补一个空位：callSeq 3→4→2→5→8→7→9→6→10→11→12 按完成顺序逐个进来。"},
+    {"edge":"F06","title":"step 11–13 · 空批次","text":"step 11/12/13 的输入是 callSeq 10/11/12，pipeline 还差最后一个成员，JS 无新输出——空批次（0 条）照常 accepted，state 仍 waiting、pendingCount=1。"},
+    {"edge":"F06","title":"step 14 · returned","text":"最后一个结果 callSeq 13 进入，pipeline 收拢：批次 `[log{第 1 轮全部成功，无需补漏重试}, phase{④ 汇总}, log{完成 12/12…}]`，state=returned、pendingCount=0。重试分支因 retryItems 为空没有执行。"},
+    {"edge":"F12","title":"return 接受，收尾","text":"Go 核对没有未收拢调用后接受 return：final_result `{topics:[…12], summaries:[…12]}` 写入 flow_runs，finished_at=14:42:42，flow_finished 通知 + flows_changed；总耗时 5 分 42 秒。"},
+    {"edge":"F15","title":"恢复重放（本 case 未走，机制在此）","text":"崩溃后续跑：新 driver（epoch+1）从 step 1 起逐条喂入原输出、比对整批输出与 pendingCount，14 步全对才接回未完成调用；成功结果只读不重跑，偏离即 failed/replay_mismatch。"}
+  ],
+  "guide":{"title":"先演一次事故：第 13 个结果回来前引擎被 kill","paragraphs":["脚本已经派出 13 个 researcher、12 个调研成功落库，进程这时被 kill。恢复时若从第一行重跑，12 个成功调研全部白做；若两个副本各起一个 driver，还会跑出两份子代理、交付两遍。","这页展示的机制就是让「不重做、不双跑」成立的五拍循环：每步输入先落 evaluating 再执行，整批输出一个事务收下，committed 之后才领工，崩溃后逐拍重放比对。数据全部抄自 2026-11-23 真实跑通的 fl_01M83HYJHJDHT6R19GMJKD2GMB。"],"bullets":["driver 不直接执行 JS：它起固定 Node 子进程，把脚本交给 QuickJS-WASM，双方只按求值 step 说话。","每次只喂一个 null 或一个结果，收回整批行为；PG 一个短事务收下这一拍。","callSeq 在请求产生时分配，完成顺序乱了身份也不乱。","pendingCount=0 且 state=returned 才认 return；漏写 await 会被拒成 unjoined_calls。"]},
+  "sections":[
+    {"title":"五拍协议：一步是怎么走完的","intro":"每个求值 step 固定走这五拍。顺序不可换：先落库才执行，先提交才领工——崩溃发生在任何一拍，PG 里都留得下可对账的事实。","type":"table","columns":["拍","谁做什么","落哪张表 / 通道","代码落点"],"rows":[
+      ["1 · 选输入","driver 取 `null`（首步）或一个终态结果，先写 `flow_steps` 的 `evaluating` 行把输入钉死","flow_steps","`flow_service.go` nextInput · `flow_steps.go` flowInsertEvaluating"],
+      ["2 · 求值","`evaluate` 发给 runner；QuickJS 从该输入恢复、排空可运行作业，只缓冲不执行，整批 `agent_input` + `state` + `pendingCount` 一次返回","stdio NDJSON","`flow-runner/runner.mjs` · `flow-runner/guest.mjs`"],
+      ["3 · 整批接受","校验 step / epoch / 预算 / 顺序后，一个短事务把 step 改 `accepted`，同事务写调用行与事件；任一非法整批拒绝","flow_steps + flow_agent_calls + flow_events","`flow_steps.go` flowAcceptStep"],
+      ["4 · 领工","事务提交后按 `callSeq` 绑定独立 session/run 启动；执行中且健康的接回，已成功的只读结果","flow_agent_calls","`flow_steps.go` flowLaunchAcceptedCalls"],
+      ["5 · 确认","`committed` 回 runner，收到前不接下一个结果；下一个结果就绪后回到拍 1","消息","`flow_service.go` ackCommitted"]
+    ]},
+    {"title":"14 步真实回放（fl_01M83…2GMB 全量）","intro":"数据抄自开发库 flow_steps 全部 14 行。注意交付顺序 ≠ 调用顺序：step 3 收到 callSeq 3、step 5 才收到 callSeq 2——哪个子代理先跑完，Go 就先把谁交给 JS；callSeq 身份不受影响。","type":"table","columns":["step","输入（agent_output）","整批输出（摘要）","state · pending","接受时刻"],"rows":[
+      ["1","null","phase{① 主题规划} + log + agent#1{plan-1}（3 条）","waiting · 1","14:37:01"],
+      ["2","callSeq 1 ✓","log{第 1 轮得到 12 个} + phase{② 并行调研} + agent#2–#5（6 条）","waiting · 1","14:37:28"],
+      ["3","callSeq 3 ✓","agent#6{research-r1-4}（1 条）","waiting · 1","14:38:50"],
+      ["4","callSeq 4 ✓","agent#7{research-r1-5}","waiting · 1","14:38:51"],
+      ["5","callSeq 2 ✓","agent#8{research-r1-6}","waiting · 1","14:38:56"],
+      ["6","callSeq 5 ✓","agent#9{research-r1-7}","waiting · 1","14:38:58"],
+      ["7","callSeq 8 ✓","agent#10{research-r1-8}","waiting · 1","14:39:49"],
+      ["8","callSeq 7 ✓","agent#11{research-r1-9}","waiting · 1","14:40:09"],
+      ["9","callSeq 9 ✓","agent#12{research-r1-10}","waiting · 1","14:40:22"],
+      ["10","callSeq 6 ✓","agent#13{research-r1-11}","waiting · 1","14:40:34"],
+      ["11","callSeq 10 ✓","空批次 0 条（pipeline 未收拢，JS 无新输出）","waiting · 1","14:40:38"],
+      ["12","callSeq 11 ✓","空批次 0 条","waiting · 1","14:41:27"],
+      ["13","callSeq 12 ✓","空批次 0 条","waiting · 1","14:41:29"],
+      ["14","callSeq 13 ✓","log{第 1 轮全部成功} + phase{④ 汇总} + log{完成 12/12}（3 条）","returned · 0","14:42:42"]
+    ]},
+    {"title":"13 个调用（全部 succeeded）","intro":"callSeq 在 agent_input 产生时分配，created/settled step 成对。重试分支没有执行：库里不存在 research-r2-* 行，事件第 57 条写着「第 1 轮全部成功，无需补漏重试」。","type":"table","columns":["# · node_key","phase","label","起 → 止","绑定 step"],"rows":[
+      ["1 · plan-1","—","主题规划 · 第 1 轮","14:37:01 → 14:37:28","1 → 2"],
+      ["2 · research-r1-0","① 主题规划","调研 · 第 1 轮 · #1 智能体基准成绩的第三方复现偏差","14:37:28 → 14:38:55","2 → 5"],
+      ["3 · research-r1-1","① 主题规划","调研 · 第 1 轮 · #2 前沿模型发布前审查的监管路径差异","14:37:28 → 14:38:50","2 → 3"],
+      ["4 · research-r1-2","① 主题规划","调研 · 第 1 轮 · #3 开源权重模型跨境分发的管制实效","14:37:28 → 14:38:51","2 → 4"],
+      ["5 · research-r1-3","① 主题规划","调研 · 第 1 轮 · #4 AI 输出致损的责任分配判例","14:37:28 → 14:38:58","2 → 6"],
+      ["6 · research-r1-4","② 并行调研","调研 · 第 1 轮 · #5 AI 生成代码在生产仓库的返工率","14:38:50 → 14:40:34","3 → 10"],
+      ["7 · research-r1-5","② 并行调研","调研 · 第 1 轮 · #6 开源项目 AI 低质贡献的治理机制","14:38:51 → 14:40:09","4 → 8"],
+      ["8 · research-r1-6","② 并行调研","调研 · 第 1 轮 · #7 软件物料清单的采纳率与合规实效","14:38:56 → 14:39:49","5 → 7"],
+      ["9 · research-r1-7","② 并行调研","调研 · 第 1 轮 · #8 数据中心并网与地方审批的收紧程度","14:38:58 → 14:40:22","6 → 9"],
+      ["10 · research-r1-8","② 并行调研","调研 · 第 1 轮 · #9 AI 数据中心资本开支的融资与折旧假设","14:39:49 → 14:40:38","7 → 11"],
+      ["11 · research-r1-9","② 并行调研","调研 · 第 1 轮 · #10 自研 AI 芯片的份额与外部销售进展","14:40:09 → 14:41:27","8 → 12"],
+      ["12 · research-r1-10","② 并行调研","调研 · 第 1 轮 · #11 生成式 AI 对初级软件岗位的冲击","14:40:22 → 14:41:29","9 → 13"],
+      ["13 · research-r1-11","② 并行调研","调研 · 第 1 轮 · #12 AI 情感陪伴产品对未成年人的监管","14:40:34 → 14:42:42","10 → 14"]
+    ]},
+    {"title":"关键机制：没有它会怎样","intro":"每条机制都对着一个具体的失败故事，不讲抽象的「更健壮」。","type":"rows","items":[
+      {"title":"整批提交：一个短事务收一拍","meta":"BATCH COMMIT","text":"step 状态、调用身份、执行历史在同一事务里落库。没有它：崩溃卡在「step 已接受、调用行没写」的窗口会留下没有身份的调用；同一检查点的输出若分两次投递，可能走出 repairA→repairB 与 repairB→repairA 两种后续，恢复无从比对。"},
+      {"title":"committed 之前不领工","meta":"ORDER","text":"调用启动发生在 accepted 事务提交并回 committed 之后。没有它：未被 PG 接受的批次先跑起真实 Agent，崩溃后没人能证明这次该接回还是该重做。"},
+      {"title":"pendingCount 收拢才认 return","meta":"UNJOINED CALLS","text":"前 13 步 pending=1 是 pipeline 的组合 Promise 还没收拢；step 14 returned·0 才被接受。没有它：漏写 await 的脚本能把还在飞的结果当成功交付，Go 侧会按 failed/unjoined_calls 拒绝。"},
+      {"title":"callSeq 按产生时分配，不按完成顺序","meta":"IDENTITY","text":"本 case step 3 先收到 callSeq 3、step 5 才收到 callSeq 2。没有它：按完成顺序编号会让重放比对与页面看到两套身份，(flow_id, call_seq) 唯一索引也救不回错位。"},
+      {"title":"恢复重放：比对整批，不重跑成功","meta":"REPLAY","text":"新 driver（epoch+1）从 step 1 起逐条喂入原输出、逐拍比对，14 步全对才接回。没有它：崩溃后从头执行等于 12 个调研全部白做；发现偏离立即 failed/replay_mismatch，绝不执行差异批次。"},
+      {"title":"心跳只管健康展示，不当裁决","meta":"HEARTBEAT","text":"last_heartbeat_at 停更只派生 unresponsive，由用户显式停止。本 case 心跳最后更新于 14:42:46、epoch=1 未换副本。没有它：拿时间当裁决会在正常长任务里误杀，或让双副本互相踢掉对方。"},
+      {"title":"append-only：重试分支只追加不改写","meta":"APPEND ONLY","text":"脚本轮 3 的补漏重试只在 retryItems 非空时执行；本 case 13 个调用全成功、没有 research-r2-* 行，就是「分支没执行」的证据。没有它：若允许改写历史，重试结果会覆盖第 1 轮调用，重放就对不上当时的输入。"}
+    ]},
+    {"title":"真源与验收","intro":"本页只帮串线；契约字节、状态机与验收命令以这些真源为准。","type":"rows","items":[
+      {"title":"方案真源","text":"动态工作流 Flow 的完整方案：JS 契约、step 协议、持久模型、恢复与完成线。","links":[{"label":"doc/85 · 动态工作流 Flow","href":"../html/85-动态工作流Flow.html"}]},
+      {"title":"活体验收","text":"真起引擎、真跑一轮的 curl 验收：认证前置、未知 id、游标越界、多租户可见性与 Flow 用例。","links":[{"label":"19v6-04 · 验收 curl","href":"../html/19-v6/19v6-04-验收-curl.html"}]},
+      {"title":"对照阅读","text":"单场 run 的生命周期与本页是两条执行方式：run 是模型逐轮驱动，Flow 是脚本 + 求值 step 驱动。","links":[{"label":"单场 run 生命周期","href":"tako-run-lifecycle.html"},{"label":"19 · 运行引擎架构 v6","href":"../html/19-v6/19-运行引擎架构-v6.html"}]}
+    ]}
+  ]
+}
+</script>
+<script src="tako-architecture.js" defer></script>
+</body>
+</html>

@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -46,44 +46,44 @@
 <h2 id="file-structure">File Structure</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件</th>
 <th>动作</th>
 <th>职责</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/internal/adkrun/event.go</code></td>
 <td>新建</td>
 <td>事件契约：<code>EventKind</code> 常量、<code>Event</code>、<code>Sink</code>、分类函数 <code>eventFrom</code>；承接包文档（字母序第一个文件）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/internal/adkrun/event_test.go</code></td>
 <td>新建</td>
 <td>分类单测（Task 1）+ <code>consume</code> 事件序列测试（Task 3）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/internal/adkrun/turn.go</code></td>
 <td>修改</td>
 <td><code>Run</code> / <code>consume</code> 加 <code>sink</code> 参数；删 <code>printMessage</code>；包头改「本文件：」</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/internal/adkrun/turn_test.go</code></td>
 <td>修改</td>
 <td><code>Run</code> 调用补 <code>nil</code> sink</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/cmd/yktako/sink.go</code></td>
 <td>新建</td>
 <td>REPL sink：事件 → 终端文本（原 <code>printMessage</code> 格式逐字符复刻）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/cmd/yktako/sink_test.go</code></td>
 <td>新建</td>
 <td>格式锁定测试（字节级断言）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/cmd/yktako/main.go</code></td>
 <td>修改</td>
 <td>构造 REPL sink 并注入 <code>Run</code></td>
@@ -749,7 +749,7 @@
 <p>计划在实施中被两轮审查修正，代码以提交为准，偏差逐条记录：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>计划原文</th>
 <th>实际执行</th>
@@ -757,49 +757,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Task 1 测试</td>
 <td><code>TestEventFrom</code> 6 用例</td>
 <td>8 用例（补「调用与正文并存时弃正文」「回执角色只取 msg」）</td>
 <td>质量审查：钉分类优先级与 mv.Role 路径 → <code>eaa8e41</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>Task 1 注释</td>
 <td>「Role / ToolName 以 mv 优先，msg 兜底」</td>
 <td>改为「tool 判定取 OR；ToolName mv 优先、msg 兜底；Event.Role 一律取 msg」</td>
 <td>同上（注释虚述）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Task 2 看板用例</td>
 <td><code>want: "  📋 看板\n第二行\n"</code>（计划笔误）</td>
 <td><code>"  📋 📋 看板\n第二行\n"</code>——旧 printMessage 同样双 marker，逐字符一致优先</td>
 <td>实现者发现、双审确认</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Task 2 测试加固</td>
 <td>6 用例</td>
 <td>11 用例（前缀矩阵、空 Agent、未知 Kind）+ <code>default</code> 注释 + <code>taskboard.ToolList</code></td>
 <td>质量审查 → <code>6950f85</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Task 3 范围</td>
 <td>未列 <code>taskboard/tools.go</code></td>
 <td>增补 3e：<code>IsBoardTool</code> 注释改指 <code>eventFrom</code></td>
 <td>质量审查发现悬空引用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Task 3 测试加固</td>
 <td>序列测试只断言 Kind</td>
 <td>断言载荷 + 子代理透传；新增 interrupt 同帧测试（后改名并钉根因过滤）</td>
 <td>质量审查 → <code>d609d3d</code>、<code>6ecd330</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Task 5 收尾</td>
 <td>Step 8 的 git add 清单未含计划文件本身；doc/10 §1 的 main.go 锚点首轮漏刷</td>
 <td>计划文件随本次 doc 提交入库；main.go 锚点于终审修正</td>
 <td>质量审查 → 本修正提交</td>
 </tr>
-<tr>
+<tr class="even">
 <td>终审</td>
 <td><code>Run</code>→<code>sink</code> 转发无回归、<code>Event.Role</code> 注释不精确</td>
 <td>Run 级事件断言 + 字段注释补正</td>

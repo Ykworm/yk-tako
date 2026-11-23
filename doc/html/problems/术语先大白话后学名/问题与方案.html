@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -43,7 +43,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -51,25 +51,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 保持行话</td>
 <td>行业词 + 自造缩写照写</td>
 <td>作者省事；熟手读得快</td>
 <td>新人/三个月后的自己读不懂；追问三轮仍在原地；错误心智模型会传染进设计讨论</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 全部换成大白话，不用学名</td>
 <td>把 Registry 叫「缓存表」、ref 叫「模型名」</td>
 <td>第一遍最好懂</td>
 <td>代码里叫 <code>ModelRegistry</code> / <code>ref</code>，文档与代码对不上，grep 不到；后续讨论失去精确指称，同一概念会出现多个说法</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 第一次出现「大白话 + 括号学名」，后文用学名（选定）</td>
 <td>「进程内的懒加载缓存表（学名 ModelRegistry）」</td>
 <td>第一遍能落脚；后文仍精确、可 grep</td>
 <td>首次出现处要多写半句；作者要判断「哪个词对读者是新的」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 只在文末加术语表</td>
 <td>正文照旧，附录统一解释</td>
 <td>改动最小</td>
@@ -86,34 +86,34 @@
 <h2 id="3-改法五处具体动作">3. 改法：五处具体动作</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>动作</th>
 <th>做法</th>
 <th>没它会怎样</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>① 术语表钉在 §0</td>
 <td>新增 <code>ref</code>、<code>ChatModel 实例</code>、<code>ModelRegistry</code> 三条，每条五列：形状（正向定义）/ 住处 / 消费者 / 例子</td>
 <td>读者到 §4 才发现自己不知道 <code>ref</code> 是什么，只能往回翻或放弃</td>
 </tr>
-<tr>
+<tr class="even">
 <td>② 三档表改名</td>
 <td>「继承档 / ref 档」→「写法一：根本不写 / 写法二：写 inherit / 写法三：指定 ref」；表头「档」→「写法」</td>
 <td>自造缩写让读者先学一套私有词汇，再学机制；两层负担</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>③ 链路图换成具体值</td>
 <td>主 worker 用 <code>deepseek/x</code>、子代理 A 写 <code>inherit</code>、子代理 B 写 <code>anthropic/claude-sonnet-4</code>；至少走一条继承分支、一条指定分支</td>
 <td>抽象变量名（A/B/C）的箭头图看起来完整，实际无法验证读者是否理解分流</td>
 </tr>
-<tr>
+<tr class="even">
 <td>④ 补「为什么在进程内」</td>
 <td>用表格列出判断依据：实例无状态、按 ref 懒建、多副本各自建一份不冲突、缓存丢了只是重建</td>
 <td>读者按「跨副本注册中心」的模型理解，会设计出不必要的共享层</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>⑤ 补最小伪代码</td>
 <td><code>ModelRegistry.Get</code> 约 30 行：先查 map → 未命中走 <code>ResolveModelWithRef</code> → 双检后写入</td>
 <td>「懒加载」四个字仍然要读者自己翻译成代码；伪代码把「懒」落到操作上</td>
@@ -124,59 +124,59 @@
 <h2 id="4-同族小裁定">4. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>术语删不删</td>
 <td><strong>不删</strong>，保留学名供 grep 与讨论</td>
 <td>但必须跟在真身后面，不能裸用</td>
 </tr>
-<tr>
+<tr class="even">
 <td>定义放哪</td>
 <td><strong>第一次出现处 / §0</strong>，不放文末附录</td>
 <td>读者不会中途翻附录</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>自造缩写（「档」「机械件」「晚解析」）</td>
 <td><strong>改成人话</strong></td>
 <td>它们不是代码里的名字，没有精确性收益</td>
 </tr>
-<tr>
+<tr class="even">
 <td>链路图怎么写</td>
 <td><strong>用具体值走完整分流</strong>，不用抽象变量</td>
 <td>抽象图无法暴露「读者是否真懂」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>「为什么这样设计」要不要写</td>
 <td><strong>要，且列判断依据</strong></td>
 <td>只写「因为它是缓存」等于把问题推回去</td>
 </tr>
-<tr>
+<tr class="even">
 <td>改哪些文档</td>
 <td>只改 <code>19v6-05</code> §0/§4 与 <code>19v6-90</code> 十修段</td>
 <td>契约真源 <code>19v6-01</code>、存储真源 <code>19v6-03</code> 不动</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>历史记录能不能改措辞</td>
 <td><strong>可以换掉黑话，不改结论</strong></td>
 <td>「只追加不改结论」的规则不禁止把句子写得更可读</td>
 </tr>
-<tr>
+<tr class="even">
 <td>代码要不要改</td>
 <td><strong>零改动</strong></td>
 <td>这是纯文档拍；术语指的是已存在的代码符号</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>文档拍的验收</td>
 <td><strong>三个自问</strong>：术语首次出现前 3 段内有定义？图是否用具体值走两条分支？「为什么」是否有依据表？</td>
 <td>没有 curl 可打；判据是可读性，不是字节</td>
 </tr>
-<tr>
+<tr class="even">
 <td>同类规则放哪</td>
 <td>升格进 <code>AGENTS.md</code>「解释与汇报的及格线」</td>
 <td>名词准入、故事先行、黑话翻译令——与本拍同一条纪律</td>
@@ -188,33 +188,33 @@
 <p><strong>落点</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>doc/19-v6/19v6-05-tool-loop.md</code> §0</td>
 <td>术语表补 <code>ref</code> / <code>ChatModel 实例</code> / <code>ModelRegistry</code> 三条，含形状、住处、消费者、例子</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/19-v6/19v6-05-tool-loop.md</code> §4</td>
 <td>三档穷举表改为「写法一/二/三」；链路图用具体 ref 走继承与指定两条分支；补 <code>ModelRegistry.Get</code> 最小伪代码</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/19-v6/19v6-05-tool-loop.md:28</code></td>
 <td><code>ref</code> 的正向定义与示例值</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/19-v6/19v6-05-tool-loop.md:30</code></td>
 <td><code>ModelRegistry</code> = 进程内懒加载缓存表 <code>map[ref]ChatModel实例</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/19-v6/19v6-90-演进记录.md</code> 十修段</td>
 <td>同一批黑话替换为直白说法，结论不变</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>AGENTS.md</code>「解释与汇报的及格线」</td>
 <td>名词准入 / 故事先行 / 黑话翻译令（同一条纪律的升格）</td>
 </tr>

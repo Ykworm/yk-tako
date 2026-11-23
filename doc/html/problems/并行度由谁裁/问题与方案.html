@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -39,7 +39,7 @@
 <h2 id="2-今天实际的三层">2. 今天实际的三层</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>落点</th>
 <th>上限从哪来</th>
@@ -47,19 +47,19 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>run 闸</td>
 <td>PG 部分唯一索引 <code>lockTenantGate</code>（<code>store.go:300</code>、<code>:322</code>）</td>
 <td><code>tenants.max_concurrent_runs</code>，缺省 8</td>
 <td>是</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理槽</td>
 <td>Redis <code>INCR tk:subagents:&lt;tenant&gt;</code>（<code>scope.go:218-247</code>）</td>
 <td><code>tenants.max_subagents</code>，缺省 8</td>
 <td>是，多副本共用一个计数</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>进程内 sem</td>
 <td>委派工具包壳（<code>agents.go:430-451</code>）</td>
 <td><code>-subagent-concurrency</code>，缺省 8（<code>main.go:118</code>）</td>
@@ -71,7 +71,7 @@
 <h2 id="3-候选与代价">3. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -79,25 +79,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 保持现状（进程 sem 回退 + 租户计数）</td>
 <td>委派有槽，普通工具无闸</td>
 <td>零改动</td>
 <td>多副本下槽全落一个 pod；TTL 计数有泄漏/超卖窗口；CPU limit 无人管</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 只保留租户计数</td>
 <td>删掉进程 sem 回退</td>
 <td>机制更单一</td>
 <td>单测与无 Redis 部署失去闸；租户内单 pod 仍可能被打爆</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 两级容量：全局租约 + 每 pod 本地 sem</td>
 <td>槽升级为带 owner/心跳的租约；每 pod 再按 CPU/内存配额定本地 sem；普通工具也过本地 sem</td>
 <td>单机与多副本同一套机制（pod 数 = 1 的特例）；CPU 与租户额度分开裁</td>
 <td>要改槽的存储形态；要给工具环加闸；要定义续租与回收</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 远程执行池</td>
 <td>子代理/工具可被派到另一个 pod 执行</td>
 <td>真正横向扩容；慢工具不占父 pod</td>
@@ -108,39 +108,39 @@
 <h2 id="4-同族小裁定">4. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>现状</th>
 <th>备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>子代理槽上限</td>
 <td><code>tenants.max_subagents</code>，缺省 8</td>
 <td>与 <code>max_concurrent_runs</code> 缺省值相同，但两者不是同一个数</td>
 </tr>
-<tr>
+<tr class="even">
 <td>槽的过期</td>
 <td>TTL 30 分钟，无心跳（<code>scope.go:233</code>）</td>
 <td>死 pod 泄漏上限 30 分钟；长任务跑过 30 分钟会丢闸</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>普通工具并行</td>
 <td>无闸，eino ToolsNode 默认并行（<code>midfold.go:654</code>）</td>
 <td>一次消息 N 个 tool_call = N 个 goroutine</td>
 </tr>
-<tr>
+<tr class="even">
 <td>进程 sem 的角色</td>
 <td>无 Redis 时的回退</td>
 <td>有 Redis 时不启用，避免跨租户串行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>CPU 配额</td>
 <td>未建模</td>
 <td>容器 CPU limit 只体现在 throttling，不在任何闸里</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理进 journal</td>
 <td>不进（<code>journal.go:54</code>、<code>:93</code>）</td>
 <td>跨 pod 执行前必须先决定这笔调用怎么记账</td>
@@ -151,49 +151,49 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/store.go:300</code></td>
 <td><code>lockTenantGate</code> 注释：租户并发闸，闸在 PG 不在进程</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/store.go:322</code></td>
 <td><code>lockTenantGate</code> 实现：事务内抢租户闸</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/scope.go:218</code></td>
 <td><code>trySubagentSlot</code>：按租户占子代理槽</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/scope.go:233</code></td>
 <td>槽键 <code>Expire</code> 30 分钟</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/scope.go:241</code></td>
 <td><code>releaseSubagentSlot</code>：释放槽</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/agents.go:430</code></td>
 <td><code>runSubagentGuarded</code>：占槽 / 进程 sem / 调用 / 释放</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/agents.go:394</code></td>
 <td><code>delegationTool</code> 注释：帧靠 <code>opts</code> 里的 event generator 同进程转发</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/journal.go:54</code></td>
 <td>子代理内部调用天然不记账</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/midfold.go:654</code></td>
 <td>注释：eino ToolsNode 默认并行，tako 未设 <code>ExecuteSequentially</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>cmd/yktako/main.go:118</code></td>
 <td><code>-subagent-concurrency</code> 缺省 8</td>
 </tr>

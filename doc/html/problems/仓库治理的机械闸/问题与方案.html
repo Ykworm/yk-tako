@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -39,7 +39,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -47,31 +47,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 只在 AGENTS.md 写「先推 AtomGit」</td>
 <td>靠人记</td>
 <td>零成本</td>
 <td>记不住就违反；GitHub 领先时无任何提示</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 加 CI 检查两边 SHA</td>
 <td>CI 定时跑</td>
 <td>事后能发现</td>
 <td>仓库没有 CI；发现自己已经落后，不能阻止错误发生</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 脚本固定顺序 + pre-push 机械闸（选定）</td>
 <td><code>sync-remotes.sh</code> 先 origin 后 github；<code>.githooks/pre-push</code> 在推 github 时比对 origin 同分支 SHA</td>
 <td>错误在推送那一刻被拦住；不依赖 CI 与记性</td>
 <td>每个 clone 要装一次 hook；AtomGit 不可达时 GitHub 也推不了（这是期望行为）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D <code>git push --mirror</code> 一次推完</td>
 <td>省事</td>
 <td>一条命令</td>
 <td>本地还有远端不需要的引用（<code>refs/cline/checkpoints/*</code> 里 47.7MB 的二进制），<code>--mirror</code> 会一起推上去；且没有顺序保证</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>E 先搬文档再整理</td>
 <td>先搬家再建索引</td>
 <td>目录看起来整齐</td>
@@ -115,59 +115,59 @@
 <h2 id="4-同族小裁定">4. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>GitHub 允许领先吗</td>
 <td><strong>不允许</strong>，相等或落后</td>
 <td>华为云只认 AtomGit；领先意味着部署的是旧代码</td>
 </tr>
-<tr>
+<tr class="even">
 <td>推 GitHub 前是否自动推 AtomGit</td>
 <td><strong>不自动</strong>，直接拒绝并提示命令</td>
 <td>自动推会把「忘了推」变成隐式副作用；用户可能只想先本地提交</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>删除分支要不要拦</td>
 <td><strong>放行</strong></td>
 <td>删除不能让 GitHub 领先</td>
 </tr>
-<tr>
+<tr class="even">
 <td>首次覆盖远端</td>
 <td><code>--force-with-lease</code> 锁旧 SHA</td>
 <td>裸 <code>--force</code> 会覆盖期间别人的提交</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>git push --mirror</code></td>
 <td><strong>明令禁止</strong></td>
 <td>会带上 <code>refs/cline/checkpoints/*</code> 的 47.7MB 二进制</td>
 </tr>
-<tr>
+<tr class="even">
 <td>远端协议</td>
 <td>AtomGit SSH / GitHub HTTPS</td>
 <td>本机 GitHub SSH 22 超时；URL 里永不写令牌</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>hook 安装</td>
 <td>每个 clone 手动 <code>core.hooksPath</code></td>
 <td>不装等于没闸；写进 AGENTS.md</td>
 </tr>
-<tr>
+<tr class="even">
 <td>文档搬不搬</td>
 <td><strong>本轮不搬</strong>，只建索引</td>
 <td>搬家是第二拍；先索引避免断链掩盖过期问题</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>总纲与索引一致性</td>
 <td><code>check-master-plan.sh</code> 机械检查</td>
 <td>只查编号覆盖，不查内容；内容靠评审</td>
 </tr>
-<tr>
+<tr class="even">
 <td>commit 粒度</td>
 <td>用户定，不自动 commit</td>
 <td>双远端首次推送前先备份，后续提交有退路</td>
@@ -179,29 +179,29 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>scripts/sync-remotes.sh</code></td>
 <td>先 <code>git push origin &lt;branch&gt;</code>，成功后才 <code>git push github &lt;branch&gt;</code>（<code>set -euo pipefail</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>.githooks/pre-push</code></td>
 <td>目标为 <code>github</code> 时，比对 <code>git ls-remote origin refs/heads/&lt;branch&gt;</code> 与本地 SHA；不等即拒</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scripts/check-master-plan.sh</code></td>
 <td>取 <code>doc/README.md</code> §1 编号列，检查 <code>doc/16</code> 是否全部引用</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>AGENTS.md</code>「双远端同步」</td>
 <td>铁律、脚本入口、<code>core.hooksPath</code>、禁 <code>--mirror</code>、URL 不写令牌</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>AGENTS.md</code>「文档状态与真源」</td>
 <td><code>doc/</code> 真源划分；改动产品能力时 README 与 doc/16 同批更新</td>
 </tr>

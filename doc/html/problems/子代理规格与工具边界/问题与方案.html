@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -37,7 +37,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -45,49 +45,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>怎么挡 researcher 的 <code>bash</code></td>
 <td>A 纯继承（当时现状）</td>
 <td>零改动</td>
 <td>§1 那场戏</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 白名单 <code>tools:</code> 逐名写全（我原推荐）</td>
 <td>规格文件里看得见实际名单</td>
 <td>父池加新工具时不自动到达，忘了 = 少能力；要人脑维护整份名单</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>C 新字段 <code>exclude_tools:</code> = 继承父池减名字（定案）</td>
 <td>只写例外；新工具默认到达</td>
 <td>父池加工具时「多给」是<strong>哑失败</strong>——用金样单测把有效名单逐名钉死，转成响失败</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>D 代码级按调用方拒绝</td>
 <td>规则写进代码</td>
 <td>决定该写配置；模型照样会调、白吃一轮；与 <code>doc/21</code> H4「子代理池里放真工具、不换壳」先例冲突</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>researcher 能写文件吗</td>
 <td>A 写类四把一起收（10-16 拍）</td>
 <td>「外部文本改不了 workspace」</td>
 <td>整理结果只能塞 51200 字节终稿；而牢笼本来就在（四把全过 <code>resolveInWorkspace</code>）、全池无删除工具</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 只排除 <code>bash</code>，写类归还（10-18 拍）</td>
 <td>结果可直接落盘；精确表述为「能读写、删不掉、跑不了命令」</td>
 <td>收回「改不了已有文件」的承诺；脚本可被种进 workspace 等别人跑</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>coder 用什么形状</td>
 <td>A 白名单</td>
 <td>正面列出「会动手」的能力面，已验收</td>
 <td>父池加工具不自动到达（此处正是想要的效果）</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 改成 exclude</td>
 <td>形状统一</td>
@@ -99,44 +99,44 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>tools:</code> 与 <code>exclude_tools:</code> 同时写？</td>
 <td>parse 层直接拒载，不叠加</td>
 <td>叠加在文件里看不出实际名单；改一次分支顺序就换一份能力面</td>
 </tr>
-<tr>
+<tr class="even">
 <td>排除一个父池没有的名字？</td>
 <td>整条规格拒载（日志一行，run 照跑，只是没这个委派工具）</td>
 <td>拼错 <code>bash</code> 成 <code>bashh</code> 若静默忽略 = 最哑的护栏失效</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>exclude_tools: []</code></td>
 <td>等同不写（整份继承）</td>
 <td>显式空列表是「已表态、零排除」，不该报错</td>
 </tr>
-<tr>
+<tr class="even">
 <td>coder 白名单为什么不含 <code>search_history</code>/<code>web_search</code>？</td>
 <td>不含</td>
 <td>否则主线程已经折掉的历史原文会经终稿回流，隔离破功；联网活留给 researcher</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>coder 为什么不写 <code>model:</code>？</td>
 <td>不写 = 继承主模型</td>
 <td>不给 coder 单独绑一家模型</td>
 </tr>
-<tr>
+<tr class="even">
 <td>「实际拿到哪些工具」怎么可见？</td>
 <td>每场 run 打 <code>agent tools &lt;名&gt;: …</code> 一行，紧跟 <code>agent system</code> 之前</td>
 <td>排除路下实际名单是算出来的；没有这行只能靠模型自觉证据</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>怎么防止出厂规格被悄悄改坏？</td>
 <td>金样单测读真 <code>agents/*.md</code>、跑真 <code>resolveToolPool</code>，逐名逐序比对；新规格不登记即红</td>
 <td>运维有意改配置也会红——红一次的成本远低于 §1 那场戏</td>

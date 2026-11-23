@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -41,7 +41,7 @@
 <h2 id="1-任务总览状态表">1. 任务总览（状态表）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>任务</th>
 <th>内容</th>
 <th>产出</th>
@@ -50,35 +50,35 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>T0</strong></td>
 <td>提交基线</td>
 <td>2 笔 commit + .gitignore 补编译产物</td>
 <td><code>git status</code> 干净；<code>go build/vet/test ./...</code> 全绿</td>
 <td>✅ 2026-09-26（<code>1d0d1eb</code> + <code>076d6d3</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>T1</strong></td>
 <td>事件 sink 重构（《10》§2.4 步 1）</td>
 <td><code>adkrun</code> 只产事件；REPL sink 落消费方；sink 单测</td>
 <td>《10》§6 关口 2：<code>turn_test</code> 回归 + sink 事件序列断言 + REPL 打印格式不破</td>
 <td>✅ 2026-09-26（<code>31e88a6</code>+<code>eaa8e41</code>、<code>12e08c0</code>+<code>6950f85</code>、<code>c0e4c7b</code>+<code>d609d3d</code>+<code>6ecd330</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>T2</strong></td>
 <td>HTTP + SSE 最小 UI（步 2）</td>
 <td>SSE handler、会话 map、审批 channel 化、embed 单页</td>
 <td>《10》§6 关口 3/4：SSE 事件序列断言、审批端到端、<code>-race</code> 全绿</td>
 <td>⬜（细化时机见 §4）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>T3</strong></td>
 <td>回 #4 上下文管理（步 3）</td>
 <td>能力路线 #4 落地</td>
 <td>该层自己的计划另起（不在本台账展开）</td>
 <td>⬜ 占位</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>流式枢纽</strong></td>
 <td>事件落盘、seq 续传、断线不取消、显式停止。编号与上面的 sink T1 / HTTP T2 不是同一套</td>
 <td><code>internal/webui</code> 事件库 + 契约；REPL 不写库</td>
@@ -88,7 +88,7 @@
 </tbody>
 </table></div>
 <p>前置关系：T0 → T1 → T2 → T3，严格串行；T1 不依赖 T2 的任何东西（所以 T1 是 「无悔改动」，中途叫停也不浪费，《10》§4.1）。</p>
-<h2 id="2-t0-提交基线-white_check_mark已完成留档">2. T0 提交基线 ✅（已完成，留档）</h2>
+<h2 id="2-t0-提交基线-已完成留档">2. T0 提交基线 ✅（已完成，留档）</h2>
 <p><strong>为什么先提交</strong>：《10》§2.4 步 0——不先落基线，UI 改动会和「删旧入口」混进同一个 diff， 日后无法回看接 UI 前的状态。</p>
 <p><strong>做了什么</strong>：</p>
 <ol type="1">
@@ -102,7 +102,7 @@
 <li>提交前确认：stash 为空、无丢失风险；<code>maf/</code> 工作区干净。</li>
 </ol>
 <p><strong>顺带发现（不是本任务的事，但记下）</strong>：HEAD 基线（<code>63e5efe</code>）之前已落了 9 笔 MAF 限定解冻 实验提交（<code>f4543b0</code>→<code>63e5efe</code>），其中包含 <code>10-MAF审批回路与Eino对照.md</code>——它带来了 编号冲突，见 §5。</p>
-<h2 id="3-t1-事件-sink-重构-white_check_mark2026-09-26-完成">3. T1 事件 sink 重构 ✅（2026-09-26 完成）</h2>
+<h2 id="3-t1-事件-sink-重构-2026-09-26-完成">3. T1 事件 sink 重构 ✅（2026-09-26 完成）</h2>
 <p><strong>目标</strong>（《10》§4.1）：<code>adkrun</code> 只<strong>产生</strong>结构化事件，呈现归 sink；判定标准—— 重构后 <code>adkrun</code> 不再自己决定输出到哪，REPL 退化成第一个 sink。</p>
 <h3 id="31-侦察结论已核实的事实实现时直接用不必重查">3.1 侦察结论（已核实的事实，实现时直接用，不必重查）</h3>
 <ol type="1">
@@ -118,7 +118,7 @@
 <li><strong>重构前分类逻辑的位置</strong>（拆分依据）：<code>printMessage</code>（<code>turn.go:157-193</code>）实际 3 个分支—— ① <code>ToolCalls</code> → 调用；② <code>Role==Tool</code> → 回执（<code>IsBoardTool</code> 再分看板）；③ <code>Content</code> → 正文。 「子代理前缀」（<code>agentName != root</code>）只是修饰，不是独立分支。3 支映射《10》§4.2 的 <code>message / tool_call / tool_result / board</code> 四类（看板是回执的子类）。 <strong>§4.2 另外两类不在 <code>printMessage</code></strong>：<code>approval</code> 来自 interrupt（<code>turn.go:142-151</code>）、 <code>error</code> 来自 <code>event.Err</code>（<code>turn.go:129-131</code>）——产出点归属见 T1.1 的口径。</li>
 <li><strong>测试素材可复用</strong>：<code>taskboard/integration_test.go</code> 的 <code>scriptModel</code> + <code>toolCallMsg</code> 模式 能构造「调工具 → 回执 → 收尾」的真实事件序列；<code>turn_test.go</code> 的 <code>fakeAgent</code> 走的是 <code>Run</code> 入口，直接可用。</li>
 </ol>
-<h3 id="32-实现子步骤未开始的打-white_large_square做一步勾一步">3.2 实现子步骤（未开始的打 ⬜，做一步勾一步）</h3>
+<h3 id="32-实现子步骤未开始的打-做一步勾一步">3.2 实现子步骤（未开始的打 ⬜，做一步勾一步）</h3>
 <blockquote>
 <p>细粒度执行计划（TDD 步骤 + 完整代码 + 提交切分）在 <code>docs/superpowers/plans/2026-09-26-web-ui-sink.md</code>；本节是概要台账，两边保持同步。</p>
 <p>行号说明：§3.1/§3.2 的行号与 <code>printMessage</code> 是 T1 动手前的侦察/计划快照，<code>printMessage</code> 已删除；实际落点：分类 <code>internal/adkrun/event.go</code>（<code>eventFrom</code>）、格式化 <code>cmd/yktako/sink.go</code>（<code>newREPLSink</code>）。当前行号以代码为准，完成情况见 §3.4。</p>
@@ -137,7 +137,7 @@
 <h3 id="34-文档同步清单t1-的完成条件之一漏一项不算完成">3.4 文档同步清单（T1 的完成条件之一，漏一项不算完成）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>文件:位置</th>
 <th>现状</th>
 <th>要改成</th>
@@ -145,61 +145,61 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/README.md:73</code></td>
 <td>「internal/adkrun 事件打印（含看板投影）」</td>
 <td>事件产出归 <code>adkrun</code>、打印归 sink（补 sink 落点）；:15 树图顺带复查（现只提 CheckPointStore，预计不改）</td>
 <td>✅ 已改</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>README.md</code>（根）</td>
 <td>能力段未直接提打印</td>
 <td>T1.6 时 grep「打印/事件」复查一遍</td>
 <td>✅ 已复查（无涉及，不改）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/01:85</code></td>
 <td>「<code>printMessage</code> 认四个账本工具名」</td>
 <td>改述为「事件分类认账本工具名，投影由 sink 打印」</td>
 <td>✅ 已改</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/10</code> §4 全部 <code>turn.go</code> 锚点（:28、:120、:123、:132、:137-140、:144、:154、:159、:169…）</td>
 <td>引 <code>printMessage</code> 与 <code>turn.go</code> 行号</td>
 <td>逐处复查、刷新为 sink 后的行号/文件（consume 改动 + printMessage 删除会让多数锚点漂移，不能只改枚举的几处）</td>
 <td>✅ 已逐处刷新（含枚举外的 :7、:221）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/10:140</code></td>
 <td><code>approval</code> 行的来源只写 interrupt</td>
 <td>补一句「产出点在消费方 ask，不经 sink」（T1.1 口径）</td>
 <td>✅ 已改</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>maf/doc/10-MAF审批回路与Eino对照</code>（原 doc/；:83、:161、:162）</td>
 <td>引 <code>turn.go:98-110</code> 等行号</td>
 <td><strong>不改</strong>——P1 已移入 <code>maf/doc/</code> 作冻结存档（同 <code>doc/02</code>）</td>
 <td>✅ 确认不改</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/09</code> §5/§11 约 15 处 <code>turn.go:NN</code></td>
 <td>其中 <code>:157-160</code>（前缀）、<code>:134</code>（筛历史）会挪位</td>
 <td>机制篇按《01》§9 约定<strong>必须</strong>跟当前代码刷新</td>
 <td>✅ 已逐处刷新（前缀改指 <code>sink.go</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/07:160</code>（§6 落点表）</td>
 <td>「流式投影（<code>adkrun</code> 认看板工具，原样打印 📋 看板）| <code>internal/adkrun/turn.go</code>」</td>
 <td>改为「分类归 <code>adkrun</code>（<code>IsBoardTool</code>）、打印归 sink」</td>
 <td>✅ 已改</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/adkrun/turn.go:1-3</code> 包头</td>
 <td>「事件消费（打印过程…）」</td>
 <td>改为「事件产出（呈现归 sink）」</td>
 <td>✅ 已改（T1.1：包文档移入 <code>event.go</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/02:515、:812、:836</code></td>
 <td>引 printMessage 行号</td>
 <td><strong>不改</strong>——历史计划记录当时状态（《01》§9:160「被删掉的实现不抹掉记录」）</td>
@@ -207,7 +207,7 @@
 </tr>
 </tbody>
 </table></div>
-<h2 id="4-t2-http--sse-最小-uiwhite_large_square细化时机有约定">4. T2 HTTP + SSE 最小 UI（⬜，细化时机有约定）</h2>
+<h2 id="4-t2-http--sse-最小-ui细化时机有约定">4. T2 HTTP + SSE 最小 UI（⬜，细化时机有约定）</h2>
 <p>《10》§7 已声明：逐任务计划<strong>等 sink 重构定型后再写</strong>，避免计划先行于已知事实。 所以本节只立骨架，T1 完成后展开成 §3 那样的子步骤：</p>
 <ul>
 <li>⬜ T2.1 会话存储：进程内 <code>map[sessionID][]*schema.Message</code>（《10》§4.4 边界）；</li>
@@ -219,7 +219,7 @@
 <h2 id="5-待定问题需要决策不属于任何任务">5. 待定问题（需要决策，不属于任何任务）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>问题</th>
 <th>事实</th>
@@ -228,14 +228,14 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>P1</td>
 <td><strong>doc 编号冲突</strong>：两个 <code>10-</code></td>
 <td><code>10-MAF审批回路与Eino对照.md</code>（maf 冻结线）与 <code>10-最小Web-UI.md</code>（新系列）并存</td>
 <td>移入 <code>maf/doc/</code> 冻结存档，新系列编号归位；《01》§9 加说明</td>
 <td>✅ 2026-09-26 已执行（已随 <code>e1aafd9</code> 提交）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>P2</td>
 <td>T1.3 sink 具体落点</td>
 <td>候选：<code>cmd/yktako</code>（贴「呈现归消费方」）vs 新建 <code>internal/sink</code>（若 REPL 与 HTTP 要共享打印逻辑）</td>

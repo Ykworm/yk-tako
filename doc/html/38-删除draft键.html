@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -85,19 +85,19 @@
 <p>所以它有两个职责：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>职责</th>
 <th>谁在用</th>
 <th>今天怎么用</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>定稿正文</td>
 <td><code>EndRun</code></td>
 <td>GET 全文 → runlog root assistant 行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>活判哨兵</td>
 <td><code>AppendDelta</code> / <code>AppendFrame</code></td>
 <td><code>EXISTS</code> = 0 → 停流</td>
@@ -150,7 +150,7 @@
 <h3 id="51-键空间">5.1 键空间</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>键</th>
 <th>类型</th>
 <th>谁写</th>
@@ -159,14 +159,14 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>tk:runlive:&lt;run&gt;</code></td>
 <td>LIST</td>
 <td>acquire / append / end / seed</td>
 <td>frames / stream</td>
 <td>出生带 lease TTL；terminal 后 300s TTL；TTL 到 = gone</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tk:runepoch:&lt;run&gt;</code></td>
 <td>STRING</td>
 <td>acquire / seed</td>
@@ -199,7 +199,7 @@
 <p>删掉 draft 后，append 返回 0 的唯一原因是 <code>runepoch</code> 缺失或与本执行者 epoch 不等。它回答的是 「本执行者还是不是当前一代」，不是「run 还在不在」：run 可能已被接管、已收尾，也可能只是令牌键 到期/被逐出而 PG 租约仍有效。旧名字把这层意思说错了：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>今天</th>
 <th>改为</th>
@@ -207,25 +207,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>AppendDelta</code> / <code>AppendFrame</code> 的命名返回值</td>
 <td><code>ok bool</code></td>
 <td><code>accepted bool</code></td>
 <td>值 = 本代令牌接受这一帧写进 runlive</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>drain</code> 的局部与返回</td>
 <td><code>live bool</code> / <code>!live</code></td>
 <td><code>accepted bool</code> / <code>!accepted</code></td>
 <td>同上；不再是「run 活不活」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>worker 四处帧写出口的局部</td>
 <td><code>live</code></td>
 <td><code>accepted</code></td>
 <td>tool_result / drain / usage / tool_call</td>
 </tr>
-<tr>
+<tr class="even">
 <td>相关注释</td>
 <td>「run 判死」「liveness 由 draft 承载」</td>
 <td>「本执行者已不是当前一代」「令牌缺失/不等」</td>
@@ -241,24 +241,24 @@
 <p>不做「先换正文源、再换哨兵」的过渡态，一次把 draft 从代码里删干净。交付分三拍， 但后两拍不改变运行时行为：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>活体证明什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td>一次性删除：EndRun 正文源改 <code>pending[""]</code>；append 守卫只认 epoch；删 <code>keyDraft</code>、各 Lua 的 draft 读写、<code>seedResume</code> 的 seed 参数、注释与测试机械修复；<code>live</code>/<code>ok</code> 改名为 <code>accepted</code></td>
 <td>多枪 run 全程无 <code>tk:draft:*</code>；log 全文 == Σ root delta；kill -9 后 resume 仍 complete</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td>只加结构不变量测试（无 draft 键、seed 只留两键、租约过期仍挡住晚到 EndRun、Reset=2）</td>
 <td>复用 A1 的活体；把「不能把 draft 加回来」写成测试</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3</td>
 <td>文档收口 + 最终回归（正常多枪 + kill -9 resume）</td>
 <td>代码、文档、索引同一套真源</td>
@@ -317,24 +317,24 @@
 <h2 id="10-验收总览">10. 验收总览</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>活体验收（第一行是跑着的命令）</th>
 <th>单测</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td>多枪 run（tool_call 至少 1 帧）→ 全程 <code>--scan --pattern 'tk:draft:*'</code> 为空；log 的 root assistant 文本 == Σ <code>kind=delta, agent=""</code> 的 text；kill -9 后 resume → 首帧 kind=resume、terminal complete，仍无 draft 键</td>
 <td>EndRun 正文来自 turn（不读 Redis）；Redis 不可达时 PG 事务仍提交（ok=true，历史正确）；错 epoch 仍拒绝；出生/追加/收尾/seed 后无 draft 键</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td>短 run 扫键（复用 A1 活体）；<code>SCAN tk:*</code> 只有 runlive + runepoch</td>
 <td>无第三类键；seed 只留两键；租约过期后带非空 turn 的 EndRun 仍 ok=false、无 assistant 行（Reset deleted=2 由 A1 修现有测试时覆盖）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3</td>
 <td>最终回归：正常多枪 + kill -9 resume 各一场；<code>go test ./internal/runengine</code> + <code>go vet</code> 绿；代码/脚本 grep <code>draft</code> = 0</td>
 <td>—（回归）</td>

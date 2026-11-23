@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,7 +42,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -50,61 +50,61 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>同项目的多场会话</td>
 <td>A 每 session 一个子目录</td>
 <td>天然隔离</td>
 <td>跨会话读不到，项目名不副实</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 同项目共享 <code>workspaces/&lt;wid&gt;/</code>（定案）</td>
 <td>像 IDE 打开同一个项目</td>
 <td>并发写同一块可变状态（由文件锁与指纹兜底，见 <code>doc/problems/同项目并发写文件怎么防</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>默认工作区粒度</td>
 <td>A 每租户一个</td>
 <td>省行</td>
 <td>团队里 Bob 的私人附件会进所有成员的眼</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 每（租户, 用户）一个私有默认工作区（定案）</td>
 <td>隐私按人切</td>
 <td>每人一行；要部分唯一索引 <code>(tenant_id, user_id) WHERE is_default</code> 防重</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>附件挂哪</td>
 <td>A 挂会话</td>
 <td>实现简单</td>
 <td>项目内不共享；删会话即失图</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 挂 workspace，可见性跟容器（定案）</td>
 <td>项目内共享、归属稳定</td>
 <td>要迁移旧 path、改取图与模型读图</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>允许游离会话吗</td>
 <td>A 允许</td>
 <td>兼容存量、少一步</td>
 <td>产出归属混乱、删会话留孤儿、项目页看不到</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 不带项目就挂该成员默认项目；存量在下一场 run 归位（定案）</td>
 <td>产出有归属</td>
 <td>需要默认工作区与归位逻辑</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>附件路径留几套</td>
 <td>A 新旧并存</td>
 <td>老图还能看</td>
 <td>双解析路径、双清理逻辑，漏改一处就是 404 或删不干净</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 只留 <code>workspaces/&lt;wid&gt;/.media/</code>，存量清掉、老 path 自然 404（定案）</td>
 <td>单一形态</td>
@@ -116,29 +116,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>附件可见性跟会话的 private/tenant 传导吗？</td>
 <td>不传导，附件永远跟 workspace</td>
 <td>否则私人会话的图会因项目共享而泄露</td>
 </tr>
-<tr>
+<tr class="even">
 <td>默认工作区怎么防重复创建？</td>
 <td>部分唯一索引 <code>one_default_workspace_per_user</code></td>
 <td>闸放数据库不放进程；并发 <code>EnsureDefaultWorkspace</code> 不会造出两个默认项目</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会话换项目怎么办？</td>
 <td><code>PATCH /api/sessions/:id/workspace</code> 挂/解绑</td>
 <td>解绑后下一场 run 归位到默认项目</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目重命名后旧路径怎么办？</td>
 <td>目录随重命名移动，DB 存的是 workspace id 不是路径</td>
 <td>避免路径成为第二个真源</td>

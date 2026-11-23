@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -81,79 +81,79 @@
 <h2 id="3-已裁承重裁定防重开论战">3. 已裁承重裁定（防重开论战）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>裁定</th>
 <th>内容</th>
 <th>出处</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>B2/B3 拆拍</td>
 <td>官方定界：WrapModel 改输入不持久进 state（单次调用层 = B2），state 重写归 BeforeModelRewriteState（状态层 = B3）；合拍 ≈350 行超 A2 判例体量线</td>
 <td>planning 拆分明线第 2 条；handler.go:246-250 实读</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B2 边界</td>
 <td>不动 base / 不 appendStaged / 不动 baseCount——库未动是差分对照基线</td>
 <td>todos B2 验收列③</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>闸先花</td>
 <td>tryMarkRecovered 成功才进折叠；折败/再拒上抛第二次错误；一 run 一救（D5）</td>
 <td>planning D14</td>
 </tr>
-<tr>
+<tr class="even">
 <td>日志行</td>
 <td>B2 rescue 行 / B1 观测行全文钉死（只多 guard 一词，与 A2 rescue 行同族便于对照）</td>
 <td>planning D14</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C_rej 口径</td>
 <td>C_rej = 被拒输入的 countInput（现役：system+text+tool_calls JSON），不是 box.baseCount</td>
 <td>planning D14；compact.go:249</td>
 </tr>
-<tr>
+<tr class="even">
 <td>采用不重新摘要</td>
 <td>同一份折后形状写 state + staged 两处，防两份漂移摘要</td>
 <td>19v6-09 §8；planning D15</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>落库不改存储层</td>
 <td>staged 进现役列表 → EndRun 既有单写点天然落库（「EndRun 槽位落库」的施工等价）</td>
 <td>planning D15</td>
 </tr>
-<tr>
+<tr class="even">
 <td>采用双点</td>
 <td>主路径 BeforeModelRewriteState + 兜底 AfterAgent（缺兜底 = 最后一轮被救落坏账）</td>
 <td>planning D15</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>话本校准</td>
 <td>真窗 1048576（非 ~128k）；3×580,011 字符 + 工具连读 + window 4000000</td>
 <td>B1 验收回填（todos B1 节末）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理不挂</td>
 <td>guard 装配面天然排除（agents.go 无 Handlers 字段），零排除代码</td>
 <td>guard.go 头注</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D12–D16 全部</td>
 <td>帧计数收编 foldBox / guard 链尾 / 折叠全复用 / 采用双点 / trim 挂点（B4 用）</td>
 <td>planning 二期节，无留待拍</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B2 验收口径（裁定 A）</td>
 <td>B2 = 「救回一次 / 重试成功 / 工具不重跑 / 数据没动」四条；「整轮跑完」与「下一 POST 活」归 B3 验收记录</td>
 <td>2026-10-16 用户「本来就是选A啊」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>连续推进令</td>
 <td>自 B3 起连续推进 B3 → B4 → B5，不再逐拍停审；每拍仍出验收记录、差分成对、不自动 commit</td>
 <td>2026-10-16 用户「你改完以后就请另外完成后 继续 b4 b5」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>采用 = 槽 + 尾随行</td>
 <td>B3 施工期修订：字面 <code>[system]+槽</code> 会砸 B2 已验收不变量（场景 a/b 见 todos B3 节末）；尾随行 = 救援点之后 ADK 追加的新行</td>
 <td>todos B3 节末施工期修订（交审重点项）</td>
@@ -170,49 +170,49 @@
 <h2 id="5-素材坐标索引2026-10-16-实读">5. 素材坐标索引（2026-10-16 实读）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>素材</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>机制设计真源</td>
 <td><code>doc/19-v6/19v6-09-溢出修复层.md</code> §8（装饰器形态 / 采用没它会死 / D6 落库）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>施工级裁定</td>
 <td><code>tmp/19-v6/overflow/planning.md</code> 二期节（D12–D16 + 缝勘察五条 + 拆分明线四条）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>四要素权威</td>
 <td><code>tmp/19-v6/overflow/todos.md</code> B2/B3 节（改什么/为什么/怎么验收/回答什么问题）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B2 升级点</td>
 <td><code>guard.go:63-71</code>（B1 观测分支）；闸收编 <code>worker.go:337</code>（A2 块 :349-368、box 同步先例 :486-487）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>B3 采用点</td>
 <td><code>midfold.go</code>：foldBox :70（appendStaged :94、frameCount :127）、BeforeModelRewriteState :348（休眠门 :354-357、重写+同步先例 :389-391）、AfterAgent :402</td>
 </tr>
-<tr>
+<tr class="even">
 <td>折叠链</td>
 <td><code>compact.go:388</code> foldInput（注释 :385-386 明写救援形态）、<code>overflow.go:76</code> IsOverflowError / :118 extractWindow / :167 rescueLimit</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>doc/24 新接缝</td>
 <td><code>midfold.go:262</code> stripReasoning、:283 usageBasedInput、:343-397 先估→再折→后滤（B3 实读钉 a 的原文）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B1 话本与证据</td>
 <td><code>tmp/19-v6/evidence-overflow/b1/</code>（报文逐字节、psql、帧序）；拒收行 <code>requested 1057854 &gt; 1048576</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>新证据落点</td>
 <td><code>tmp/19-v6/evidence-overflow/b2/</code>、<code>b3/</code>（本 loop 新建）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>环境</td>
 <td><code>scripts/dev.sh</code>；<code>yk-tako-eino/.env</code>；PG 5433 / Redis 6390；同判例 handoff = <code>doc/log/2026-10-12-overflow-handoff.md</code>（A1–A4 已完工，仅供查环境纪律）</td>
 </tr>

@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -37,7 +37,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -45,25 +45,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A per-name 互斥</td>
 <td>同名委派串行，异名仍并行</td>
 <td>不动上游，能治委派路径</td>
 <td>同名串行；主 run 的实例没有名字可分，治不到</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 强制重建绷带</td>
 <td>每次委派都重建实例绕开共享</td>
 <td>绕开共享</td>
 <td>贵、非治根；<code>returnDirectly</code> 为空也不构成重建理由</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C per-delegation 全量重装</td>
 <td>装载时点整体挪到每次委派</td>
 <td>彻底无共享</td>
 <td>丢掉 run 级观测面与拒载时机；2026-10-16 判「不做」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 壳化</td>
 <td>装载输入与观测面维持 run 级，只有 eino 实例推迟到每次委派、新建即弃</td>
 <td>既无共享，又保住 run 级观测与预检</td>
@@ -75,24 +75,24 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>子代理 handler 可以有状态吗？</td>
 <td>不可以，全部走参数与 <code>state</code></td>
 <td>同名并行共享实例，字段必串；这是无状态写法的直接原因</td>
 </tr>
-<tr>
+<tr class="even">
 <td>主 run 的实例共享怎么办？</td>
 <td>仍共用；doc/28 §10.3 明示「启用 <code>adk.WithCancel</code> 前必须按四条决策处理」</td>
 <td>目前无 WithCancel，风险潜伏；这是全库唯一「裁定不完整」的条目</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>壳化之后还要 per-name 互斥吗？</td>
 <td>原 #1177 动机被壳化吸收；是否另有动机未重拍</td>
 <td>现状：异名并行、同名各自新实例，互不共享</td>

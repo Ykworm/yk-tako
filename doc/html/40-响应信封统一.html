@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -35,10 +35,10 @@
 <p>同一个引擎里现在并存两套响应格式：新的产品接口回 <code>{code,message,data}</code>，旧的业务接口回裸 JSON 加 <code>{"error":"..."}</code>。这一笔把旧的五组接口（runs / sessions / mcp / media / memory）<strong>整包</strong>换成 <code>{code,message,data}</code>，<strong>不动数据库、不动帧格式、不动 HTTP 状态码</strong>，只改响应体的外壳，并把旧 <code>error</code> 字符串里混着的多种语义拆成互不重叠的数字业务码。</p>
 <h2 id="1-背景与动机这套格式是怎么长成两套的">1. 背景与动机：这套格式是怎么长成两套的</h2>
 <p>2026-10-18 之前，引擎只有一套接口，它的响应体长这样：</p>
-<div class="sourceCode" id="cb1"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dv">202</span> <span class="fu">{</span><span class="dt">&quot;sessionId&quot;</span><span class="fu">:</span><span class="st">&quot;s_01&quot;</span><span class="fu">,</span><span class="dt">&quot;runId&quot;</span><span class="fu">:</span><span class="st">&quot;r_01&quot;</span><span class="fu">,</span><span class="dt">&quot;messageId&quot;</span><span class="fu">:</span><span class="st">&quot;m_1&quot;</span><span class="fu">}</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dv">404</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;session_not_found&quot;</span><span class="fu">}</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dv">409</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;session_busy&quot;</span><span class="fu">}</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="dv">500</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;internal&quot;</span><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb1"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="er">202</span> <span class="fu">{</span><span class="dt">&quot;sessionId&quot;</span><span class="fu">:</span><span class="st">&quot;s_01&quot;</span><span class="fu">,</span><span class="dt">&quot;runId&quot;</span><span class="fu">:</span><span class="st">&quot;r_01&quot;</span><span class="fu">,</span><span class="dt">&quot;messageId&quot;</span><span class="fu">:</span><span class="st">&quot;m_1&quot;</span><span class="fu">}</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="er">404</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;session_not_found&quot;</span><span class="fu">}</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="er">409</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;session_busy&quot;</span><span class="fu">}</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="er">500</span> <span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="st">&quot;internal&quot;</span><span class="fu">}</span></span></code></pre></div>
 <p>成功的时候，<strong>业务字段直接摊在顶层</strong>；失败的时候，只有<strong>一个 <code>error</code> 字段</strong>，里面放一个机器能认的短字符串。</p>
 <p>2026-10-18 做了多租户（doc/28）。新加的接口（登录、租户、成员、邀请、项目、助手）从一开始就统一成：</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;accessToken&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;tokenType&quot;</span><span class="fu">:</span><span class="st">&quot;Bearer&quot;</span><span class="fu">,</span><span class="dt">&quot;expiresIn&quot;</span><span class="fu">:</span><span class="dv">900</span><span class="fu">}}</span></span>
@@ -54,25 +54,25 @@
 <h3 id="21-已经是信封的">2.1 已经是信封的</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>端点</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>auth.go</code>（39 处 <code>writeEnvelope</code>）</td>
 <td><code>/api/auth/signup</code>、<code>login</code>、<code>refresh</code>、<code>logout</code>、<code>me</code>、<code>switch-tenant</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>tenant_api.go</code>（27 处）</td>
 <td><code>/api/tenants/:id/*</code>：成员、邀请、notes、agents、runtime-config、usage、audit-log</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>product_api.go</code>（112 处）</td>
 <td><code>/api/workspaces/*</code>、<code>/api/tenants</code>、<code>/api/me/invitations</code>、项目与会话的删除</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code>（40 处）</td>
 <td>新接口里加的 401/403 分支（例如 <code>POST /api/runs</code> 没登录回 111102）</td>
 </tr>
@@ -81,7 +81,7 @@
 <h3 id="22-还是旧体的这次要换的">2.2 还是旧体的（这次要换的）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>端点</th>
 <th>旧成功体</th>
@@ -89,103 +89,103 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>POST /api/runs</code></td>
 <td>202 <code>{"sessionId","runId","messageId"}</code></td>
 <td>400 <code>bad_request</code> / 400 <code>bad_media</code>+<code>reason</code> / 404 <code>session_not_found</code> / 409 <code>session_busy</code> / 413 <code>message_too_large</code>+<code>limit</code>+<code>tokens</code> / 500 <code>internal</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>POST /api/runs/:id/stop</code></td>
 <td>200 <code>{"status"}</code></td>
 <td>404 <code>run_not_found</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>POST /api/runs/:id/resume</code></td>
 <td>202 <code>{"runId","status","resumeCount"}</code></td>
 <td>404 <code>run_not_found</code> / 409 <code>not_resumable</code> / <code>run_alive</code> / <code>resume_exhausted</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>GET /api/runs/:id</code></td>
 <td>200 <code>{"runId","sessionId","status","resumeCount","resumable"}</code></td>
 <td>404 <code>run_not_found</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>GET /api/runs/:id/frames</code></td>
 <td>200 <code>{"frames":[],"nextOffset":N,"status":"generating|done|gone"}</code></td>
 <td>无</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>GET /api/sessions/:id</code></td>
 <td>200 <code>{"liveRunId","runlogOffset","lastRunStatus","lastRunId","workspaceId"}</code></td>
 <td>404 <code>session_not_found</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>GET /api/sessions/:id/log</code></td>
 <td>200 <code>{"rows":[],"nextOffset":N}</code></td>
 <td>404 <code>session_not_found</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>PATCH /api/sessions/:id/workspace</code></td>
 <td>已是信封</td>
 <td>404 <code>session_not_found</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>PATCH /api/sessions/:id/visibility</code></td>
 <td>已是信封</td>
 <td>404 <code>session_not_found</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>product_api.go:253</code></td>
 <td><code>DELETE /api/sessions/:id</code></td>
 <td>已是信封</td>
 <td>404 <code>session_not_found</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>mcp.go</code></td>
 <td><code>GET /api/mcp/servers</code></td>
 <td>200 <code>{"servers":[],"count":N}</code></td>
 <td>400 <code>{"error":"&lt;Go 原始错误串&gt;"}</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>GET /api/media</code></td>
 <td><strong>200 是图片字节，不是 JSON</strong></td>
 <td>404 <code>not_found</code>（四种语义混用）/ 400 <code>bad_request</code>+<code>reason</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>GET /api/memory/items</code></td>
 <td>200 <code>{"items":[]}</code></td>
 <td>500 <code>internal</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>GET /api/memory/jobs</code></td>
 <td>200 <code>{"jobs":[]}</code></td>
 <td>500 <code>internal</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>server.go</code></td>
 <td><code>GET /api/memory/dialogue</code></td>
 <td>200 <code>{"chunks":[]}</code></td>
 <td>500 <code>internal</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>server.go</code></td>
 <td><code>GET /api/memory/recall</code></td>
 <td>200 <code>{"block","memoryHits","dialogueHits","injectedRunes"}</code></td>
 <td>400 <code>bad_request</code> / 500 <code>internal</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>archive_sweep.go</code></td>
 <td><code>POST /api/dev/clean-sweep</code>（仅 <code>-dev</code>）</td>
 <td>200 <code>{"swept":N,"watermark":"…"}</code></td>
@@ -224,7 +224,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <h3 id="41-复用已有码一个都不新造">4.1 复用已有码（一个都不新造）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -233,42 +233,42 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>session_not_found</code></td>
 <td><code>112001</code></td>
 <td>404</td>
 <td>找不到这场会话</td>
 <td>doc/28 §5.4 已定，代码里已有常量 <code>codeSessionMissing</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>run_not_found</code></td>
 <td><code>112002</code></td>
 <td>404</td>
 <td>找不到这次运行</td>
 <td>doc/28 §5.4 已定，<strong>代码里还没有常量</strong>，本轮补 <code>codeRunMissing = 112002</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>bad_request</code>（请求体不是合法 JSON）</td>
 <td><code>111001</code></td>
 <td>400</td>
 <td>请求格式不对</td>
 <td>已有 <code>codeBadJSON</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal</code>（存储／ID 生成故障）</td>
 <td><code>111901</code></td>
 <td>500</td>
 <td>服务暂时不可用，请再试一次</td>
 <td>已有 <code>codeInternal</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>sweep_failed</code></td>
 <td><code>111901</code></td>
 <td>500</td>
 <td>服务暂时不可用，请再试一次</td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="even">
 <td><del><code>project_busy</code></del></td>
 <td><del><code>114004</code></del></td>
 <td>—</td>
@@ -280,7 +280,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <h3 id="42-本轮新增的码">4.2 本轮新增的码</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -289,84 +289,84 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>bad_media</code>（图片 mime 不合法／base64 解不开／超 5MB／超 4 张）</td>
 <td><code>111004</code></td>
 <td>400</td>
 <td>图片不符合要求</td>
 <td>旧的 <code>bad_media</code> 是「入口媒体」专有的，旧码表里没有对应项</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>mcp.json</code> 解析失败</td>
 <td><code>111005</code></td>
 <td>400</td>
 <td>MCP 配置读不出来</td>
 <td>旧的 400 直接把 Go 原始错误串当 body 吐出来——那是机器细节，不该出现在响应体里；改成固定 message + <code>data.reason</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>session_busy</code>（这场会话已有活 run）</td>
 <td><code>112101</code></td>
 <td>409</td>
 <td>这场会话正在跑，等它跑完再发</td>
 <td><strong>注意与 <code>114007</code> 区分</strong>：<code>114007</code> 是「删除会话时这场会话有活 run」（doc/37 D3），语义不同，码不能撞</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>not_resumable</code></td>
 <td><code>112102</code></td>
 <td>409</td>
 <td>这场 run 已经定稿，没有可续的</td>
 <td>前端要靠它决定「不显示续跑按钮」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>run_alive</code></td>
 <td><code>112103</code></td>
 <td>409</td>
 <td>这场 run 还活着，别抢</td>
 <td>前端要靠它决定「不是失败，转去重建帧面」</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>resume_exhausted</code></td>
 <td><code>112104</code></td>
 <td>409</td>
 <td>续跑次数用完了，重新发一轮</td>
 <td>前端要靠它决定「提示重发」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>message_too_large</code></td>
 <td><code>113003</code></td>
 <td>413</td>
 <td>这条消息太长，裁剪后再发</td>
 <td>旧的 413 带 <code>limit</code>+<code>tokens</code> 两个诊断字段，换信封后放 <code>data</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>not_found</code>（media：文件不存在）</td>
 <td><code>114101</code></td>
 <td>404</td>
 <td>找不到这个文件</td>
 <td>旧的 <code>not_found</code> 一个字符串混了四种语义，必须拆开</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>not_found</code>（media：路径格式不对／越界）</td>
 <td><code>114102</code></td>
 <td>404</td>
 <td>媒体路径不对</td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>question_not_found</code>（问题行不存在）</td>
 <td><code>115002</code></td>
 <td>404</td>
 <td>找不到这个提问</td>
 <td>doc/47 的 answer 端点按行 id 定位；行不存在与「看不见」同形</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>question_answered</code>（问题行已答过/已失效）</td>
 <td><code>115101</code></td>
 <td>409</td>
 <td>这个问题已经答过了</td>
 <td>CAS 影响 0 行 = 一答终答；前端据此不再重复提交</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>question_expired</code>（doc/72 Task 提问过期，2026-11-11）</td>
 <td><code>115102</code></td>
 <td>409</td>
@@ -379,7 +379,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <p>技能读工具的失败体也是同一套 <code>{code,message,data}</code> 信封，但它是<strong>工具结果</strong>、没有 HTTP 状态： 模型按 <code>code</code> 改道，UI 用 <code>toolCallId</code> 找到调用行弹 <code>message</code>。同一批只登记<strong>代码里已在用</strong>的五个； 安装／删除／上传的其余 <code>116xxx</code> 还没进代码，真源仍是 doc/52 §6.2，施工时再搬进来。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -388,35 +388,35 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>116001</code></td>
 <td>404（端点）；无（工具结果）</td>
 <td>找不到这个技能</td>
 <td>详情端点与本租户视界解析；工具内文案是「找不到这个技能，可能已被删除或改名」（doc/52 §8.2-2）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>116107</code></td>
 <td>—（工具结果）</td>
 <td>这个技能已被禁用，请先在管理页恢复</td>
 <td><code>read_skill</code>／<code>use_skill</code>／<code>read_skill_file</code> 调用时</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>116114</code></td>
 <td>—（工具结果）</td>
 <td>这个路径在技能资源里读不到；入口正文请用 read_skill 或 use_skill</td>
 <td><code>read_skill_file</code>：越界、缺失、入口文件、平铺形态没有资源目录</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>116115</code></td>
 <td>—（工具结果）</td>
 <td>资源文件超过单次读取上限（16,384 token 或 64KB），没有读取</td>
 <td><code>read_skill_file</code>：与正文同一条判据，不截断、不给部分内容</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>116116</code></td>
 <td>—（工具结果）</td>
@@ -428,7 +428,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <h3 id="42b-记忆模式面doc652026-11-10-随记忆两层方案新增">4.2b 记忆模式面（doc/65，2026-11-10 随记忆两层方案新增）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -437,7 +437,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>—（doc/65 新增，无旧体）</td>
 <td><code>118001</code></td>
 <td>409</td>
@@ -450,7 +450,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <p><code>17</code> = 持久 Task 与编排：<code>1170xx</code> 资源缺失，<code>1171xx</code> 计划与状态冲突。端点真源在 doc/70 §6（V1 前五码）、doc/72 §5–§6（修订／继续三码）、doc/73 §11（通知读取与人工重试三码）与 doc/74 §4.7（工作区配置／重新发布／发布占用三码 <code>117111</code>–<code>117113</code>）；<code>117103</code> 的「不能恢复」文案在 doc/72 里包含超时收口后的同一族状态。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -459,112 +459,112 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>—（doc/70 新增，无旧体）</td>
 <td><code>117001</code></td>
 <td>404</td>
 <td>找不到这件任务</td>
 <td><code>GET/PATCH /api/tasks/:id</code>；不存在或不在本人项目视界</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117002</code></td>
 <td>404</td>
 <td>找不到这个编排组</td>
 <td><code>GET /api/orchestrations/:id</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117101</code></td>
 <td>400</td>
 <td>任务计划不合法</td>
 <td>图校验失败；具体原因进 <code>data.reason</code>（不含 SQL 与堆栈）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117102</code></td>
 <td>409</td>
 <td>这个创建键已经用于另一份计划</td>
 <td>幂等键重打但 <code>plan_hash</code> 不同——同键不同计划，拒绝而不是覆盖</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117103</code></td>
 <td>409</td>
 <td>这件任务现在不能恢复</td>
 <td><code>POST /api/tasks/:id/resume</code>：任务未终态中断（有活执行者／已 succeeded/failed）或次数耗尽；「还没有执行记录」是同一码的另一条文案</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117104</code></td>
 <td>409</td>
 <td>这件任务已经结束，不能停止</td>
 <td><code>POST /api/tasks/:id/stop</code>：任务已 succeeded/failed/cancelled</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117105</code></td>
 <td>409</td>
 <td>这个编排组已经结束，不能停止</td>
 <td><code>POST /api/orchestrations/:id/stop</code>：组已收口</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—（doc/72 新增，2026-11-11）</td>
 <td><code>117106</code></td>
 <td>409</td>
 <td>计划已有新修订，请重新读取后再试</td>
 <td><code>POST /api/orchestrations/:id/revisions</code> 与 <code>/continue</code>：请求里的 <code>baseRevision</code> 落后于当前计划版本；修订与继续共用这个码</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117107</code></td>
 <td>409</td>
 <td>这个编排组现在不能修订</td>
 <td>组已收口、或最终 Task 已开始执行、或当前状态不允许改图</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117108</code></td>
 <td>409</td>
 <td>这个修订键已经用于另一次修订</td>
 <td>修订幂等键重打但命令内容不同——同键不同命令，拒绝而不是覆盖（同键同命令返回原修订）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—（doc/73 新增，2026-11-11）</td>
 <td><code>117003</code></td>
 <td>404</td>
 <td>找不到这条通知</td>
 <td><code>GET /api/notifications/:id</code> 与 <code>POST /api/notifications/:id/retry</code>：通知不存在、跨租户不可见、viewer 无读权、来源会话已删除，四种出口同码同文案，不借通知 id 探测</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117109</code></td>
 <td>409</td>
 <td>这条通知现在不能重新处理</td>
 <td><code>/retry</code>：通知不是 failed、failed 但当前 run 仍在跑（矛盾状态）、旧 attempt 已过期、pending 或已 consumed；claimed 且当前 run 仍活时回 200 现状，不走这个码</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117110</code></td>
 <td>409</td>
 <td>结果产物已不可读取</td>
 <td><code>/retry</code>：恢复前校验整组完成通知的产物——路径越界、不是普通文件或文件已删除；补回文件后可再重试。doc/74 起 <code>GET /api/tasks/:id/artifact</code> 读不到当前结果版本的产物时同码</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—（doc/74 新增，2026-11-12）</td>
 <td><code>117111</code></td>
 <td>400</td>
 <td>工作区配置不合法</td>
 <td>创建 Task：<code>workspaceMode</code> 词表外、shared 携带 <code>verifyCommand</code>、验证命令超限或含 NUL；具体原因进 <code>data.reason</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117112</code></td>
 <td>409</td>
 <td>这件任务现在不能重新发布</td>
 <td><code>POST /api/tasks/:id/retry-publication</code>：非隔离组的最终 Task、发布状态非 blocked（或 blocked 但 <code>errorCode</code> 不是发布错误）、状态矛盾或执行会话缺失；blocked 但已有活 run 等矛盾态同码</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117113</code></td>
 <td>409</td>
@@ -578,7 +578,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <p><code>117114</code>–<code>117116</code> 归目标重规划与项目容器；<code>117004</code> 是 handoff 读面。端点真源在 doc/75 §6（继任创建／交接读取）与 doc/76 §4（项目目录迁移）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -587,28 +587,28 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>—（doc/75 新增，无旧体）</td>
 <td><code>117004</code></td>
 <td>404</td>
 <td>找不到这次重规划交接</td>
 <td><code>GET /api/orchestrations/:id/handoff</code>：组在但没有（或没有完整的）<code>handoff.md</code>；组不存在或不可见走 <code>117002</code>，两者不合并</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117114</code></td>
 <td>409</td>
 <td>这个编排组现在不能创建继任组</td>
 <td><code>POST /api/orchestrations/:id/successors</code>：原组已有继任组、或处于 <code>preparing</code>／<code>waiting_previous</code>（正在创建或等待原组收尾）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117115</code></td>
 <td>400</td>
 <td>继任方案不合法</td>
 <td>同一个端点：目标可行性判定不是 <code>feasible</code>、缺继任原因、复用项没有成功结果／版本不对／不在重规划链内、重规划链超过 8 层、画布校验失败；具体原因进 <code>data.reason</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>—（doc/76 新增，无旧体）</td>
 <td><code>117116</code></td>
 <td>409</td>
@@ -621,7 +621,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <p><code>117117</code>–<code>117119</code> 归后台命令。端点真源在 doc/82 §6.3（列表/详情/输出/停止）与 §7（提交拒绝）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧 <code>error</code></th>
 <th>新 code</th>
 <th>HTTP</th>
@@ -630,21 +630,21 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>—（doc/82 新增，无旧体）</td>
 <td><code>117117</code></td>
 <td>404</td>
 <td>找不到这条命令</td>
 <td><code>GET /api/jobs/:id</code>、<code>GET /api/jobs/:id/output</code>、<code>POST /api/jobs/:id/stop</code>：不存在、跨租户或不可见（读面属主链，不区分三种原因）；项目级列表不带单件语义</td>
 </tr>
-<tr>
+<tr class="even">
 <td>—</td>
 <td><code>117118</code></td>
 <td>409</td>
 <td>这条命令正在停止中，不能重复请求</td>
 <td>同一停止端点：上一请求已写 <code>stop_requested</code> 且执行者尚未确认进程组退出；已到终态再停不是错误，回当前终态</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>—</td>
 <td><code>117119</code></td>
 <td>409</td>
@@ -653,43 +653,108 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </tbody>
 </table></div>
+<h3 id="42f-flow-面doc852026-11-21-随-dynamic-workflowflow-新增">4.2f Flow 面（doc/85，2026-11-21 随 Dynamic Workflow/Flow 新增）</h3>
+<p><code>120001</code>–<code>120002</code> 归资源缺失，<code>1201xx</code> 归输入与状态冲突。端点真源在 doc/85 §12.1 与施工包 §5.3–§5.8（列表/详情/step/history/pause/resume/stop/resolve）。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr class="header">
+<th>旧 <code>error</code></th>
+<th>新 code</th>
+<th>HTTP</th>
+<th>message</th>
+<th>出处</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>—（doc/85 新增，无旧体）</td>
+<td><code>120001</code></td>
+<td>404</td>
+<td>找不到这个 Flow</td>
+<td>Flow 全部读/写端点：不存在、不可见、跨租户或已删除（统一 404，不泄露存在性）</td>
+</tr>
+<tr class="even">
+<td>—</td>
+<td><code>120002</code></td>
+<td>404</td>
+<td>找不到这次调用</td>
+<td><code>POST /api/flows/:id/calls/:callId/resolve</code>：callId 不属于可见 Flow 或不存在</td>
+</tr>
+<tr class="odd">
+<td>—</td>
+<td><code>120101</code></td>
+<td>400</td>
+<td>Flow 请求不合法</td>
+<td>executionMode 之外的 Flow 输入、分页游标（格式错误／跨 Flow／跨过滤条件／字段不完整）、resolve 的决定或证据形状错误；具体原因进 <code>data.reason</code></td>
+</tr>
+<tr class="even">
+<td>—</td>
+<td><code>120102</code></td>
+<td>409</td>
+<td>这个创建键已经用于另一个 Flow</td>
+<td><code>start_flow</code> 同一 <code>(source_run_id, create_idempotency_key)</code> 重打但 goal/script/args/allowAgents 不同——同键不同内容，拒绝而不是覆盖</td>
+</tr>
+<tr class="odd">
+<td>—</td>
+<td><code>120103</code></td>
+<td>409</td>
+<td>这个 Flow 现在不能执行这个操作</td>
+<td>pause/resume/stop 的状态闸（终态操作、重复控制回当前态不报错）、resume 遇 pending incident、<code>POST /api/runs/:runId/resume</code> 打到 flow_agent 执行会话、resolve 在无 pending 项或错误状态上</td>
+</tr>
+<tr class="even">
+<td>—</td>
+<td><code>120104</code></td>
+<td>409</td>
+<td>这个处理项已经更新，请重新读取后再试</td>
+<td>resolve 的 incidentVersion 过期（CAS 落后）</td>
+</tr>
+<tr class="odd">
+<td>—</td>
+<td><code>120105</code></td>
+<td>503</td>
+<td>Flow 运行环境不可用</td>
+<td><code>/flow</code> 创建前预检失败：Node、QuickJS-WASM 补丁构建、runner 或沙箱任一不可用（fail fast，不创建永远停在 queued 的 Flow）</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>POST /api/runs</code> 的 <code>executionMode</code> 非法值回既有 <code>111002</code>（通用输入），不占用 Flow 码段。</p>
 <h3 id="43-media-那个-not_found-拆成三种语义">4.3 media 那个 <code>not_found</code> 拆成三种语义</h3>
 <p>旧的 media 404 有四个出口都写同一个 <code>{"error":"not_found"}</code>，前端分不出「你根本没权限看这个项目」和「这个文件真的没有」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>旧出口</th>
 <th>新 code</th>
 <th>message</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>路径不是 <code>workspaces/&lt;wid&gt;/…</code> 格式</td>
 <td><code>114102</code></td>
 <td>媒体路径不对</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>VisibleWorkspace</code> 失败（工作区看不见）</td>
 <td><code>114001</code>（已有 <code>codeWorkspaceMissing</code>）</td>
 <td>找不到这个项目</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>workspaceDir</code> 解析失败</td>
 <td><code>114101</code></td>
 <td>找不到这个文件</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>os.Stat</code> 失败或目标是目录</td>
 <td><code>114101</code></td>
 <td>找不到这个文件</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>缺 <code>path</code> 参数</td>
 <td><code>111001</code></td>
 <td>请求格式不对（<code>data.reason</code> = 「缺 path」）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>路径越出 workspace 且<strong>无登录身份</strong>（单测探针）</td>
 <td><code>111001</code></td>
 <td>请求格式不对（<code>data.reason</code> = 「路径越出 workspace」）</td>
@@ -699,109 +764,109 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <h2 id="5-旧体--信封-逐端点对照">5. 旧体 → 信封 逐端点对照</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>端点</th>
 <th>换之前</th>
 <th>换之后</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>POST /api/runs</code></td>
 <td>202 <code>{sessionId,runId,messageId}</code>／400 <code>bad_request</code>／400 <code>bad_media</code>／404 <code>session_not_found</code>／409 <code>session_busy</code>／413 <code>message_too_large</code>／500 <code>internal</code></td>
 <td>202 <code>{code:0,message:"",data:{sessionId,runId,messageId}}</code>／400 <code>111001</code>／400 <code>111004</code>（<code>data.reason</code>）／404 <code>112001</code>／409 <code>112101</code>／413 <code>113003</code>（<code>data.limit</code>/<code>data.tokens</code>）／500 <code>111901</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/runs/:id/stop</code></td>
 <td>200 <code>{status}</code>／404 <code>run_not_found</code></td>
 <td>200 <code>{code:0,message:"",data:{status}}</code>／404 <code>112002</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>POST /api/runs/:id/resume</code></td>
 <td>202 <code>{runId,status,resumeCount}</code>／404 <code>run_not_found</code>／409 <code>not_resumable</code>|<code>run_alive</code>|<code>resume_exhausted</code></td>
 <td>202 <code>{code:0,message:"",data:{runId,status,resumeCount}}</code>／404 <code>112002</code>／409 <code>112102</code>|<code>112103</code>|<code>112104</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/runs/:id</code></td>
 <td>200 <code>{runId,sessionId,status,resumeCount,resumable}</code>／404 <code>run_not_found</code></td>
 <td>200 <code>{code:0,message:"",data:{…}}</code>／404 <code>112002</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/runs/:id/frames</code></td>
 <td>200 <code>{frames,nextOffset,status}</code></td>
 <td>200 <code>{code:0,message:"",data:{frames,nextOffset,status}}</code>（<strong><code>status:"gone"</code> 的 200 语义不变</strong>：未知 run 与过期 run 仍然不是 404）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/runs/:id/changed-files</code></td>
 <td>—（doc/78 新增，无旧体）</td>
 <td>200 <code>{code:0,message:"",data:{runId,files:[{path,op}]}}</code>／401 <code>111102</code>／404 <code>112002</code>（看不见与不存在同字节）／409 <code>117116</code>（旧布局，与 <code>/files</code> 同判据）／500 <code>111901</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/runs/:id/tasks</code></td>
 <td>—（doc/78 新增，无旧体）</td>
 <td>200 <code>{code:0,message:"",data:{runId,rows,total,done}}</code>／401 <code>111102</code>／404 <code>112002</code>／500 <code>111901</code>（不读盘，不判旧布局）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/runs/:id/stream</code></td>
 <td>SSE 文本流</td>
 <td><strong>不变</strong>（见 §6）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/sessions/:id</code></td>
 <td>200 <code>{liveRunId,runlogOffset,lastRunStatus,lastRunId,workspaceId}</code>／404 <code>session_not_found</code></td>
 <td>200 <code>{code:0,message:"",data:{…}}</code>／404 <code>112001</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/sessions/:id/log</code></td>
 <td>200 <code>{rows,nextOffset}</code>／404 <code>session_not_found</code></td>
 <td>200 <code>{code:0,message:"",data:{rows,nextOffset}}</code>／404 <code>112001</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>PATCH /api/sessions/:id/workspace</code></td>
 <td>已是信封／404 <code>session_not_found</code></td>
 <td>404 改 <code>112001</code>，成功体不动</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>PATCH /api/sessions/:id/visibility</code></td>
 <td>已是信封／404 <code>session_not_found</code></td>
 <td>404 改 <code>112001</code>，成功体不动</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>DELETE /api/sessions/:id</code></td>
 <td>已是信封／404 <code>session_not_found</code></td>
 <td>404 改 <code>112001</code>，成功体不动</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/mcp/servers</code></td>
 <td>200 <code>{servers,count}</code>／400 <code>{"error":"&lt;原始串&gt;"}</code></td>
 <td>200 <code>{code:0,message:"",data:{servers,count}}</code>／400 <code>111005</code>（<code>data.reason</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/media</code></td>
 <td>200 <strong>图片字节</strong>／404 <code>not_found</code>／400 <code>bad_request</code></td>
 <td>成功体<strong>不变</strong>（二进制）；404 按 §4.3 拆成 <code>114001</code>/<code>114101</code>/<code>114102</code>，400 改 <code>111001</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/memory/items</code></td>
 <td>200 <code>{items}</code>／500 <code>internal</code></td>
 <td>200 <code>{code:0,message:"",data:{items}}</code>（行字段集随 doc/65 §4.2 换代：layer/scope/state/quote/source，见 doc/65 §6.5）／400 <code>111002</code>（state 非法）／409 <code>118001</code>（markdown 模式）／500 <code>111901</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/memory/jobs</code></td>
 <td>200 <code>{jobs}</code>／500 <code>internal</code></td>
 <td>200 <code>{code:0,message:"",data:{jobs}}</code>（行字段集随 doc/65 §4.5 换代：kind/targetLayer/leaseUntil/claimEpoch/nextAttemptAt）／409 <code>118001</code>（markdown 模式）／500 <code>111901</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/memory/dialogue</code></td>
 <td>200 <code>{chunks}</code>／500 <code>internal</code></td>
 <td>200 <code>{code:0,message:"",data:{chunks}}</code>／500 <code>111901</code>（两种模式都保留，不设模式守卫）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>GET /api/memory/recall</code></td>
 <td>200 <code>{block,memoryHits,dialogueHits,injectedRunes}</code>／400 <code>bad_request</code>／500 <code>internal</code></td>
 <td>200 <code>{code:0,message:"",data:{…}}</code>（键序 block→dialogueHits→injectedRunes→memoryHits）／400 <code>111001</code>（缺 q）／409 <code>118001</code>（markdown 模式）／500 <code>111901</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/dev/clean-sweep</code>（<code>-dev</code> only）</td>
 <td>200 <code>{swept,watermark}</code>／500 <code>sweep_failed</code></td>
 <td>见 §8 待拍 D1</td>
@@ -818,49 +883,49 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <p>一拍一个端点组，每拍做完停下验收：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>做什么</th>
 <th>为什么这个顺序</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A7-1</td>
 <td>码表常量 + 全局 500 出口（<code>internal()</code>）+ sessions 读面与删除面</td>
 <td>先定码（后面每一拍都靠它）；<code>internal()</code> 是全仓 76 处调用的公共出口，一改全场生效，放在第一拍才不出现「有的端点换了、有的没换」的半迁移状态；sessions 面最小、依赖最少</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7-2</td>
 <td>runs 读面（status / frames / log）</td>
 <td>纯读，验收最容易</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7-3</td>
 <td><code>POST /api/runs</code>（写面主战场，含 413/409）</td>
 <td>错误语义最多的一拍，单独立拍</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7-4</td>
 <td>stop / resume（含 409 三态）</td>
 <td>依赖 A7-3 定下的码</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7-5</td>
 <td>memory 四端点 + dev journal</td>
 <td>独立一族，互不依赖</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7-6</td>
 <td>mcp servers + media 错误分支</td>
 <td>成功体特殊（列表／二进制），单独处理</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7-7</td>
 <td>前端拆包（<code>api.ts</code> + <code>chat.ts</code>）</td>
 <td>后端换完再统一换前端，见 §8 待拍 D2</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7-8</td>
 <td>契约文档同步 + 收口</td>
 <td>19v6-01／19v6-04／doc/28／doc/30／doc/32 字节同步</td>

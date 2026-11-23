@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-21（本次核对 Flow 方案与施工包，补齐重放/提示词/存储及展示口径，统一 doc/28 与 doc/40 的码表真源说明；新增 doc/87 桌面方案（待点头），未改变已落地能力状态）。
+> 最后核对：2026-11-23（新增 doc/88 外部机会记录（待决策）与 doc/89 Flow 结果发布（方案待点头），未改变已落地能力状态）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -10,7 +10,7 @@
 **第一次进仓库，按这个顺序：**
 
 1. 根 `README.md`：项目是什么、怎么把引擎和前端跑起来。
-2. 系统说明页：[总览](https://tako.docs.yktea.fun/assets/tako-architecture.html) → [单场 run](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html) → [长任务与编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html) → [数据与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html)。先建立结构，再读契约。（上面是线上版；离线看就克隆仓库后打开 `doc/assets/` 下的同名 HTML——GitHub 上点 HTML 文件只会显示源码。）
+2. 系统说明页：[总览](https://tako.docs.yktea.fun/assets/tako-architecture.html) → [单场 run](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html) → [长任务与编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html) → [数据与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html) → [Flow step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html)。先建立结构，再读契约。（上面是线上版；离线看就克隆仓库后打开 `doc/assets/` 下的同名 HTML——GitHub 上点 HTML 文件只会显示源码。）
 3. 本索引：分清哪些文档能施工、哪些只是历史。
 4. [`19-v6/19-运行引擎架构-v6.md`](19-v6/19-运行引擎架构-v6.md)：v6（第六代引擎，非服务版本）文档集总入口。
 5. 契约与存储四篇，按这个顺序读：
@@ -51,6 +51,7 @@
 - 改多会话并发（切走保留／实例上限／空对话项目落点／侧栏运行中）：`doc/60`。
 - 改持久 Task／多 Agent 编排：`doc/70`、`doc/72`、`doc/73`；并行任务的工作区隔离、结果交接与发布恢复：`doc/74`（已落地）。
 - 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：`doc/85`（方案待点头、未施工；第一版仅临时 `/flow`，现有可组合原语与旧决定见 `doc/82`）。
+- 改 Flow 结果的发布／交付文件引用：`doc/89`（方案待点头；建立在 doc/85 v1 已施工的终态契约上）。
 - 改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：`doc/87`（方案待点头、未施工）。
 - 改后台命令（前台等待窗口／job 输出／停止／失联恢复）、`wait_task` 就地认领与路径账本：`doc/82`（已落地）。
 - 改目标可行性判断、继任编排组与 handoff：`doc/75`；改项目内容根、运行资源容器与整容器删除：`doc/76`（两篇 2026-11-13 已落地）。
@@ -77,7 +78,7 @@
 
 - **19v6-01** [契约：四个 API](19-v6/19v6-01-契约-四个API.md) ✅
   - 落点：`server.go`、`types.go`、`product_api.go`
-  - 端点字节真源；含 SSE 端点（doc/31）的翻案标注。2026-10-21 校准：帧 kind 断言改七种（补 `usage` / `resume`）、session 响应补 `lastRunStatus`/`lastRunId`/`workspaceId`
+  - 端点字节真源；含 SSE 端点（doc/31）的翻案标注。2026-10-21 校准：帧 kind 断言改七种（补 `usage` / `resume`）、session 响应补 `lastRunStatus`/`lastRunId`/`workspaceId`。**2026-11-23**：帧 kind 全集改十种（补 `task` / `question` / `reasoning`）——`reasoning` 是模型思考帧，只进 runlive、不落库、不计入帧计数
 
 - **19v6-02** [reconcile 与双游标](19-v6/19v6-02-reconcile与双游标.md) ✅
   - 落点：`server.go`、`redisstore.go`、`store.go`
@@ -399,6 +400,11 @@
   - 落点：—（未施工。预计 `yk-tako-eino/desktop/`（Electron main/preload/打包，新目录）、`yk-tako-eino/web/`（`debug.html` 多页入口 + `src/debug/` + `contract.ts`；现有文件除 `vite.config.ts`/`package.json` 最小改动外不动）、`internal/runengine/`（SQLite 后端、检索 sqlite 模式两臂、审批 kind、diff 捕获）、`scripts/acceptance/`（新契约用例）；`AGENTS.md` 三处过期表述随落地修正）
   - 同一引擎两种落点（服务端多租户 + 桌面单人本地）。桌面 = Electron 薄壳复用 `web/`（normal=现有 UI 原样；debug=独立入口 + 运行时开关，门 = 本地文件/环境变量）+ SQLite 单机化（GORM 换 modernc 纯 Go，Redis 临时键逐类去留，完成线 = 同一套契约验收全绿，服务端极简部署先受益）+ 检索 `sqlite` 模式（词法 FTS5 + bigram external-content 表、向量暴力扫——原样复用 doc/84 臂接口与 RRF）+ 记忆 markdown 档 + 桌面审批制与 diff/编辑（翻 doc/41 §3.1、doc/78 之案）。七项用户拍板见该篇 §2；SSE 过转发为动工前置 spike、判定标准与退路见该篇 §4.3。不变量：客户端不执行工具、run 与客户端解耦、契约真源唯一
 
+- **89** [Flow 结果发布](89-Flow结果发布.md) ⬜（方案待点头，2026-11-23 立项；来源 = doc/85 v1 手工验收 M7 的两个实测发现：交付 2000 字帽截断、结果无处可指）
+  - 落点：—（未施工。预计 `internal/runengine/flow_{steps,store}.go`（发布状态机与 reconcile 补发布）、`agent_task_delivery.go`（通知文案 + `file_ref` 程序帧）、`web/src/FlowView.vue` 与对话页（帧渲染、预览跳转、重试按钮）、`scripts/acceptance/flow_publish_live.sh`）
+  - Flow succeeded 后**引擎程序**把 `final_result` 发布成 `content/<YYYY-MM-DD>-<目标短标题>.md`：flowId 只进文件头元信息（路径里没有 ID）、同日同名加 `-2` 永不覆盖、正文优先取终值顶层 `report_md` 字段（脚本作者显式给人话报告的口子）否则 pretty JSON 兜底。交付 reply 由创建交付 run 时预置的 `file_ref` 帧保证可点（点开复用 doc/48 §10 md 预览，顶部可复制路径——首个「reply 里可点开的文件引用」，Task 产物／bash 输出后续复用同帧）；通知 2000 字节选保留，追加文件路径与「以文件为准」声明。`result_publish_status` 状态机 pending→publishing→published/blocked：CAS 抢占防双副本双写、crash 后 reconcile 幂等补发布、blocked 不自动重放只手动 republish。非目标：不改 256KiB 契约与 JS 只读模型，不做在线编辑／多文件导出／自选目录／存量补发
+  - 完成线：活体四场（正常发布／kill -9 补发布／同名冲突 `-2`／blocked 重试）全绿 + 手工验收 M13（reply 点文件、预览渲染、顶部路径复制、详情页重试按钮、移动端 Dialog）+ 快闸（帧词表 +19v6-01 §2、flows API 新字段、republish 错误体）红 0；用户四点诉求（入口／md 存文件／迁移项目文件夹／点开+可复制路径）缺一即返工
+
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 
 归档按两代分组，逐篇清单见 [doc/archive/README.md](archive/README.md)。
@@ -422,11 +428,13 @@
 | `doc/` | [66-诉求对照：场景应用与生产就绪](66-诉求对照-场景应用与生产就绪.md) | 非方案，对照记录 | 2026-11-07 把两组外部诉求（应用侧：Trace／Replay／灰度／成本、高敏决策与人工审核、证据链、任务编排；平台侧：Compose／模型网关／基础设施／Metrics／版本管理／Feature Flag／灰度回滚／成本／Runbook）合到一篇逐条对现状：有 3、半有 3、无 4，并给依赖顺序；原 doc/66 与 doc/67 同日合并于此，不作施工真源 |
 | `doc/` | [68-记忆检索的故事演示](68-记忆检索的故事演示.md) | 非方案，演示读物 | 2026-11-08：doc/65 §4.4 `search_memory` 语义的故事版演示——一场搬家 + 六个问题，覆盖 as_of 现实回放、include_history 改口链、removed 删除边界、过期退场；认知回放只作对比说明，现行工具不开放；参考脉络 Zep/Graphiti（借查询语义、不抄图谱存储）；不作施工真源 |
 | `doc/` | [69-参照实现对照：rakazo 与 octop](69-参照实现对照-rakazo与octop.md) | 非方案，对照记录 | 2026-11-08：读 rakazo（`ref-agent/rakazo/`）与 Octop（`ref-agent/Octop/`）源码的对照——agent 管理（rakazo 的 Bot+Subagent 双形态、octop 的 Expert→Agent→Team 三层）、plugin（rakazo「静态声明不执行代码」vs octop「plugin.yaml+main.py 可执行包」）、skill（三家同构的 SKILL.md）；结论：rakazo 无 expert、octop 有、tako 无 plugin/expert/协作；只作对照阅读，不作施工真源 |
+| `doc/` | [88-待决策-落地项目](88-待决策-落地项目.md) | 非方案，机会记录 | 2026-11-23：外部委托机会（TikTok 女装 AI 素材流水线）的需求原文、三块拆解、待问清单与量级判断；待决策，未接触对方；不作施工真源 |
 | `doc/problems/` | [问题与方案库](problems/README.md)（43 条） | 非方案 | 决策档案：每条一个设计选择题——当时遇到什么、桌上有哪些候选、为什么这么裁、代价是什么、今天还成不成立；按模块分组，并在 `doc/53` 各小模块后反链 |
-| `doc/assets/` | [系统架构总览](https://tako.docs.yktea.fun/assets/tako-architecture.html) | 非方案，交互图 | 2026-11-16 重基线：约 20 个责任节点讲清前端、接入、run worker、长任务、结果发布、模型、扩展与存储；点节点/连线看输入输出、代码与真源。静态版 `tako-architecture.png`（3840×2822）由 `scripts/export-architecture-poster.sh` 派生。四页共享 `tako-architecture.css/js`，`scripts/check-architecture-pages.mjs` 检查数据与链接 |
-| `doc/assets/` | [单场 run 生命周期](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html) | 非方案，交互图 | 从 POST /api/runs 到定稿、记忆与显式续跑；含九种帧、runlog/模型输入/journal 分工、问答与 compact |
+| `doc/assets/` | [系统架构总览](https://tako.docs.yktea.fun/assets/tako-architecture.html) | 非方案，交互图 | 2026-11-16 重基线：约 20 个责任节点讲清前端、接入、run worker、长任务、结果发布、模型、扩展与存储；点节点/连线看输入输出、代码与真源。静态版 `tako-architecture.png`（3840×2822）由 `scripts/export-architecture-poster.sh` 派生。五页共享 `tako-architecture.css/js`，`scripts/check-architecture-pages.mjs` 检查数据与链接 |
+| `doc/assets/` | [单场 run 生命周期](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html) | 非方案，交互图 | 从 POST /api/runs 到定稿、记忆与显式续跑；含十种帧、runlog/模型输入/journal 分工、问答与 compact |
 | `doc/assets/` | [长任务与多 Agent 编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html) | 非方案，交互图 | 持久 Task、依赖调度、wait_task、shared/isolated、结果发布、后台 bash、通知恢复、同组修订与继任组 |
 | `doc/assets/` | [数据、状态与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html) | 非方案，交互图 | PostgreSQL 当前模型、四类 Redis 临时状态、项目 content/runtime、会话 wire、记忆双模式与多副本共享卷边界 |
+| `doc/assets/` | [Flow 求值 step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html) | 非方案，交互图 | 以真实跑通的 fl_01M83…2GMB 为例：driver 与 QuickJS runner 的五拍循环（选输入 → evaluating → 整批 accepted → 领工 → committed）、flow 四表、14 步全量回放与恢复重放；数据抄自开发库实查 |
 | `doc/html/` | [在线站点](https://tako.docs.yktea.fun/) · 本地入口 `doc/index.html`、`doc/html/index.html` | 非方案，网页版 | 2026-11-16：每个已入库 md 对应一页网页版，由 `scripts/build-doc-html.py`（pandoc gfm→html5）生成并重写链接——doc 之间的链接转成 html、代码与脚本链接转成 GitHub blob、仓库里没有的（tmp/ 施工包、ref-agent 参考实现）去掉链接保留文字。**只转已被 git 跟踪的 md**（`doc/interview/` 等被 .gitignore 挡住的私有材料不入站）；内容以 md 为准，改了 md 要重跑脚本。`--check` 只比对不写盘、`--audit-only` 只查断链，都可进机器验收；`.github/workflows/pages.yml` 负责发布 |
 
 ## 4. `doc/log/` 记录

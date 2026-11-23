@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -54,29 +54,29 @@
 <p>参数：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>参数</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>query</code></td>
 <td>要找的词。空格分开。<code>around_seq</code> 大于 0 时忽略</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>around_seq</code></td>
 <td>上一次结果里的 <code>seq</code>。大于 0 时改看这一行的相邻行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>limit</code></td>
 <td>命中条数。不传是 5，最大 10。只在按词查找时用</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>window</code></td>
 <td><code>around_seq</code> 左右各取几行。不传是 2，最大 5</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>roles</code></td>
 <td>逗号分隔。不传是 <code>user,assistant,tool_result</code>。只在按词查找时用</td>
 </tr>

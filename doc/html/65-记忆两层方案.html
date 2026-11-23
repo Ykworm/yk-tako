@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -70,49 +70,49 @@
 <h2 id="0-结论">0. 结论</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th><code>pipeline</code>：完整管线</th>
 <th><code>markdown</code>：同步文件</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>记忆真源</td>
 <td>PG <code>memory_items</code></td>
 <td>用户 <code>USER.md</code> + 当前项目 <code>MEMORY.md</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>读取</td>
 <td>常驻全量 + 每回合 BM25 召回 + 主动查询</td>
 <td>两份文件全量常驻</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写入</td>
 <td>master 派工；统一抽取代理在 inrun/postrun 两个时点写入</td>
 <td>master 自己同步调用 <code>memory</code> 工具</td>
 </tr>
-<tr>
+<tr class="even">
 <td>后台设施</td>
 <td>Redpanda + PG <code>memory_jobs</code> + 对账器</td>
 <td>不登记记忆 job，不启动抽取消费者，不需要 Redpanda</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>改口与删除</td>
 <td>版本行、supersede 链、删除留痕</td>
 <td>直接修改当前文件，不保留记忆版本链</td>
 </tr>
-<tr>
+<tr class="even">
 <td>自动学习</td>
 <td>inrun 当场记录 + postrun 整场兜底</td>
 <td>只有主代理当场判断；没有场后兜底</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>主动历史查询</td>
 <td><code>search_memory</code> 支持当前检索、时点回放和历史链</td>
 <td>不提供</td>
 </tr>
-<tr>
+<tr class="even">
 <td>主要收益</td>
 <td>自动、可检索、可审计、适合长期积累</td>
 <td>简单、同步有回执、透明可编辑、部署轻</td>
@@ -137,7 +137,7 @@
 <h2 id="2-参考实现本次核实后各取什么">2. 参考实现：本次核实后各取什么</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项目</th>
 <th>核实后的真实形态</th>
 <th>本方案取什么</th>
@@ -145,31 +145,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Letta / MemGPT</td>
 <td>core 必见与 archival 按需读取</td>
 <td><code>pipeline</code> 的两种读契约</td>
 <td>不原地覆盖历史正文</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Zep / Graphiti</td>
 <td>现实时间与系统认知时间分开</td>
 <td><code>valid_from</code>、<code>expires_at</code>、supersede 链和显式时点查询</td>
 <td>不引入图存储和完整双时间审计系统</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Rakazo</td>
 <td>内置 Markdown 文档实际存 PG <code>memory_documents</code>；每次修订写 <code>memory_revisions</code>；<code>expectedRevision</code> + Serializable 事务防覆盖；语义记忆由外部 provider 另算</td>
 <td>预算满度可见、拒写返回当前条目、改口/删除/写满等场景验收；PG 文档 CAS 思路</td>
 <td>不把 Rakazo 说成纯文件存储；不接外部语义 SaaS</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Hermes</td>
 <td>内置 <code>MEMORY.md</code> / <code>USER.md</code> 是真文件；锁内重读、条目 add/replace/remove、原子替换、快照整场冻结；subagent 默认无 memory 写权限</td>
 <td><code>markdown</code> 的主体机制</td>
 <td>不引入庞大的 MemoryProvider 插件体系，不把文件锁当成跨机器保证</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Kimi</td>
 <td>普通工具按文件访问关系排队；Tower 长任务给每个 agent 独立 Git worktree，再显式合并</td>
 <td>文件写入区分短临界区与长任务隔离</td>
@@ -182,19 +182,19 @@
 <h3 id="31-归属只有-user-与-workspace">3.1 归属：只有 <code>user</code> 与 <code>workspace</code></h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>scope</th>
 <th>含义</th>
 <th>例子</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>user</code></td>
 <td>跟当前租户中的这个用户走，跨项目可见</td>
 <td>「回复别用 emoji」「我喜欢先给结论」</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>workspace</code></td>
 <td>只在当前项目可见；当前项目是个人的，只有属主可见</td>
 <td>「这个项目用 Gin」「deck 放 output/v2.html」</td>
@@ -358,33 +358,33 @@ active → archived     过期或程序整理退场</code></pre>
 <p>失败语义统一为：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>失败</th>
 <th>结果</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>抽取整体 JSON 不可解析</td>
 <td>不写，job 退避重试</td>
 </tr>
-<tr>
+<tr class="even">
 <td>单个候选字段非法</td>
 <td>丢该候选，其他候选继续分析</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>候选序号非法、目标状态已变、动作越权</td>
 <td>整批拒绝，不降级 coexist；代理读取新状态后重组</td>
 </tr>
-<tr>
+<tr class="even">
 <td>删除抑制或候选读取失败</td>
 <td>不写，job 重试</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写库事务失败</td>
 <td>整批回滚，job 重试</td>
 </tr>
-<tr>
+<tr class="even">
 <td>常驻超预算</td>
 <td>不写，返回使用量与当前条目；有限次整理后仍失败则 job failed</td>
 </tr>

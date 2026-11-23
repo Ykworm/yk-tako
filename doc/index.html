@@ -122,7 +122,7 @@
   </header>
 
   <h2>系统说明页</h2>
-  <p class="hint">四页可交互说明页，可离线打开；点节点看职责与代码落点，点连线看数据流。</p>
+  <p class="hint">五页可交互说明页，可离线打开；点节点看职责与代码落点，点连线看数据流。</p>
   <div class="grid">
     <a class="card" href="assets/tako-architecture.html">
       <span class="tag">结构</span>
@@ -132,7 +132,7 @@
     <a class="card" href="assets/tako-run-lifecycle.html">
       <span class="tag">单场</span>
       <h3>run 生命周期</h3>
-      <p>从 POST /api/runs 到定稿、记忆与显式续跑；九种帧、runlog／模型输入／journal 的分工。</p>
+      <p>从 POST /api/runs 到定稿、记忆与显式续跑；十种帧、runlog／模型输入／journal 的分工。</p>
     </a>
     <a class="card" href="assets/tako-orchestration.html">
       <span class="tag">长任务</span>
@@ -143,6 +143,11 @@
       <span class="tag">存储</span>
       <h3>数据、状态与存储</h3>
       <p>PostgreSQL 当前模型、四类 Redis 临时状态、项目 content／runtime、会话 wire 与记忆双模式。</p>
+    </a>
+    <a class="card" href="assets/tako-flow-driver.html">
+      <span class="tag">Flow</span>
+      <h3>Flow 求值 step 驱动</h3>
+      <p>driver 与 QuickJS runner 怎样按五拍循环驱动 Flow：整批提交、领工顺序、14 步真实回放与恢复重放。</p>
     </a>
   </div>
 

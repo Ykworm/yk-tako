@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../index.html">tako 文档</a>
-  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -74,45 +74,45 @@
 <h2 id="3-已裁承重裁定防重开论战出处--19v6-05--planning-111--todos-2026-10-08-已裁块">3. 已裁承重裁定（防重开论战；出处 = 19v6-05 / planning §11.1 / todos 2026-10-08 已裁块）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>裁定</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>底座</td>
 <td>循环走 <strong>Eino ADK</strong>（用户拍板）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>sub agent 落地</td>
 <td><strong><code>adk.NewAgentTool</code> 自组装</strong>，不用 <code>prebuilt/deep</code> 整包（捆绑 write_todos/FS/Shell + prompt 哲学）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>观测</td>
 <td>Handler 全套钩子终端日志（脚手架，转正点 T6）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具分级</td>
 <td>node 全注册 + <code>BeforeModelRewriteState</code> 声明过滤（direct/deferred/hidden）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>tool_search</td>
 <td>T4 直出 / <strong>T5 BM25 = 独立 task</strong>；任何 agent 只搜自己池的 deferred 项</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理</td>
 <td>Model message 进程内、跑完即弃；帧带 <code>agent</code>；runlog 消息粒度；并行不改表</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>规格 tools</td>
 <td>两态：白名单 / 白名单+search（用户裁「当然要」）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>fork</td>
 <td>后面再做（copy-on-write 策略已备，§11.4）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>挂账（用户裁「先别搞」）</td>
 <td>子代理目录运行时安装、运行中途改工具集</td>
 </tr>
@@ -124,45 +124,45 @@
 <h2 id="5-素材坐标索引">5. 素材坐标索引</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>素材</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>机制裁定真源</td>
 <td><code>doc/19-v6/19v6-05-tool-loop.md</code>；<code>19v6-06-deferred-tools与缓存机制.md</code>（缓存 / 延迟工具）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>契约真源</td>
 <td><code>doc/19-v6/19v6-01-契约-四个API.md</code>（帧 / 端点字节）、<code>19v6-04-验收-curl.md</code>（期望字节）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>施工规格</td>
 <td><code>tmp/19-v6/planning.md</code> §11</td>
 </tr>
-<tr>
+<tr class="even">
 <td>四要素权威</td>
 <td><code>tmp/19-v6/todos.md</code>「T 系列」节（lease 小拍 + T1–T6）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Eino</td>
 <td><code>~/go/pkg/mod/github.com/cloudwego/eino@v0.9.21/adk/</code>（chatmodel.go / middlewares/ / agent_tool.go）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>现引擎代码</td>
 <td><code>yk-tako-eino/internal/runengine/worker.go</code>（循环 / translator）；<code>yk-tako-eino/cmd/yktako/main.go</code>（旗标 / 租约注释）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>环境</td>
 <td><code>scripts/dev.sh</code>；<code>yk-tako-eino/.env</code>；<code>internal/runengine/store_test.go</code>（真实例网）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D1 证据</td>
 <td><code>tmp/19-v6/evidence-d1/</code>；todos「D 系列」节末</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>参考实现</td>
 <td><code>ref-agent/pi</code>（subagent 扩展示例 + <code>src/experimental/durable/</code>）、<code>ref-agent/deepseek-harness</code></td>
 </tr>

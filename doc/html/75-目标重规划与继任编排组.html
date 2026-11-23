@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -79,24 +79,24 @@
 <p>输出不是简单布尔值，而是：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>判断</th>
 <th>含义</th>
 <th>下一步</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>feasible</code></td>
 <td>现有事实下仍有可执行方案</td>
 <td>进入第二问</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infeasible</code></td>
 <td>当前约束下没有可达成目标的方案</td>
 <td>告知用户原因，不创建组</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>uncertain</code></td>
 <td>现有证据不足以判断</td>
 <td>先补充调查或问用户，不盲目重建</td>
@@ -287,45 +287,45 @@ GET  /api/orchestrations/:id/handoff</code></pre>
 <h2 id="11-代码落点与施工纪律">11. 代码落点与施工纪律</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>实际落点</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>agent_task_delivery.go</code> / <code>agent_task_runner.go</code></td>
 <td>交付／协调 prompt 与工具面：<code>create_successor_orchestration</code> 可调用，mAgent 拿到原目标、图、结果与 handoff 历史</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>agent_task_revision.go</code></td>
 <td>复用同组修订资格与预算；<code>replanDepth</code> 从原组递增（上限 8），链上不重置</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>agent_task_successor.go</code></td>
 <td>可行性决策（<code>goalAssessment.outcome == feasible</code>）、继任创建、结果复用快照、幂等与并发（同键同方案回读、同键异方案 117102、已有继任 117114）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>agent_task_handoff.go</code></td>
 <td><code>handoff.md</code> 原子落盘与读口：frontmatter（<code>replanOf</code>／<code>replanDepth</code>／<code>reuse</code>）机器读，五节正文给人读；组在但无完整交接 117004</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>agent_task_store.go</code> / <code>pgstore.go</code></td>
 <td>组状态（<code>preparing</code>／<code>waiting_previous</code>／<code>active</code>）、原组收口与并发条件；不加 Git 字段</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>workspace_result.go</code> / <code>workspace_provider.go</code></td>
 <td>按通用结果引用读取旧组不可变结果；复用条目只接受已成功且可读的 <code>(taskId, resultRevision)</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>project_layout.go</code></td>
 <td>原项目与目标项目都必须已完成目录迁移；未迁移统一 117116，不提供旁路</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>web/src/{TasksView.vue,api.ts}</code></td>
 <td>继任关系行（<code>replanOf</code> + 深度）、交接面板（复用清单 + 正文）、原组跳转</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scripts/acceptance/</code></td>
 <td>继任主链活体、双副本并发建组与崩溃恢复活体；契约用例 61–63</td>
 </tr>

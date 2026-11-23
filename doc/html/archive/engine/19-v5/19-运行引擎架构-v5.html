@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -41,7 +41,7 @@
 <p>v4 的存储划分（减去 inbox）、调度模型、审批设计<strong>大部分保留</strong>；投递语义反转（改动 5）。v5 改五处， 每一处的动机都是「拆除一个自己承认是临时形态/拓扑后果的机制」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>改动</th>
 <th>拆除的东西</th>
@@ -49,31 +49,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td><strong>流式正文从生成起就落库</strong>：<code>run_log</code> 允许「生成中的 message 行」原位 UPDATE，定稿是同一行的最后一次 UPDATE</td>
 <td>Partial 预留号、<code>AppendSealed</code>、<code>ErrSealConflict</code>、<code>dropPartialTail</code>、游标不前移、防忙等——整套机制</td>
 <td>v4 §12.3 自己承认这是「建模产物」；v4 §9.2 承认它敞开一个不可恢复的正文丢失窗口。v5 不把它当阶段二再拆，<strong>现在就不建</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td><strong>一条 SSE 承载一个会话的全部帧</strong>：会话级通知与 run 级内容共用一条连接，帧上用不同字段名区分命名空间（<code>seq</code> / <code>run+rseq</code>）</td>
 <td><code>GET /api/chat/stream</code> 端点、「先拿 runID 再订阅」的竞态（v4 失效场景 E）、前端「挂第二条流」的步骤、每会话 2 条连接的浏览器坑位占用</td>
 <td>run 级流需要预先知道 runID 是<strong>拓扑选择的后果</strong>，不是问题的性质。不变量 9 的事务保证保留，但它要治的传输层竞态不再发生</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td><strong><code>Enqueue</code> 与建 run 合一事务</strong>：<code>message_queued</code> 帧 + 闸检查 + run 档案行 + start 帧 + <code>run_started</code> 帧同事务</td>
 <td><code>inbox</code> 表、<code>beginRunAtomic</code>/<code>trySchedule</code> 调度回路、放闸与查队列的原子性要求（原不变量 8）、搁浅竞态、§11 问题 2</td>
 <td>inbox 没了之后，「入队但不调度」的状态不存在，Enqueue 要么整笔成功（消息开跑）要么整笔回滚（409 <code>session_busy</code>）。临界区从三处减到两处</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td><strong>订阅不再依赖内存事件缓冲</strong>：<code>Subscription.Next</code> 直接读库，内存里只有「醒来」信号（notify 通道 + 低频轮询兜底）</td>
 <td><code>runBuffer.events</code> / <code>sessionBuffer.events</code> 的无界内存增长；多副本审计里仅剩的那处进程内断点（v4 §13.5 第三行）</td>
 <td>改动 1 让生成中的文本也在库里，于是「读库」天然等价于「读内存缓冲」，缓冲失去存在理由。任何副本都能服务任何订阅</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>5</td>
 <td><strong>inbox 删除，队列职责移交客户端</strong>：会话忙时投递返回 409 <code>session_busy</code>，没发出去的消息客户端本地排队，<code>run_terminal</code> 后自动补投</td>
 <td><code>inbox</code> 表（重复计数，归改动 3）、<code>Cancel</code>/<code>ClearInbox</code> 端点、撤回/清空两条竞态、<code>maxQueueDepth</code> 背压、合并语义（<code>messageIds</code> 多 id + <code>mergedText</code>）、重启续答的 inbox 分支</td>
@@ -88,7 +88,7 @@
 <p>四份持久状态（inbox 已删，修订⑨）。它们的写规则、读者、生命周期都不同，<strong>不是冗余，是四种不同的东西</strong>。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th><code>run_log</code></th>
 <th><code>run_archive</code></th>
@@ -97,49 +97,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>角色</td>
 <td><strong>真源</strong>：run 级事实</td>
 <td><strong>真源</strong>：模型视图</td>
 <td><strong>真源</strong>：会话级事实</td>
 <td><strong>登记表</strong>：会话身份</td>
 </tr>
-<tr>
+<tr class="even">
 <td>粒度</td>
 <td>run</td>
 <td>run</td>
 <td>会话</td>
 <td>会话</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>回答的问题</td>
 <td>这场 run 发生过什么</td>
 <td>下一轮该给模型看什么</td>
 <td>这个会话发生过什么</td>
 <td>这个会话<strong>存不存在</strong>、何时建的</td>
 </tr>
-<tr>
+<tr class="even">
 <td>写规则</td>
 <td>追加；<strong>一类行允许原位更新</strong>（§1.1）</td>
 <td>可改写（压缩是破坏性覆盖）</td>
 <td>只追加，永不改</td>
 <td>只插入 / 只删除，不改</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>读者</td>
 <td>人 / UI / 回放 / 对账</td>
 <td>LLM</td>
 <td>UI / 回放对账</td>
 <td>所有写操作的准入检查</td>
 </tr>
-<tr>
+<tr class="even">
 <td>seq 命名空间</td>
 <td>per-run</td>
 <td>—</td>
 <td>per-session</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>生命</td>
 <td>永久</td>
 <td>永久</td>
@@ -194,45 +194,45 @@
 <p>九条（修订⑨：第 7 条语义反转、第 8 条作废——编号不动，作废留档）。每条都是<strong>承重的</strong>： 违反它会得到一个具体的、可复现的错误行为。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>不变量</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td><strong>会话是服务端登记的资源。</strong> 未登记的 <code>sessionId</code> 一律 404，不隐式创建（§1.3）；会话由首条消息在投递事务内登记——<strong>空会话不存在</strong>。</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td><strong>run 的命不属于任何连接。</strong> <code>runCtx</code> 是进程 ctx 的子 ctx；浏览器关掉、刷新、断网，run 照跑、帧照落库。只有 <code>Stop</code> 与 <code>Delete</code> 能取消它。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td><strong>库操作一律用进程 ctx，绝不用请求 ctx。</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td><strong>先落库，再推浏览器，再回 2xx。</strong> v5 起这条对<strong>流式正文的每一次 flush</strong> 同样成立——<code>UpdateMessage</code> 提交后才唤醒订阅者，而订阅者本来就只读库（§5.2），「推了库里没有的东西」在结构上不可能。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>5</td>
 <td><strong>续传坐标是一对游标</strong>：<code>(sessionSeq)</code> 管会话级事实，<code>(runId, rseq)</code> 管 run 级内容。两个命名空间各自单调，互不换算，共用一条流（§4）。</td>
 </tr>
-<tr>
+<tr class="even">
 <td>6</td>
 <td><strong>终局唯一。</strong> <code>Finish</code> 在一个事务里写终局帧 + 改 status + 会话级 <code>run_terminal</code>（<code>finishAtomic</code>，§5.9），之后 <code>Append</code> / <code>BeginMessage</code> 直接拒绝。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>7</td>
 <td><strong>忙时投递诚实拒绝（修订⑨，语义反转）。</strong> 会话有 running run 时 <code>POST /api/message</code> 返回 409 <code>session_busy</code>，<strong>什么都不写</strong>；没发出去的消息由客户端本地排队，<code>run_terminal</code> 后自动补投。Enqueue 只可能因「忙」（409）或存储故障（500）失败，不存在 422。</td>
 </tr>
-<tr>
+<tr class="even">
 <td>8</td>
 <td><del><strong>放闸与调度必须原子。</strong></del> <strong>作废（修订⑨）</strong>：原治「收尾放闸与查 inbox 之间消息搁浅」的竞态。inbox 删除后调度回路不存在——Enqueue 在<strong>一笔事务</strong>里完成闸检查 + 建 run，要么整笔成功要么整体回滚，没有「入队后等调度」的中间态，竞态失去发生的位置。留档见 §2.1。</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>9</td>
 <td><strong>run 的档案行、start 帧、<code>run_started</code> 帧在同一个事务里写入。</strong> runID 在事务提交前对任何读者不可见。</td>
 </tr>
@@ -303,29 +303,29 @@
 <p><strong>命名修正（v5 起）</strong>：Engine 不叫「无状态」。准确表述是： <strong>Engine 不持有任何 per-session 常驻对象；它持有的进程内状态全部是加速路径，真源都在库里。</strong> 进程内状态清单（每一项的多副本行为见 §13.5）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>进程内状态</th>
 <th>真源</th>
 <th>失去它的后果</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>Engine.runCtxs</code>（runID → cancel）</td>
 <td><code>run_archive.stop_requested</code> 列</td>
 <td>Stop 从「即时」降为「drive 下个轮询点收敛」</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>RunLog</code> / <code>SessionLog</code> 的唤醒表</td>
 <td>表本身</td>
 <td>订阅者从「被唤醒」降为「轮询间隔（≤1s）才发现」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>Approvals.waiters</code></td>
 <td><code>approval</code> 行</td>
 <td>同上</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>Archive</code> 的会话缓存</td>
 <td><code>run_archive</code></td>
 <td>冷路径重读库；跨副本失效是已登记的洞（§5.4）</td>
@@ -339,7 +339,7 @@
 <h3 id="41-从谁需要知道什么出发结论与-v4-相同">4.1 从「谁需要知道什么」出发（结论与 v4 相同）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>场景</th>
 <th>谁需要知道</th>
@@ -347,31 +347,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td>发了一句，等模型逐字回答</td>
 <td>本端</td>
 <td>这一场的正文、工具调用、看板</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td>刷新了页面，run 还在跑</td>
 <td>本端</td>
 <td>从断点续上这场 run</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td>消息投出，等「已接收」确认来驱动气泡（§6.3 约束 2：服务端回显）</td>
 <td>本端</td>
 <td>「m_1 被接受了」（message_queued）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td>r_17 跑完，本地队列的 m_2 自动补投，开了 r_18</td>
 <td>本端</td>
 <td>「r_17 落幕」（补投触发信号）、「r_18 开始，runID 是这个」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>6</td>
 <td>A 在 APP 上开了新会话，网页列表要冒新条目</td>
 <td>网页</td>
@@ -804,49 +804,49 @@ data: {&quot;run&quot;:&quot;r_17&quot;,&quot;rseq&quot;:2,&quot;ts&quot;:&quot;
 <p><strong>路由表</strong>（修订⑨ 后 8 条：撤回与清空随 inbox 删除）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>路由</th>
 <th>handler</th>
 <th>做什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>GET /</code></td>
 <td>handleIndex</td>
 <td>静态冒烟页（阶段一）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/session?id=</code></td>
 <td>handleSession</td>
 <td>准入检查 + <code>engine.Snapshot()</code> → <code>{liveRunId, lastSeq}</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>★ <code>GET /api/session/stream?id=&amp;from=&amp;runFrom=&amp;replay=</code></td>
 <td>handleStream</td>
 <td>准入检查 + 解析游标（<strong><code>Last-Event-ID</code> 优先于显式参数</strong>，§4.3）+ <code>feed.Attach()</code> → <strong>统一 SSE（常驻，无自然终止）</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>★ <code>POST /api/message</code></td>
 <td>handleMessage</td>
 <td><code>engine.Enqueue()</code> → <strong>202 + <code>{"sessionId","seq","messageId"}</code></strong>；<strong>无 sessionId 时事务内含铸会话（§1.3）</strong>；<strong>忙 → 409 <code>session_busy</code>（什么都不写）</strong></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>★ <code>DELETE /api/session/:id</code></td>
 <td>handleDelete</td>
 <td><code>engine.Delete()</code> → 204（级联见 §5.9）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>GET /api/session/history?id=&amp;cursor=&amp;limit=</code></td>
 <td>handleHistory</td>
 <td><code>runLog.HistoryPage()</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>POST /api/approval</code></td>
 <td>handleApproval</td>
 <td><code>engine.Approve()</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/stop</code></td>
 <td>handleStop</td>
 <td><code>engine.Stop()</code></td>
@@ -902,7 +902,7 @@ data: {&quot;run&quot;:&quot;r_17&quot;,&quot;rseq&quot;:2,&quot;ts&quot;:&quot;
 <p>与 v4 相同的三段式 <code>{"error":{"code","message","detail"}}</code> 与 <code>errorMapper</code> 中间件。 映射表（修订⑨ 重写）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>领域错误</th>
 <th>状态码</th>
 <th><code>code</code></th>
@@ -910,7 +910,7 @@ data: {&quot;run&quot;:&quot;r_17&quot;,&quot;rseq&quot;:2,&quot;ts&quot;:&quot;
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>ErrSessionBusy</code></td>
 <td>409</td>
 <td><code>session_busy</code></td>
@@ -1114,7 +1114,7 @@ seq=3 run_terminal(r_17)         seq=4 message_queued(m_2)        seq=5 run_star
 <p>测试必须逐条覆盖——全是「不崩但结果错」的类型。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>竞态</th>
 <th>谁和谁</th>
 <th>正确结果</th>
@@ -1123,63 +1123,63 @@ seq=3 run_terminal(r_17)         seq=4 message_queued(m_2)        seq=5 run_star
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>★ 并发投递（修订⑨ 新增）</td>
 <td>两个 <code>POST /api/message</code> 同时到达空闸</td>
 <td>一 202 一 409 <code>session_busy</code>；只开一场 run</td>
 <td>session 行锁串行化 + <code>one_live_run_per_session</code> 唯一索引仲裁（§5.9）</td>
 <td>两 goroutine 并发投递，断言恰好一场 running run、两响应各归各</td>
 </tr>
-<tr>
+<tr class="even">
 <td>投递 vs 落幕</td>
 <td><code>POST /api/message</code> 与 <code>finishAtomic</code> 纳秒级交错</td>
 <td>run_terminal 先提交 → 409；Enqueue 事务先提交 → 202 开新 run；不会「落幕后又开一场同消息的 run」，也不会搁浅</td>
 <td>两个事务争 session 行锁，唯一索引 + 行锁仲裁（§5.9）</td>
 <td>并发驱动收尾与投递，断言两种结局之一且库里无半成品</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>停止 vs 正常完成</td>
 <td><code>POST /api/stop</code> 与自然返回</td>
 <td>只写一条终局帧；产出已拿到则记 complete</td>
 <td><code>terminalOf</code> 判断顺序</td>
 <td>最后一帧前触发 stop</td>
 </tr>
-<tr>
+<tr class="even">
 <td>删会话 vs 投递</td>
 <td><code>DELETE /api/session/s_1</code> 与 <code>POST /api/message</code></td>
 <td>202 或 404 都可，不留孤儿行</td>
 <td>session 行锁串行化（§5.9）+ Delete 同事务先子后父删五表 + 外键兜底（§5.14）</td>
 <td>删后查五表行数 = 0，等 10 秒再查</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>重连 vs 修剪</td>
 <td>续传与 session_log/run_log 修剪（未决，§11 问题 10）</td>
 <td><code>from</code> 早于已修剪处不能静默丢帧</td>
 <td>待定</td>
 <td>决议后补</td>
 </tr>
-<tr>
+<tr class="even">
 <td>★ 终局 vs 落幕通知（v5 新增）</td>
 <td>run 的终局帧与会话级 <code>run_terminal</code> 在 Feed 里扇入</td>
 <td>客户端永远先收完 r 的内容（含终局帧），再收 <code>run_terminal(r)</code></td>
 <td>Feed 规则 4：run_terminal 压到对应订阅排空后发（§4.4）</td>
 <td>并发驱动 run 收尾与订阅，断言流上顺序</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>★ flush vs 落幕（v5 新增）</td>
 <td><code>UpdateMessage</code> 在途与 <code>finishAtomic</code> 提交</td>
 <td>终局帧落库时，生成中行已定稿（没有 run 结束了还有 final=0 行）</td>
 <td>drive 顺序：Finalize 在 finishAtomic 之前；Reconcile 兜底定稿孤行</td>
 <td>断言任意时刻 <code>status!='running'</code> 的 run 无 final=0 行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>★ 收尾崩溃（修订新增）</td>
 <td>进程死在 <code>finishAtomic</code> 之前或之中</td>
 <td>事务未提交 → run 仍 running → 租约到期由 Reconcile 连 <code>run_terminal</code> 一起补；「终局帧已落库、<code>run_terminal</code> 永缺」的状态不存在</td>
 <td>finishAtomic 同事务（§5.9）+ Engine.Reconcile 逐场单事务（§7.8）</td>
 <td>故障注入收尾各点，重放断言终局帧与 run_terminal 同有或同无</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>★ 僵尸执行者（修订新增）</td>
 <td>租约过期被判死后，原执行者复活并迟到写入</td>
 <td><code>Append</code> / <code>FinishInTx</code> 全部被拒；闸位由后来合法的 Enqueue 占用</td>
@@ -1208,44 +1208,44 @@ seq=3 run_terminal(r_17)         seq=4 message_queued(m_2)        seq=5 run_star
 <h3 id="91-复杂度修订⑨-更新">9.1 复杂度（修订⑨ 更新）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>项</th>
 <th>量</th>
 <th>为什么非它不可</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>表</td>
 <td><strong>7</strong>（4 份持久状态 + 3 张辅助表）</td>
 <td>每份回答一个不同的问题，两两不可互推（§1.4）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>流</td>
 <td><strong>每会话 1 条 SSE</strong></td>
 <td>两个逻辑通道（§4.1）扇入一条物理连接（§4.4）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>客户端游标</td>
 <td><strong>1 对</strong>（sessionSeq + runId/rseq）</td>
 <td>由 SSE <code>id:</code> 字段携带，浏览器自动管理（§4.3）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Engine</td>
 <td>单例，导出方法 5 个</td>
 <td>每个对应一个真实用户动作</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>并发临界区</td>
 <td>两处单事务：Enqueue（准入 + 闸检查 + message_queued + 建 run + run_started）、finishAtomic（终局帧 + status + run_terminal）；均先锁 session 行</td>
 <td>不变量 6、7、9（不变量 8 已作废）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>前端组件</td>
 <td><strong>本地队列</strong>（修订⑨ 新增）：进队 / <code>run_terminal</code> 补投 / 丢弃</td>
 <td>服务端不做 inbox 的镜像代价，§9.5</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>新组件</strong></td>
 <td>Feed 扇入器（约 150 行）</td>
 <td>两个数据源合成一条有序流必须有个地方做（§4.4）</td>
@@ -1357,39 +1357,39 @@ v5：    1 次短 POST + 1 条常驻统一流（SSE，per 会话）</code></pre>
 <h3 id="122-帧协议对照kimi-抓包-vs-v5">12.2 帧协议对照（Kimi 抓包 vs v5）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>维度</th>
 <th>Kimi 增量协议</th>
 <th>v5</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>帧的含义</td>
 <td>「某字段变成了这个值」（op:set/append + mask）</td>
 <td>「发生了一件事」+ 生成中行同 rseq 重推</td>
 </tr>
-<tr>
+<tr class="even">
 <td>流式正文</td>
 <td>append 增量，O(n)</td>
 <td>快照重推，O(n²)（KB 级可忽略；增强项已留位）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>「生成中」的存储</td>
 <td>message 实体 GENERATING 起就在</td>
 <td><code>final=0</code> 行从生成起就在——<strong>同一判断</strong></td>
 </tr>
-<tr>
+<tr class="even">
 <td>崩溃窗口</td>
 <td>不存在</td>
 <td>不存在（≤100ms 未推未存的尾巴，§5.9）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>保活</td>
 <td>heartbeat 带 offset</td>
 <td>heartbeat 带 seq（§4.3）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>终止</td>
 <td><code>done:{}</code> 显式终止符</td>
 <td>run 终局帧 + 会话级 run_terminal；流本身不终止（会话无终局）</td>
@@ -1416,64 +1416,64 @@ v5：    1 次短 POST + 1 条常驻统一流（SSE，per 会话）</code></pre>
 <p>目标栈：Go + Gin + PostgreSQL/pgvector + Redis(asynq) + Vue。SQLite 是测试替身。 逐项判定：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>机制</th>
 <th>v4 状态</th>
 <th>v5 状态</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>闸</td>
 <td>DB 部分唯一索引 ✅</td>
 <td>不变 ✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td>审批</td>
 <td>DB 行 + 本地通知 + 轮询兜底 ✅</td>
 <td>不变 ✅</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>事件缓冲</td>
 <td>❌ 仅剩的断点：订阅只在拥有 run 的副本上能拿实时帧</td>
 <td><strong>✅ 消除</strong>：订阅读库 + 唤醒 + ≤1s 轮询，任何副本可服务任何订阅（§5.2）。唤醒表是纯加速路径</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Archive 缓存</td>
 <td>⚠️ 跨副本失效的洞（已登记）</td>
 <td>不变，仍登记（§5.4）。修法：失效广播或每场 run 冷装</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Stop 的即时性</td>
 <td>本地 cancel + <code>stop_requested</code> 轮询收敛 ✅</td>
 <td>不变 ✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Enqueue</td>
 <td>两段写（单副本下的事故容忍）</td>
 <td><strong>✅ 单事务（修订⑨ 加强）</strong>：投递 + 闸检查 + 建 run 一笔事务；忙 = 整体回滚 409 <code>session_busy</code>，失败路径对称（§5.9）；并发投递由唯一索引仲裁</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会话创建</td>
 <td>v4 是独立端点（<code>POST /api/session</code>）</td>
 <td><strong>✅ 懒创建</strong>：session 行在 Enqueue 事务内铸造，INSERT 新行与既有会话的行锁天然并行，多副本下无竞态（§1.3）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><del>inbox 队列</del></td>
 <td>DB 表 + 调度器</td>
 <td><strong>✅ 修订⑨ 删除</strong>：客户端本地队列。多副本语义反而更简单——队列状态不存在副本间一致性问题；代价见 §9.5</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>统一流 / Feed</td>
 <td>—（v4 是两条 SSE + 内存缓冲）</td>
 <td>Feed 只读两张表 + 唤醒信号；无状态，哪个副本都能跑 Attach ✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td>恢复判定（Reconcile）</td>
 <td>启动时把所有 running 标 failed（与 v5 原文相同）</td>
 <td><strong>✅ 修订：owner + 租约</strong>——只判租约过期的 run，他副本健康执行的 run 不动；fencing = run 级写全部以 <code>status='running'</code> 为条件更新（§5.3）；启动 + 周期 Reconcile，幂等</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>会话写串行化</td>
 <td>靠单副本进程内时序</td>
 <td><strong>✅ 修订：session 行锁</strong>（所有会话级写事务的第一条语句）+ 五张子表外键（§5.9、§5.14）。<code>FOR UPDATE</code> 是 PostgreSQL 语义；SQLite 替身只验逻辑、不验并发</td>

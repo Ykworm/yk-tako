@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -58,37 +58,37 @@
 <p>本文反复用这几个词，先把它们的真身贴出来（后文不再解释）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>词</th>
 <th>真身（代码里的东西）</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>工作区</strong>（tenant）</td>
 <td>租户。一个账号可以属于多个。侧边栏底部那个切换器切的就是它。<code>GET /api/tenants</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>项目</strong>（workspace）</td>
 <td>工作区下面的一层，<code>id</code> 形如 <code>ws_01M5…</code>。项目目录 = <code>&lt;workspace根&gt;/tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/</code>。<code>GET /api/workspaces</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>会话</strong>（session）</td>
 <td>一场对话，<code>id</code> 形如 <code>s_01M5…</code>。<strong>每场会话挂一个项目</strong>（doc/42 起没有游离会话）。<code>GET /api/sessions</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>默认项目</strong></td>
 <td>每个成员自动有的那一个项目，名字叫「默认」，<strong>不可删</strong>（服务端回 409 <code>114005</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>run</strong></td>
 <td>一次「发一条消息 → 模型跑完」的执行。<code>id</code> 形如 <code>r_01M5…</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>帧</strong>（frame）</td>
 <td>run 执行过程中流出来的一条事件。kind 词表八种：<code>start</code>/<code>delta</code>/<code>usage</code>/<code>terminal</code>/<code>resume</code>/<code>task</code>（doc/41）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>落点</strong></td>
 <td>「这场新对话进哪个项目」。前端记在 <code>localStorage['tako.workspaceId.&lt;tid&gt;']</code></td>
 </tr>
@@ -111,7 +111,7 @@
 </blockquote>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>问题</th>
 <th>严重度</th>
@@ -120,98 +120,98 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td>Markdown 完全不渲染（v6 契约违背）</td>
 <td><strong>P0</strong></td>
 <td>前端</td>
 <td>A</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td>对话页没有会话历史入口</td>
 <td><strong>P0</strong></td>
 <td>前端</td>
 <td>A</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3</td>
 <td>运行中没有「停止」按钮</td>
 <td><strong>P1</strong></td>
 <td>前端</td>
 <td>A</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A4</td>
 <td>「子代理 0 / 展开」条常驻</td>
 <td>P2</td>
 <td>前端</td>
 <td>A</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A5</td>
 <td>侧边栏工作区名被截断成 <code>a7-envelope...</code></td>
 <td>P2</td>
 <td>前端</td>
 <td>A</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B1</td>
 <td>agent 产出的文件，用户拿不走</td>
 <td><strong>P0</strong></td>
 <td>前端 + 后端</td>
 <td>B</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C1</td>
 <td>默认项目跟普通项目长得一样，删除必失败</td>
 <td><strong>P1</strong></td>
 <td>前端 + 后端</td>
 <td>C</td>
 </tr>
-<tr>
+<tr class="even">
 <td>C2</td>
 <td>密钥 <code>••••</code> 是真实值，改一下就写成垃圾</td>
 <td><strong>P1</strong></td>
 <td>前端</td>
 <td>C</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C3</td>
 <td>整个设置只有一个「保存」按钮，藏在最后一个卡片里</td>
 <td><strong>P1</strong></td>
 <td>前端</td>
 <td>C</td>
 </tr>
-<tr>
+<tr class="even">
 <td>C4</td>
 <td>「个人工作区没有成员」在 owner 视角下自相矛盾</td>
 <td><strong>P1</strong></td>
 <td>前端</td>
 <td>C</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D1</td>
 <td>宽屏大面积无效留白</td>
 <td>P2</td>
 <td>前端</td>
 <td>D</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D2</td>
 <td>助手页「说明」「工具名」是单行 input，长文本看不全</td>
 <td>P2</td>
 <td>前端</td>
 <td>D</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>D3</td>
 <td>会话列表把内部 session id 当主信息显示</td>
 <td>P2</td>
 <td>前端</td>
 <td>D</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D4</td>
 <td>面向用户的文案混着内部术语；只有一个响应式断点</td>
 <td>P2</td>
@@ -232,24 +232,24 @@
 <li><p>新增 <code>web/src/markdown.ts</code>，导出三个函数：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>导出</th>
 <th>做什么</th>
 <th>碰 DOM 吗</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>renderMarkdown(text): string</code></td>
 <td><code>marked.parse(text)</code> → HTML 字符串</td>
 <td><strong>否</strong>（纯函数）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>sanitizeHtml(html): string</code></td>
 <td><code>DOMPurify.sanitize(html)</code></td>
 <td>是</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>renderSafe(text): string</code></td>
 <td>前两者串起来</td>
 <td>是（浏览器里跑）</td>
@@ -263,24 +263,24 @@
 <p><strong>为什么是 <code>marked</code> + <code>dompurify</code>（选型出处，不是拍脑袋）。</strong> 参照仓库里三家同类产品的现成选型：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>参考实现</th>
 <th>markdown 库</th>
 <th>消毒</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>pi</strong>（<code>ref-agent/pi</code>，TS agent，doc/16 §2b 的主要参考）</td>
 <td><code>marked@18.0.11</code>（TUI + coding-agent）</td>
 <td>—</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>opencode</strong>（<code>ref-agent/opencode</code>）</td>
 <td><code>marked@18.0.11</code></td>
 <td><code>dompurify@3.4.14</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>WeKnora</strong>（<code>ref-agent/WeKnora</code>，Vue 聊天）</td>
 <td><code>marked@^17.0.5</code></td>
 <td><code>dompurify@^3.4.11</code></td>
@@ -300,29 +300,29 @@
 <p>期望字节（<code>node --test</code> 钉住 <code>renderMarkdown</code> 的输出）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>输入</th>
 <th>期望输出包含</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>## 标题</code></td>
 <td><code>&lt;h2&gt;标题&lt;/h2&gt;</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>- a\n- b</code></td>
 <td><code>&lt;ul&gt;</code> 且含 <code>&lt;li&gt;a&lt;/li&gt;</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>| a | b |\n| --- | --- |\n| 1 | 2 |</code></td>
 <td><code>&lt;table&gt;</code> 且含 <code>&lt;th&gt;a&lt;/th&gt;</code> <code>&lt;td&gt;1&lt;/td&gt;</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>```text\nx\n```</code></td>
 <td><code>&lt;pre&gt;&lt;code class="language-text"&gt;</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>**粗**</code></td>
 <td><code>&lt;strong&gt;粗&lt;/strong&gt;</code></td>
 </tr>
@@ -538,29 +538,29 @@
 <p><strong>再往上一层：概念撞名。</strong> 同一个界面体系里，「工作区」这个词同时指三样东西：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>出现在哪</th>
 <th>指什么</th>
 <th>用户看到的样子</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>侧边栏切换器</td>
 <td>tenant</td>
 <td>「a7-envelope-test / 所有者」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>团队页</td>
 <td>tenant</td>
 <td>「个人工作区没有成员」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>项目页顶部</td>
 <td>workspace（没选时）</td>
 <td>「新对话落点：默认项目」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目页列表</td>
 <td>workspace</td>
 <td>一个真名叫「默认」的项目</td>
@@ -596,24 +596,24 @@
 <p><strong>病灶一（术语）。</strong> 面向用户的文案里混着内部词：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>现在写的</th>
 <th>用户读到的是</th>
 <th>改成</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>「项目里的 N 场对话会一起删除（<strong>保留窗口内仍可恢复</strong>）」</td>
 <td>「保留窗口」是多久？</td>
 <td>「项目里的 N 场对话会一起删除（删除后 7 天内可以在回收站找回）」——<strong>天数要跟服务端 <code>-archive-ttl</code> 的真值对齐</strong>（默认 168h = 7 天，<code>cmd/yktako/main.go</code>）。若该值可配，就改写成「删除后一段时间内可以找回」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>「<strong>新对话落点</strong>」</td>
 <td>内部词</td>
 <td>「新对话默认进入」（C4 已改）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>「<strong>档位</strong>」「<strong>围栏</strong>」等</td>
 <td>—</td>
 <td>界面文案里不出现（当前没出现，保持）</td>
@@ -626,7 +626,7 @@
 <p>沿用 AGENTS.md「两台机器，各管一段」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>放哪</th>
 <th>覆盖什么</th>
@@ -634,25 +634,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>快闸</strong></td>
 <td><code>yk-tako-eino/internal/runengine/contract_test.go</code></td>
 <td>新端点 <code>GET /api/workspaces/:id/files</code> 的响应字节、<code>GET /api/workspaces</code> 的 <code>isDefault</code> 字段、<code>POST /api/runs/:id/stop</code> 的幂等字节</td>
 <td>每拍收尾随 <code>go test</code> 跑</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>活体（契约字节）</strong></td>
 <td><code>scripts/acceptance/expected.json</code> + <code>assert_contract.py</code></td>
 <td>B1 的三个 curl 用例（正常 / 越界 / 看不见）、C1 的 <code>isDefault</code> 字段</td>
 <td>改契约字节时跑，红了退出码非零</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>前端逻辑</strong></td>
 <td><code>web/src/markdown.test.ts</code> + <code>node --test</code></td>
 <td>markdown 渲染的输出字节（<strong>不含 XSS 那条</strong>——marked 不转义原始 HTML，消毒在浏览器里做）</td>
 <td>A1 落地后随每拍跑</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>界面活体</strong></td>
 <td><code>web/e2e/</code>（<code>@playwright/test</code>，<strong>新建</strong>）</td>
 <td>A2/A3/A5/C1/C2/C3/C4/D1–D4 的页面态断言；XSS 断言（<code>&lt;script&gt;</code> 不执行）</td>
@@ -694,25 +694,25 @@ Loop D（观感）
 <p><strong>风险。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>风险</th>
 <th>怎么对冲</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>markdown 渲染引入 XSS</td>
 <td><code>marked</code> + <code>DOMPurify.sanitize</code> 两步（DOMPurify 默认剥掉 <code>&lt;script&gt;</code>、事件属性、<code>javascript:</code> URL）；XSS 断言放 playwright 里跑，钉死 <code>&lt;script&gt;</code> 那条</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B1 的列目录端点开了新的越界面</td>
 <td>复用 <code>resolveInWorkspace</code>（与 agent 工具同一把锁）；越界用例进 <code>expected.json</code>，红了就红</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>拆 form 后整体 PUT 把别的卡片配置覆盖成空</td>
 <td>保存时组装完整请求体；每张卡片的保存都要在回归里验「别的卡片没被清空」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>密钥改造把已有租户的密钥改坏</td>
 <td>存量 <code>••••</code> 值的语义不变（仍表示「不改动」）；改造后要验一把已有密钥在「不输入直接保存」后<strong>仍然是原来的值</strong></td>
 </tr>
@@ -792,7 +792,7 @@ DEEPSEEK_API_KEY  │  ••••  │ [移除]</code></pre>
 <h3 id="102-两个入口都要修同一个病的两张脸">10.2 两个入口都要修（同一个病的两张脸）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>入口</th>
 <th>代码位置</th>
 <th>改前的样子</th>
@@ -800,13 +800,13 @@ DEEPSEEK_API_KEY  │  ••••  │ [移除]</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>对话页右侧工作区文件标签</td>
 <td><code>web/src/WorkspaceFileView.vue</code></td>
 <td><code>&lt;pre&gt;</code> 原文，256KB 上限</td>
 <td>刚被 agent 告知文件写好了，点开就看</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目页文件列表「预览」</td>
 <td><code>web/src/ProjectsView.vue</code></td>
 <td><code>&lt;pre&gt;</code> 原文，截 2000 字</td>
@@ -850,19 +850,19 @@ DEEPSEEK_API_KEY  │  ••••  │ [移除]</code></pre>
 <h3 id="104-切换语义">10.4 切换语义</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>入口</th>
 <th>切换控件放哪</th>
 <th>形态</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>对话页右侧文件标签</td>
 <td>头部 <code>.file-head</code>，下载按钮左侧</td>
 <td>两枚小按钮：「预览」/「原文」，默认「预览」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目页文件列表</td>
 <td>文件行的操作区</td>
 <td>md 文件行一组「预览」/「原文」；非 md 文件<strong>不出现</strong>这组控件</td>
@@ -878,19 +878,19 @@ DEEPSEEK_API_KEY  │  ••••  │ [移除]</code></pre>
 <h3 id="105-验收两层">10.5 验收（两层）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>层</th>
 <th>在哪</th>
 <th>覆盖什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>快闸</strong></td>
 <td><code>web/test/markdown.test.ts</code>（Node 内置 runner，零新依赖）</td>
 <td>不传 opts 时输出与改动前<strong>逐字相同</strong>（标题／表格／代码块三类，期望字节是改动前实跑抄下来的）；<code>breaks: false</code> 单换行不产 <code>&lt;br&gt;</code>；per-call 覆盖<strong>不污染全局</strong>；表格滚动壳仍在</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>活体</strong></td>
 <td><code>web/e2e/md-preview.spec.ts</code>（Playwright，<strong>不需要真模型</strong>：造文件用写盘，不发消息）</td>
 <td>两个入口都渲染出 <code>h2</code>/<code>table</code>/<code>pre code</code>；<code>window.__xss</code> 未被设置；「原文/预览」来回切；对话页切文件复位；非 md 不出现切换控件；截断提示在渲染后的预览里</td>

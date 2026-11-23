@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -80,7 +80,7 @@
 <p><strong>失效处理函数起步只做三件事</strong>（每步四问）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事件</th>
 <th>做什么</th>
 <th>输入</th>
@@ -89,21 +89,21 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>workspace_deleted</code></td>
 <td>清落点记忆（若落点 == id）；项目页开着就重拉列表；<strong>侧栏树重拉</strong>（doc/50 A5）</td>
 <td>localStorage 键 + 当前视图</td>
 <td>干净的落点/列表/侧栏</td>
 <td>症状三原样复发；侧栏躺着一个点进去 404 的死项目</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>session_deleted</code></td>
 <td>若正是当前打开的会话 → 气泡区换「已被删除」提示条并断 reconcile；项目页开着则移除该行</td>
 <td>当前 sessionId</td>
 <td>不显示已死会话</td>
 <td>对着尸体发言，发出去吃 404</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>workspace_renamed</code></td>
 <td>项目页开着就重拉列表；<strong>侧栏树重拉</strong>（落点只存 id 不受影响，doc/50 A5）</td>
 <td>当前视图</td>
@@ -133,7 +133,7 @@
 <h3 id="loop-a--broadcastchannel-半步">Loop A · BroadcastChannel 半步</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>怎么验收（第一行是 curl/两个窗口）</th>
@@ -141,13 +141,13 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td><code>handleMutation</code> 失效函数 + BroadcastChannel 监听/广播，接三个写口（删会话/删项目/改名）</td>
 <td><strong>两个窗口</strong>：A 窗口删会话 → B 窗口当场换提示条；A 删项目 → B 的落点记忆被清（再发新对话落在默认项目，不再 404）；A 改名 → B 项目页名字当场变。<code>npm run typecheck &amp;&amp; build</code> 绿</td>
 <td>同机多 tab 的三个症状当场失效</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td>nit 4 顺手埋掉：投递吃 404 <code>114001</code> 且 id == 当前落点 → 清落点、回落默认项目重试一次</td>
 <td>curl 造不出（要页面状态），验收走单测/手验：删落点项目后发新对话无感落到默认项目</td>
@@ -158,7 +158,7 @@
 <h3 id="loop-b--账号级-sse-事件流">Loop B · 账号级 SSE 事件流</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>改什么</th>
 <th>怎么验收（第一行是 curl）</th>
@@ -166,25 +166,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>B1</td>
 <td><code>events.go</code>：<code>XADD</code> 写口封装（三个写口接入）+ <code>tk:events:&lt;tid&gt;</code> 流初始化；dev 探针或直连 redis-cli 可读</td>
 <td><code>curl -N $TAKO/api/events -H "Authorization: Bearer $TOK"</code> 挂住；另一个终端 <code>curl -X DELETE $TAKO/api/sessions/:id</code> → SSE 收到 <code>data: {"type":"session_deleted",…}</code> 一字不差</td>
 <td>写口到流的链路通、字节钉死</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B2</td>
 <td><code>GET /api/events</code> 端点（XREAD 挂读、Last-Event-ID 续传、authn、租户隔离）</td>
 <td>同 B1 但走真端点；断线重连带 <code>Last-Event-ID</code> 能追回窗口内事件；<strong>跨两个引擎副本</strong>（起 8943 第二个实例连同一 Redis）：A 副本删、B 副本的连接收到——多副本成立</td>
 <td>服务端通道跨副本、跨进程</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>B3</td>
 <td>前端 EventSource 接线：挂 <code>/api/events</code>，帧喂同一个 <code>handleMutation</code>；断线静默重连</td>
 <td>两个窗口，其中一个换成<strong>隐私窗口（无 BroadcastChannel 通道的另一 profile 不行——同机同 origin 广播会漏给它；改用：杀掉另一窗口改用纯 SSE 验证：断开源码里的广播即可）</strong>；实操：浏览器 + curl 当第二个 client——curl 删会话，浏览器页面当场失效</td>
 <td>浏览器吃服务端事件走同一失效逻辑</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B4</td>
 <td>契约收口：<code>contract_test.go</code> 登记事件字节；<code>expected.json</code> 登记 B1/B2 用例；doc/16 §2c 两行（新键形态 + 变更端点契约）同批落；跑 <code>check-master-plan.sh</code></td>
 <td><code>go test</code> + <code>assert_contract.py</code> + <code>check-expected.sh</code> 全绿</td>
@@ -234,19 +234,19 @@
 <p>对着一个 <strong>access token 只有 20 秒</strong>的隔离引擎（<code>TAKO_ACCESS_TTL=20s</code>），让页面<strong>静静不动</strong>直到 token 过期，再<strong>重启引擎</strong>制造断线：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th></th>
 <th><code>/api/auth/refresh</code></th>
 <th><code>/api/events</code></th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>修之前</strong></td>
 <td>0 次</td>
 <td><strong>401 × 7（每 3 秒一次）、200 × 0</strong> —— 死循环，事件流实际是死的</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>修之后</strong></td>
 <td>1 次（200）</td>
 <td><strong>401 × 0、200 × 1</strong> —— 一次刷新后自愈</td>

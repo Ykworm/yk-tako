@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -40,24 +40,24 @@
 <p>三条断链，性质不同：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>断链</th>
 <th>后果</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>C1</td>
 <td>脚本躺在 <code>tmp/</code>（<code>.gitignore</code> 排除）</td>
 <td>换个 clone 就没有；下一轮没人翻得到</td>
 </tr>
-<tr>
+<tr class="even">
 <td>C2</td>
 <td>脚本写死本机绝对路径与端口（<code>/Users/…/.env</code>、<code>127.0.0.1:8943</code>）</td>
 <td>换机器/换端口就跑不了，仍是一次性脚本</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C3</td>
 <td>期望字节只在散文与 shell 里，没有机器可断言的形式</td>
 <td><strong>跑了也不算数</strong>：契约漂了脚本可能照样绿</td>
@@ -68,7 +68,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -76,31 +76,31 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 维持散文（现状）</td>
 <td>人手打 curl、肉眼比</td>
 <td>零成本、新人可读</td>
 <td>不可重跑；漂了不红；依赖「那个人在场」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 只把脚本搬进仓库</td>
 <td>文件原样搬，不改写死值</td>
 <td>找得到</td>
 <td>换机器仍跑不了（C2）；仍不断言（C3），搬了个不判红的脚本</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 搬入 + 参数化 + 机器真源 + 快闸（选定）</td>
 <td><code>scripts/acceptance/</code> + <code>expected.json</code> + <code>contract_test.go</code>；散文保留为人读版，比对脚本守用例号集合</td>
 <td>重跑是一句命令；漂了自己红；不依赖人</td>
 <td>多一份文件要同批改；隔离引擎要手工起</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 让脚本解析散文里的 <code>→ 202 {...}</code></td>
 <td>单一真源、零重复</td>
 <td>理论上最省同步</td>
 <td>散文体例一改解析器就脆；大量描述性期望（「frames: [start,delta,delta]」）要特判，比维护清单更贵</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>E 用场景级 Eval 取代</td>
 <td>每件事写成场景</td>
 <td>更贴近真实</td>
@@ -130,59 +130,59 @@
 <h2 id="5-同族小裁定">5. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>机器真源放哪</td>
 <td><strong>独立 <code>expected.json</code></strong>，不写进脚本、不解析散文</td>
 <td>多一份文件同批改，由 <code>check-expected.sh</code> 守集合</td>
 </tr>
-<tr>
+<tr class="even">
 <td>散文删不删</td>
 <td><strong>不删</strong>，降级为人读版</td>
 <td>新会话需要「端点该长什么样」的可读说明</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>骨架断在哪</td>
 <td><strong>Go 快闸</strong>（<code>contract_test.go</code>）</td>
 <td>不依赖引擎/模型，每拍顺带跑</td>
 </tr>
-<tr>
+<tr class="even">
 <td>活体放哪</td>
 <td><strong><code>scripts/acceptance/</code></strong>（python + bash）</td>
 <td>参数化 <code>TAKO_BASE</code> / <code>TAKO_ENV</code> / <code>TAKO_PG_DSN</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>断言的字节从哪来</td>
 <td><strong>先 curl 实跑、抄真实字节</strong></td>
 <td>手写期望等于换文件名的散文</td>
 </tr>
-<tr>
+<tr class="even">
 <td>暂不断言的用例怎么处理</td>
 <td><strong><code>declared_not_asserted</code> 登记原因</strong></td>
 <td>例：模型行为不稳、要特殊起引擎；今天 15 条</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>旧 <code>tmp/</code> 脚本</td>
 <td><strong>被取代后删除/移回收站</strong>，台账记一句</td>
 <td>已坏在信封切换前，保留只会误导</td>
 </tr>
-<tr>
+<tr class="even">
 <td>「重跑」命令</td>
 <td><code>assert_contract.py</code> + <code>check-expected.sh</code>（+ 各专项 shell）</td>
 <td>方案原写 <code>run.sh</code>，落地拆成按用途的脚本；README 是入口</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>隔离靶子</td>
 <td><strong>独立 PG 库 + 独立 Redis db + 独立 workspace</strong></td>
 <td>别拿开发库当靶子：脚本会注册账号、建项目、删默认工作区</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>DELETE /api/dev/reset</code></td>
 <td><strong>禁止用来清测试数据</strong></td>
 <td>全库 TRUNCATE 15 张表 + <code>SCAN tk:*</code>，2026-10-21 真出过一次</td>
@@ -194,49 +194,49 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>scripts/acceptance/expected.json</code></td>
 <td>机器真源：26 条 cases + 15 条 declared_not_asserted</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>scripts/acceptance/assert_contract.py</code></td>
 <td>逐条打引擎比对，失败非零退出</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>scripts/acceptance/check-expected.sh</code></td>
 <td>散文用例号集合 ↔︎ 清单用例号集合一致</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>scripts/acceptance/README.md</code></td>
 <td>隔离引擎起法（建库 + <code>pg_search</code> + 独立 Redis db / workspace）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/internal/runengine/contract_test.go:35</code></td>
 <td><code>TestContractEnvelopeBytes</code> 信封字节</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/internal/runengine/contract_test.go:53</code></td>
 <td><code>TestContractSessionResponseBytes</code> data 键序</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/internal/runengine/contract_test.go:121</code></td>
 <td><code>TestContractBusinessCodes</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>yk-tako-eino/internal/runengine/contract_test.go:161</code></td>
 <td><code>TestContractFrameKindVocabulary</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>yk-tako-eino/internal/runengine/contract_test.go:199</code></td>
 <td><code>TestContractToolTiering</code> 分档现状</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/19-v6/19v6-04-验收-curl.md:6-15</code></td>
 <td>头注：人读版 / 机器版 / 重跑命令</td>
 </tr>

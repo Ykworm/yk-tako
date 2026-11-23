@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -36,7 +36,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -44,49 +44,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>统一还是保留</td>
 <td>A 保留旧体</td>
 <td>不动前端</td>
 <td>永久分叉</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 统一 <code>{code, message, data}</code>，顺序固定（定案）</td>
 <td>一次拦截器、业务码可分支</td>
 <td>全量替换、期间前端坏</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>迁移节奏</td>
 <td>A 加兼容层 / 过渡开关</td>
 <td>期间前端不坏</td>
 <td>临时分支永远转不了正，最后没人敢删</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 后端逐拍换 + 前端在最后一拍一次性换（定案）</td>
 <td>终态干净</td>
 <td>中间几拍本地前端坏，验收靠 curl</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>media 成功体套不套</td>
 <td>A 套</td>
 <td>形式统一</td>
 <td>图片变 base64 JSON，推翻「对话只存 path、显示时才换字节」的设计</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 成功体保持字节，只换错误分支（定案）</td>
 <td>流式、零拷贝</td>
 <td>一处不统一</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>DELETE /api/dev/reset</code> 换不换</td>
 <td>A 一起换</td>
 <td>全仓零旧体</td>
 <td>碰全库 TRUNCATE 端点，零收益、手滑风险极高</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 刻意保留旧体，写成唯一例外（定案）</td>
 <td>零风险</td>
@@ -98,34 +98,34 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>字段顺序要固定吗？</td>
 <td>固定 <code>code</code> → <code>message</code> → <code>data</code></td>
 <td>前端与验收字节可逐字比对</td>
 </tr>
-<tr>
+<tr class="even">
 <td>失败时 <code>data</code> 能省吗？</td>
 <td>不能省，没有内容就是 <code>null</code></td>
 <td>省掉字段会让前端拆包多一种分支</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>HTTP 状态要不要也改成 200？</td>
 <td>不改，照旧 400/401/403/404/409/429/500</td>
 <td>状态给网关分类，业务码给页面区分同一种状态里的不同原因</td>
 </tr>
-<tr>
+<tr class="even">
 <td>已验收的老接口（runs/sessions/mcp/media/memory）怎么办？</td>
 <td>仍是旧体，单独一拍改</td>
 <td>不借别的任务顺手换</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>业务码表在哪？</td>
 <td><code>doc/28</code> §5.4</td>
 <td>前端靠它分支，不拆 <code>message</code> 句子</td>

@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -42,7 +42,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -50,49 +50,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>拉人入口</td>
 <td>A 做「直接添加成员」</td>
 <td>少一步</td>
 <td>未注册邮箱文案错位、误导</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 不做入口，只走邀请流（定案）</td>
 <td>语义一致</td>
 <td>拉未注册者要发链接。接口保留给 curl/运维</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>邀请怎么送达</td>
 <td>A 服务端发邮件</td>
 <td>体验完整</td>
 <td>邮件设施与运维</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B owner 复制 <code>&lt;origin&gt;/invite/&lt;token&gt;</code> 自己转发，7 天过期（定案）</td>
 <td>零设施</td>
 <td>手动转发</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>前端显隐算不算权限</td>
 <td>A 是</td>
 <td>省后端</td>
 <td>可绕过；矩阵与后端漂移</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 只做显隐，后端每个路由自己查角色（定案）</td>
 <td>安全边界在后端</td>
 <td>两处维护矩阵</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>邀请注册后</td>
 <td>A 直接发 token 进团队</td>
 <td>顺滑</td>
 <td>注册与登录耦合、安全面扩大</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 不发 token，前端明示「注册成功，请登录」（定案）</td>
 <td>流程诚实</td>
@@ -104,29 +104,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>角色矩阵写在哪？</td>
 <td>后端 <code>RequireTenantRole</code> 是唯一判定；前端只按角色藏按钮</td>
 <td>前端的矩阵是「体验」，不是「权限」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>邀请 token 过期多久？</td>
 <td>7 天</td>
 <td>过期由服务端判，前端只在落地页显示错误</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>待处理邀请在哪儿处理？</td>
 <td>顶栏 <code>PendingInvites</code> 展开；落地页 <code>InviteLanding</code> 负责未注册/已注册两条路</td>
 <td>两条路都不自动切换身份</td>
 </tr>
-<tr>
+<tr class="even">
 <td>租户切换怎么做？</td>
 <td><code>auth.ts</code> 存 active tenant，切换后重拉全部列表</td>
 <td>token 带 <code>tid</code>，切换要换 token</td>

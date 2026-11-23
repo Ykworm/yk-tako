@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -57,33 +57,33 @@
 <h2 id="3-用户原话怎么落">3. 用户原话怎么落</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>用户原话</th>
 <th>落法</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>系统支持多 tenant</td>
 <td>现状已有（doc/28），本篇不动</td>
 </tr>
-<tr>
+<tr class="even">
 <td>tenant 下面每个 user 能建多个项目目录</td>
 <td><code>workspaces</code> 带 <code>tenant_id</code> 和 <code>user_id</code>。<code>POST /api/workspaces</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>session 挂到某个项目下</td>
 <td><code>sessions</code> 加可空列 <code>workspace_id</code>。<code>POST /api/runs</code> 的请求体加可选 <code>workspaceId</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>一个目录对应多个 session</td>
 <td>挂同一个项目的 session，作业根都是 <code>workspaces/&lt;wid&gt;/</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>按项目切换</td>
 <td><code>GET /api/sessions?workspaceId=</code> 做无状态过滤。后端没有「当前项目」</td>
 </tr>
-<tr>
+<tr class="even">
 <td>删除</td>
 <td><code>DELETE /api/workspaces/:id</code>。创建者才能删。还有会话则 409。空则删行并删目录</td>
 </tr>
@@ -104,7 +104,7 @@
 <h2 id="5-分拍">5. 分拍</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>拍</th>
 <th>用例</th>
 <th>API</th>
@@ -113,91 +113,91 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A1</td>
 <td>建项目</td>
 <td><code>POST /api/workspaces</code></td>
 <td>新表 <code>workspaces</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A2</td>
 <td>列表、改名、创建者边界</td>
 <td><code>GET /api/workspaces</code>，<code>PATCH /api/workspaces/:id</code></td>
 <td>同一张表</td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A3</td>
 <td>在项目里开聊，文件互通</td>
 <td><code>POST /api/runs</code> 加可选 <code>workspaceId</code></td>
 <td><code>sessions.workspace_id</code>；磁盘 <code>workspaces/&lt;wid&gt;/</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A4</td>
 <td>按项目看会话</td>
 <td><code>GET /api/sessions?workspaceId=</code>；详情带 <code>workspaceId</code></td>
 <td>同一列</td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A5</td>
 <td>挪进、挪出</td>
 <td><code>PATCH /api/sessions/:id</code> 接 <code>workspaceId</code>，空串表示解绑</td>
 <td>同一列</td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A6</td>
 <td>删空项目</td>
 <td><code>DELETE /api/workspaces/:id</code></td>
 <td>删行，并 <code>RemoveAll</code> 目录</td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7a</td>
 <td>项目可见性、团队列表</td>
 <td><code>PATCH /api/workspaces/:id/visibility</code>；<code>GET /api/workspaces?scope=tenant</code></td>
 <td><code>workspaces.visibility</code>，默认 <code>private</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7b</td>
 <td>成员在共享项目里新开会话</td>
 <td><code>POST /api/runs</code> 不带 <code>sessionId</code>、带 <code>workspaceId</code></td>
 <td>新会话 <code>user_id</code> 是成员，<code>workspace_id</code> 是项目，会话 <code>visibility</code> 是 <code>private</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A7c</td>
 <td>创建者看见并解绑别人的会话</td>
 <td><code>GET /api/sessions?workspaceId=</code>；<code>PATCH</code> 空 <code>workspaceId</code></td>
 <td>只改列，不删会话，不搬文件</td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A7d</td>
 <td><del>同一项目同时一场 live run</del></td>
 <td><del><code>POST /api/runs</code> 抢闸失败回 409，code <code>114004</code></del></td>
 <td><del><code>runs.workspace_id</code> 上 <code>status='running'</code> 的部分唯一索引</del></td>
 <td><strong>已退役（2026-10-22，doc/42）</strong>：项目闸随跨成员共享项目一起取消；同项目并发不再被拒，改由文件级防护兜（flock + 写前指纹比对，doc/19-v6-08）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A8a</td>
 <td>每人一个私有默认工作区；没挂项目的入口图字节落进去</td>
 <td><code>DELETE</code> 命中默认工作区回 409，code <code>114005</code></td>
 <td><code>workspaces.is_default</code>；部分唯一索引 <code>(tenant_id, user_id) WHERE is_default</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>A8b</td>
 <td>占位 path 和取图换到工作区</td>
 <td><code>GET /api/media</code> 按 <code>VisibleWorkspace</code></td>
 <td>占位 path <code>workspaces/&lt;wid&gt;/.media/…</code></td>
 <td>已落地 + curl 验收（<code>e30d1f9</code>）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>A8c</td>
 <td>模型按工作区读图，清掉旧目录</td>
 <td><code>read_media_file</code></td>
@@ -268,37 +268,37 @@ Content-Type: application/json
 <h2 id="8-这一篇明确不动的部分">8. 这一篇明确不动的部分</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>保持原样</th>
 <th>原因</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>媒体落盘和 <code>getMedia</code> 的路径检查</td>
 <td>2026-10-19 刚收掉的路径问题。项目只装 agent 的工作产出</td>
 </tr>
-<tr>
+<tr class="even">
 <td>存储上限 <code>rejectStorage</code> / <code>directoryBytes</code></td>
 <td>上限数的是 <code>tenants/&lt;tid&gt;/</code> 整棵目录。项目目录在这棵下面，会被数进去</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理槽、<code>tenant_usage_daily</code></td>
 <td>配额按 tenant 算，项目不新开一档配额</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>sessionWorkspace</code> 现有的三处调用里，媒体和 dev 探针那两处</td>
 <td>这两处要维持会话目录。只改 worker 起 run 时选根的那一处</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>游离会话和存量行</td>
 <td>可空列加可选参数，不做迁移</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST /api/auth/switch-tenant</code></td>
 <td>租户切换已经有了。项目不在服务端记「当前项目」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>runs、sessions、mcp、media、memory 的旧成功体</td>
 <td>换成 <code>{code,message,data}</code> 是 doc/28 的 A7，不借这一篇改</td>
 </tr>
@@ -312,7 +312,7 @@ Content-Type: application/json
 <p>新码用 <code>114</code> 段。身份模块的 <code>111</code> 段不拿来表示项目不存在。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>code</th>
 <th>场景</th>
 <th>HTTP</th>
@@ -320,43 +320,43 @@ Content-Type: application/json
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>114001</code></td>
 <td>项目不存在，或当前用户不是创建者</td>
 <td>404</td>
 <td>A2</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>114002</code></td>
 <td>项目里还有会话，不能删</td>
 <td>409</td>
 <td>A6 起用；2026-10-21 起退役，删除项目不再返回，码位不重用</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>114003</code></td>
 <td>项目名称去掉空白后是空的</td>
 <td>400</td>
 <td>A1</td>
 </tr>
-<tr>
+<tr class="even">
 <td><del><code>114004</code></del></td>
 <td><del>项目正在另一场会话里运行</del></td>
 <td>—</td>
 <td><strong>已退役</strong>（2026-10-22，doc/42；同项目并发不再被拒）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>114005</code></td>
 <td>默认工作区不能删除</td>
 <td>409</td>
 <td>A8a</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>114006</code></td>
 <td>项目下有活 run，拒绝删除项目</td>
 <td>409</td>
 <td>doc/37 D1</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>114007</code></td>
 <td>会话下有活 run，拒绝删除会话</td>
 <td>409</td>
@@ -370,77 +370,77 @@ Content-Type: application/json
 <h2 id="11-a1-的代码落点">11. A1 的代码落点</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>事情</th>
 <th>落点</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>Workspace</code> 结构体、<code>CreateWorkspace</code>、<code>AutoMigrate</code></td>
 <td><code>yk-tako-eino/internal/runengine/pgstore.go</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>POST</code> 处理</td>
 <td><code>product_api.go</code> 的 <code>postWorkspaces</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>列表和改名</td>
 <td><code>product_api.go</code> 的 <code>listWorkspaces</code>、<code>patchWorkspace</code>；存储是 <code>ListWorkspaces</code>、<code>RenameWorkspace</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>路由</td>
 <td><code>server.go</code> 的 <code>POST</code>、<code>GET /api/workspaces</code> 和 <code>PATCH /api/workspaces/:id</code>，中间件是 <code>RequireAuth</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>空名称业务码</td>
 <td><code>auth.go</code> 的 <code>codeWorkspaceNameRequired</code>，值 <code>114003</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>找不到项目</td>
 <td><code>auth.go</code> 的 <code>codeWorkspaceMissing</code>，值 <code>114001</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>挂接</td>
 <td><code>server.go</code> 的 <code>postRuns</code> 预检 <code>VisibleWorkspace</code>；<code>AcquireRun</code> 插入 <code>workspace_id</code>；<code>scope.go</code> 的 <code>workspaceRoot</code>、<code>runWorkspace</code>；<code>worker.go</code> 起 run 时调用 <code>runWorkspace</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>按项目列会话、详情带项目</td>
 <td><code>server.go</code> 的 <code>listSessions</code>、<code>getSession</code>；<code>ListSessions</code> 增加 <code>workspaceID</code> 条件</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>挪进、挪出</td>
 <td><code>server.go</code> 的 <code>PATCH /api/sessions/:id</code> 指向 <code>patchSessionWorkspace</code>；存储是 <code>session_access.go</code> 的 <code>SetSessionWorkspace</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>删空项目</td>
 <td><code>product_api.go</code> 的 <code>deleteWorkspace</code>；存储是 <code>pgstore.go</code> 的 <code>DeleteWorkspace</code>。挂接和新建会话写列前调用 <code>lockOwnedWorkspace</code>。目录路径是 <code>scope.go</code> 的 <code>workspaceDir</code>，删除时不创建目录</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>项目闸</td>
 <td><code>runs.workspace_id</code> 加部分唯一索引 <code>one_live_run_per_workspace</code>（<code>status='running'</code>）。<code>AcquireRun</code> 写入这列；冲突时 <code>postRuns</code> 回 409，code <code>114004</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>项目可见性</td>
 <td><code>workspaces.visibility</code>，默认 <code>private</code>。<code>product_api.go</code> 的 <code>patchWorkspaceVisibility</code>；存储是 <code>SetWorkspaceVisibility</code>。<code>listWorkspaces</code> 在 <code>scope=tenant</code> 时列本租户已共享的项目。路由是 <code>PATCH /api/workspaces/:id/visibility</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>成员新开会话</td>
 <td><code>VisibleWorkspace</code> 认创建者或本租户 <code>visibility=tenant</code>。新建会话用 <code>lockVisibleWorkspace</code>。已挂上的会话在 <code>AcquireRun</code> 里用 <code>seeVisibleWorkspace</code> 再看一次，不加第二把项目锁。删除和 PATCH 挪进仍用 <code>lockOwnedWorkspace</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>创建者解绑别人的会话</td>
 <td><code>ListSessions</code> 在默认列表筛到创建者自己的项目时，不再按 <code>user_id</code> 收窄。<code>SetSessionWorkspace</code> 在 <code>workspaceId</code> 为空、且会话正挂在创建者的项目上时，允许创建者解绑。改挂仍要会话主人</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>默认工作区</td>
 <td><code>workspaces.is_default</code>，部分唯一索引 <code>one_default_workspace_per_user</code>。<code>pgstore.go</code> 的 <code>EnsureDefaultWorkspace</code> 在自己的事务里先查、再在保存点 <code>default_ws</code> 里插入；唯一冲突就回滚到保存点，再读已有的那一行。<code>server.go</code> 的 <code>imageRoot</code> 在目标工作区为空时调用它。<code>DeleteWorkspace</code> 在锁住创建者的行之后、数会话之前，看到 <code>is_default</code> 就回 <code>ErrWorkspaceDefault</code>。<code>deleteWorkspace</code> 把它写成 409，code <code>114005</code>。业务码常量在 <code>auth.go</code> 的 <code>codeWorkspaceDefault</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>入口图换锚</td>
 <td><code>imageRoot</code> 返回工作区目录和前缀 <code>workspaces/&lt;wid&gt;/</code>。<code>ingestImagesAt</code> 把字节写进该目录的 <code>.media/</code>。<code>parseSessionMediaPath</code> 先 Clean，再认 <code>workspaces/&lt;wid&gt;/</code>。<code>getMedia</code> 有登录身份时用 <code>VisibleWorkspace</code>，字节从 <code>tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/</code> 读。没有身份时仍相对 <code>-workspace</code> 根</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>模型读图</td>
 <td><code>filetools.go</code> 的 <code>resolveReadMediaPath</code>。<code>workspaces/&lt;wid&gt;/</code> 先过 <code>VisibleWorkspace</code>，再从 <code>WorkspaceRef.TenantRoot</code> 下的这个工作区读。<code>sessions/&lt;sid&gt;/</code> 直接报文件不存在。<code>newReadMediaFileTool</code> 收 <code>*Store</code>，在 <code>worker.go</code> 里单独装配。回执函数仍是 <code>mediaReceiptPlaceholder</code>。<code>media.go</code> 的 <code>ClearSessionMedia</code> 在 <code>cmd/yktako/main.go</code> 启动时调用</td>
 </tr>

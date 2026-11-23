@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -38,7 +38,7 @@
 <h2 id="2-核心候选等待现场放进程还是放库">2. 核心候选：等待现场放进程还是放库</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -46,25 +46,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 进程内 park（kimi / dsh / eino HITL 原语）</td>
 <td>工具 handler 里起一个 promise / <code>StatefulInterrupt</code>，人在同进程回调里回答</td>
 <td>实现最短；eino 有现成原语</td>
 <td>进程一死现场全丢；裁决端点在别的副本够不着；eino 的 gob checkpoint 是进程内字节，v6 目标多副本直接不成立</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 库里一行 + 轮询（选定）</td>
 <td>落 <code>run_questions</code> 行 → 发帧 → handler 阻塞轮询该行直到 <code>status != pending</code></td>
 <td>现场在库；任何副本都能答；崩溃后 resume 重建等待者；多副本天然正确</td>
 <td>一次 1–2s 的轮询开销；挂起期间占用一个 goroutine</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 挂号立即返回、答案走下一条 user 消息</td>
 <td>工具立刻返回「已挂号」，人的回答作为下一条用户消息进来</td>
 <td>不阻塞、不占 goroutine</td>
 <td>run 被切成两段，看板/账目/上下文全断；runlog 语义变复杂；省的钱比看起来少</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 不做，模型自己猜</td>
 <td>保持现状</td>
 <td>零成本</td>
@@ -86,7 +86,7 @@
 <p>模型能自己判断「这个任务多步/破坏性/不可逆」，调 <code>enter_plan_mode</code> 把 <code>runs.plan_mode</code> 置 true。此后每一次写/执行类工具调用都过 <code>planGuardHandler</code>——<code>isMutatingTool(name)</code> 为真就 <strong>deny</strong>：解释文本当 tool_result 回模型，工具未执行、不落 intent。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -94,25 +94,25 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>A 装配剥工具</td>
 <td>进 plan mode 时把写工具从池里拿掉</td>
 <td>模型物理上看不见写工具</td>
 <td>需要入口 flag（用户已否）；池子在装配期定，运行中改要重建</td>
 </tr>
-<tr>
+<tr class="even">
 <td>B 运行时守卫（选定）</td>
 <td>handler 链上逐调用判定</td>
 <td>触发权还给模型，与 kimi 全套同款</td>
 <td>「进不进模式」仍是提示词（软约束）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>C 首次写前必审</td>
 <td>模型发第一把写工具时强制问人</td>
 <td>硬保证，不依赖模型自觉</td>
 <td>每个干活 run 多一次打断；留档为将来升级路径</td>
 </tr>
-<tr>
+<tr class="even">
 <td>D 不做</td>
 <td>只靠提示词劝阻</td>
 <td>零成本</td>
@@ -127,21 +127,21 @@
 <p>挂起中进程死 → 租约过期 → 派生 interrupted（既有）→ 客户端 resume（既有 claim CAS）→ <code>replayJournal</code> 重放到这条 intent 时查 <code>run_questions</code>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>账本 intent 对到的行</th>
 <th>重放行为</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>无行</td>
 <td>维持现状：<code>interruptedResultText</code> 回注，不重跑（at-most-once）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>pending</code></td>
 <td><strong>重新挂起</strong>：重发 question 帧（<code>seedResume</code> 已清空 runlive，天然幂等），继续轮询</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>answered</code></td>
 <td><strong>注回答案/批准</strong>：内容作为该次调用的 tool_result（submit_plan 行附带退出 plan mode），模型继续跑</td>
 </tr>
@@ -152,79 +152,79 @@
 <h2 id="6-同族小裁定">6. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>表叫什么</td>
 <td><code>run_questions</code>（doc/41 的 <code>run_approvals</code> 改名）</td>
 <td><code>kind</code> 列区分 question/plan，P/Q 共用一张表、一种帧、一套 resume 分支</td>
 </tr>
-<tr>
+<tr class="even">
 <td>状态机</td>
 <td><code>pending → answered</code>（外加终态清扫的 <code>stale</code>）</td>
 <td><strong>2026-10-27 发现：<code>stale</code> 没有生产者</strong>——全仓 <code>UPDATE run_questions</code> 只有 <code>pending → answered</code> 那一处 CAS，进程收摊或被 stop 的 run 会留一行永远 pending。补法与 doc/37 会话清理同一拍</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>一答终答怎么保证</td>
 <td>PG 条件更新 <code>WHERE id=? AND status='pending'</code>，影响 0 行回 409 <code>115101</code></td>
 <td>CAS 在多副本下成立，无「第二个副本一起判」的窗口</td>
 </tr>
-<tr>
+<tr class="even">
 <td>挂起时长上限</td>
 <td><strong>无上限</strong>、lease 照续、stopRun 可打断</td>
 <td>人几天不答，会话闸就占几天——与 doc/41 同款取舍。代价：不需要超时清扫</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>授权语义</td>
 <td>没有拒绝分支——answer 只可能是回答/批准</td>
 <td>想撤回用 stopRun</td>
 </tr>
-<tr>
+<tr class="even">
 <td>答案形态</td>
 <td><code>ask_user</code> 带可选 <code>options: string[]</code>，前端快捷按钮 + 自由文本框</td>
 <td>有明确候选取值时给 2–4 个；option 文本就是 answer，端点和表不变</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>方案审批几态</td>
 <td>批准 / 编辑后批准 / 退回修改三态</td>
 <td><code>decision</code> 列承载 approve/revise；编辑后全文走 <code>answer</code> 列</td>
 </tr>
-<tr>
+<tr class="even">
 <td>plan mode 放在哪</td>
 <td><code>runs.plan_mode bool</code> 列，<strong>不出 API</strong></td>
 <td>崩溃恢复后仍在（durable）；前端靠 list 端点感知等待，既有端点字节零变更</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>plan mode 内放行什么</td>
 <td>读类工具、看板四工具、<code>ask_user</code>、enter/submit</td>
 <td>看板工具只改 <code>run_tasks</code>、不动工作区，放行是为了方案阶段先把步骤立成 todo</td>
 </tr>
-<tr>
+<tr class="even">
 <td>为什么能悄悄退出</td>
 <td><strong>不做</strong> <code>exit_plan_mode</code> 无审退出</td>
 <td>进了模式要么 submit_plan 过人审、要么 stopRun</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>帧词表</td>
 <td>8 → 9，新增 <code>question</code>（P/Q 共用一个 kind）</td>
 <td><code>contract_test.go</code> 词表测试是显式同步点，红即提醒</td>
 </tr>
-<tr>
+<tr class="even">
 <td>刷新后怎么恢复待答面板</td>
 <td>前端查 <code>questions?status=pending</code> 从 PG 重建</td>
 <td>不依赖 runlive 的 300s TTL；换窗口、换副本都不丢</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理继承</td>
 <td><code>ask_user</code> 静态注册进一手池，researcher 走 exclude 路会继承它；coder 白名单不含</td>
 <td>中途问人符合 researcher 定位；金样 <code>TestShippedAgentSpecToolGuards</code> 同步一行</td>
 </tr>
-<tr>
+<tr class="even">
 <td>脚手架</td>
 <td><code>seed-question</code> / <code>plan-gate-check</code> 两个 dev 探针</td>
 <td>转正点已走完：<code>seed-question</code> 换成只读 <code>question-check</code>；<code>plan-gate-check</code> 本就是纯判定，保留为长期诊断口</td>
@@ -237,73 +237,73 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/questions.go:52</code></td>
 <td><code>RunQuestion</code> struct（PG 表 <code>run_questions</code>）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/questions.go:78</code></td>
 <td><code>Store.InsertQuestion</code>：第 1 拍落行</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/questions.go:123</code></td>
 <td><code>Store.AnswerQuestion</code>：CAS 一答终答</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/questions.go:184</code></td>
 <td><code>Server.listQuestions</code>：<code>GET /api/runs/:id/questions</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/questions.go:226</code></td>
 <td><code>Server.answerQuestion</code>：<code>POST /api/questions/:id/answer</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/waittools.go:44</code></td>
 <td><code>handleAskUser</code>：三拍主机</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/waittools.go:62</code></td>
 <td><code>openWaitRow</code>：落行</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/waittools.go:100</code></td>
 <td><code>emitQuestionFrame</code>：发帧</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/waittools.go:129</code></td>
 <td><code>newSubmitPlanTool</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/waittools.go:192</code></td>
 <td><code>reconcileResumeWaits</code>：resume 第三分支</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/waittools.go:262</code></td>
 <td><code>waitForAnswer</code>：轮询</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/plangate.go:54</code></td>
 <td><code>isMutatingTool</code>：写/执行黑名单纯函数</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/plangate.go:73</code></td>
 <td><code>planGuardDenies</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/plangate.go:83</code></td>
 <td><code>planGuardHandler</code>：守卫 middleware</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>internal/runengine/plangate.go:125</code></td>
 <td><code>newEnterPlanModeTool</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>internal/runengine/plangate.go:157</code></td>
 <td><code>Store.SetPlanMode</code></td>
 </tr>

@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -41,7 +41,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -49,49 +49,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>同项目并发</td>
 <td>A 项目闸：同时只允许一个活 run，冲突 409</td>
 <td>实现简单、绝对正确</td>
 <td>整层串行；误伤同用户多会话；与「项目」本意相反</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 允许并发，冲突显式失败</td>
 <td>吞吐与体验；跨机也成立</td>
 <td>极窄窗口关不掉；模型被拒后要重读再写</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>写锁用什么</td>
 <td>A PG advisory lock</td>
 <td>跨进程</td>
 <td>要 DB 连接做锁，锁与文件生命周期脱节；持锁阻塞整项目</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B Redis 锁</td>
 <td>快</td>
 <td>易失；多一套设施；过期语义要自己兜</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>C flock（定案）</td>
 <td>随 fd 释放、崩溃自动解锁、同机真串行；锁的对象就是文件</td>
 <td>跨机无效</td>
 </tr>
-<tr>
+<tr class="even">
 <td>凭什么判过期</td>
 <td>A 只加锁不比内容</td>
 <td>简单</td>
 <td>「基于旧内容的覆盖」照样发生——锁解决同时写，不解决写过期</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>B 版本号 / etag</td>
 <td>精确</td>
 <td>需要文件系统或 DB 维护版本，外部改动跟踪不到</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>C 内容指纹 mtime+size+sha256（定案）</td>
 <td>不依赖外部元数据，bash/人工改动也能发现</td>
@@ -103,39 +103,39 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>项目闸留不留？</td>
 <td>整条退役，<code>one_live_run_per_workspace</code> 索引删除</td>
 <td>doc/42 形态收窄；先发新代码（保留 409 兜底）再删索引，避免旧代码把冲突翻译成 500</td>
 </tr>
-<tr>
+<tr class="even">
 <td>读到的指纹基准放哪？</td>
 <td>run 级内存 map，key =（agent 名, 绝对路径）</td>
 <td>「读过」是会话事实、不是文件事实；进程重启即丢可接受（重启后本来就要重读）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>edit_file</code> 也查基准吗？</td>
 <td>不查，只靠 <code>old_string</code> 不唯一即失败</td>
 <td>强制先读全文会带来一次全文 token 成本；edit 的失败模式由唯一性校验兜底</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>bash</code> 写文件参与锁吗？</td>
 <td>不参与，交人工审批</td>
 <td>从命令串解析写目标不可靠（重定向、<code>tee</code>、脚本内部写都拿不到）；宁可承认缺口，也不做「看起来锁了其实没锁」的假保证</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>大文件怎么降级？</td>
 <td>超过 64MB 只比 <code>(mtime, size)</code>，不算 sha256，并显式标记为弱指纹</td>
 <td>用弱判据换可用性，把「弱」建模出来而不是悄悄跳过</td>
 </tr>
-<tr>
+<tr class="even">
 <td>锁粒度多细？</td>
 <td>256 桶（<code>b46893b</code> 后）</td>
 <td>早期按路径直接哈希做锁，桶化避免同一目录高频锁冲突</td>

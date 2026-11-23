@@ -22,19 +22,19 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
 <h1 id="doc-文档索引">doc/ 文档索引</h1>
 <blockquote>
-<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-21（本次核对 Flow 方案与施工包，补齐重放/提示词/存储及展示口径，统一 doc/28 与 doc/40 的码表真源说明；新增 doc/87 桌面方案（待点头），未改变已落地能力状态）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
+<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-23（新增 doc/88 外部机会记录（待决策）与 doc/89 Flow 结果发布（方案待点头），未改变已落地能力状态）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
 </blockquote>
 <h2 id="0-先读哪篇">0. 先读哪篇</h2>
 <p><strong>第一次进仓库，按这个顺序：</strong></p>
 <ol type="1">
 <li>根 <code>README.md</code>：项目是什么、怎么把引擎和前端跑起来。</li>
-<li>系统说明页：<a href="https://tako.docs.yktea.fun/assets/tako-architecture.html">总览</a> → <a href="https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html">单场 run</a> → <a href="https://tako.docs.yktea.fun/assets/tako-orchestration.html">长任务与编排</a> → <a href="https://tako.docs.yktea.fun/assets/tako-data-model.html">数据与存储</a>。先建立结构，再读契约。（上面是线上版；离线看就克隆仓库后打开 <code>doc/assets/</code> 下的同名 HTML——GitHub 上点 HTML 文件只会显示源码。）</li>
+<li>系统说明页：<a href="https://tako.docs.yktea.fun/assets/tako-architecture.html">总览</a> → <a href="https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html">单场 run</a> → <a href="https://tako.docs.yktea.fun/assets/tako-orchestration.html">长任务与编排</a> → <a href="https://tako.docs.yktea.fun/assets/tako-data-model.html">数据与存储</a> → <a href="https://tako.docs.yktea.fun/assets/tako-flow-driver.html">Flow step 驱动</a>。先建立结构，再读契约。（上面是线上版；离线看就克隆仓库后打开 <code>doc/assets/</code> 下的同名 HTML——GitHub 上点 HTML 文件只会显示源码。）</li>
 <li>本索引：分清哪些文档能施工、哪些只是历史。</li>
 <li><a href="19-v6/19-运行引擎架构-v6.html"><code>19-v6/19-运行引擎架构-v6.md</code></a>：v6（第六代引擎，非服务版本）文档集总入口。</li>
 <li>契约与存储四篇，按这个顺序读：
@@ -75,7 +75,8 @@
 <li>改对话页的工具卡（哪些工具进气泡、摘要／失败／截断口径）：<code>doc/59</code>。</li>
 <li>改多会话并发（切走保留／实例上限／空对话项目落点／侧栏运行中）：<code>doc/60</code>。</li>
 <li>改持久 Task／多 Agent 编排：<code>doc/70</code>、<code>doc/72</code>、<code>doc/73</code>；并行任务的工作区隔离、结果交接与发布恢复：<code>doc/74</code>（已落地）。</li>
-<li>改 Dynamic Workflow 或 <code>/agent</code>／<code>/dag</code>／<code>/flow</code> 执行方式：<code>doc/85</code>（方案待点头、未施工；第一版仅临时 <code>/flow</code>，现有可组合原语与旧决定见 <code>doc/82</code>）。</li>
+<li>改 Dynamic Workflow 或 <code>/agent</code>／<code>/flow</code> 执行方式：<code>doc/85</code>（方案待点头、未施工；第一版仅临时 <code>/flow</code>，现有可组合原语与旧决定见 <code>doc/82</code>）。</li>
+<li>改 Flow 结果的发布／交付文件引用：<code>doc/89</code>（方案待点头；建立在 doc/85 v1 已施工的终态契约上）。</li>
 <li>改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：<code>doc/87</code>（方案待点头、未施工）。</li>
 <li>改后台命令（前台等待窗口／job 输出／停止／失联恢复）、<code>wait_task</code> 就地认领与路径账本：<code>doc/82</code>（已落地）。</li>
 <li>改目标可行性判断、继任编排组与 handoff：<code>doc/75</code>；改项目内容根、运行资源容器与整容器删除：<code>doc/76</code>（两篇 2026-11-13 已落地）。</li>
@@ -105,7 +106,7 @@
 <li><p><strong>19v6-01</strong> <a href="19-v6/19v6-01-契约-四个API.html">契约：四个 API</a> ✅</p>
 <ul>
 <li>落点：<code>server.go</code>、<code>types.go</code>、<code>product_api.go</code></li>
-<li>端点字节真源；含 SSE 端点（doc/31）的翻案标注。2026-10-21 校准：帧 kind 断言改七种（补 <code>usage</code> / <code>resume</code>）、session 响应补 <code>lastRunStatus</code>/<code>lastRunId</code>/<code>workspaceId</code></li>
+<li>端点字节真源；含 SSE 端点（doc/31）的翻案标注。2026-10-21 校准：帧 kind 断言改七种（补 <code>usage</code> / <code>resume</code>）、session 响应补 <code>lastRunStatus</code>/<code>lastRunId</code>/<code>workspaceId</code>。<strong>2026-11-23</strong>：帧 kind 全集改十种（补 <code>task</code> / <code>question</code> / <code>reasoning</code>）——<code>reasoning</code> 是模型思考帧，只进 runlive、不落库、不计入帧计数</li>
 </ul></li>
 <li><p><strong>19v6-02</strong> <a href="19-v6/19v6-02-reconcile与双游标.html">reconcile 与双游标</a> ✅</p>
 <ul>
@@ -486,10 +487,16 @@
 <li>文档复核补齐：accepted 重放只比较并确认，不重复落库，保留原 evaluating 尾行重求；规划 Instruction 替换工作正文，首次/恢复一致；options_json 保存 label 等字段，空 key 不撞唯一索引；删除缓存展示残留，补齐 incident 活体脚本。保留不同 toolCallId 可创建不同 Flow 的既定语义，新业务码施工后只在 doc/40 登记，不改变能力状态</li>
 <li>最终综合：base=85；从 86-GPT 移植 QuickJS-WASM 执行、求值轮次、未知副作用恢复前处理、严格 outputSchema/成功失败结果与 unjoined_calls，从 86-ds 吸收固定运行时前置能力验证。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，同日拍定 QuickJS-WASM 纳入本期。两份 86 均已标记为候选记录、不作施工真源；纯 Go 内嵌 JS、revision 复用和 Flow 专属文件发布替换未进入最终稿。评分、取舍与验证见 <code>doc/log/2026-11-20-Flow-Arena最终综合.md</code></li>
 </ul></li>
-<li><p><strong>87</strong> 桌面客户端方案 ⬜（方案待点头，2026-11-21 立项；施工在独立分支、排服务端待做项之后）</p>
+<li><p><strong>87</strong> <a href="87-桌面客户端方案.html">桌面客户端方案</a> ⬜（方案待点头，2026-11-21 立项；施工在独立分支、排服务端待做项之后）</p>
 <ul>
 <li>落点：—（未施工。预计 <code>yk-tako-eino/desktop/</code>（Electron main/preload/打包，新目录）、<code>yk-tako-eino/web/</code>（<code>debug.html</code> 多页入口 + <code>src/debug/</code> + <code>contract.ts</code>；现有文件除 <code>vite.config.ts</code>/<code>package.json</code> 最小改动外不动）、<code>internal/runengine/</code>（SQLite 后端、检索 sqlite 模式两臂、审批 kind、diff 捕获）、<code>scripts/acceptance/</code>（新契约用例）；<code>AGENTS.md</code> 三处过期表述随落地修正）</li>
 <li>同一引擎两种落点（服务端多租户 + 桌面单人本地）。桌面 = Electron 薄壳复用 <code>web/</code>（normal=现有 UI 原样；debug=独立入口 + 运行时开关，门 = 本地文件/环境变量）+ SQLite 单机化（GORM 换 modernc 纯 Go，Redis 临时键逐类去留，完成线 = 同一套契约验收全绿，服务端极简部署先受益）+ 检索 <code>sqlite</code> 模式（词法 FTS5 + bigram external-content 表、向量暴力扫——原样复用 doc/84 臂接口与 RRF）+ 记忆 markdown 档 + 桌面审批制与 diff/编辑（翻 doc/41 §3.1、doc/78 之案）。七项用户拍板见该篇 §2；SSE 过转发为动工前置 spike、判定标准与退路见该篇 §4.3。不变量：客户端不执行工具、run 与客户端解耦、契约真源唯一</li>
+</ul></li>
+<li><p><strong>89</strong> Flow 结果发布 ⬜（方案待点头，2026-11-23 立项；来源 = doc/85 v1 手工验收 M7 的两个实测发现：交付 2000 字帽截断、结果无处可指）</p>
+<ul>
+<li>落点：—（未施工。预计 <code>internal/runengine/flow_{steps,store}.go</code>（发布状态机与 reconcile 补发布）、<code>agent_task_delivery.go</code>（通知文案 + <code>file_ref</code> 程序帧）、<code>web/src/FlowView.vue</code> 与对话页（帧渲染、预览跳转、重试按钮）、<code>scripts/acceptance/flow_publish_live.sh</code>）</li>
+<li>Flow succeeded 后<strong>引擎程序</strong>把 <code>final_result</code> 发布成 <code>content/&lt;YYYY-MM-DD&gt;-&lt;目标短标题&gt;.md</code>：flowId 只进文件头元信息（路径里没有 ID）、同日同名加 <code>-2</code> 永不覆盖、正文优先取终值顶层 <code>report_md</code> 字段（脚本作者显式给人话报告的口子）否则 pretty JSON 兜底。交付 reply 由创建交付 run 时预置的 <code>file_ref</code> 帧保证可点（点开复用 doc/48 §10 md 预览，顶部可复制路径——首个「reply 里可点开的文件引用」，Task 产物／bash 输出后续复用同帧）；通知 2000 字节选保留，追加文件路径与「以文件为准」声明。<code>result_publish_status</code> 状态机 pending→publishing→published/blocked：CAS 抢占防双副本双写、crash 后 reconcile 幂等补发布、blocked 不自动重放只手动 republish。非目标：不改 256KiB 契约与 JS 只读模型，不做在线编辑／多文件导出／自选目录／存量补发</li>
+<li>完成线：活体四场（正常发布／kill -9 补发布／同名冲突 <code>-2</code>／blocked 重试）全绿 + 手工验收 M13（reply 点文件、预览渲染、顶部路径复制、详情页重试按钮、移动端 Dialog）+ 快闸（帧词表 +19v6-01 §2、flows API 新字段、republish 错误体）红 0；用户四点诉求（入口／md 存文件／迁移项目文件夹／点开+可复制路径）缺一即返工</li>
 </ul></li>
 </ul>
 <h2 id="2-历史存档docarchive不作施工面">2. 历史存档（<code>doc/archive/</code>，不作施工面）</h2>
@@ -499,19 +506,19 @@
 </blockquote>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>分组</th>
 <th>内容</th>
 <th>入口</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>old-line</td>
 <td>v6 之前的旧线方案与交接（01–15、18、XX、handoff-doc24），以及旧线 Web UI / MAF 的计划与设计（<code>plans/</code>、<code>specs/</code>）</td>
 <td><a href="archive/README.html">archive/old-line/</a></td>
 </tr>
-<tr>
+<tr class="even">
 <td>engine</td>
 <td>运行引擎 v3／v4／v5</td>
 <td><a href="archive/README.html">archive/engine/</a></td>
@@ -521,7 +528,7 @@
 <h2 id="3-非方案内容">3. 非方案内容</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>位置</th>
 <th>文档</th>
 <th>状态</th>
@@ -529,85 +536,97 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>doc/blog/</code></td>
 <td><a href="blog/被Eino坑的一天.html">叶子才是根：被 Eino 中断契约坑掉的一天</a></td>
 <td>非方案</td>
 <td>工程故事；不作施工面</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/</code></td>
 <td><a href="53-模块地图.html">53-模块地图</a></td>
 <td>非方案</td>
 <td>代码结构索引：顶层模块与小模块 → 落点文件与职责；讲「代码在哪一块」，不讲「该怎么施工」</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/</code></td>
 <td><a href="55-Go-少见玩法辑录.html">55-Go 少见玩法辑录</a></td>
 <td>非方案</td>
 <td>代码阅读笔记：flock / SSE / Lua CAS / seatbelt 等 20 处不常见写法的落点、动机与代价；不作施工面</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/</code></td>
 <td><a href="62-nanoMuse记忆设计调研.html">62-nanoMuse 记忆设计调研</a></td>
 <td>非方案，调研记录</td>
 <td>2026-11-04 读浙大开源个人 agent nanoMuse（Meta Muse 的开源平替，本地 clone 于 <code>ref-agent/nanoMuse/</code>）的记忆模块源码：写时防重／读时检索／闲时整理／全程留账四条机制与对 tako 记忆（doc/29）的借鉴清单；借鉴条目落地须另立方案篇；不作施工面</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/</code></td>
 <td><a href="63-参照实现对照-子代理与折叠回查.html">63-参照实现对照：子代理与折叠回查</a></td>
 <td>非方案，对照记录</td>
 <td>2026-11-05 把根 README 里的对照表搬来正文：子代理（规格／回传／续跑／工具权限／嵌套／模型／运行形态）与折叠回查两张表，kimi 侧带代码指针、tako 侧带落点；只作对照阅读，不作施工真源</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/</code></td>
 <td><a href="66-诉求对照-场景应用与生产就绪.html">66-诉求对照：场景应用与生产就绪</a></td>
 <td>非方案，对照记录</td>
 <td>2026-11-07 把两组外部诉求（应用侧：Trace／Replay／灰度／成本、高敏决策与人工审核、证据链、任务编排；平台侧：Compose／模型网关／基础设施／Metrics／版本管理／Feature Flag／灰度回滚／成本／Runbook）合到一篇逐条对现状：有 3、半有 3、无 4，并给依赖顺序；原 doc/66 与 doc/67 同日合并于此，不作施工真源</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/</code></td>
 <td><a href="68-记忆检索的故事演示.html">68-记忆检索的故事演示</a></td>
 <td>非方案，演示读物</td>
 <td>2026-11-08：doc/65 §4.4 <code>search_memory</code> 语义的故事版演示——一场搬家 + 六个问题，覆盖 as_of 现实回放、include_history 改口链、removed 删除边界、过期退场；认知回放只作对比说明，现行工具不开放；参考脉络 Zep/Graphiti（借查询语义、不抄图谱存储）；不作施工真源</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/</code></td>
 <td><a href="69-参照实现对照-rakazo与octop.html">69-参照实现对照：rakazo 与 octop</a></td>
 <td>非方案，对照记录</td>
 <td>2026-11-08：读 rakazo（<code>ref-agent/rakazo/</code>）与 Octop（<code>ref-agent/Octop/</code>）源码的对照——agent 管理（rakazo 的 Bot+Subagent 双形态、octop 的 Expert→Agent→Team 三层）、plugin（rakazo「静态声明不执行代码」vs octop「plugin.yaml+main.py 可执行包」）、skill（三家同构的 SKILL.md）；结论：rakazo 无 expert、octop 有、tako 无 plugin/expert/协作；只作对照阅读，不作施工真源</td>
 </tr>
-<tr>
+<tr class="odd">
+<td><code>doc/</code></td>
+<td>88-待决策-落地项目</td>
+<td>非方案，机会记录</td>
+<td>2026-11-23：外部委托机会（TikTok 女装 AI 素材流水线）的需求原文、三块拆解、待问清单与量级判断；待决策，未接触对方；不作施工真源</td>
+</tr>
+<tr class="even">
 <td><code>doc/problems/</code></td>
 <td><a href="problems/README.html">问题与方案库</a>（43 条）</td>
 <td>非方案</td>
 <td>决策档案：每条一个设计选择题——当时遇到什么、桌上有哪些候选、为什么这么裁、代价是什么、今天还成不成立；按模块分组，并在 <code>doc/53</code> 各小模块后反链</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/assets/</code></td>
 <td><a href="https://tako.docs.yktea.fun/assets/tako-architecture.html">系统架构总览</a></td>
 <td>非方案，交互图</td>
-<td>2026-11-16 重基线：约 20 个责任节点讲清前端、接入、run worker、长任务、结果发布、模型、扩展与存储；点节点/连线看输入输出、代码与真源。静态版 <code>tako-architecture.png</code>（3840×2822）由 <code>scripts/export-architecture-poster.sh</code> 派生。四页共享 <code>tako-architecture.css/js</code>，<code>scripts/check-architecture-pages.mjs</code> 检查数据与链接</td>
+<td>2026-11-16 重基线：约 20 个责任节点讲清前端、接入、run worker、长任务、结果发布、模型、扩展与存储；点节点/连线看输入输出、代码与真源。静态版 <code>tako-architecture.png</code>（3840×2822）由 <code>scripts/export-architecture-poster.sh</code> 派生。五页共享 <code>tako-architecture.css/js</code>，<code>scripts/check-architecture-pages.mjs</code> 检查数据与链接</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/assets/</code></td>
 <td><a href="https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html">单场 run 生命周期</a></td>
 <td>非方案，交互图</td>
-<td>从 POST /api/runs 到定稿、记忆与显式续跑；含九种帧、runlog/模型输入/journal 分工、问答与 compact</td>
+<td>从 POST /api/runs 到定稿、记忆与显式续跑；含十种帧、runlog/模型输入/journal 分工、问答与 compact</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>doc/assets/</code></td>
 <td><a href="https://tako.docs.yktea.fun/assets/tako-orchestration.html">长任务与多 Agent 编排</a></td>
 <td>非方案，交互图</td>
 <td>持久 Task、依赖调度、wait_task、shared/isolated、结果发布、后台 bash、通知恢复、同组修订与继任组</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>doc/assets/</code></td>
 <td><a href="https://tako.docs.yktea.fun/assets/tako-data-model.html">数据、状态与存储</a></td>
 <td>非方案，交互图</td>
 <td>PostgreSQL 当前模型、四类 Redis 临时状态、项目 content/runtime、会话 wire、记忆双模式与多副本共享卷边界</td>
 </tr>
-<tr>
+<tr class="odd">
+<td><code>doc/assets/</code></td>
+<td><a href="https://tako.docs.yktea.fun/assets/tako-flow-driver.html">Flow 求值 step 驱动</a></td>
+<td>非方案，交互图</td>
+<td>以真实跑通的 fl_01M83…2GMB 为例：driver 与 QuickJS runner 的五拍循环（选输入 → evaluating → 整批 accepted → 领工 → committed）、flow 四表、14 步全量回放与恢复重放；数据抄自开发库实查</td>
+</tr>
+<tr class="even">
 <td><code>doc/html/</code></td>
 <td><a href="https://tako.docs.yktea.fun/">在线站点</a> · 本地入口 <code>doc/index.html</code>、<code>doc/html/index.html</code></td>
 <td>非方案，网页版</td>
@@ -619,7 +638,7 @@
 <p><code>doc/log/</code> 只放<strong>某一时刻的交接、执行台账与文章</strong>，按日期命名，不作为施工真源；需要了解「当时为什么这么做」时再读。清单与说明见 <a href="log/README.html">log/README.md</a>。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>日期</th>
 <th>文档</th>
 <th>类型</th>
@@ -627,67 +646,67 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>2026-09-30</td>
 <td><a href="log/2026-09-30-uncommitted-review-handoff.html">未提交改动审查交接</a></td>
 <td>交接</td>
 <td>旧线未提交改动审查</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2026-10-07</td>
 <td><a href="log/2026-10-07-v6-gap-handoff.html">v6 现状与能力差距</a></td>
 <td>交接</td>
 <td>v6 现状快照与 pi／WeKnora 差距</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2026-10-08</td>
 <td><a href="log/2026-10-08-pre-t3-handoff.html">pre-T3 落地</a></td>
 <td>执行交接</td>
 <td>T3 之前的 lease／T1／T2</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2026-10-08</td>
 <td><a href="log/2026-10-08-subagent-design-handoff.html">子代理设计素材</a></td>
 <td>素材盘点</td>
 <td>子代理设计的已核实素材</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2026-10-09</td>
 <td><a href="log/2026-10-09-deferred-loading.html">Deferred loading：把工具 schema 移出前缀</a></td>
 <td>文章</td>
 <td>前缀缓存与工具 schema</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2026-10-12</td>
 <td><a href="log/2026-10-12-overflow-handoff.html">溢出修复层一期落地</a></td>
 <td>执行交接</td>
 <td>检出／救援链／截断检出</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2026-10-16</td>
 <td><a href="log/2026-10-16-overflow-b2b3-handoff.html">溢出修复层二期 B2/B3</a></td>
 <td>执行交接</td>
 <td>guard 救援链＋槽位落库</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2026-10-19</td>
 <td><a href="log/2026-10-19-多租户-handoff.html">多租户运行时现状交接</a></td>
 <td>现状交接</td>
 <td>多租户全改后代码停在哪</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2026-11-02</td>
 <td><a href="log/2026-11-02-gaia-k5-两臂可靠性对照.html">GAIA k=5：一个模型，两个 harness</a></td>
 <td>文章</td>
 <td>tako／dsh 两臂 k=5 可靠性对照</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2026-11-03</td>
 <td><a href="log/2026-11-03-文档归属重构/README.html">文档归属重构</a></td>
 <td>变更记录</td>
 <td><code>docs/</code> 并入 <code>doc/</code>、旧线归档、机器闸落地；执行流水见同目录 <code>tasks.md</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>2026-11-09</td>
 <td><a href="log/2026-11-09-记忆两层方案演进.html">记忆两层方案演进</a></td>
 <td>演进记录</td>

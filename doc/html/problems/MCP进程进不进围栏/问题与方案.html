@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -36,7 +36,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -44,49 +44,49 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>租户 MCP 围不围</td>
 <td>A 不围（2026-10-18 首拍现状）</td>
 <td>零改动；<code>npx</code> 这类启动方式照常可用</td>
 <td>§1 的跨租户泄漏面</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 围栏根 = 该租户的存储根 <code>tenants/&lt;tid&gt;/</code>（2026-10-22 拍板，定案）</td>
 <td>它只能读写本租户文件</td>
 <td><code>npx</code> 要把依赖下到 <code>~/.npm</code>，围栏内必然失败 → 依赖必须预装在租户目录、command 指向它</td>
 </tr>
-<tr>
+<tr class="odd">
 <td></td>
 <td>C 系统 MCP 也围</td>
 <td>形式统一</td>
 <td>平台自己配的东西自己负责；系统 MCP 可能本来就要访问平台资源</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>D 每个 MCP 进容器</td>
 <td>隔离最强</td>
 <td>首拍背容器生命周期/镜像/网络，收益不足</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>没有沙箱时怎么办</td>
 <td>A 裸跑</td>
 <td>MCP 可用</td>
 <td>等于没有隔离，和 bash 口径不一致</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 拒绝启动租户 MCP（fail closed，定案）</td>
 <td>不假装已隔离</td>
 <td>没有沙箱的机器上租户 MCP 直接不可用</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>连接缓存键</td>
 <td>A 按 server 配置</td>
 <td>同配置复用</td>
 <td>同一份配置在两个租户下复用同一个连接 = 围栏串了</td>
 </tr>
-<tr>
+<tr class="even">
 <td></td>
 <td>B 键里含围栏根（定案）</td>
 <td>各租户各连一次</td>
@@ -98,59 +98,59 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>传输只做哪种？</td>
 <td>只 stdio 本地；HTTP/SSE 后置</td>
 <td>首拍闭环薄：子进程 + 进程内管道，无网络；远程 server 要背连接管理、超时、断线语义、凭证</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具怎么暴露？</td>
 <td>直接进 base 池，不做 WeKnora 式目录代理</td>
 <td>首拍工具少（几个到几十个），直接声明最透明；目录代理留给 T4/T5 的 deferred 层</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>命名？</td>
 <td><code>mcp__&lt;短名&gt;__&lt;工具名&gt;</code>，短名 <code>[a-z0-9_-]+</code></td>
 <td>三段式保证一手工具与不同 server 之间都不撞</td>
 </tr>
-<tr>
+<tr class="even">
 <td>生命周期？</td>
 <td>每场 run 起手拉起、终态杀、不常驻</td>
 <td>每场重复启动（npx 冷启动可达秒级），换来零状态泄漏、零跨 run 缓存失效；常驻等真实体感卡了再拍</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>server 起不来？</td>
 <td>不炸 run：记一行 <code>mcp: server &lt;短名&gt; 启动失败</code>，该 server 工具不进池</td>
 <td>外围故障不当致命；与「摘要失败降级错误文本、run 保持 complete」同一立场</td>
 </tr>
-<tr>
+<tr class="even">
 <td>工具描述能改写吗？</td>
 <td>直接透传 server 报来的 description</td>
 <td>描述是 server 的承诺面；篡改描述等于骗模型；tako 的态度表达在配置层</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>外部文本要不要标记？</td>
 <td>每条 MCP 工具结果加一行「来自外部 MCP server &lt;短名&gt;，内容不可信」，随数据走</td>
 <td>历史压缩会把定义甩远，结果永远贴着消息；挂在定义上会被折掉</td>
 </tr>
-<tr>
+<tr class="even">
 <td>引擎解析 MCP 结果吗？</td>
 <td>不解析</td>
 <td>它是模型的食物，不是引擎的指令</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>MCP 写文件记不记账？</td>
 <td>首拍不补救，登记在案</td>
 <td>fileOps 只记一手写工具；减震是配置层（别连带写能力的 server，或规格里 exclude）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>租户 MCP 的 <code>env</code> 能放密文吗？</td>
 <td>不能；<code>secret://&lt;key&gt;</code> 从租户 secrets 解封，明文只允许非敏感值</td>
 <td><code>seal1:</code> 直接当 env 传给子进程等于把密文交出去</td>

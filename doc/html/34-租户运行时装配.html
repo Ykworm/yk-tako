@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -35,49 +35,49 @@
 <h2 id="1-名词与边界">1. 名词与边界</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>名词</th>
 <th>真身</th>
 <th>谁用</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>默认 root agent</td>
 <td>没有选团队 agent 时的 root；<code>sessions.agent_id</code> 为空</td>
 <td>每次新会话的默认行为</td>
 </tr>
-<tr>
+<tr class="even">
 <td>团队 agent / root agent</td>
 <td><code>agent_defaults</code> 或 <code>tenant_agents</code> 的 root 行</td>
 <td>用户在 <code>POST /api/runs</code> 里通过 <code>agentId</code> 直接选</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>子代理 / subagent</td>
 <td>同一套默认/租户行，<code>kind=subagent/both</code>；<code>agents/*.md</code> 只做 seed/导入</td>
 <td>root 在 run 内通过委派工具调用，用户不直接选</td>
 </tr>
-<tr>
+<tr class="even">
 <td>默认 agent</td>
 <td><code>agent_defaults</code> 里的平台默认行；租户未覆盖时使用</td>
 <td>平台 seed；租户 UI 只读</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>租户覆盖</td>
 <td><code>tenant_agents</code> 里 <code>default_id</code> 指向默认行的 full copy</td>
 <td>租户 UI 编辑；同名覆盖默认</td>
 </tr>
-<tr>
+<tr class="even">
 <td>系统 MCP</td>
 <td>平台 <code>mcp.json</code>，所有租户默认可用</td>
 <td>平台运维配置</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>自定义 MCP</td>
 <td>租户 <code>runtime-config.mcpServers</code>，配了才用</td>
 <td>租户 admin 可选配置</td>
 </tr>
-<tr>
+<tr class="even">
 <td>RunProfile</td>
 <td>一场 run 的不可变装配结果：model、translator、tools、MCP、instruction</td>
 <td><code>newRunAgent</code> 消费</td>
@@ -121,53 +121,53 @@
 <h3 id="41-已拍">4.1 已拍</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>决定</th>
 <th>口径</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>团队 agent 是什么</td>
 <td><code>agent_defaults</code>/<code>tenant_agents</code> 的 root；不是子代理</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理默认</td>
 <td>DB；不是文件系统；md 只做 seed/导入</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>默认/租户配置</td>
 <td>默认在 DB；租户配置了就用租户，没有就默认；同名覆盖</td>
 </tr>
-<tr>
+<tr class="even">
 <td>UI</td>
 <td>root 和 subagent 都要能在 UI 配置；编辑、覆盖、重置、导入 md</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>工具默认</td>
 <td>不写 <code>tool_policy</code> = 继承全部有效工具</td>
 </tr>
-<tr>
+<tr class="even">
 <td>平台 key 回退</td>
 <td><strong>不允许</strong>；租户没配自己的 model key → 4xx，不建 run</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>自定义 MCP 失败</td>
 <td><code>503</code>，不建 run；UI 显示 failed</td>
 </tr>
-<tr>
+<tr class="even">
 <td>系统 MCP 失败</td>
 <td>降级为少工具；UI 显示 degraded</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>租户 md</td>
 <td>租户上传 API；导入到 DB，不落共享文件系统</td>
 </tr>
-<tr>
+<tr class="even">
 <td>子代理 model/tools</td>
 <td>默认继承根；配置了覆盖；租户 key 解析；不能扩权</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>模型调用范围</td>
 <td>root、子代理、记忆抽取、摘要全走租户 key</td>
 </tr>
@@ -176,25 +176,25 @@
 <h3 id="42-待拍">4.2 待拍</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>问题</th>
 <th>暂定</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>默认 agent 更新后，已有租户覆盖是否自动跟随</td>
 <td>不自动；覆盖是 full copy；UI 显示“默认已更新”</td>
 </tr>
-<tr>
+<tr class="even">
 <td>自定义 provider / base URL</td>
 <td>先按平台 provider catalog；租户只能配 key</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>secret 轮换</td>
 <td>当前 <code>seal1:</code> 用 <code>TAKO_JWT_SECRET</code> 派生；R5 定独立 key/版本</td>
 </tr>
-<tr>
+<tr class="even">
 <td>团队前端页面</td>
 <td>独立 U1 loop；本文只给字段/状态契约</td>
 </tr>
@@ -373,34 +373,34 @@ subagent：
 <h3 id="102-失败语义与-ui-状态">10.2 失败语义与 UI 状态</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>情况</th>
 <th>结果</th>
 <th>UI</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>租户 config JSON 非法</td>
 <td>400，不建 run</td>
 <td>表单错误</td>
 </tr>
-<tr>
+<tr class="even">
 <td>自定义 server 连不上/握手失败</td>
 <td><strong>503</strong>，不建 run</td>
 <td>红色 failed + 原因</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>自定义 server 工具名与 policy 不符</td>
 <td>400，不建 run</td>
 <td>表单错误</td>
 </tr>
-<tr>
+<tr class="even">
 <td>系统 MCP 连不上</td>
 <td>降级为少工具，run 继续</td>
 <td>黄色 degraded</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>抢闸前连上、AcquireRun 409</td>
 <td>关闭连接，返回 409</td>
 <td>会话忙提示</td>
@@ -451,49 +451,49 @@ POST   /api/tenants/:id/agents/import          # md 导入，写 override/custom
 <p>落地前补 <a href="28-多租户.html">doc/28 第 5.4 节</a>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>情况</th>
 <th>HTTP</th>
 <th>建议 code</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>agent/tool policy 字段非法</td>
 <td>400</td>
 <td><code>111002</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>同名助手已经有租户配置</td>
 <td>409</td>
 <td><code>111412</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>tool policy 未知工具</td>
 <td>400</td>
 <td><code>111409</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>模型未配置/ref 不可用</td>
 <td>409</td>
 <td><code>111408</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>MCP 配置非法</td>
 <td>400</td>
 <td><code>111410</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>自定义 MCP 不可用</td>
 <td>503</td>
 <td><code>111411</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>agent 不可见</td>
 <td>404</td>
 <td><code>112003</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>会话忙</td>
 <td>409</td>
 <td>旧体 <code>session_busy</code></td>
@@ -504,7 +504,7 @@ POST   /api/tenants/:id/agents/import          # md 导入，写 override/custom
 <h2 id="12-r1r5--u1">12. R1–R5 + U1</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>段</th>
 <th>用户能验收什么</th>
 <th>系统改什么</th>
@@ -512,37 +512,37 @@ POST   /api/tenants/:id/agents/import          # md 导入，写 override/custom
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><strong>R1 契约</strong></td>
 <td>root/subagent 能列、改、重置、导入 md；默认/覆盖/自定义来源可见；runtime config typed；运行行为不变</td>
 <td><code>agent_defaults</code> + <code>tenant_agents</code> 覆盖模型；agent API/import；typed config</td>
 <td>无</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>R2 租户 key</strong></td>
 <td>租户能配自己的 model key；没 key 的 run 4xx；两租户同 ref 不同 key 各走各的</td>
 <td>secret 解封；TenantModelResolver；cache key；无平台回退；后台模型调用</td>
 <td>R1</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>R3 运行时</strong></td>
 <td>选中的 root agent 真换 model/tools；默认 agent 全量；子代理 DB 覆盖/继承</td>
 <td>RunProfile；根 model/tools；子代理 DB 解析；预检</td>
 <td>R2</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>R4 MCP</strong></td>
 <td>系统+自定义 MCP 合并；自定义连不上 503；UI 能看状态</td>
 <td>typed MCP；merge；secret 解封；预检连接；mcp-status</td>
 <td>R3</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><strong>R5 收尾</strong></td>
 <td>并发上传不超存储；过期邀请零用户；换数据密钥可解旧 secret</td>
 <td>存储 reservation；邀请单事务；secret 版本/轮换</td>
 <td>独立</td>
 </tr>
-<tr>
+<tr class="even">
 <td><strong>U1 UI</strong></td>
 <td>Agent 页/Team 设置页可用</td>
 <td>Vue 页面；不改后端契约</td>

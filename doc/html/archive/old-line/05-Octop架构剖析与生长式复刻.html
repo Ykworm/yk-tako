@@ -23,7 +23,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html">tako 文档</a>
-  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -71,7 +71,7 @@
 <h3 id="21-octop-应用壳131-万行">2.1 Octop 应用壳（13.1 万行）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>模块</th>
 <th>行数</th>
 <th>职责</th>
@@ -79,85 +79,85 @@
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>infra/agents</code></td>
 <td>39,852</td>
 <td>Agent 管理器、运行时、专家库、子代理、团队、中间件装配、MBTI、记忆后端</td>
 <td>✅ 核心，但可砍 MBTI/teams</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>api</code></td>
 <td>27,095</td>
 <td>60+ REST/WS 路由</td>
 <td>✅ 按需裁剪（一半路由可砍）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/gateway</code></td>
 <td>11,391</td>
 <td>IM 渠道、HITL、WS、slash 命令</td>
 <td>二期（MVP 只留 Web/CLI）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infra/connectors</code></td>
 <td>7,727</td>
 <td>OAuth + MCP 连接器（腾讯文档等）</td>
 <td>二期</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/db</code></td>
 <td>7,645</td>
 <td>SQLAlchemy 模型、迁移</td>
 <td>✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>cli</code></td>
 <td>5,495</td>
 <td>Click CLI、REPL</td>
 <td>二期（我们现在只有 REPL）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/skills</code></td>
 <td>3,141</td>
 <td>技能包管理</td>
 <td>✅（简化版）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infra/setup</code></td>
 <td>2,933</td>
 <td>初始化向导、TLS</td>
 <td>❌ 砍</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/backup</code></td>
 <td>2,383</td>
 <td>备份恢复</td>
 <td>❌ 砍</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infra/history</code></td>
 <td>2,368</td>
 <td>历史记录</td>
 <td>✅（简化版）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/auth</code></td>
 <td>2,334</td>
 <td>JWT 多用户</td>
 <td>✅（单用户简化）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infra/knowledge</code></td>
 <td>2,275</td>
 <td>RAG 知识库</td>
 <td>二期</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>infra/cron</code></td>
 <td>1,166</td>
 <td>APScheduler 定时任务</td>
 <td>✅（核心卖点之一）</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>infra/desktop/mobile/voice/proactive/backend/browser/providers</code></td>
 <td>~9,000</td>
 <td>桌面/移动/语音/主动关怀/存储后端</td>
@@ -196,7 +196,7 @@ bootstrap / checkpoint_ts / peer / turn_aware_profile / context_usage</code></pr
 <p>每层都是"能给用户用的东西"，不是"为学某个框架概念而写的 demo"。 参考实现一列只回答"要什么"，具体设计按 Eino 的正式做法来。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>#</th>
 <th>能力</th>
 <th>参考实现（harness-agent / Octop）</th>
@@ -204,55 +204,55 @@ bootstrap / checkpoint_ts / peer / turn_aware_profile / context_usage</code></pr
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>1</td>
 <td>主循环 + 工具（时间/计算/bash/文件）</td>
 <td>deepagents 核心</td>
 <td>✅</td>
 </tr>
-<tr>
+<tr class="even">
 <td>2</td>
 <td>工具安全：命令守卫 / 文件守卫 / PII + 人工审批</td>
 <td><code>security/tool_guard</code>、<code>middleware/{tool_guard,filesystem_guard,pii}.py</code></td>
 <td>✅（实现于 <code>internal/guard</code>，见《06》）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>3</td>
 <td>任务看板：Plan / Tasks / Actions 三层分离</td>
 <td>不照 <code>write_todos</code> 整表覆盖，自研记账工具</td>
 <td>🔶 定案完成、实现进行中（见《01》《02》《07》）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>4</td>
 <td>上下文管理</td>
 <td><code>compaction</code> / <code>media_offload</code> / <code>context_usage</code></td>
 <td>✅ 上下文压缩已实现（算法见《12》第 9 节，任务见《13》）。<code>media_offload</code> 与 <code>context_usage</code> 仍未做</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>5</td>
 <td>子代理</td>
 <td><code>subagents/</code> + ADK</td>
 <td>⬜</td>
 </tr>
-<tr>
+<tr class="even">
 <td>6</td>
 <td>记忆</td>
 <td><code>memory</code> / <code>memory_recall</code> → 二期 T-Mem（见《04》§2）</td>
 <td>⬜</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>7</td>
 <td>断点恢复与流式</td>
 <td>checkpoint / interrupt</td>
 <td>🔶 内存 checkpoint + interrupt 审批已有。Web 事件已落 SQLite，断线可按 seq 回放；在途轮次崩溃后续跑仍未做（见《10》第 4.4 节）</td>
 </tr>
-<tr>
+<tr class="even">
 <td>8</td>
 <td>多入口统一路由</td>
 <td><code>HarnessProcessor</code>（Web / IM / cron）</td>
 <td>🔶 Web 入口有 SSE、审批、续传与显式停止；IM / cron 未动</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>9</td>
 <td>多用户、多 Agent</td>
 <td><code>HarnessAgentManager</code> + <code>AgentRuntime</code></td>
@@ -284,25 +284,25 @@ bootstrap / checkpoint_ts / peer / turn_aware_profile / context_usage</code></pr
 <h2 id="6-资产归档位置">6. 资产归档位置</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>资产</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Octop 源码（功能参照物，只取"要什么"）</td>
 <td><code>/Users/yuweikang/dev/ykcode/ref-agent/Octop</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>WeKnora 源码（Eino 缺失类库的 Go 参考）</td>
 <td><code>/Users/yuweikang/dev/ykcode/ref-agent/WeKnora</code></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>harness-* 包源码（含 wheel 归档）</td>
 <td><code>/Users/yuweikang/dev/ykcode/harness-pkg/</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td>本系列文档</td>
 <td><code>/Users/yuweikang/dev/ykcode/learn/yk-tako/doc/</code></td>
 </tr>

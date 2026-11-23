@@ -22,7 +22,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">tako 文档</a>
-  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a></nav>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
@@ -58,44 +58,44 @@ port=5432</code></pre>
 <h2 id="2-当前-tako-代码事实">2. 当前 tako 代码事实</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>机制</th>
 <th>当前真实行为</th>
 <th>不能据此宣称什么</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>fileBaseline</code></td>
 <td>run 内按 agent + 绝对路径记录读取指纹；写后刷新</td>
 <td>不是跨 run、跨进程或跨机器锁</td>
 </tr>
-<tr>
+<tr class="even">
 <td>指纹</td>
 <td>≤64MB 以 SHA256 判断内容是否同版；大文件退化为 mtime + size</td>
 <td>弱判据可能漏掉同大小且保留 mtime 的变化</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>write_file</code></td>
 <td>flock 内在写前比较当前指纹；未读、已变化或读后被删会拒绝</td>
 <td>不只靠锁就能防旧版整份覆盖</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>edit_file</code></td>
 <td>flock 内现读，按 <code>old_text</code> 精确匹配，0 处/多处默认拒绝；不查整份基准表</td>
 <td>只能发现内容锚点失配，不能理解业务语义冲突</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>锁文件</td>
 <td>使用独立锁文件与固定桶，不锁会被删除/rename 的目标 inode</td>
 <td>不同路径可能撞桶而多等，但不会因此失去互斥</td>
 </tr>
-<tr>
+<tr class="even">
 <td>最终写盘</td>
 <td><strong>已走原子替换</strong>（<code>atomicfile.go</code>，2026-11-10）：同目录临时文件写完整内容 → rename 覆盖目标</td>
 <td>原子替换不防「最后写者覆盖」——防那个靠锁 + 写前指纹比对（上面两行）</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>bash</td>
 <td>任意命令可以绕开文件工具锁</td>
 <td>文件工具声明路径不能证明 bash 不写别处</td>
@@ -190,39 +190,39 @@ port=5432</code></pre>
 <h2 id="7-参考实现核查">7. 参考实现核查</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr>
+<tr class="header">
 <th>实现</th>
 <th>已核实的机制</th>
 <th>对 tako 的边界</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Kimi <code>toolContract</code> / <code>toolScheduler</code></td>
 <td>声明 read/write/readwrite/all；路径重叠且至少一方写就排队，纯读可并行</td>
 <td>当前调度器按工具批次创建，不是分布式锁</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Kimi Tower</td>
 <td>每 mission 独立 worktree；写越界拒绝；scope 重叠建立依赖；rebase/merge 处理冲突</td>
 <td>长任务隔离的参照，不是普通文件锁的替代品</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Hermes <code>FileStateRegistry</code></td>
 <td>同进程跨 subagent 的 per-path 锁、读取记录、last-writer 与过期覆盖拒绝</td>
 <td>普通文件协调主要是进程内，不是多副本证明</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Hermes 文件工具</td>
 <td>整文件写入有完整读取基准与 SHA256；patch 多路径排序取锁；底层临时文件 + 原子替换</td>
 <td>与本文短写入方向一致；外部写者仍是边界</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Hermes Memory</td>
 <td>独立 flock、锁内重读、条目操作、原子替换；subagent 默认无 memory 工具</td>
 <td>条目式 Memory 不需要通用 write_file 的指纹 map</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Rakazo</td>
 <td>PG 文档以 expectedRevision + Serializable 事务防覆盖，并保存修订</td>
 <td>适合正文在 PG 的文档，不直接解决磁盘文件与 PG 的跨存储原子性</td>
