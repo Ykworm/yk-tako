@@ -1,0 +1,16 @@
+{
+  "name": "yktako-flow-runner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fixed Node communication runner for Dynamic Workflow / Flow: hosts the model script in QuickJS-WASM, speaks NDJSON over stdio with the Go engine.",
+  "type": "module",
+  "engines": {
+    "node": "22.23.2"
+  },
+  "scripts": {
+    "test": "node --test runner.test.mjs"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
+  }
+}

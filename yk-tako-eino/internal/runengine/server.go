@@ -42,6 +42,8 @@ type Server struct {
 	// resumeMax 是单场 run 的续跑上限（-resume-max，doc/30 A1）：GET /api/runs/{id} 的
 	// resumable = interrupted && resumeCount < resumeMax。A1 只读侧用它，A4a 的 claim 同值裁决。
 	resumeMax int
+	// flowCtl 是 Dynamic Workflow / Flow 的运行时（main 装配注入；nil = /flow 不可用）。
+	flowCtl *FlowController
 	// systemSkillsDir 是系统技能根（doc/52 §4.2）：默认 <workspace>/system-skills，
 	// 部署时由发布流程同步到这块卷上，应用只读。A2 只用它做全量 rescan 的扫描范围；
 	// 团队技能根由 -workspace 推导，不另设旗标。
@@ -125,6 +127,9 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.POST("/api/runs", traceIngress(), authn, s.postRuns)
 	r.POST("/api/runs/:runId/stop", authn, s.stopRun)
 	r.POST("/api/runs/:runId/resume", traceIngress(), authn, s.resumeRun)
+	// Dynamic Workflow / Flow（doc/85；施工包 §5.3）：读面 authn + 来源会话可见性，
+	// 写面 member（viewer 403 111203 由中间件回）。
+	s.registerFlowRoutes(r, authn, s.auth.RequireTenantRole("member"))
 	r.GET("/api/runs/:runId", authn, s.getRunStatus)
 	// 等人机器（doc/47）：挂起中的问题/方案行。列表按 run 可见性；答案端点按行找到 run 再判权。
 	r.GET("/api/runs/:runId/questions", authn, s.listQuestions)
@@ -293,6 +298,9 @@ type postRunsRequest struct {
 	Images      []postImage `json:"images,omitempty"`
 	AgentID     string      `json:"agentId,omitempty"`
 	WorkspaceID string      `json:"workspaceId,omitempty"`
+	// ExecutionMode 是用户显式选择的执行方式（施工包 §5.1）：缺省 agent；
+	// 只认 agent|flow；runs.execution_mode 与 run 同事务写入，恢复从该列读。
+	ExecutionMode string `json:"executionMode,omitempty"`
 }
 
 // 字段序 = 19v6-01 §1 期望字节序：sessionId → runId → messageId。
@@ -388,6 +396,20 @@ func (s *Server) postRuns(c *gin.Context) {
 		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
+	// executionMode 校验在会话准入之前（施工包 §5.1）：非法值 400 111002，零痕迹。
+	executionMode, modeOK := validExecutionMode(strings.TrimSpace(req.ExecutionMode))
+	if !modeOK {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "执行方式只支持 agent 或 flow", nil)
+		return
+	}
+	// /flow 创建前预检（施工包 §3）：Node/QuickJS/runner/沙箱任一不可用 → 503 120105，
+	// 不能创建后永远停在 queued。
+	if executionMode == runModeFlow && s.flowCtl != nil {
+		if err := s.ensureFlowRuntime(); err != nil {
+			writeFlowErr(c, err)
+			return
+		}
+	}
 	sessionID := req.SessionID
 	// 项目预检在会话准入之前：请求里的 workspaceId 看不见则 114001，不铸会话、不建 run。
 	// 已有会话即使带了合法的 workspaceId，AcquireRun 也不改 workspace_id。
@@ -451,7 +473,15 @@ func (s *Server) postRuns(c *gin.Context) {
 		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
-	prof, aerr := s.assembleRun(ctx, p, agentID)
+	// 装配按执行方式分流（施工包 §2.3）：flow 规划 run 用专用 Instruction 与
+	// 只有 start_flow 的工具面；agent 沿用既有装配。
+	var prof *RunProfile
+	var aerr *assembleError
+	if executionMode == runModeFlow {
+		prof, aerr = s.assembleFlowPlanningRun(ctx, p, agentID)
+	} else {
+		prof, aerr = s.assembleRun(ctx, p, agentID)
+	}
 	if aerr != nil {
 		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 		return
@@ -564,7 +594,7 @@ func (s *Server) postRuns(c *gin.Context) {
 		userText = strings.TrimSpace(userText + "\n" + placeholders)
 	}
 	user := Row{RunID: runID, Role: "user", MessageID: req.MessageID, Text: userText}
-	acquired, err := s.store.AcquireRun(ctx, sessionID, runID, user, p, workspaceID)
+	acquired, err := s.store.AcquireRun(ctx, sessionID, runID, user, p, workspaceID, executionMode)
 	if errors.Is(err, ErrSessionNotFound) {
 		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 		return
@@ -604,7 +634,13 @@ func (s *Server) postRuns(c *gin.Context) {
 	if req.AgentID != "" {
 		_ = s.store.db.WithContext(ctx).Exec(`UPDATE sessions SET agent_id = ? WHERE id = ?`, req.AgentID, sessionID).Error
 	}
-	go s.worker.Run(withRunProfile(withPrincipal(launchContext(c.Request.Context()), p), prof), sessionID, runID, 1)
+	bg := withRunProfile(withPrincipal(launchContext(c.Request.Context()), p), prof)
+	// Flow 规划 run 的身份盒：worker 的 MCP / 委派 handler 据它跳过装载，
+	// 保证工具面确实只有 start_flow（施工包 §5.2）。
+	if executionMode == runModeFlow {
+		bg = withFlowPlanningBox(bg, &flowPlanningRunBox{})
+	}
+	go s.worker.Run(bg, sessionID, runID, 1)
 	handed = true
 	writeEnvelope(c, http.StatusAccepted, codeOK, "", postRunsResponse{SessionID: sessionID, RunID: runID, MessageID: req.MessageID})
 }
@@ -780,6 +816,15 @@ func (s *Server) resumeRun(c *gin.Context) {
 	if denyRunWrite(c, s.viewRun(c, runID)) {
 		return
 	}
+	// Flow 子执行的公共恢复一律拒绝（施工包 §5.7a）：无论 Flow 当前何态都回 409 120103、
+	// data:null，在 ClaimResume / replayJournal / Redis seed 之前返回。页面使用 Flow resume；
+	// 该端点不创建 incident、不改租约、不启动模型。
+	if sessID, found, err := s.store.RunSession(ctx, runID); err == nil && found {
+		if kind, kerr := s.store.SessionKind(ctx, sessID); kerr == nil && kind == sessionKindFlowAgent {
+			writeEnvelope(c, http.StatusConflict, codeFlowStateConflict, "这个 Flow 现在不能执行这个操作", nil)
+			return
+		}
+	}
 	// 协调 run 的身份必须在 ClaimResume 之前定下来（doc/73 §6.4）：通知当前 claim 指向这场
 	// run 且仍 claimed 才是合法恢复；只是历史 attempt（通知已被人工新尝试接手）按既有 112102
 	// 拒绝，不执行认领——旧交付不得借恢复复活。
@@ -814,6 +859,23 @@ func (s *Server) resumeRun(c *gin.Context) {
 	case err != nil:
 		internal(c, err)
 		return
+	}
+	// Flow 规划 run 的回执补写（施工包 §5.2a）：ClaimResume 成功后、replayJournal 之前，
+	// 按原 toolCallId 补 start_flow 的创建事实。失败按现有恢复补偿 AbandonClaim，不启动模型。
+	if mode, merr := s.store.RunExecutionMode(ctx, runID); merr == nil && mode == runModeFlow {
+		if _, rerr := s.store.flowRepairStartFlowReceipts(ctx, runID, claim.Epoch); rerr != nil {
+			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
+			internal(c, rerr)
+			return
+		}
+		// 补写后重新读取完整 journal 再 replayJournal（§5.2a 第 4 条）。
+		var jerr error
+		claim.Rows, jerr = s.store.JournalRows(ctx, runID)
+		if jerr != nil {
+			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
+			internal(c, jerr)
+			return
+		}
 	}
 	// 第三分支的现场：挂起中的问/方案行（doc/47 §3.3）。读失败同样放弃认领——
 	// 拿不到行就无法判断「在等什么」，宁可让下一发立刻可接。
@@ -899,10 +961,31 @@ func (s *Server) resumeRun(c *gin.Context) {
 	}
 	// 与 POST 同一条纪律：run 的生命周期不属于这个请求。
 	// 续跑也要重新装配租户模型。装配失败就放弃这次认领，不拿进程里的平台密钥接着跑。
+	// execution_mode=flow 的规划 run 走专用装配分支（施工包 §5.2：首次与 RunResume 同一
+	// 分支，不得回默认主 Agent 装配），恢复程序也不自动再建 Flow。
 	bg := launchContext(c.Request.Context())
 	if p, ok := principalFrom(c); ok {
 		bg = withPrincipal(bg, p)
 		if s.worker != nil && s.worker.models != nil {
+			executionMode, merr := s.store.RunExecutionMode(ctx, runID)
+			if merr != nil {
+				_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
+				internal(c, merr)
+				return
+			}
+			if executionMode == runModeFlow {
+				prof, aerr := s.assembleFlowPlanningRun(ctx, p, "")
+				if aerr != nil {
+					_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
+					writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+					return
+				}
+				bg = withRunProfile(bg, prof)
+				bg = withFlowPlanningBox(bg, &flowPlanningRunBox{})
+				go s.worker.RunResume(bg, claim.SessionID, runID, claim.Epoch, replay)
+				writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
+				return
+			}
 			agentID := ""
 			if sess, _, serr := s.store.SessionAccess(ctx, claim.SessionID, p); serr == nil {
 				agentID = sess.AgentID

@@ -33,7 +33,7 @@ func TestSoftDeletedSessionHidden(t *testing.T) {
 		t.Fatalf("ReadLog exists = %v %v, want false", logExists, err)
 	}
 	before := s.count(t, &Run{}, "session_id = ?", sid)
-	ok, err := s.AcquireRun(ctx, sid, RunID("r_soft2"), Row{RunID: "r_soft2", Role: "user", MessageID: "m2", Text: "again"}, testOwner, "")
+	ok, err := s.AcquireRun(ctx, sid, RunID("r_soft2"), Row{RunID: "r_soft2", Role: "user", MessageID: "m2", Text: "again"}, testOwner, "", "agent")
 	if ok || !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("AcquireRun = (ok %v, err %v), want not found", ok, err)
 	}
@@ -63,7 +63,7 @@ func TestDeleteWorkspaceCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid, rid := SessionID("s_cas"), RunID("r_cas")
-	ok, err := s.AcquireRun(ctx, sid, rid, Row{RunID: rid, Role: "user", MessageID: "m_cas", Text: "hi"}, testOwner, ws.ID)
+	ok, err := s.AcquireRun(ctx, sid, rid, Row{RunID: rid, Role: "user", MessageID: "m_cas", Text: "hi"}, testOwner, ws.ID, "agent")
 	if err != nil || !ok {
 		t.Fatalf("AcquireRun = (ok %v, err %v)", ok, err)
 	}

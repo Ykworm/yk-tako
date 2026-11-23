@@ -83,6 +83,9 @@ type agentNotificationView struct {
 	// 前端据它打开命令详情；编排类通知该引用为 NULL，这里恒空串。空串不等于「没有这条命令」——
 	// 命令是否还在由 GET /api/jobs/:id 自己判 404（被清理后按 404）。
 	BackgroundJobID string `json:"backgroundJobId"`
+	// FlowID 指向 Flow（施工包 §12.1）：flow_finished 通知在既有字段末尾追加，不重排旧字段；
+	// Flow 分支的结果定位读取当前 flow_runs，不用通知快照冒充状态。
+	FlowID string `json:"flowId"`
 }
 
 // notificationRetryView 是 POST retry 的响应体（施工包 §4.2，字段序固定）。
@@ -114,6 +117,10 @@ func (s *Store) GetAgentNotification(ctx context.Context, p principal, id string
 	if n.BackgroundJobID != nil {
 		bgJobID = *n.BackgroundJobID
 	}
+	flowID := ""
+	if n.FlowID != nil {
+		flowID = *n.FlowID
+	}
 	view := agentNotificationView{
 		NotificationID: n.ID, OrchestrationID: n.OrchestrationID, TaskID: n.TaskID,
 		Kind: n.Kind, Status: n.Status, RunID: RunID(n.ClaimRunID),
@@ -123,6 +130,7 @@ func (s *Store) GetAgentNotification(ctx context.Context, p principal, id string
 		ConsumedAt: n.ConsumedAt, UpdatedAt: n.UpdatedAt,
 		Attempts:        attempts,
 		BackgroundJobID: bgJobID,
+		FlowID:          flowID,
 	}
 	if n.Kind == notifKindOrchFinished {
 		result, err := s.finalTaskResultView(ctx, n.OrchestrationID)

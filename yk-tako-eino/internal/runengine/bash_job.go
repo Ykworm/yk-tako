@@ -304,6 +304,14 @@ func (s *Store) finishBashJob(ctx context.Context, jobID string, epoch int, stat
 // insertJobNotificationTx 在终态那笔事务里落 bash_job_finished 通知（§6.5）：去重键
 // bash:<jobId>:<epoch>，接收会话 = 来源会话，background_job_id 指向本 job（认领按它找）。
 func (s *Store) insertJobNotificationTx(tx *gorm.DB, job BackgroundJob) error {
+	// Flow 子运行的命令终态不发 bash_job_finished 通知（施工包 §9.4）：watcher、sweeper
+	// 与就地认领共用这一个写口，分类在这里收口——来源会话是 flow_agent 时静默落终态，
+	// 子 Agent 自己读 job，不给内部执行会话创建交付 run。
+	var kind string
+	if err := tx.Raw(`SELECT COALESCE(kind, '') FROM sessions WHERE id = ?`,
+		job.SourceSessionID).Scan(&kind).Error; err == nil && kind == sessionKindFlowAgent {
+		return nil
+	}
 	bid := job.ID
 	return s.insertNotificationTx(tx, AgentNotification{
 		TenantID:          job.TenantID,

@@ -448,6 +448,25 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 		if n > 0 {
 			return ErrWorkspaceBusy
 		}
+		// Flow 忙保护（施工包 §6.6）：活跃 Flow 挡项目删除；succeeded/failed/stopped 随删
+		// （同事务写 deleted_at，列表与详情立即不可见）。
+		if err := tx.Raw(
+			`SELECT COUNT(*) FROM flow_runs
+			  WHERE workspace_id = ? AND deleted_at IS NULL
+			    AND (status IN ('queued','running','pausing','paused','stopping','needs_review')
+			         OR (status IN ('running','pausing','stopping')
+			             AND driver_lease_until IS NOT NULL AND driver_lease_until > now()))`,
+			id).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrWorkspaceBusy
+		}
+		if err := tx.Exec(
+			`UPDATE flow_runs SET deleted_at = now() WHERE workspace_id = ? AND deleted_at IS NULL`,
+			id).Error; err != nil {
+			return err
+		}
 		// 记忆按 **scope** 清（doc/65 §3.3）：删这个项目的 scope='workspace' 的记忆，
 		// **两层都删**（resident 与 recall 不分）；scope='user' 的记忆**保留**
 		//（它跟人走，即使产生于这个被删的项目）。
@@ -595,6 +614,20 @@ func (s *Store) DeleteSession(ctx context.Context, tenantID, userID string, id S
 		if n > 0 {
 			return ErrSessionBusy
 		}
+		// Flow 忙保护（施工包 §6.6）：关联 Flow 处于 queued/running/pausing/paused/stopping/
+		// needs_review 或租约派生 interrupted 时拒绝删除；不能先删记录让后台失去归属。
+		if err := tx.Raw(
+			`SELECT COUNT(*) FROM flow_runs
+			  WHERE source_session_id = ? AND deleted_at IS NULL
+			    AND (status IN ('queued','running','pausing','paused','stopping','needs_review')
+			         OR (status IN ('running','pausing','stopping')
+			             AND driver_lease_until IS NOT NULL AND driver_lease_until > now()))`,
+			id).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrSessionBusy
+		}
 		return tx.Exec(`UPDATE sessions SET deleted_at = now() WHERE id = ?`, id).Error
 	})
 }
@@ -623,6 +656,18 @@ func (s *Store) SessionWorkspaceID(ctx context.Context, id SessionID) (string, e
 		return "", err
 	}
 	return *rows[0].WorkspaceID, nil
+}
+
+// SessionKind 读会话 kind（chat / agent_task / flow_agent）。行不存在 = 空串。
+func (s *Store) SessionKind(ctx context.Context, id SessionID) (string, error) {
+	var rows []struct {
+		Kind string
+	}
+	err := s.db.WithContext(ctx).Raw(`SELECT COALESCE(kind, '') AS kind FROM sessions WHERE id = ?`, id).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	return rows[0].Kind, nil
 }
 
 // EnsureDefaultWorkspace 取出「当前租户 × 这个用户」的默认工作区。没有就在这一笔事务里建。
@@ -909,7 +954,12 @@ func autoMigrateLocked(db *gorm.DB) error {
 		&Workspace{}, &CleanerState{}, &RunTask{}, &RunQuestion{},
 		&SkillRow{}, &SkillDisable{},
 		&AgentOrchestration{}, &AgentTask{}, &AgentTaskLink{}, &AgentNotification{}, &AgentPlanRevision{},
-		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{}); err != nil {
+		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{},
+		&FlowRun{}, &FlowStep{}, &FlowAgentCall{}, &FlowEvent{}); err != nil {
+		return err
+	}
+	// Flow 的升级预置、词表 CHECK 与部分索引（施工包 §6；幂等，重复启动安全）。
+	if err := migrateFlowSchema(db); err != nil {
 		return err
 	}
 	// dialogue_index_jobs 的词表（doc/84 §4.2）：status/target/kind 固定枚举，CHECK 闸在

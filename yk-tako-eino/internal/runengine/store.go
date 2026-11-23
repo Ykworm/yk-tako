@@ -165,7 +165,10 @@ func openRedis(addr string) (*redis.Client, error) {
 // 唯一冲突 = 会话忙（one_live_run_per_session 部分唯一索引），整笔回滚零痕迹 → (false, nil) = 409；
 // Redis 败 → ROLLBACK → error = 500，与 409 同形「什么都没写」。
 // 抢闸 = INSERT runs 本身；出生即带 lease_until（A7-2 的 DB 形态：不存在「先建后补租约」的两步窗口）。
-func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID, user Row, p principal, workspaceID string) (bool, error) {
+func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID, user Row, p principal, workspaceID string, executionMode string) (bool, error) {
+	if executionMode == "" {
+		executionMode = runModeAgent
+	}
 	startJSON, err := json.Marshal(Frame{Kind: "start", MessageID: user.MessageID})
 	if err != nil {
 		return false, err
@@ -276,9 +279,9 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 			return err
 		}
 		if err := tx.Exec(
-			`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, created_at)
-			 VALUES (?, ?, 'running', 1, now() + make_interval(secs => ?), ?, now())`,
-			runID, sessionID, s.leaseTTL.Seconds(), runWorkspace).Error; err != nil {
+			`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, execution_mode, created_at)
+			 VALUES (?, ?, 'running', 1, now() + make_interval(secs => ?), ?, ?, now())`,
+			runID, sessionID, s.leaseTTL.Seconds(), runWorkspace, executionMode).Error; err != nil {
 			if !isUniqueViolation(err) {
 				return err
 			}
@@ -1031,7 +1034,7 @@ func (s *Store) AbandonClaim(ctx context.Context, runID RunID, epoch int64) erro
 // 表都不在了，还 TRUNCATE 它会直接报错。
 func (s *Store) Reset(ctx context.Context) (deleted int, err error) {
 	if err := s.db.WithContext(ctx).Exec(
-		`TRUNCATE TABLE tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs`).Error; err != nil {
+		`TRUNCATE TABLE tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs, flow_runs, flow_steps, flow_agent_calls, flow_events`).Error; err != nil {
 		return 0, err
 	}
 	var cursor uint64

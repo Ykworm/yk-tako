@@ -71,6 +71,8 @@ const emit = defineEmits<{
   openSession: [sessionId: string]
   // doc/80 §4.5：档位变化上报给宿主（对话页右栏据此给项目级处理条加限定词标题）。
   scopeChange: [scope: 'session' | 'project']
+  // 任务页是盖在对话上的整页视图，给一个「收起」出口回对话页（嵌入实例无页头，用不到）。
+  collapse: []
 }>()
 
 const phase = ref<'loading' | 'ready' | 'error'>('loading')
@@ -946,9 +948,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tasks" :class="{ embedded }">
-    <header v-if="!embedded" class="page-head">
-      <div>
+  <!-- 页面模式最外层是全宽壳：.tasks 本体是 max-width 居中列，收起按钮要贴内容区左缘
+       就只能放列外（壳上），滚动发生在 .tasks 内部，所以按钮钉在壳上不会滚走。 -->
+  <div class="tasks-shell" :class="{ embedded }">
+    <button v-if="!embedded" type="button" class="tasks-collapse" aria-label="收起任务页，回到对话" @click="emit('collapse')">‹ 收起</button>
+    <div class="tasks" :class="{ embedded }">
+      <header v-if="!embedded" class="page-head">
+        <div class="page-head-main">
         <p class="kicker">任务</p>
         <h2>交给助手的长活</h2>
         <p class="hint">
@@ -1499,10 +1505,22 @@ onBeforeUnmount(() => {
       @confirm="stopConfirmed"
       @cancel="pendingStopOrch = null"
     />
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* 页面模式的全宽壳：滚动仍由内部的 .tasks 承担，壳不滚——收起按钮钉在壳上，滚多深都在。
+   嵌入模式壳不生成盒子（display: contents），.tasks.embedded 直接归 .dock-pane 管。 */
+.tasks-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 20px;
+}
+.tasks-shell.embedded { display: contents; }
 .tasks {
   flex: 1;
   min-height: 0;
@@ -1540,10 +1558,11 @@ onBeforeUnmount(() => {
 .page-head {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
   gap: 1rem;
   margin-bottom: 0.4rem;
 }
+.page-head-main { min-width: 0; }
+.head-actions { margin-left: auto; }
 .kicker {
   margin: 0;
   color: var(--muted);
@@ -1569,6 +1588,23 @@ h4 { margin: 0 0 0.35rem; font-size: var(--text-sm); font-weight: 600; }
   font-size: var(--text-sm);
   padding: 0.4rem 0.6rem;
 }
+/* 收起按钮钉在壳的左上角（贴侧栏），不随 .tasks 居中列排版；壳内 padding-top 20px
+   给标题让出垂直空间，窄屏下标题也不会顶进按钮。 */
+.tasks-collapse {
+  position: absolute;
+  top: 8px;
+  left: 16px;
+  z-index: 2;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: var(--radius-control, 8px);
+  background: var(--bg-raised, #fff);
+  color: var(--muted, #777);
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 0.4rem 0.7rem;
+  cursor: pointer;
+}
+.tasks-collapse:hover { color: var(--ink, #222); background: var(--hover, rgba(0, 0, 0, 0.04)); }
 .count { color: var(--muted); font-weight: 400; font-size: var(--text-sm); }
 /* 两档切换（doc/80 §4.3）：本会话 / 本项目全部，放在列表头那一行。 */
 .scope-switch {

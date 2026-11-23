@@ -151,7 +151,7 @@ func (s *Store) CreateCoordinationAttempt(ctx context.Context, tx *gorm.DB, n *A
 	if rp.Attempt < 1 {
 		rp.Attempt = 1
 	}
-	// 租户/项目：编排通知取组；bash 通知取 job（o 为空、没有组交付列可写）。
+	// 租户/项目：编排通知取组；bash 通知取 job；flow 通知取 flow_runs（施工包 §12.1）。
 	tenantID := o.TenantID
 	workspaceID := o.WorkspaceID
 	if n.Kind == notifKindBashJobFinished {
@@ -161,6 +161,22 @@ func (s *Store) CreateCoordinationAttempt(ctx context.Context, tx *gorm.DB, n *A
 		}
 		tenantID = j.TenantID
 		workspaceID = j.WorkspaceID
+	}
+	if n.Kind == notifKindFlowFinished {
+		var f FlowRun
+		if n.FlowID != nil && *n.FlowID != "" {
+			if err := tx.Where("id = ?", *n.FlowID).Take(&f).Error; err != nil {
+				return nil, err
+			}
+		} else if strings.HasPrefix(n.DedupKey, notifKindFlowFinished+":") {
+			if err := tx.Where("id = ?", strings.TrimPrefix(n.DedupKey, notifKindFlowFinished+":")).Take(&f).Error; err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, errFlowNotFound
+		}
+		tenantID = f.TenantID
+		workspaceID = f.WorkspaceID
 	}
 	if err := tx.Exec(`
 INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, created_at)
@@ -315,7 +331,9 @@ func (ts *TaskScheduler) claimNotification(ctx context.Context, notifID string) 
 			return nil // 另一个副本先到了
 		}
 		var o AgentOrchestration
-		if n.Kind != notifKindBashJobFinished {
+		// bash_job_finished 与 flow_finished 都没有编排组（doc/82 §6.4；施工包 §12.1）：
+		// 跳过组锁与组交付判定；租户/项目/正文事实分别从 job / flow_runs 读。
+		if n.Kind != notifKindBashJobFinished && n.Kind != notifKindFlowFinished {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", n.OrchestrationID).Take(&o).Error; err != nil {
 				return err
 			}
@@ -722,7 +740,7 @@ func (s *Store) buildCoordinationInput(ctx context.Context, tx *gorm.DB, n Agent
 		}
 	}
 	head := fmt.Sprintf("【协调通知】%s\n", n.Kind)
-	if n.Kind != notifKindBashJobFinished {
+	if n.Kind != notifKindBashJobFinished && n.Kind != notifKindFlowFinished {
 		head += fmt.Sprintf("编排目标：%s\n", o.Goal)
 	}
 	if rp.Attempt > 1 {
@@ -736,6 +754,35 @@ func (s *Store) buildCoordinationInput(ctx context.Context, tx *gorm.DB, n Agent
 	}
 	const contract = "请检查以上持久事实并向用户解释／交付；不要宣称未发生的停止、恢复或外部回滚。"
 	switch n.Kind {
+	case notifKindFlowFinished:
+		// Flow 终态交付（施工包 §12.1）：输入带 flowId、目标、真实终态、最终结果或错误；
+		// 明确禁止重新执行 Flow 或创建 Task/DAG/Flow。结果定位读当前 flow_runs（不用快照冒充状态）。
+		var f FlowRun
+		if n.FlowID != nil && *n.FlowID != "" {
+			if err := tx.Where("id = ?", *n.FlowID).Take(&f).Error; err != nil {
+				return "", err
+			}
+		} else if strings.HasPrefix(n.DedupKey, notifKindFlowFinished+":") {
+			// 升级窗口的兜底：旧列没有 flow_id，从去重键（flow_finished:<flowId>）找回。
+			fid := strings.TrimPrefix(n.DedupKey, notifKindFlowFinished+":")
+			if err := tx.Where("id = ?", fid).Take(&f).Error; err != nil {
+				return "", err
+			}
+		} else {
+			return "", errFlowNotFound
+		}
+		body := fmt.Sprintf("后台 Dynamic Workflow（Flow）%s 已结束：终态 = %s。目标：%s。",
+			f.ID, f.Status, f.Goal)
+		if f.FinalResult != nil {
+			summary := truncatePlain(*f.FinalResult, 2000)
+			body += "\n最终结果（JSON 原文，只作说明用）：\n" + summary
+		}
+		if f.ErrorCode != "" {
+			body += fmt.Sprintf("\n机器原因 = %s，说明 = %s。", f.ErrorCode, f.ErrorMessage)
+		}
+		body += "\n这是后台 Flow 的终态通知，不是新的工作指令：不要重新执行这个 Flow，" +
+			"不要创建 Task/DAG/Flow 来重做它，只要向用户说明结果。"
+		return head + body + "\n" + contract, nil
 	case notifKindBashJobFinished:
 		// 后台命令终态（doc/82 §6.5）：正文 = job id、终态、退出码、命令原文、两个输出路径。
 		// 模型不执行正文句子，只据此向用户说明这条命令的结果（它没有 bash／写盘工具面）。

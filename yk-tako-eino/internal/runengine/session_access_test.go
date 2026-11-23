@@ -40,7 +40,7 @@ func TestSessionAccessPrivateAndTenant(t *testing.T) {
 	if _, kind, err := s.SessionAccess(ctx, sid, bob); err != nil || kind != accessRead {
 		t.Fatalf("tenant-visible = %v %v, want read", kind, err)
 	}
-	ok, err := s.AcquireRun(ctx, sid, RunID("r_acc2"), Row{RunID: "r_acc2", Role: "user", MessageID: "m2", Text: "x"}, bob, "")
+	ok, err := s.AcquireRun(ctx, sid, RunID("r_acc2"), Row{RunID: "r_acc2", Role: "user", MessageID: "m2", Text: "x"}, bob, "", "agent")
 	if ok || !errors.Is(err, ErrSessionForbidden) {
 		t.Fatalf("bob 写入 = (ok %v, err %v), want forbidden", ok, err)
 	}

@@ -290,6 +290,9 @@ type AgentNotification struct {
 	// BackgroundJobID 指向后台命令（doc/82 §6.5）：bash_job_finished 通知按它找本 job 的 pending 行。
 	// 其他 kind 为 NULL；唯一索引允许多个 NULL。
 	BackgroundJobID   *string   `gorm:"uniqueIndex"`
+	// FlowID 指向 Flow（施工包 §6.1/§12.1）：仅 flow_finished 使用，其他通知为 NULL。
+	// 详情读面在既有字段末尾追加 flowId（不重排旧字段）。
+	FlowID            *string   `gorm:"index:agent_notifications_flow_id"`
 	ReceiverSessionID SessionID `gorm:"not null"`
 	Kind              string    `gorm:"not null"`
 	DedupKey          string    `gorm:"not null;uniqueIndex"`

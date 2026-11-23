@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"yk-tako-eino/internal/config"
+	"yk-tako-eino/internal/flowsup"
 	"yk-tako-eino/internal/observability"
 	"yk-tako-eino/internal/runengine"
 )
@@ -103,6 +104,11 @@ func envOn(key string) bool {
 }
 
 func main() {
+	// Flow runner 独立监督进程（施工包 §11.1a）：同一个可执行文件的隐藏模式。
+	// 必须在任何旗标解析/存储连接之前分流——它只碰 runner 子进程。
+	if os.Getenv(flowsup.EnvConfigKey) != "" {
+		os.Exit(flowsup.Main())
+	}
 	// 先读 .env 再注册旗标：-lease-ttl/-lease-renew 的默认值取自 TAKO_LEASE_TTL/TAKO_LEASE_RENEW。
 	// Open() 内那次调用照旧（godotenv 不覆盖已设变量、可重复调），这里只是把它提前一步。
 	config.LoadDotEnv()
@@ -136,6 +142,14 @@ func main() {
 	migrateTo := flag.String("memory-migrate-to", "", "offline memory mode migration: markdown|pipeline; stop all engine replicas first; does not start HTTP/worker/consumer (doc/65 §6.2)")
 	migrateProjectLayout := flag.Bool("migrate-project-layout", false, "offline project container layout migration: content/ + runtime/ split (doc/76 §8); stop all engine replicas first; does not start HTTP/worker/consumer")
 	migrateProjectID := flag.String("migrate-project-id", "", "with -migrate-project-layout, migrate only this workspace id (default: every project, at most 32 per run)")
+	// Flow runner 参数（施工包 §11.3）：只控制调度节奏与上限，不提供「关闭沙箱」「关闭
+	// 重放校验」「允许 Node 直接执行」开关。interval < 0 仅契约测试关闭调度。
+	flowInterval := flag.Duration("flow-interval", durationEnv("TAKO_FLOW_INTERVAL", 1*time.Second), "flow driver reconcile interval; negative disables scheduling")
+	flowLease := flag.Duration("flow-lease", durationEnv("TAKO_FLOW_LEASE", 30*time.Second), "flow driver lease TTL")
+	flowRenew := flag.Duration("flow-renew", durationEnv("TAKO_FLOW_RENEW", 10*time.Second), "flow driver renew interval")
+	flowHeartbeat := flag.Duration("flow-heartbeat", durationEnv("TAKO_FLOW_HEARTBEAT", 5*time.Second), "flow runner idle heartbeat interval")
+	flowMaxDrivers := flag.Int("flow-max-drivers", 8, "max concurrent flow drivers per tenant")
+	flowRunner := flag.String("flow-runner", "flow-runner/runner.mjs", "fixed flow runner entry (production: absolute path)")
 	flag.Parse()
 
 	// 离线迁移项目容器布局（doc/76 §8）：与 memory-migrate-to 同一处置——不起 HTTP /
@@ -465,6 +479,23 @@ func main() {
 		log.Printf("job supervisor: reconcile %s, foreground wait %s, wait window %s", *jobReconcileInterval, *bashForegroundWait, *waitWindow)
 	} else {
 		log.Printf("job supervisor loop off (-job-reconcile-interval <= 0; stop/query endpoints still work)")
+	}
+	// Dynamic Workflow / Flow 运行时（施工包 §14.4）：预检 + 调度循环。interval < 0 只关
+	// 调度；预检不可用时 /flow 创建即 503（不创建永远 queued 的 Flow）。
+	if *flowInterval >= 0 {
+		flowCtl := runengine.NewFlowController(srv, runengine.FlowRunnerConfig{
+			Interval: *flowInterval, Lease: *flowLease, Renew: *flowRenew,
+			Heartbeat: *flowHeartbeat, MaxDrivers: *flowMaxDrivers, RunnerPath: *flowRunner,
+		})
+		if err := flowCtl.Precheck(); err != nil {
+			log.Printf("flow runtime unavailable: %v（/flow 创建将回 503 120105）", err)
+		} else {
+			log.Printf("flow runtime ok: runner=%s lease=%s renew=%s maxDrivers=%d", *flowRunner, *flowLease, *flowRenew, *flowMaxDrivers)
+		}
+		srv.AttachFlowController(flowCtl)
+		flowCtl.Start(ctx)
+	} else {
+		log.Printf("flow scheduler off (-flow-interval < 0)")
 	}
 	r := srv.RouterFor()
 	// 优雅退出（doc/84 施工包 §6.2）：SIGINT/SIGTERM 先停 hybrid 检索后台（relay/两个消费者

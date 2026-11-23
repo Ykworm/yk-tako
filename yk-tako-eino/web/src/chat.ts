@@ -136,6 +136,9 @@ type Pending = {
   assistant: Bubble
   images?: PostImage[]
   workspaceId?: string | null
+  // executionMode 是用户显式选择的执行方式（doc/85 §4；施工包 §5.1）：
+  // 缺省 agent；/flow 只取输入最前面的一个指令，普通文本里的 /flow 不切模式。
+  executionMode?: 'agent' | 'flow'
 }
 
 const LS_SESSION = 'tako.sessionId'
@@ -420,8 +423,19 @@ export function useChat() {
   // 带图投递：乐观 user 气泡先只出文字，图在收口 drainLog 认出自己的 user 行时按服务端
   // 真源回填（path/sha 由服务端内容寻址铸出，本地不预演第二套）。
   function send() {
-    const text = draft.value.trim()
+    let text = draft.value.trim()
     const imgs = attachments.value.map((a) => a.img)
+    if (!text && !imgs.length) return
+    // 斜杠选择（doc/85 §4；施工包 §12.2）：只识别输入最前面的一个指令——/agent、/flow。
+    // 指令只负责选执行方式，正文剥掉指令本体；普通文本中间出现的 /flow 不切模式。
+    let mode: 'agent' | 'flow' | undefined
+    for (const m of ['/flow', '/agent'] as const) {
+      if (text === m || text.startsWith(m + ' ') || text.startsWith(m + '\n')) {
+        mode = m.slice(1) as 'flow' | 'agent'
+        text = text.slice(m.length).trim()
+        break
+      }
+    }
     if (!text && !imgs.length) return
     draft.value = ''
     attachments.value = []
@@ -435,6 +449,7 @@ export function useChat() {
       assistant,
       images: imgs.length ? imgs : undefined,
       workspaceId: sessionId.value ? undefined : activeWorkspaceId.value,
+      executionMode: mode,
     })
     void pump()
   }
@@ -612,17 +627,17 @@ export function useChat() {
     // 已有会话永远不带 workspaceId（带也不会改绑定，反而会被一个已删项目在预检上挡掉）。
     const workspaceId = sid ? undefined : targetWorkspace ?? undefined
     try {
-      return await postRuns(p.messageId, p.text, sid ?? undefined, p.images, workspaceId)
+      return await postRuns(p.messageId, p.text, sid ?? undefined, p.images, workspaceId, p.executionMode)
     } catch (e) {
       if (sid && isNotFound(e)) {
         dropSession()
-        return await postRuns(p.messageId, p.text, undefined, p.images, targetWorkspace ?? undefined)
+        return await postRuns(p.messageId, p.text, undefined, p.images, targetWorkspace ?? undefined, p.executionMode)
       }
       // 落点项目已被删（114001）：清落点、回落默认项目重试一次（doc/46 A2 自愈）。
       // 只对「发送时定下的落点仍等于当前落点」下手——排队期间被人切过落点就不乱清；只重投这一次。
       if (!sid && isWorkspaceMissing(e) && targetWorkspace && activeWorkspaceId.value === targetWorkspace) {
         setActiveWorkspace(null)
-        return await postRuns(p.messageId, p.text, undefined, p.images, undefined)
+        return await postRuns(p.messageId, p.text, undefined, p.images, undefined, p.executionMode)
       }
       throw e
     }

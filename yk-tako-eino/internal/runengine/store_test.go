@@ -196,7 +196,7 @@ var testOwner = principal{UserID: "u_test", TenantID: "t_test", Role: "owner"}
 
 func (s *Store) mustAcquire(t *testing.T, sid SessionID, rid RunID, msgID, text string) {
 	t.Helper()
-	ok, err := s.AcquireRun(context.Background(), sid, rid, Row{RunID: rid, Role: "user", MessageID: msgID, Text: text}, testOwner, "")
+	ok, err := s.AcquireRun(context.Background(), sid, rid, Row{RunID: rid, Role: "user", MessageID: msgID, Text: text}, testOwner, "", "agent")
 	if err != nil {
 		t.Fatalf("AcquireRun(%s, %s): %v", sid, rid, err)
 	}
@@ -208,7 +208,7 @@ func (s *Store) mustAcquire(t *testing.T, sid SessionID, rid RunID, msgID, text 
 // mustAcquireWithWorkspace 造一场挂在指定项目上的 run（会话的 workspace_id = 项目 id）。
 func (s *Store) mustAcquireWithWorkspace(t *testing.T, sid SessionID, rid RunID, msgID, text, workspaceID string) {
 	t.Helper()
-	ok, err := s.AcquireRun(context.Background(), sid, rid, Row{RunID: rid, Role: "user", MessageID: msgID, Text: text}, testOwner, workspaceID)
+	ok, err := s.AcquireRun(context.Background(), sid, rid, Row{RunID: rid, Role: "user", MessageID: msgID, Text: text}, testOwner, workspaceID, "agent")
 	if err != nil {
 		t.Fatalf("AcquireRun(%s, %s): %v", sid, rid, err)
 	}
@@ -234,7 +234,7 @@ func TestAcquireRunGateBlocksSecondRun(t *testing.T) {
 	sid, r1, r2 := SessionID("s_1"), RunID("r_1"), RunID("r_2")
 
 	s.mustAcquire(t, sid, r1, "m_1", "hi")
-	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "second"}, testOwner, "")
+	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "second"}, testOwner, "", "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -682,7 +682,7 @@ func TestGateLeaseLifecycle(t *testing.T) {
 
 	// 再抢闸：不是 409——清扫把死行翻 error，唯一索引放行。
 	r2 := RunID("r_2")
-	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "again"}, testOwner, "")
+	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "again"}, testOwner, "", "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +756,7 @@ func TestGateLeaseBirthWindowExpiresWithoutRenew(t *testing.T) {
 
 	// 闸随租约自开：同 session 再抢成功。
 	r2 := RunID("r_2")
-	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "again"}, testOwner, "")
+	ok, err := s.AcquireRun(ctx, sid, r2, Row{RunID: r2, Role: "user", MessageID: "m_2", Text: "again"}, testOwner, "", "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -801,7 +801,7 @@ func TestAcquireRunRollsBackWhenRedisFails(t *testing.T) {
 	bad := &Store{db: s.db, rdb: deadRdb, ttl: s.ttl, leaseTTL: s.leaseTTL}
 
 	sid, rid := SessionID("s_1"), RunID("r_1")
-	ok, err := bad.AcquireRun(ctx, sid, rid, Row{RunID: rid, Role: "user", MessageID: "m_1", Text: "hi"}, testOwner, "")
+	ok, err := bad.AcquireRun(ctx, sid, rid, Row{RunID: rid, Role: "user", MessageID: "m_1", Text: "hi"}, testOwner, "", "agent")
 	if err == nil {
 		t.Fatal("Redis 半不可达时 AcquireRun 应报错（调用方回 500）")
 	}
@@ -1877,7 +1877,7 @@ func TestTenantGateConcurrent(t *testing.T) {
 			rid := RunID(fmt.Sprintf("r_gate_%d", i))
 			acquired, err := s.AcquireRun(ctx, sid, rid,
 				Row{RunID: rid, Role: "user", MessageID: fmt.Sprintf("m_g%d", i), Text: "hi"},
-				principal{UserID: "u_test", TenantID: "t_gate", Role: "owner"}, "")
+				principal{UserID: "u_test", TenantID: "t_gate", Role: "owner"}, "", "agent")
 			mu.Lock()
 			defer mu.Unlock()
 			switch {

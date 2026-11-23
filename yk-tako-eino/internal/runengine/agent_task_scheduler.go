@@ -240,10 +240,10 @@ func (s *Store) insertNotificationTx(tx *gorm.DB, n AgentNotification) error {
 	}
 	n.ID = id
 	return tx.Exec(`INSERT INTO agent_notifications
-		(id, tenant_id, orchestration_id, task_id, background_job_id, receiver_session_id, kind, dedup_key, status, error_code, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+		(id, tenant_id, orchestration_id, task_id, background_job_id, receiver_session_id, kind, dedup_key, status, error_code, flow_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
 		ON CONFLICT (dedup_key) DO NOTHING`,
-		n.ID, n.TenantID, n.OrchestrationID, n.TaskID, n.BackgroundJobID, n.ReceiverSessionID, n.Kind, n.DedupKey, n.Status, n.ErrorCode).Error
+		n.ID, n.TenantID, n.OrchestrationID, n.TaskID, n.BackgroundJobID, n.ReceiverSessionID, n.Kind, n.DedupKey, n.Status, n.ErrorCode, n.FlowID).Error
 }
 
 // insertInterruptedOnClaimTx 在接管事务里补写被接管代的 task_interrupted 通知（§9.1）：

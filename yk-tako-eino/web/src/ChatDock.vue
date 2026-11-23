@@ -58,6 +58,41 @@ const activeFile = ref('')
 
 watch(fixedTab, (v) => localStorage.setItem(TAB_KEY, v))
 
+// 宽度拖动（与 FlowDock 同一套）：向左拖变宽、双击恢复默认比例；宽度与开合各自落 localStorage。
+const CD_MIN = 300
+function cdMax(): number {
+  return Math.max(CD_MIN, Math.min(920, Math.round(window.innerWidth * 0.42)))
+}
+const dockWidth = ref(Number(localStorage.getItem('tako.chatDock.width')) || 0)
+const dockStyle = computed(() => {
+  if (!dockWidth.value) return undefined
+  const w = Math.min(Math.max(dockWidth.value, CD_MIN), cdMax())
+  return { '--cd-w': `${w}px` }
+})
+let cdDrag: { x: number; start: number } | null = null
+
+function onDockGripDown(ev: PointerEvent) {
+  ev.preventDefault()
+  const el = ev.currentTarget as HTMLElement
+  el.setPointerCapture(ev.pointerId)
+  const dock = el.closest('.chat-dock') as HTMLElement | null
+  const w = dock?.getBoundingClientRect().width
+  cdDrag = { x: ev.clientX, start: w ? Math.round(w) : dockWidth.value || 400 }
+}
+function onDockGripMove(ev: PointerEvent) {
+  if (!cdDrag) return
+  dockWidth.value = Math.min(cdMax(), Math.max(CD_MIN, cdDrag.start + (cdDrag.x - ev.clientX)))
+}
+function onDockGripUp() {
+  if (!cdDrag) return
+  cdDrag = null
+  localStorage.setItem('tako.chatDock.width', String(dockWidth.value))
+}
+function resetDockWidth() {
+  dockWidth.value = 0
+  localStorage.removeItem('tako.chatDock.width')
+}
+
 function baseName(path: string): string {
   const i = path.lastIndexOf('/')
   return i < 0 ? path : path.slice(i + 1)
@@ -154,10 +189,23 @@ function itemKey(item: AttentionItem): string {
     v-if="workspaceId"
     class="chat-dock"
     :class="{ collapsed: !open }"
+    :style="dockStyle"
     aria-label="工作区"
     data-testid="chat-dock"
   >
     <template v-if="open">
+      <div
+        class="dock-grip"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整工作区宽度，双击恢复默认"
+        title="向左拖变宽，双击恢复默认"
+        @pointerdown="onDockGripDown"
+        @pointermove="onDockGripMove"
+        @pointerup="onDockGripUp"
+        @pointercancel="onDockGripUp"
+        @dblclick="resetDockWidth"
+      />
       <header class="dock-head">
         <span class="dock-title" :title="activeTitle">{{ activeTitle }}</span>
         <button
@@ -260,8 +308,12 @@ function itemKey(item: AttentionItem): string {
 
 <style scoped>
 .chat-dock {
-  flex: none;
-  width: clamp(22rem, 30vw, 36rem);
+  position: relative;
+  /* 可收缩：对话区有 20rem 下限，挤不下时 dock 让位而不是盖住对话/裁掉收起按钮。 */
+  flex: 0 1 auto;
+  min-width: 2.4rem;
+  /* 默认比旧版窄一档（22rem/30vw → 18rem/24vw）；拖过之后由 --cd-w 接管（收起的 2.4rem 仍由 .collapsed 压住）。 */
+  width: var(--cd-w, clamp(18rem, 24vw, 30rem));
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -269,6 +321,18 @@ function itemKey(item: AttentionItem): string {
   background: var(--bg);
 }
 .chat-dock.collapsed { width: 2.4rem; }
+/* 宽度拖动条：贴左缘，与 FlowDock 拖动条同一套写法。 */
+.dock-grip {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.dock-grip:hover,
+.dock-grip:active { background: var(--hover, rgba(0, 0, 0, 0.05)); }
 
 .dock-head {
   flex: none;

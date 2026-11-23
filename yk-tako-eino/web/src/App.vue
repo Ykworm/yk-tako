@@ -25,6 +25,7 @@ import {
 import { MD_BODY_CLASS, renderSafe } from './markdown'
 import Configure from './Configure.vue'
 import ChatDock from './ChatDock.vue'
+import FlowDock from './FlowDock.vue'
 import InviteLanding from './InviteLanding.vue'
 import PlanDoc from './PlanDoc.vue'
 import PendingInvites from './PendingInvites.vue'
@@ -320,6 +321,12 @@ async function submitAsk() {
 const canApproveSkills = computed(() => {
   const role = tenantState.value.role
   return role === 'owner' || role === 'admin'
+})
+
+// Flow 写操作权（doc/85 §12.2）：tenant role 至少 member；viewer 不显示写按钮（端点也再核）。
+const canWriteFlows = computed(() => {
+  const role = tenantState.value.role
+  return role === 'owner' || role === 'admin' || role === 'member'
 })
 
 // 「此来源在本会话中未出现」是前端对**用户气泡文本**的核对：提议只存在模型侧的 args 里，
@@ -1025,6 +1032,23 @@ function attentionLabel(item: AttentionItem): string {
 // 作用域跟当前项目（与左侧处理项同一份解析），不跟会话；偏好只存展开状态。
 const taskDockOpen = ref(localStorage.getItem('tako.chatTaskDock') !== '0')
 watch(taskDockOpen, (v) => localStorage.setItem('tako.chatTaskDock', v ? '1' : '0'))
+
+// —— 左侧导航栏收起（与 ChatDock/FlowDock 窄轨同一形态）——
+// 收起后只剩图标条：导航/新对话/头像点击先展开再执行；会话树收起时隐藏。
+const railOpen = ref(localStorage.getItem('tako.rail') !== '0')
+watch(railOpen, (v) => localStorage.setItem('tako.rail', v ? '1' : '0'))
+function railGo(next: Page) {
+  railOpen.value = true
+  goPage(next)
+}
+function railNewSession() {
+  railOpen.value = true
+  requestNewSession()
+}
+function railMenu() {
+  if (!railOpen.value) { railOpen.value = true; return }
+  toggleMenu()
+}
 // 面板自己的一份定位参数：对话页是 v-show 常驻，与任务页共用 nonce 会让隐藏面板弹重复抽屉。
 const dockReloadNonce = ref(0)
 const dockFocus = ref({
@@ -1241,8 +1265,73 @@ async function stopCurrent(target?: Bubble) {
   }
 }
 
+// 斜杠菜单（doc/85 §12.2；施工包 M1）：输入框以「/」开头且还没打空格时，
+// 在输入框上方列出两种执行方式。它只负责选模式——正文里 /flow 的字样由 chat.ts 的 send() 剥掉。
+// 触发规则与 send() 的解析规则一致：只认最前面一个指令，正文中间的 /flow 不弹菜单也不切模式。
+type ExecMode = 'agent' | 'flow'
+const EXEC_MODES: { mode: ExecMode; label: string; desc: string }[] = [
+  { mode: 'agent', label: '/agent · 主 Agent', desc: '默认。主模型逐轮自己决定下一步，直接干活' },
+  { mode: 'flow', label: '/flow · Dynamic Workflow', desc: '模型写一段受限脚本，用循环、分支与动态扇出决定派哪些子代理' },
+]
+const slashOpen = ref(false)
+const slashIndex = ref(0)
+
+// 已经打了一半的指令（「/」之后、第一个空格之前）；不满足触发条件时为 null。
+const slashQuery = computed<string | null>(() => {
+  const t = draft.value
+  if (!t.startsWith('/') || /\s/.test(t)) return null
+  return t.slice(1)
+})
+const slashMatches = computed(() => {
+  const q = slashQuery.value
+  if (q === null) return []
+  const lower = q.toLowerCase()
+  return EXEC_MODES.filter((m) => m.mode.startsWith(lower))
+})
+// 没有匹配项时不留空浮层（施工包 §12.2）：菜单收起，正文按普通消息处理。
+const slashVisible = computed(() => slashOpen.value && slashMatches.value.length > 0)
+
+watch(draft, () => {
+  if (!slashMatches.value.length) {
+    slashOpen.value = false
+    return
+  }
+  slashOpen.value = true
+  slashIndex.value = 0
+})
+
+// 选中执行方式：按 A 方案把「/xxx 」写回输入框，发送时由 send() 剥掉指令本体。
+function applySlashCommand(mode: ExecMode) {
+  draft.value = `/${mode} `
+  slashOpen.value = false
+  void nextTick(() => {
+    fitComposer()
+    composerEl.value?.focus()
+  })
+}
+
 // 中文输入法选词时 Enter 只是上屏，不能当成发送。
 function onDraftKeydown(ev: KeyboardEvent) {
+  // 菜单开着时先归它处理：↑↓ 移动、Enter 选中、Esc 关闭，都不落给「发送」。
+  if (slashVisible.value) {
+    const n = slashMatches.value.length
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      slashIndex.value = (slashIndex.value + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n
+      return
+    }
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      slashOpen.value = false
+      return
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) {
+      ev.preventDefault()
+      const picked = slashMatches.value[slashIndex.value]
+      if (picked) applySlashCommand(picked.mode)
+      return
+    }
+  }
   if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return
   ev.preventDefault()
   onSend()
@@ -1785,17 +1874,24 @@ async function loadOlderFromHint() {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <aside v-if="loggedIn" class="rail" :class="{ 'drawer-open': drawerOpen }">
+    <aside v-if="loggedIn" class="rail" :class="{ 'drawer-open': drawerOpen, collapsed: !railOpen }">
       <div class="brand">
         <span class="mark" aria-hidden="true">t</span>
         <div>
           <strong>tako</strong>
           <span class="brand-sub">工作区</span>
         </div>
+        <button
+          type="button"
+          class="rail-fold"
+          :aria-expanded="railOpen"
+          :aria-label="railOpen ? '收起侧栏' : '展开侧栏'"
+          @click="railOpen = !railOpen"
+        >{{ railOpen ? '‹' : '›' }}</button>
       </div>
 
       <div class="new-wrap">
-        <button type="button" class="new-chat" @click="requestNewSession">
+        <button type="button" class="new-chat" @click="railNewSession">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
@@ -1836,16 +1932,16 @@ async function loadOlderFromHint() {
         :aria-label="isMobile ? '导航与项目' : undefined"
       >
       <nav class="nav" aria-label="页面">
-        <button type="button" :class="{ on: page === 'chat' }" :aria-current="page === 'chat' ? 'page' : undefined" @click="goPage('chat')">
+        <button type="button" :class="{ on: page === 'chat' }" :aria-current="page === 'chat' ? 'page' : undefined" @click="railGo('chat')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3.5h10v7.2H6.2L3 13z" stroke-linejoin="round" /></svg>
           对话
         </button>
-        <button type="button" :class="{ on: page === 'projects' }" :aria-current="page === 'projects' ? 'page' : undefined" @click="goPage('projects')">
+        <button type="button" :class="{ on: page === 'projects' }" :aria-current="page === 'projects' ? 'page' : undefined" @click="railGo('projects')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 4.5h4l1.2 1.5h5.8v6.5h-11z" stroke-linejoin="round" /></svg>
           项目
         </button>
         <div class="nav-task">
-          <button type="button" class="nav-task-main" :class="{ on: page === 'tasks' }" :aria-current="page === 'tasks' ? 'page' : undefined" @click="goPage('tasks')">
+          <button type="button" class="nav-task-main" :class="{ on: page === 'tasks' }" :aria-current="page === 'tasks' ? 'page' : undefined" @click="railGo('tasks')">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 4.5h9M3.5 8h9M3.5 11.5h5.5" stroke-linecap="round" /></svg>
             任务
             <span v-if="attentionItems.length" class="nav-badge" data-testid="tasks-attention-count">{{ attentionItems.length }}</span>
@@ -1872,19 +1968,19 @@ async function loadOlderFromHint() {
             </button>
           </li>
         </ul>
-        <button type="button" :class="{ on: page === 'agents' }" :aria-current="page === 'agents' ? 'page' : undefined" @click="goPage('agents')">
+        <button type="button" :class="{ on: page === 'agents' }" :aria-current="page === 'agents' ? 'page' : undefined" @click="railGo('agents')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5.2" r="2.2" /><path d="M3.4 13.2c.7-2.2 2.4-3.2 4.6-3.2s3.9 1 4.6 3.2" stroke-linecap="round" /></svg>
           助手
         </button>
-        <button type="button" :class="{ on: page === 'skills' }" :aria-current="page === 'skills' ? 'page' : undefined" @click="goPage('skills')">
+        <button type="button" :class="{ on: page === 'skills' }" :aria-current="page === 'skills' ? 'page' : undefined" @click="railGo('skills')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.2l1.5 3.3 3.6.4-2.7 2.4.8 3.5L8 10l-3.2 1.8.8-3.5L2.9 5.9l3.6-.4z" stroke-linejoin="round" /></svg>
           技能
         </button>
-        <button type="button" :class="{ on: page === 'tools' }" :aria-current="page === 'tools' ? 'page' : undefined" @click="goPage('tools')">
+        <button type="button" :class="{ on: page === 'tools' }" :aria-current="page === 'tools' ? 'page' : undefined" @click="railGo('tools')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10.2 2.6a3.4 3.4 0 0 0-4.3 4.3L3 9.8l3.2 3.2 2.9-2.9a3.4 3.4 0 0 0 4.3-4.3l-2 2-1.6-.4-.4-1.6z" stroke-linejoin="round" /></svg>
           工具
         </button>
-        <button type="button" :class="{ on: page === 'team' }" :aria-current="page === 'team' ? 'page' : undefined" @click="goPage('team')">
+        <button type="button" :class="{ on: page === 'team' }" :aria-current="page === 'team' ? 'page' : undefined" @click="railGo('team')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M5 8h6M8 5v6" stroke-linecap="round" /></svg>
           团队
         </button>
@@ -1965,7 +2061,7 @@ async function loadOlderFromHint() {
             class="switcher-btn"
             :aria-expanded="menuOpen"
             aria-haspopup="menu"
-            @click="toggleMenu"
+            @click="railMenu"
           >
             <span class="who">
               <strong>{{ tenant.name || '当前工作区' }}</strong>
@@ -2061,6 +2157,7 @@ async function loadOlderFromHint() {
           :focus-notification-id="taskFocus.notificationId"
           :focus-nonce="taskFocus.nonce"
           @open-session="openSessionFromProjects"
+          @collapse="goPage('chat')"
         />
         <ToolsView v-else-if="page === 'tools'" :key="tenant.id" :prefill-name="toolsPrefill" />
         <ProjectsView
@@ -2466,6 +2563,24 @@ async function loadOlderFromHint() {
               @pointercancel="onGripUp"
               @dblclick="resetComposerHeight"
             />
+            <!-- 斜杠菜单（doc/85 §12.2）：输入框以「/」开头且还没打空格时，在上方列出三种执行方式。
+                 它只负责选模式；选中后把「/xxx 」写回正文，发送时由 chat.ts 的 send() 剥掉指令本体。 -->
+            <div v-if="slashVisible" class="slash-menu" role="listbox" aria-label="执行方式">
+              <button
+                v-for="(m, i) in slashMatches"
+                :key="m.mode"
+                type="button"
+                role="option"
+                :aria-selected="i === slashIndex"
+                :class="['slash-item', { on: i === slashIndex }]"
+                @mouseenter="slashIndex = i"
+                @mousedown.prevent="applySlashCommand(m.mode)"
+              >
+                <span class="slash-label">{{ m.label }}</span>
+                <span class="slash-desc">{{ m.desc }}</span>
+              </button>
+              <p class="slash-hint">继续打字过滤 · ↑↓ 选择 · Enter 选中 · Esc 关闭</p>
+            </div>
             <input
               ref="fileEl"
               type="file"
@@ -2484,10 +2599,10 @@ async function loadOlderFromHint() {
             <textarea
               ref="composerEl"
               v-model="draft"
-              rows="1"
+              rows="3"
               enterkeyhint="send"
               :style="composerMin ? { minHeight: `${composerMin}px` } : undefined"
-              :placeholder="pending.length ? `还有 ${pending.length} 条在排队，这轮结束后自动发出` : '写一条消息'"
+              :placeholder="pending.length ? `还有 ${pending.length} 条在排队，这轮结束后自动发出` : '写一条消息，或输入 / 选择执行方式'"
               aria-label="消息"
               @keydown="onDraftKeydown"
               @paste="onPaste"
@@ -2542,6 +2657,15 @@ async function loadOlderFromHint() {
           </form>
           <button v-if="!pinned && bubbles.length && !ask" type="button" class="jump" @click="jumpBottom">回到最新</button>
         </div>
+        <!-- Dynamic Workflow / Flow（doc/85 §12.2）：本会话/本项目的 Flow 卡 + 右侧详情面板。
+             斜杠在 composer 输入时由 chat.ts 识别；卡片点击在 >860px 打开右侧 Flow 标签、
+             ≤860px 全屏 Dialog，两种容器复用同一个 FlowView。 -->
+        <FlowDock
+          v-if="page === 'chat' && (activeWorkspaceId || sessionId)"
+          :workspace-id="activeWorkspaceId || ''"
+          :session-id="sessionId || ''"
+          :can-write="canWriteFlows"
+        />
 
         <!-- 右侧工作区（doc/78）：项目目录 / 任务 / Todo 三个固定标签 + 临时文件标签；
              收起后是窄轨，三个入口都还在。≤860px 整体隐藏，移动端仍走左侧「任务」入口。 -->
@@ -2597,6 +2721,60 @@ async function loadOlderFromHint() {
   padding: 0.95rem 0.85rem 0.8rem;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
+}
+
+/* 收起侧栏（桌面）：只剩图标条，形态对齐右侧两条窄轨。
+   会话树装不下就藏；导航字藏图标留（font-size:0 不影响定尺寸的 svg）；
+   点击导航/新对话/头像先展开再动作（脚本 railGo/railNewSession/railMenu）。 */
+.rail-fold {
+  margin-left: auto;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.rail-fold:hover { color: var(--ink); background: var(--hover); }
+@media (min-width: 861px) {
+  .rail.collapsed {
+    width: 3.8rem;
+    padding: 0.95rem 0.2rem 0.8rem;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  /* 品牌行保持横排：logo 在左、展开按钮紧贴其右（不另起一行）。 */
+  .rail.collapsed .brand { gap: 0.1rem; padding: 0; justify-content: space-between; }
+  .rail.collapsed .brand > div { display: none; }
+  .rail.collapsed .mark { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
+  .rail.collapsed .rail-fold { margin-left: 0; width: 1.15rem; height: 1.15rem; font-size: 0.8rem; }
+  .rail.collapsed .new-chat { font-size: 0; gap: 0; padding: 0; }
+  .rail.collapsed .menu-btn { display: none; }
+  .rail.collapsed .nav button { font-size: 0; gap: 0; justify-content: center; padding: 0 0.65rem; position: relative; }
+  .rail.collapsed .nav button.nav-task-toggle { display: none; }
+  .rail.collapsed .nav-attn { display: none; }
+  .rail.collapsed .nav-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    margin: 0;
+    min-width: 0.95rem;
+    height: 0.95rem;
+    font-size: 9px;
+    line-height: 0.95rem;
+  }
+  .rail.collapsed .recent { display: none; }
+  .rail.collapsed .rail-foot { flex-direction: column; gap: 0.35rem; align-items: center; }
+  .rail.collapsed .switcher { flex: none; }
+  .rail.collapsed .switcher-btn { padding: 0; justify-content: center; }
+  .rail.collapsed .switcher-btn .who,
+  .rail.collapsed .chevron,
+  .rail.collapsed .logout { display: none; }
 }
 
 /* 桌面端抽屉外壳透明：nav / 树 / 账户仍是 .rail 网格的直接成员。
@@ -3336,7 +3514,8 @@ async function loadOlderFromHint() {
 .thread {
   /* 铺满对话区（doc/47 §5.5）：宽屏不再留 45rem 白边，左右各留 1.5rem 呼吸位。 */
   width: 100%;
-  min-width: 0; /* 右侧任务面板出现时允许收缩（doc/77） */
+  /* 下限 20rem：右侧 dock 再宽也不能把对话挤没——超支时收缩的是 dock（flex-shrink），不是对话。 */
+  min-width: 20rem;
   margin: 0 auto;
   padding-left: 1.5rem;
   padding-right: 1.5rem;
@@ -3860,8 +4039,49 @@ button.older:hover {
   background: transparent;
   padding: 0.15rem var(--space-1) 0;
   line-height: 1.55;
+  /* 默认 3 行基线（doc/85 §12.2）：写目标时一眼能看全。拖动条设的 inline minHeight 会覆盖它。 */
+  min-height: 4.8rem;
 }
 .composer textarea::placeholder { color: var(--muted); }
+/* 斜杠菜单（doc/85 §12.2）：浮在输入框上方，不占布局高度。 */
+.slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow);
+}
+.slash-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0.4rem 0.55rem;
+  cursor: pointer;
+}
+.slash-item.on { background: var(--accent-soft); }
+.slash-label { font-size: var(--text-sm); font-weight: 600; }
+.slash-desc { font-size: var(--text-xs); color: var(--muted); }
+.slash-hint {
+  margin: 0;
+  padding: 0.2rem 0.55rem 0.1rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -3989,6 +4209,8 @@ button.older:hover {
 
 @media (max-width: 860px) {
   .app { flex-direction: column; }
+  /* Flow 卡列表（doc/85）：窄屏不再与对话抢一行——对话占满高，卡片条落在输入框下方。 */
+  .chat-wrap { flex-direction: column; }
   /* 顶栏（doc/51 §5）：≤860px 只留品牌 / 新对话 / 菜单，树与账户进抽屉。
      doc/48 的五格顶栏在型号小的手机上会把聊天挤到 120px 高。 */
   .rail {
@@ -4006,6 +4228,8 @@ button.older:hover {
   }
   .brand { padding: 0; }
   .brand-sub { display: none; }
+  /* 移动端侧栏是抽屉（menu-btn 开合），不需要再叠一个收起按钮。 */
+  .rail-fold { display: none; }
   .new-wrap { position: static; margin-left: auto; }
   .new-chat { height: 32px; padding: 0 var(--space-3); }
   .menu-btn {
@@ -4068,6 +4292,7 @@ button.older:hover {
   .gate-copy h1 { font-size: 1.8rem; }
   .thread {
     width: 100%;
+    min-width: 0;
     padding-left: 0.6rem;
     padding-right: 0.6rem;
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));

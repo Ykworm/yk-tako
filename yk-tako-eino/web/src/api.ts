@@ -214,7 +214,7 @@ export class ApiError extends Error {
 
 // request 是前端**唯一**的拆包入口：成功剥出 data，失败抛 ApiError。
 // 各接口的返回类型不用改——信封里的 data 就是原来那个业务体，字段名一个没动。
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await authFetch(url, init)
   let body: Envelope<T> | null = null
   try {
@@ -276,6 +276,7 @@ export function postRuns(
   sessionId?: SessionID,
   images?: PostImage[],
   workspaceId?: string,
+  executionMode?: 'agent' | 'flow',
 ): Promise<PostRunsResponse> {
   return request<PostRunsResponse>('/api/runs', {
     method: 'POST',
@@ -286,6 +287,8 @@ export function postRuns(
       messageId,
       text,
       ...(images?.length ? { images } : {}),
+      // executionMode 可省，缺省 agent（doc/85 §4；施工包 §5.1）。
+      ...(executionMode && executionMode !== 'agent' ? { executionMode } : {}),
     }),
   })
 }

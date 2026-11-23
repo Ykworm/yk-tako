@@ -46,6 +46,9 @@ doc/sitemap.xml
 .qoder/
 .trae/
 
+# smyw 变更预览产物（单文件 HTML 设计稿，本地参考，不入库）
+.smyw/
+
 # 个人进度评估，仅本地参考，不进版本库
 /进度误会.md
 

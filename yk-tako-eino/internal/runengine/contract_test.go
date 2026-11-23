@@ -799,9 +799,11 @@ func TestContractAttentionItemBytes(t *testing.T) {
 // TestContractNotificationDetailBytes 钉住通知详情的字段序（doc/73 §4.1；施工包 §4.1；doc/82 §6.5）。
 // 真实字节来自隔离引擎 curl（2026-11-11，-task-interval=-1s 起法）：
 // notificationId → orchestrationId → taskId → kind → status → runId → attempt → errorCode
-// → result → createdAt → claimedAt → failedAt → consumedAt → updatedAt → attempts → backgroundJobId；
+// → result → createdAt → claimedAt → failedAt → consumedAt → updatedAt → attempts → backgroundJobId
+// → flowId；
 // 无认领时 runId=""、attempt=0、attempts=[]、三个时间 null；非整组交付通知的 result 为 null。
 // backgroundJobId 是 doc/82 §6.5 追加的末位字段：编排类通知恒空串，bash_job_finished 才带命令号。
+// flowId 是 doc/85 §12.1 追加的末位字段（2026-11-21）：仅 flow_finished 带，其他通知恒空串。
 func TestContractNotificationDetailBytes(t *testing.T) {
 	first := time.Unix(9, 0).UTC()
 	got := mustJSON(t, agentNotificationView{
@@ -818,7 +820,7 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 	const want = `{"notificationId":"an_1","orchestrationId":"or_1","taskId":"at_1","kind":"orchestration_finished","status":"failed","runId":"r_1","attempt":1,"errorCode":"delivery_run_error",` +
 		`"result":{"finalTaskId":"at_1","resultRevision":1,"summary":"交付摘要正文","artifacts":[]},` +
 		`"createdAt":"1970-01-01T00:00:00Z","claimedAt":"1970-01-01T00:00:01Z","failedAt":"1970-01-01T00:00:02Z","consumedAt":null,"updatedAt":"1970-01-01T00:00:02Z",` +
-		`"attempts":[{"runId":"r_1","attempt":1,"status":"error","createdAt":"1970-01-01T00:00:09Z"}],"backgroundJobId":""}`
+		`"attempts":[{"runId":"r_1","attempt":1,"status":"error","createdAt":"1970-01-01T00:00:09Z"}],"backgroundJobId":"","flowId":""}`
 	if got != want {
 		t.Fatalf("通知详情字节 = %s\nwant %s", got, want)
 	}
@@ -829,7 +831,7 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 		Attempts: []notificationAttemptView{},
 	})
 	const wantPending = `{"notificationId":"an_2","orchestrationId":"or_1","taskId":"at_1","kind":"task_failed","status":"pending","runId":"","attempt":0,"errorCode":"",` +
-		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":""}`
+		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"","flowId":""}`
 	if got != wantPending {
 		t.Fatalf("无认领通知详情字节 = %s\nwant %s", got, wantPending)
 	}
@@ -842,7 +844,7 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 		Attempts:        []notificationAttemptView{},
 	})
 	const wantBash = `{"notificationId":"an_3","orchestrationId":"","taskId":"","kind":"bash_job_finished","status":"pending","runId":"","attempt":0,"errorCode":"",` +
-		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"bj_1"}`
+		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"bj_1","flowId":""}`
 	if got != wantBash {
 		t.Fatalf("bash 通知详情字节 = %s\nwant %s", got, wantBash)
 	}

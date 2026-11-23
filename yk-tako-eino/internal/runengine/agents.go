@@ -554,6 +554,16 @@ func (h *agentSpecHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMode
 		// resolveToolPool），这里不再附加同步子代理与 resume_subagent。
 		return ctx, runCtx, nil
 	}
+	if flowPlanningRunBoxFrom(ctx) != nil {
+		// Flow 规划 run 不委派（施工包 §5.2）：工具面只有 start_flow，
+		// 由 assembleFlowPlanningRun 装配，这里不再附加委派与 resume。
+		return ctx, runCtx, nil
+	}
+	if flowAgentRunBoxFrom(ctx) != nil {
+		// Flow 子执行不委派（施工包 §2.3）：按冻结快照装配普通 Agent 工具，
+		// 剔除同步委派与 resume_subagent，后置 middleware 不得重新加回。
+		return ctx, runCtx, nil
+	}
 	if coordinationBoxFrom(ctx) != nil {
 		// 协调／交付 run 也不委派（doc/72 §4.8）：它们的工具面在启动后由
 		// agent_task_delivery.go 收窄（计划复核只剩只读与两把决策工具，交付剔掉再编排），

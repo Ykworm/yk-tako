@@ -967,6 +967,8 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				continue
 			}
 			merged, accepted, err := w.drain(ctx, runID, epoch, agent, entry, mo.MessageStream, box)
+			if merged != nil {
+				}
 			if err != nil {
 				log.Printf("stream %s/%s: %v", sessionID, runID, err)
 				status = "error"

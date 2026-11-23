@@ -2,7 +2,7 @@
 
 > 性质：**方案（待点头；Flow arena 最终综合稿）**。base 为本文，移植 86-GPT 的 QuickJS-WASM 执行、未知副作用处理与严格结果契约，吸收 86-ds 的运行时前置能力验证；综合记录见 [Flow arena 最终综合记录](log/2026-11-20-Flow-Arena最终综合.md)。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，第一版只保留临时 `/flow`。同日拍定本期采用 QuickJS-WASM 执行 JS，Node 只负责宿主通信与进程边界；动态计划与多 Agent 并非 Flow 独有，跨任务编排复用留到下一期根据真实需求另立方案。
 > 状态：⬜ 未施工；本文只定义方案，不授权 coding。用户确认范围后，主 Agent 另写 `tmp/85-动态工作流/施工包.md` 交审，施工包点头后才能开始实现。
-> 日期：2026-11-20。
+> 日期：2026-11-21（补齐恢复准入、多处理项、后台命令归属、资源保护、模式分工与移动端操作；文档复核明确重放不重复落库、规划提示词替换与 options 存储，删除缓存展示残留；均为待审设计，未实跑）。2026-11-22 删去 `/dag` 用户入口，模式收窄为 `agent|flow`：多节点 DAG 不再作为独立模式，回到主 Agent 的 `create_orchestration` 工具承担。
 > 代码落点：—（未施工；预计落点见 §11）。
 > 参照：Claude Code [Dynamic workflows](https://code.claude.com/docs/zh-CN/workflows)；本地概念澄清见 [2026-11-14 讨论记录](log/2026-11-14-异步委派与DAG讨论.md)。参照外部行为，不把 Claude 未公开的内部存储与实现当成事实。
 > 与 doc/82 的关系：doc/82 当时拍定「不增加用户可见 DAG 模式、不引入 JS 执行器」。本方案若获点头，将只对这两条形成新决定；bash、wait_task、现有 JSON DAG 与其余可靠性边界继续有效，施工时同步补记 doc/82。
@@ -59,7 +59,7 @@ DAG 并不要求一开始穷举全部未来工作。现有系统已经支持追�
 1. JS 是执行控制逻辑，不把 Flow 强行转换为静态 DAG，也不要求保存 nodes/edges。
 2. Go 向 JS 暴露内部「执行普通 subagent」宿主 API；JS 不直接执行 bash、文件、MCP 或网络工具。
 3. 普通 subagent 继续复用现有 Agent 规格与 Go 执行能力；Flow 只新增外层控制与持久调用。
-4. `/agent`、`/dag`、`/flow` 是三个可见入口；Flow 与现有 JSON DAG 是不同执行契约。
+4. `/agent`、`/flow` 是两个可见入口；Flow 与现有 JSON DAG 是不同执行契约。
 5. 页面以阶段、调用轨迹和结果为主，不做 A2UI，不把 Mermaid 当运行协议。
 6. 第一版采用纯 JavaScript，不引入 TypeScript 擦除或转译步骤。
 7. Flow 只能调用普通 Agent；第一版不允许 Flow 嵌套 Flow。
@@ -68,7 +68,7 @@ DAG 并不要求一开始穷举全部未来工作。现有系统已经支持追�
 ### 2.2 本文给出、仍需随方案一起确认的默认选择
 
 - **Node 子进程 + stdio NDJSON + QuickJS-WASM**，而不是 Node 直接执行模型脚本或 Go 进程内嵌入 JS 引擎。Node 只负责宿主通信、协议与进程边界，模型脚本在固定的 QuickJS-WASM 中执行；通过 QuickJS 的待处理作业接口主动驱动并排空本轮 Promise 作业，不能用 `setImmediate` 猜测求值边界。代价是生产运行同时新增 Node.js 与 QuickJS-WASM 依赖，并须验证 JS 兼容性、宿主 Promise 桥接和资源限制。
-- 斜杠是显式选择：`/agent` 不暗中把当前请求切成 `/dag` 或 `/flow`，主 Agent 也不通过委派工具创建 Flow。主 Agent 可以建议用户换模式。
+- 斜杠是显式选择：`/agent` 不暗中把当前请求切成 `/flow`，主 Agent 也不通过委派工具创建 Flow。主 Agent 可以建议用户换模式。
 - 普通崩溃恢复沿用产品的**显式继续**语义，不做服务端无限制自动重放；调度对账负责发现中断、保留状态和防止重复。
 - 一次 Flow 的 JS 与 args 在创建后不可变，不开放运行中人工编辑、脚本 revision、跨 revision 缓存复用或历史 prompt 修改。
 - 不设置 JS 执行时间或步数自动判定；提供持久执行历史、心跳和用户停止。进程 CPU/内存、Agent 数、并发与费用仍须有资源上限，不能让观测代替保护。
@@ -88,7 +88,7 @@ Claude Code 的 Dynamic workflows 除了大规模脚本协调，还强调把脚�
 
 ### 3.1 第一版完整范围
 
-- 对话输入框提供 `/agent`、`/dag`、`/flow`；不输入时默认 `/agent`。
+- 对话输入框提供 `/agent`、`/flow`；不输入时默认 `/agent`。
 - `/flow` 规划 run 中提供 `start_flow`，模型提交目标、不可变脚本、参数和允许调用的普通 Agent 名单。
 - Go 启动固定、可信的 Node 通信 runner，通过 stdio 交换有界消息；模型脚本只作为数据交给 runner，由其中的 QuickJS-WASM 执行。
 - JS 提供 `agent / parallel / pipeline / phase / log / args`，支持动态循环、分支和结构化结果。
@@ -117,17 +117,20 @@ Claude Code 的 Dynamic workflows 除了大规模脚本协调，还强调把脚�
 - 不复制一套简化 Agent 执行器，不改变现有 JSON DAG、同步子代理和后台 bash 的产品语义。
 - 不在第一版新增 Flow 专属 worktree、跨结果文件合并或已发布版本替换；文件读写继续走普通 Agent 现有权限与写入保护，未来确有并行修改需求另立方案。
 
-## 4. 三个用户入口
+## 4. 两个用户入口
 
 | 命令 | 展示名称 | 控制逻辑 | 权威执行状态 | 第一版行为 |
 |---|---|---|---|---|
-| `/agent` | 主 Agent | 主模型逐轮决定 | 现有 run、run_tasks、子代理 wire | 直接工作、Todo、同步委派普通子代理；不能创建或调用 Flow |
-| `/dag` | 声明式 DAG | 模型提交 JSON 节点和边 | 现有 agent_orchestrations / agent_tasks / links | 使用 create_orchestration，保留有界修订与继任组 |
+| `/agent` | 主 Agent | 主模型逐轮决定 | 现有 run、run_tasks、子代理 wire、单件持久 Task | 直接工作、Todo、同步委派与单件 delegate_task/wait_task，以及 create_orchestration 的多节点 DAG 编排、有界修订与继任组；不能创建 Flow |
 | `/flow` | Dynamic Workflow | 一份不可变脚本与脚本变量 | 新 flow_runs / agent_calls / events | 模型用 start_flow 创建后台 Flow，页面随后观察 |
 
-斜杠不是只改前端颜色或提示词标签。创建 run 时把 `executionMode=agent|dag|flow` 持久化，worker 据此装配允许的工具；resume 读取同一字段，不能刷新后变成另一种模式。
+斜杠不是只改前端颜色或提示词标签。创建 run 时把 `executionMode=agent|flow` 持久化，worker 据此装配允许的工具；resume 读取同一字段，不能刷新后变成另一种模式。
 
-对现有默认行为的变化必须如实记录：`/agent` 不再临时创建 JSON DAG，用户明确 `/dag` 才进入该路径；只有用户明确 `/flow` 才创建 Flow。
+多节点 DAG 编排不是独立的用户入口，而是主 Agent 可用的一个工具（`create_orchestration`）：它保留有界修订与继任组。用户不需要为了编排多 Agent 切换模式——`/agent` 就能做；只有明确要一段可恢复的后台脚本时才用 `/flow`。
+
+单件 `delegate_task` 与 `wait_task` 继续可组合；其内部单节点编排记录不等于用户选择多节点 DAG。`/agent` 可对已存在且有权限的组使用 `revise_orchestration/continue_orchestration`，也可用 `create_orchestration/create_successor_orchestration` 新建多节点 DAG 或继任组；`start_flow` 只在 `/flow` 开放。
+
+内部 Task 执行、计划复核、结果交付与 Flow 子执行先按持久身份确定职责，不套用普通用户 `/agent`／`/flow` 的分工。计划复核保留现有决策工具，交付只读；恢复沿用同一职责。
 
 ## 5. 端到端业务链
 
@@ -136,7 +139,7 @@ Claude Code 的 Dynamic workflows 除了大规模脚本协调，还强调把脚�
 ```text
 用户输入 /flow + 目标
   → 创建 executionMode=flow 的普通规划 run
-  → 主模型生成受限 JS、结构化 args 与 allowAgents
+  → 主模型使用专用 Flow 规划提示词，生成受限 JS、结构化 args 与 allowAgents
   → start_flow 校验脚本、归属、配额与 Agent 名单
   → PG 同事务写 Flow、不可变脚本、args 与来源关系，返回 flowId
   → 当前规划 run 结束，页面出现 Flow 卡，来源会话可继续其他对话
@@ -148,13 +151,9 @@ Claude Code 的 Dynamic workflows 除了大规模脚本协调，还强调把脚�
   → 来源会话空闲时交付一次，页面重拉 PG 权威状态
 ```
 
+规划 run 崩溃后的恢复必须处理「Flow 已创建、`start_flow` 工具结果还没写回」的窗口：正常接管规划 run 后、journal 重放前，按原 toolCallId 对应的 `(source_run_id, create_idempotency_key)` 查 Flow，核对原入参并补写原 toolCallId 的创建成功回执。回执中的 queued 表示创建时已入队，当前状态由 Flow API 读取；后台 Flow 无论正在运行还是已经终态，规划 run 都不等待其完成、不接管 driver、不再创建。查无行则明确本次未创建，不由恢复程序自动执行工具；参数冲突或数据库读写失败不启动模型。恢复补写也需持久化，旧代不得在接管后晚提交创建。具体算法与验收见施工包 §5.2a；原 key 幂等只防相同 toolCallId 重打，不能代替这条恢复分支。
 
-
-
-
-
-
-规划 run 崩溃后的恢复必须处理「Flow 已创建、`start_flow` 工具结果还没写回」的窗口：journal 重放遇到该 toolCall 时，按 `(source_run_id, create_idempotency_key)` 查 Flow；已成功则注入原结果，仍在跑则接回等待，失败/中断则把 flowId 和真实状态交给模型，不得盲目再建第二个 Flow。
+Flow 规划使用专用系统 Instruction，替换默认主 Agent 或绑定助手的工作正文，不叠加 Todo、问答、Plan、技能执行或委派操作提示；保留平台安全约束、团队约束、既有政策下的记忆上下文与可见普通 Agent 名字/描述目录。首次运行和恢复使用同一装配分支，工具仍只有 start_flow，具体规则见施工包 §5.2。本期不限制一规划 run 只能创建一个 Flow：不同 toolCallId 可创建不同 Flow，均独立校验归属与配额；成功后提示模型结束规划，恢复程序不得自动再建。
 
 ## 6. JavaScript 契约
 
@@ -236,6 +235,8 @@ FlowCallOutcome =
 
 第一版**不设置 JS 执行时间或执行步数自动终止**。死循环无法 100% 静态识别，明显模式可以提示但不据此宣称安全。runner 必须作为独立进程设置 CPU、内存与输出资源约束，并受 Agent 数、租户 token、并发和费用预算约束；页面通过执行历史与心跳暴露失控状态，由用户显式停止，不能只看历史而没有任何资源保护。
 
+资源保护与业务超时分开：CPU 限制执行速率，不限制累计执行时间；内存越限终止 runner 并记录资源故障，不能伪称 JS 已完成。Linux 用 cgroup v2 对整个 runner 进程组限制 CPU 与总内存；macOS 用独立监督进程限制运行占空比并采样 RSS，超过阈值杀进程组。macOS 的采样阈值不是内核硬内存上限，必须披露检测延迟与峰值；本期接受这一开发形态，不宣称与 Linux 硬限制等价。低优先级、V8 堆和 QuickJS 内存限制只能作为补充。两种后端都须在实施时实测，保护不可用则拒绝 Flow。
+
 脚本环境不暴露：
 
 ```text
@@ -291,7 +292,7 @@ Node → Go
 5. 事务提交后 Go 才领取其中的 Agent 调用，并回 `committed`；runner 收到确认前不接受下一结果。
 6. Go 随后选择下一项结果进入下一个 step。首次执行一次只向 JS 交付一个结果，step历史自然记录实际结果可见顺序。
 
-恢复时从 step 1 开始逐步喂入相同 agent_output，排空作业并比较整批 agent_input、控制输出、pendingCount 与最终值；历史 step 未全部核对前不得执行新 agent_input。差异进入 `failed/replay_mismatch`。evaluating 行的输入已固定，崩溃后可重求该 step；accepted 行已提交的调用只接回，不重复执行。
+恢复时从 step 1 开始逐步喂入相同 agent_output，排空作业并比较整批 agent_input、控制输出、pendingCount 与最终值；历史 step 未全部核对前不得执行新 agent_input。accepted 重放只比较并逐步发送 committed，不插入 evaluating、不修改历史 step/call 或结果投递标记、不重复写业务事件；可另写 replayed 恢复审计。原 evaluating 尾行全程保留，历史全部一致后才用其固定输入重求并将原行接受，不删除重建；无尾行才新建下一步。差异进入 `failed/replay_mismatch`。accepted 行已提交的调用只接回，不重复执行。
 
 callSeq 仍在一个 step 的 agent_input 生成时按顺序分配，管“哪次调用”；stepSeq 与 agent_output 管“哪次结果输入后产生了哪一批行为”，结果可见顺序由 step 输入直接表达。`parallel/pipeline` 仍在 runner 内组合，Agent 可以并行执行，但结果一次一个 step 交给 JS。
 
@@ -327,7 +328,7 @@ id / flow_id / call_seq / node_key / phase
 agent_name / prompt / options_json
 status / execution_session_id / current_run_id
 created_step_seq / settled_step_seq
-result / result_revision
+result / result_revision / stop_requested
 error_code / error_message
 incident_json / incident_version
 created_at / started_at / finished_at / updated_at
@@ -342,7 +343,9 @@ created_at / started_at / finished_at / updated_at
 
 callSeq 在一个 step 的 agent_input 生成时按顺序分配，不能在 Agent 完成时编号。已接受 step 中的同序号 agent_input 若与已存 agent/prompt/options 不同，属于 runner 或协议错误，必须失败并暴露；通过比较已存调用内容完成，不需要 inputHash。
 
-`incident_json` 保存未知工具结果的 journal 身份、动作摘要、处理决定和证据引用，`incident_version` 防两个处理者互相覆盖；它不是通用事故平台，也不允许人工摘要把未验证副作用写成已核实。
+`options_json` 保存规范化的 agent/key/label/outputSchema；API 的 label/outputSchema 从中读取，agent/key 分别与 agent_name/node_key 一致。缺省 label/key 为 `""`、outputSchema 为 null，空 key 的 node_key 存 SQL NULL，避免多个未命名调用撞唯一索引；不单独新增 label 列。
+
+`incident_json` 保存 `{items:[...]}`：每项对应一个 `(runId,toolCallId)` 的未知工具调用，含稳定 incidentId、journal 身份、处理状态、决定与证据。一个子 run 有多个缺结果工具时全部登记，不能后一个覆盖前一个。`incident_version` 是整个 call 处理集合的 CAS 版本，任何新增或决定都递增；它不是通用事故平台，也不允许人工摘要把未验证副作用写成已核实。
 
 ### 8.3 `flow_steps`
 
@@ -362,7 +365,7 @@ id / flow_id / event_seq / kind / call_seq / step_seq
 text / payload_json / created_at
 ```
 
-事件种类至少包括 `phase / log / step_accepted / agent_requested / agent_running / agent_result / replayed / resumed / incident_opened / incident_resolved / failed / stopped`。`event_seq` 只表示真实展示顺序，不参与重放身份。
+事件种类至少包括 `phase / log / step_accepted / agent_requested / agent_running / agent_result / agent_run_continued / replayed / resumed / incident_opened / incident_resolved / failed / stopped`。`agent_run_continued` 保存同一调用的旧、新 run 承接关系；`event_seq` 只表示真实展示顺序，不参与重放身份。
 
 执行历史必须持久可见：step/call 状态变化与对应历史尽量同事务写入。Flow/call/step 行是当前状态与恢复依据，events 是 append-only 审计与页面历史，不通过重放 events 重新裁决业务状态。心跳只更新 Flow 行，不逐拍写 events。
 
@@ -401,7 +404,7 @@ Node 与 QuickJS-WASM 的内存都不是恢复真源。显式继续后：
   → 比较整批 agent_input、控制输出、pendingCount 与最终值，全程禁止执行重放 agent_input
   → 任一偏离进入 failed/replay_mismatch，不提前执行差异批次
   → 历史 step全部一致后，接回 queued/running 子代理并选择下一项结果
-  → 子代理也已中断时先扫描 journal；有 intent 无 result 则进入 needs_review，解决后才按 run epoch+1 续跑
+  → 子代理也已中断时先扫描 journal；有 intent 无 result 则全部登记处理项，处理完并显式继续后才恢复
   → 旧 driver 与旧 runner 的所有写操作因代次不符失效
 ```
 
@@ -414,8 +417,21 @@ Node 与 QuickJS-WASM 的内存都不是恢复真源。显式继续后：
 - **中断**：driver 或子代理租约失效时读侧派生 interrupted 并进入处理提醒；对账只补状态和通知，不把 interrupted 当成可以无条件重新执行外部动作。
 - **失联**：runner 心跳停更但 Go 驱动仍存活时，页面派生 unresponsive；不据此自动创建第二个 driver，也不自动按时间/步数杀掉。用户可以从历史看到最后活动并显式停止。
 - **重放不一致**：进入 `failed/replay_mismatch`，保留历史用于诊断；不在原 Flow 内忽略差异或继续执行，需要新目标时另建 Flow。
-- **未知结果处理**：子模型恢复前程序扫描 journal；普通工具有 intent 无 result 时，Flow 进入 `needs_review/outcome_unknown`，不得先恢复模型再靠提示词要求它不要重发。处理项只允许补交程序可验证的结果证据或放弃整个 Agent 调用；本期证据只认与未知动作对应的实际文件路径 + SHA-256 或已经持久化的真实工具结果，自由文本和外部 URL 不算程序验证。接受证据后沿原 session/run、epoch+1 续跑；放弃则不再恢复子模型，把整个 Agent 调用以 `failed/outcome_abandoned` 回给 JS。不提供“忽略未知副作用并一键重跑”。
+- **未知结果处理**：子模型恢复前程序扫描 journal；普通工具有 intent 无 result 时全部登记处理项，Flow 进入 `needs_review/outcome_unknown`，不得先恢复模型再靠提示词要求它不要重发。每次补证据指定 incidentId，放弃则针对整个 Agent 调用；证据只认对应文件路径 + SHA-256 或持久化真实工具结果。处理完一项不放行其他项，整个 Flow 全部待处理项解决后由 needs_review 回 paused，用户显式继续；stopped 上处理证据仍保持 stopped，resolve 从不启动模型。不提供“忽略未知副作用并一键重跑”。
 - **完成**：runner 只在 returned step 被 Go 接受、所有调用收拢后才算脚本完成；JS 自己 return 而 PG 未确认不算完成。
+
+### 9.3a 子 run 恢复与入口准入
+
+工具可能已经写好文件，但写工具回执时 PG 失败，Worker 将 run 收为 error。现有 `ClaimResume` 只接管租约过期的 running，不能把 error 与“进程失联”混为一类：
+
+1. running 且租约有效只等待；running 且租约过期、无未处理项时，在 Flow 的准入事务内按原 run、epoch+1 接管。
+2. error 且 journal 完整是明确失败，结果交 JS，不恢复。error 且有未知项则先处理；全部证据接受并显式继续后，在原 execution session 内创建新的续接 run，不改原 error 终态。
+3. 新 run 固定继承原 call、prompt、Agent 快照与已发生的 journal；缺结果位置替换为已验证结果或明确标识的文件核验结果，再由现有 Worker.RunResume 继续未完成部分，不从原 prompt 普通重跑。原 journal 保持原样，旧 run、新 run 与承接关系留在持久历史中，成功兄弟调用不重跑，预算不重置。
+4. 放弃调用或明确用户停止的子 run 不恢复；停止时仍未知则必须保留处理项，不能直接冒充明确失败。处理项全部解决后按停止决定收成失败，不能借补证据重启该调用。
+
+首次对 expired running 登记未知项时，同事务撤销旧 run 的执行代次并保持租约过期，旧 worker 不得在等人期间继续写 journal/result；error 已终态也不得写。后续接管再递增代次，原行只追加验证结果，不修改历史内容。新旧尝试的预算与单 call 恢复次数累计有界。
+
+`POST /api/runs/:runId/resume` 对 flow_agent 一律拒绝直接恢复，返回 Flow 状态冲突并引导使用 Flow 页面；必须在 ClaimResume、Redis seed 和普通 journal 重放之前分流。Flow 的 resume、调度和实际启动共用锁内检查：Flow → call → execution session → run，核对权限、状态、当前 run、代次、未处理项与预算。stop 或暂停先提交后，旧恢复请求不能再领取；恢复先提交后，后来的 stop 必须发现并停止新运行。这个入口限制也适用于 error 续接，不修改普通聊天或 Task 的 ClaimResume 契约。
 
 ### 9.4 同一 Flow 内 append-only 动态计划
 
@@ -450,12 +466,15 @@ Flow 中每个普通 Agent 调用：
 - 有独立 execution session/run 与上下文；
 - 使用被调用普通 Agent 的模型、工具、沙箱与记忆快照政策；创建 Flow 时冻结有效 model ref、完整系统指令与工具策略，不保存密钥，恢复不重新读取已修改的 Agent 正文；
 - 可以拥有自己的 run_tasks Todo，但剔除 `ask_user`、计划审批、Task/DAG/Flow 创建与等待工具；需要业务澄清时以明确失败结束，不在子 run 里偷偷挂起等人；
+- 不装同步委派与 resume_subagent；复用 Worker 时显式标识 flow_agent 职责，使后置 middleware 不会重新加回委派工具，避免嵌套执行逃出本调用的 journal 与预算；
 - 外层 JS 只拿最终文本或结构化结果，不接收全部中间模型上下文；
 - 完整 runlog 留在子代理执行记录，Flow 保存结果引用与必要副本。
 
 Flow 本身不直接获得 bash/文件/MCP 权限。`allow_agents` 缺省不表示全员开放；`start_flow` 必须提交并校验名单。只能引用普通 Agent，不能引用 Flow 或通过改名绕过嵌套限制。
 
 可见性、项目归属、角色、日 token、租户并发与存储额度沿用现有 Task/run 规则；Flow 驱动与子代理合计不能绕过租户容量。跨租户或跨用户 ID 一律由服务端从上下文裁决，不接受脚本传入。
+
+Flow 子 Agent 启动的后台命令绑定 call 与实际来源 run，由该子 Agent 读取或等待，不向内部 execution session 发送 bash_job_finished 模型通知。子 Agent 已结束但命令仍未收口时不能接受成功结果；Flow 停止/失败须清理该 call 全部执行 run 的命令。不能只按 SourceTaskID 是否为空判断“是否给聊天发通知”，否则 Flow 子会话会被误当普通聊天并额外启动交付 run。普通聊天与 Task 的既有命令通知语义不变。
 
 ## 11. 现有代码接缝与预计施工面
 
@@ -464,14 +483,14 @@ Flow 本身不直接获得 bash/文件/MCP 权限。`allow_agents` 缺省不表�
 | 领域 | 现有接缝 | 预计新增/调整 |
 |---|---|---|
 | 子代理执行 | `agents.go`、`agent_task_runner.go`、`worker.go` | 抽共享持久 Agent 执行服务；Flow 不直接复用无持久身份的内存等待 |
-| 运行模式 | `server.go` run 创建、`worker.go` 工具装配、`agent_task_tools.go` 执行方式提示 | 持久 executionMode，按 agent/dag/flow 收窄工具与提示 |
+| 运行模式 | `server.go` run 创建、`worker.go` 工具装配、`agent_task_tools.go` 执行方式提示 | 持久 executionMode，按 agent/flow 收窄工具与提示 |
 | Flow 运行时 | 无 | `flow_{types,store,service,runner,protocol,recovery,api,tools}.go`；固定 Node 通信 runner + QuickJS-WASM 与协议测试 |
 | 沙箱 | `sandbox.go`、`subprocesspath.go`、`bash.go` | 专用无网络 Flow runner profile；macOS/Linux 分流与拒绝路径 |
 | 通知与事件 | `agent_task_delivery.go`、`events.go`、`questions.go` 等现有持久机制 | Flow 来源、完成通知、处理提醒和 flows_changed；不复制内存通知 |
 | 存储 | `pgstore.go`、`store.go` 的迁移、租约、容量与删除级联 | Flow 四表（run/call/step/event）、不可变脚本、求值 step、唯一约束、执行历史、项目/会话删除与归档清理 |
 | 观测 | `trace.go`、`trace_run.go`、`internal/observability/` | Flow 根、求值 step、宿主调用、重放核对、执行历史与心跳属性 |
 | 前端 | `App.vue`、`ChatDock.vue`、`api.ts`、`chat.ts`、`mutation.ts` | 斜杠命令、Flow 卡、`FlowView.vue`、执行历史、阶段/调用轨迹、心跳、脚本与停止操作 |
-| 验收 | `contract_test.go`、`scripts/acceptance/expected.json` 与现有 Task/crash 脚本 | Flow 契约用例和 `flow_{single,dynamic,crash,replica,security,history}_live.sh` |
+| 验收 | `contract_test.go`、`scripts/acceptance/expected.json` 与现有 Task/crash 脚本 | Flow 契约用例和 `flow_{single,dynamic,crash,replica,security,history,incident}_live.sh` |
 
 没有临时实现或过渡开关可以替代完成线。特别是「Node/QuickJS-WASM 能打印 hello」「Go 直接调内存 AgentTool」「只有假调用数据画页面」都不算 Flow 落地。
 
@@ -491,24 +510,28 @@ GET  /api/flows/:id/history            持久执行历史，按 eventSeq 有界�
 POST /api/flows/:id/pause
 POST /api/flows/:id/resume
 POST /api/flows/:id/stop
-POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incidentVersion、decision 与证据
+POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incidentVersion、incidentId、decision 与证据
 ```
 
 所有新 JSON 接口使用统一 `{code,message,data}`；HTTP 状态、业务码、data 键序、错误文案、权限与幂等冲突在施工包定义并进入 `expected.json` 和 `contract_test.go`。本文不把未实跑示例字节冒充已验收契约。
+
+新业务码施工落地时同批登记到现行唯一真源 `doc/40 §4`，同步端点与机器验收；`doc/28 §5.4` 只保留历史出处，不重复维护 Flow 码表。收尾清单中的 doc/40 更新包含这项登记，不是只更新验收文件。
 
 ### 12.2 页面
 
 聊天输入框的斜杠菜单只展示三个执行方式及简短解释；`/agent` 是默认，不需要用户重复输入。
 
-Flow 在对话中显示一张普通卡：目标、状态、当前 phase、Agent 成功/运行/失败数、缓存复用数与打开入口。点击在右侧工作区打开 Flow 标签，包含：
+Flow 在对话中显示一张普通卡：目标、状态、当前 phase、Agent 成功/运行/失败数与打开入口。桌面点击在右侧工作区打开 Flow 标签；≤860px 点击打开全屏 Dialog，复用同一个 FlowView，包含：
 
 - **历史**：按 eventSeq 展示 phase、log、step accepted、Agent 请求/等待/结果、重放、恢复、失败和停止；可按 stepSeq 打开每个 step 的 agent_output 与完整 agent_input 批次；
 - **运行**：按 phase 与 callSeq 排列当前调用，完成顺序可以不同但调用序号稳定；
 - **脚本**：本次 Flow 唯一且不可变的 JS 与 args，只读，不提供在线编辑或历史版本；
-- **结果**：最终返回值和各 Agent 结果，标明新执行或缓存复用；结构化失败与合法 null 分开显示；
+- **结果**：最终返回值和各 Agent 结果，显示来源 run；结构化失败与合法 null 分开显示。同一 Flow 的恢复接回由历史重放记录说明，不展示缓存复用分类或数量；
 - **操作**：暂停、继续、停止，显示心跳与 unresponsive；`outcome_unknown` 显示处理卡，提交证据或放弃调用；权限不足时不显示写操作。
 
 不根据模型自由文本拼 UI，不要求 Mermaid，也不在前端重建执行状态；所有状态来自 Flow API。
+
+斜杠菜单落在 `App.vue` 现有聊天输入框旁，不落在仅负责右侧工作区的 ChatDock。移动 Dialog 提供返回/关闭、焦点恢复、全部停止/恢复/证据操作；关闭只关闭视图，不停止后台 Flow。只挂载一个活动 FlowView，避免桌面隐藏容器与移动 Dialog 重复提交。验收必须从手机卡片实际完成操作，不能只检查无横向溢出。
 
 ### 12.3 观测
 
@@ -535,7 +558,7 @@ OTel 根 span 以 Flow 为生命周期，子 span 至少包括每个求值 step�
 
 ### 14.0 运行时前置能力验证
 
-施工包获批后的第一道门槛，是在固定 Node、QuickJS-WASM 与 runner 版本上验证 async/Promise 兼容性、待处理作业接口与宿主 Promise 桥接、未处理 rejection 跟踪、逐步排空 Promise 作业的可判定性、stdio 整批提交/确认协议、step 重放、心跳、进程组停止、CPU/内存约束及两个 OS 的沙箱。结果形成可重跑的入库测试；任一关键假设不成立就回到方案修订，不静默删掉故障场景、改用未经拍定的执行器或无沙箱降级。
+QuickJS 验证留在实施阶段，不作为本次文档修订前的实验任务。施工包获批后的第一道门槛，是在固定 Node、QuickJS-WASM 与 runner 版本上验证 async/Promise 兼容性、待处理作业接口与宿主 Promise 桥接、未处理 rejection 跟踪、逐步排空 Promise 作业的可判定性、stdio 整批提交/确认协议、step 重放、心跳、进程组停止、CPU/内存约束及两个 OS 的沙箱。结果形成可重跑的入库测试；任一关键假设不成立就回到方案修订，不静默删掉故障场景、改用未经拍定的执行器或无沙箱降级。
 
 ### 14.1 确定性单测与协议测试
 
@@ -561,8 +584,10 @@ OTel 根 span 以 Flow 为生命周期，子 span 至少包括每个求值 step�
 6. 暂停时不再创建新调用，在途结果保留；停止后无后台复活；显式恢复才继续。
 7. 常规重规划在同一 Flow 内追加新 callSeq，旧 prompt 和结果不变；独立完整重跑使用新 Flow，不复用旧缓存。
 8. 恶意脚本尝试读文件、开网络、起进程、超 Agent 配额与跨租户 Agent时被拒绝；纯 JS 死循环时历史停在最后活动、心跳失联，用户停止能杀进程组且资源约束生效，不依赖时间/步数自动判死。
-9. 浏览器完成 `/agent /dag /flow` 斜杠选择、Flow 卡、持久执行历史、阶段轨迹、只读脚本、心跳、暂停/停止/恢复和通知交付；移动端无横向溢出。
-10. 子代理有工具 intent 无 result 时，恢复模型前程序即进入 outcome_unknown，外部计数器不自动增加；补交可验证证据后沿原 run 继续，放弃则不再恢复子模型，把 outcome_abandoned 作为明确失败回给 JS。
+9. 浏览器完成 `/agent /flow` 斜杠选择、Flow 卡、持久执行历史、阶段轨迹、只读脚本、心跳、暂停/停止/恢复和通知交付；手机从 Flow 卡打开全屏 Dialog，实际完成停止、恢复与证据处理，关闭后后台继续且无横向溢出。
+10. 一个子 run 多个未知工具、多个未知 call 同时存在时逐项处理，未全部解决不得恢复；旧 run 恢复端点不能绕过；expired running 原 run 接管，error 经证据处理建立续接 run，原终态不变；stop/resolve/resume 并发不复活停止工作；放弃以 outcome_abandoned 回 JS。
+11. Flow 子 Agent 的后台命令终态不生成内部会话交付 run；命令未收口不接受调用成功，停止覆盖旧续接 run 的命令。普通聊天与 Task 通知回归保持原语义。
+12. `/agent` 保留现有全部能力（单件 Task/等待、`create_orchestration` 的多节点 DAG 编排与已有组操作），不能创建 Flow；内部计划复核首次运行与恢复都保留决策工具。Linux 实测 cgroup CPU/总内存限制，macOS 实测占空比与 RSS 检测延迟、越限峰值和监督进程失联清理，不能用 nice/V8 堆设置替代。
 
 ### 14.3 收尾命令
 

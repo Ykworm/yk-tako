@@ -23,6 +23,9 @@ export type MutationEvent = {
     | 'agent_tasks_changed'
     | 'agent_orchestrations_changed'
     | 'background_jobs_changed'
+    // flows_changed（doc/85 §8.5；施工包 §5.9）：Flow 创建/状态翻转后发；id 是 flowId。
+    //   事件不携带状态，Flow 卡与详情收到后重拉 PG。
+    | 'flows_changed'
   id: string
 }
 

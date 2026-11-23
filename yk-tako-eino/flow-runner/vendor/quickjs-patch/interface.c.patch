@@ -1,0 +1,57 @@
+diff --git a/c/interface.c b/c/interface.c
+index ff68294..82de1a9 100644
+--- a/c/interface.c
++++ b/c/interface.c
+@@ -403,8 +403,51 @@ HostRefId QTS_GetHostRefId(JSValueConst *value) {
+  * Standard FFI functions
+  */
+ 
++// ----------------------------------------------------------------------------
++// tako flow patch (2026-11-21): host promise rejection tracker.
++//
++// The public quickjs-emscripten Runtime API does not expose QuickJS's
++// JS_SetHostPromiseRejectionTracker, but the capability is required by the
++// Flow construction package (tmp/85-动态工作流/施工包.md §4.3): the runner must
++// record "a promise rejected and whether it was later handled" at engine level,
++// covering await, then/catch, async throw, Promise.race and the flow helpers.
++//
++// This patch installs the engine-level tracker for every runtime created by
++// QTS_NewRuntime and forwards ONLY the is_handled flag to the host (no raw
++// pointers cross into JavaScript). The Node runner installs
++// globalThis.__takoRejectionCount(isHandled:number) before instantiating the
++// module; the tracker counts transitions:
++//   is_handled=0  -> a promise rejected while it had no handler
++//                    (unhandled rejection became visible)
++//   is_handled=1  -> a handler was registered on an already-rejected unhandled
++//                    promise (it became handled)
++// Currently-unhandled rejected promises = total(is_handled=0) - total(is_handled=1).
++
++#ifdef __EMSCRIPTEN__
++EM_JS(void, qts_host_promise_rejection_tracker, (int is_handled), {
++  var f = globalThis['takoRejectionCount'];
++  if (f) f(is_handled);
++});
++#endif
++
++void qts_promise_rejection_tracker(JSContext *ctx, JSValueConst promise,
++                                   JSValueConst reason, BOOL is_handled,
++                                   void *opaque) {
++  (void)ctx;
++  (void)promise;
++  (void)reason;
++  (void)opaque;
++#ifdef __EMSCRIPTEN__
++  qts_host_promise_rejection_tracker(is_handled ? 1 : 0);
++#endif
++}
++
+ JSRuntime *QTS_NewRuntime() {
+-  return JS_NewRuntime();
++  JSRuntime *rt = JS_NewRuntime();
++  if (rt != NULL) {
++    JS_SetHostPromiseRejectionTracker(rt, &qts_promise_rejection_tracker, NULL);
++  }
++  return rt;
+ }
+ 
+ void QTS_FreeRuntime(JSRuntime *rt) {
