@@ -93,6 +93,16 @@ const (
 	codeFlowStateConflict = 120103 // 409 这个 Flow 现在不能执行这个操作
 	codeFlowIncidentStale = 120104 // 409 这个处理项已经更新，请重新读取后再试
 	codeFlowRuntimeDown   = 120105 // 503 Flow 运行环境不可用
+	codeFlowRepublishState = 120106 // 400 Flow 结果当前状态不可重新发布（仅 blocked 可 republish）
+)
+
+// Flow 结果发布状态词表（doc/89 §2.1）：空串 = 未登记（Flow 未成功或终态事务之前）；
+// succeeded 的终态事务同事务置 pending，之后由发布器驱动 publishing → published/blocked。
+const (
+	flowPublishPending    = "pending"
+	flowPublishPublishing = "publishing"
+	flowPublishPublished  = "published"
+	flowPublishBlocked    = "blocked"
 )
 
 // Flow 预算（施工包 §7.3/§10.1/§8.1；main 旗标只调调度节奏，不动这些契约上限）。
@@ -153,6 +163,11 @@ type FlowRun struct {
 	FinishedAt            *time.Time
 	UpdatedAt             time.Time `gorm:"not null;default:now()"`
 	DeletedAt             *time.Time
+	// 结果发布（doc/89）：succeeded 终态事务置 pending；发布器驱动到 published/blocked。
+	// ResultPath 是逻辑路径（相对 content 根，如 2026-11-23-标题.md），content/ 前缀不进字节。
+	ResultPath          string `gorm:"not null;default:''"`
+	ResultPublishStatus string `gorm:"not null;default:''"`
+	ResultPublishError  string `gorm:"not null;default:''"`
 }
 
 func (FlowRun) TableName() string { return "flow_runs" }
@@ -261,6 +276,8 @@ type flowListItem struct {
 	Counts       flowCounts   `json:"counts"`
 	CreatedAt    time.Time    `json:"createdAt"`
 	UpdatedAt    time.Time    `json:"updatedAt"`
+	ResultPath           string `json:"resultPath"`
+	ResultPublishStatus  string `json:"resultPublishStatus"`
 }
 
 type flowCounts struct {
@@ -279,8 +296,9 @@ type flowListData struct {
 
 // flowDetail 是详情体。键序：flowId → workspaceId → sourceSessionId → sourceRunId → goal
 // → status → health → currentPhase → script → args → allowAgents → calls → hasResult
-// → result → error → driverEpoch → lastHeartbeatAt → createdAt → startedAt → finishedAt → updatedAt。
-// agent_snapshot_json 不从详情暴露（施工包 §5.4）。
+// → result → error → driverEpoch → lastHeartbeatAt → createdAt → startedAt → finishedAt
+// → updatedAt → resultPath → resultPublishStatus → resultPublishError。
+// resultPublishError 只在详情给（blocked 的错误文案，列表不承载）。agent_snapshot_json 不从详情暴露。
 type flowDetail struct {
 	FlowID          string          `json:"flowId"`
 	WorkspaceID     string          `json:"workspaceId"`
@@ -303,6 +321,9 @@ type flowDetail struct {
 	StartedAt       *time.Time      `json:"startedAt"`
 	FinishedAt      *time.Time      `json:"finishedAt"`
 	UpdatedAt       time.Time       `json:"updatedAt"`
+	ResultPath           string `json:"resultPath"`
+	ResultPublishStatus  string `json:"resultPublishStatus"`
+	ResultPublishError   string `json:"resultPublishError"`
 }
 
 type flowErrorView struct {
@@ -396,6 +417,13 @@ type flowHistoryData struct {
 type flowControlData struct {
 	FlowID string `json:"flowId"`
 	Status string `json:"status"`
+}
+
+// flowRepublishData 是 POST /flows/:id/republish 的响应体（doc/89 §2.4）：
+// {flowId,resultPublishStatus}，status 恒为回置后的 pending。
+type flowRepublishData struct {
+	FlowID              string `json:"flowId"`
+	ResultPublishStatus string `json:"resultPublishStatus"`
 }
 
 // flowResolveRequest 是 POST /flows/:id/calls/:callId/resolve 的请求（施工包 §5.7 键序：

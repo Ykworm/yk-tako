@@ -25,6 +25,7 @@ var (
 	errFlowBadCursor     = errors.New("flow_bad_cursor")
 	errFlowCreateUsed    = errors.New("flow_create_key_used")
 	errFlowIncidentStale = errors.New("flow_incident_stale")
+	errFlowRepublishState = errors.New("flow_republish_state")
 )
 
 // migrateFlowSchema 是 Flow 的升级预置与约束（幂等；在 withStartupDDLLock 的事务里跑）。
@@ -43,6 +44,11 @@ func migrateFlowSchema(db *gorm.DB) error {
 		// agent_notifications.flow_id（施工包 §6.1）：仅 flow_finished 使用。
 		`ALTER TABLE agent_notifications ADD COLUMN IF NOT EXISTS flow_id text`,
 		`CREATE INDEX IF NOT EXISTS agent_notifications_flow_id ON agent_notifications(flow_id)`,
+		// flow_runs 结果发布三列（doc/89 §2.1/§4.1）：succeeded 终态事务置 pending，
+		// 发布器驱动 publishing → published/blocked；result_path 存相对 content 根的逻辑路径。
+		`ALTER TABLE flow_runs ADD COLUMN IF NOT EXISTS result_path text NOT NULL DEFAULT ''`,
+		`ALTER TABLE flow_runs ADD COLUMN IF NOT EXISTS result_publish_status text NOT NULL DEFAULT ''`,
+		`ALTER TABLE flow_runs ADD COLUMN IF NOT EXISTS result_publish_error text NOT NULL DEFAULT ''`,
 		// flow_runs（施工包 §6.2）。
 		`CREATE TABLE IF NOT EXISTS flow_runs (
 		  id text PRIMARY KEY,
@@ -72,7 +78,10 @@ func migrateFlowSchema(db *gorm.DB) error {
 		  started_at timestamptz,
 		  finished_at timestamptz,
 		  updated_at timestamptz NOT NULL DEFAULT now(),
-		  deleted_at timestamptz
+		  deleted_at timestamptz,
+		  result_path text NOT NULL DEFAULT '',
+		  result_publish_status text NOT NULL DEFAULT '',
+		  result_publish_error text NOT NULL DEFAULT ''
 		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS flow_runs_create_idem
 		  ON flow_runs (source_run_id, create_idempotency_key)`,
@@ -374,6 +383,8 @@ func (s *Store) GetFlowDetail(ctx context.Context, p principal, flowID string) (
 		DriverEpoch: f.DriverLeaseEpoch, LastHeartbeatAt: f.LastHeartbeatAt,
 		CreatedAt: f.CreatedAt, StartedAt: f.StartedAt,
 		FinishedAt: f.FinishedAt, UpdatedAt: f.UpdatedAt,
+		ResultPath: f.ResultPath, ResultPublishStatus: f.ResultPublishStatus,
+		ResultPublishError: f.ResultPublishError,
 	}
 	if f.FinalResult != nil {
 		detail.HasResult = true
@@ -662,6 +673,66 @@ func (s *Store) ReconcilePausingFlows(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ReconcilePendingResultPublish 补发 Flow 结果发布（doc/89 §2.1/§4.4）：succeeded 且
+// pending 的逐条发布（每轮 LIMIT 16）；publishing 残留（driver 死在发布中途，updated_at
+// 超过 2 倍租约）回置 pending 后同批处理。blocked 永不自动重放（doc/74 §9.3 语义：
+// 失败可能是权限/磁盘类，盲目重试只会刷屏，等详情页显式 republish）。
+func (s *Store) ReconcilePendingResultPublish(ctx context.Context) error {
+	stale := 2 * s.leaseTTL
+	if err := s.db.WithContext(ctx).Exec(
+		`UPDATE flow_runs SET result_publish_status = 'pending', updated_at = now()
+		  WHERE result_publish_status = 'publishing' AND updated_at < now() - make_interval(secs => ?)`,
+		stale.Seconds()).Error; err != nil {
+		return err
+	}
+	var flows []FlowRun
+	if err := s.db.WithContext(ctx).Raw(
+		`SELECT id, tenant_id FROM flow_runs
+		  WHERE status = 'succeeded' AND result_publish_status = 'pending' AND deleted_at IS NULL
+		  ORDER BY updated_at LIMIT 16`).Scan(&flows).Error; err != nil {
+		return err
+	}
+	for _, f := range flows {
+		changed, _, err := s.publishFlowResult(ctx, f.ID)
+		if err != nil {
+			// blocked：原因已由 publishFlowResult 落库并记日志，继续下一条。
+			continue
+		}
+		if changed {
+			s.PublishEvent(ctx, f.TenantID, eventFlowsChanged, f.ID)
+		}
+	}
+	return nil
+}
+
+// RepublishFlow 把 blocked 的结果发布回置 pending（doc/89 §2.4），由下一轮 reconcile
+// 领走实际发布。其他状态（published/publishing/pending/空）回 errFlowRepublishState
+// （HTTP 400 120106）——重复点击或状态错乱不制造新的发布任务。
+func (s *Store) RepublishFlow(ctx context.Context, p principal, flowID string) (string, error) {
+	var out string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		f, err := s.flowVisibleTx(tx, p, flowID)
+		if err != nil {
+			return err
+		}
+		if f.ResultPublishStatus != flowPublishBlocked {
+			return errFlowRepublishState
+		}
+		res := tx.Exec(
+			`UPDATE flow_runs SET result_publish_status = 'pending', result_publish_error = '', updated_at = now()
+			  WHERE id = ? AND result_publish_status = 'blocked'`, flowID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errFlowRepublishState // 并发已改态，按不可重发回
+		}
+		out = flowPublishPending
+		return nil
+	})
+	return out, err
 }
 
 // StopFlow 停止（施工包 §5.6/§9.3）：活跃/待审/暂停/派生中断 → stopping；stopping/stopped 幂等回当前态。

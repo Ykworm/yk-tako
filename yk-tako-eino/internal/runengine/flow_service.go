@@ -198,6 +198,11 @@ func (fc *FlowController) reconcileOnce(ctx context.Context) {
 	if err := fc.store.ReconcilePausingFlows(ctx); err != nil {
 		log.Printf("flow reconcile pausing: %v", err)
 	}
+	// 5) 结果发布补发（doc/89 §2.1）：succeeded 且 pending 的补发布；publishing 残留
+	//    （发布中途 crash）超时回置 pending 后同批处理；blocked 永不自动重放。
+	if err := fc.store.ReconcilePendingResultPublish(ctx); err != nil {
+		log.Printf("flow reconcile result publish: %v", err)
+	}
 }
 
 // startDriver 起一个 Flow 的 driver goroutine（同 Flow 的旧 driver 已被租约挡住）。
@@ -533,9 +538,21 @@ func flowThrownMessage(msg *flowStepMsg) string {
 	return "脚本抛出异常"
 }
 
-// finishSucceeded 接受最终结果并落 succeeded + flow_finished 通知（施工包 §12.1）。
+// finishSucceeded 接受最终结果并落 succeeded + flow_finished 通知（施工包 §12.1）；
+// 终态事务提交后同步发布一次结果文件（doc/89 §2.1：发布失败只记日志不上抛——
+// 发布是附加动作，不改变 Flow 终态；失败落 blocked 等显式 republish，crash 由 reconcile 补发）。
 func (d *flowDriver) finishSucceeded(ctx context.Context, msg *flowStepMsg) error {
-	return d.ctl.store.flowFinishSucceeded(ctx, d.flow.ID, d.epoch, msg.Value, flowCtlTag)
+	if err := d.ctl.store.flowFinishSucceeded(ctx, d.flow.ID, d.epoch, msg.Value, flowCtlTag); err != nil {
+		return err
+	}
+	changed, _, perr := d.ctl.store.publishFlowResult(ctx, d.flow.ID)
+	if perr != nil {
+		log.Printf("flow %s result publish: %v", d.flow.ID, perr)
+	}
+	if changed {
+		d.ctl.store.PublishEvent(ctx, d.flow.TenantID, eventFlowsChanged, d.flow.ID)
+	}
+	return nil
 }
 
 // failFlow 失败清理（施工包 §9.3）：写 stopping 与原因 → 取消子 run / 杀 runner →

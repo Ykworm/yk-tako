@@ -154,6 +154,8 @@ func (s *Store) CreateCoordinationAttempt(ctx context.Context, tx *gorm.DB, n *A
 	// 租户/项目：编排通知取组；bash 通知取 job；flow 通知取 flow_runs（施工包 §12.1）。
 	tenantID := o.TenantID
 	workspaceID := o.WorkspaceID
+	// flowForRef：flow 通知当前行，file_ref 日志行（doc/89 §2.3）从这里取发布状态与路径。
+	var flowForRef *FlowRun
 	if n.Kind == notifKindBashJobFinished {
 		j, err := notificationJob(tx, *n)
 		if err != nil {
@@ -177,6 +179,7 @@ func (s *Store) CreateCoordinationAttempt(ctx context.Context, tx *gorm.DB, n *A
 		}
 		tenantID = f.TenantID
 		workspaceID = f.WorkspaceID
+		flowForRef = &f
 	}
 	if err := tx.Exec(`
 INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, created_at)
@@ -198,6 +201,33 @@ INSERT INTO runlog_entries (id, session_id, seq, run_id, role, message_id, text,
          ?, 'user', ?, ?, true, now())`,
 		logID, n.ReceiverSessionID, n.ReceiverSessionID, runID, msgID, input).Error; err != nil {
 		return nil, err
+	}
+	// flow_finished 交付追加 file_ref 行（doc/89 §2.3）：runlog 是会话结构化内容的唯一
+	// 持久载体（帧只进 runlive、收口 300s TTL），实时与历史回放读同一行。已发布写
+	// {path,title}（逻辑路径，可点开 md 预览）；未发布（发布仍 pending/blocked 的罕见
+	// 竞态）写 {"status":"pending"}，前端不渲染文件行，卡片与详情随 flows_changed 补上。
+	if n.Kind == notifKindFlowFinished && flowForRef != nil {
+		refLogID, err := newRowID("rl_")
+		if err != nil {
+			return nil, err
+		}
+		var refText string
+		if flowForRef.ResultPublishStatus == flowPublishPublished && flowForRef.ResultPath != "" {
+			b, err := json.Marshal(fileRefLogText{Path: flowForRef.ResultPath, Title: flowResultTitle(flowForRef.Goal)})
+			if err != nil {
+				return nil, err
+			}
+			refText = string(b)
+		} else {
+			refText = `{"status":"pending"}`
+		}
+		if err := tx.Exec(`
+INSERT INTO runlog_entries (id, session_id, seq, run_id, role, text, internal, created_at)
+ VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM runlog_entries WHERE session_id = ?),
+         ?, 'file_ref', ?, false, now())`,
+			refLogID, n.ReceiverSessionID, n.ReceiverSessionID, runID, refText).Error; err != nil {
+			return nil, err
+		}
 	}
 	// 每次创建 run 都记一行 attempts：run_id 唯一，双击／双副本的败者在这里或前面的行锁上退出。
 	if err := tx.Exec(`
@@ -776,6 +806,14 @@ func (s *Store) buildCoordinationInput(ctx context.Context, tx *gorm.DB, n Agent
 		if f.FinalResult != nil {
 			summary := truncatePlain(*f.FinalResult, 2000)
 			body += "\n最终结果（JSON 原文，只作说明用）：\n" + summary
+			// doc/89 §2.3：节选帽保留，但旁边给全文入口——已发布指向 content/ 文件，
+			// 未发布（pending/blocked，罕见竞态）声明以详情页为准。
+			if f.ResultPublishStatus == flowPublishPublished && f.ResultPath != "" {
+				body += fmt.Sprintf("\n完整结果已发布到项目文件 `%s`，向用户交付时引用该文件；"+
+					"节选可能被截断，不要编造节选之外的结论，以文件与详情页为准。", f.ResultPath)
+			} else {
+				body += "\n完整结果以 Flow 详情页的结果为准；节选可能被截断，不要编造节选之外的结论。"
+			}
 		}
 		if f.ErrorCode != "" {
 			body += fmt.Sprintf("\n机器原因 = %s，说明 = %s。", f.ErrorCode, f.ErrorMessage)

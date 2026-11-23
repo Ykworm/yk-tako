@@ -85,6 +85,7 @@ func (s *Server) listWorkspaceFlows(c *gin.Context) {
 			FlowID: f.ID, Goal: f.Goal, Status: flowDerivedStatus(f),
 			CurrentPhase: f.CurrentPhase, Counts: counts,
 			CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt,
+			ResultPath: f.ResultPath, ResultPublishStatus: f.ResultPublishStatus,
 		})
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", flowListData{Flows: items, NextCursor: next})
@@ -153,6 +154,28 @@ func (s *Server) pauseFlow(c *gin.Context) {
 		code = http.StatusAccepted
 	}
 	writeEnvelope(c, code, codeOK, "", flowControlData{FlowID: c.Param("id"), Status: status})
+}
+
+// republishFlow POST /api/flows/:id/republish（doc/89 §2.4）：blocked → pending，
+// 由下一轮 reconcile 领走实际发布；其他状态回 400 120106。权限与 pause/stop 同档
+// （member 起，viewer 由中间件回 403 111203）。
+func (s *Server) republishFlow(c *gin.Context) {
+	p, ok := principalFrom(c)
+	if !ok {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	status, err := s.store.RepublishFlow(c.Request.Context(), p, c.Param("id"))
+	if err != nil {
+		if errors.Is(err, errFlowRepublishState) {
+			writeEnvelope(c, http.StatusBadRequest, codeFlowRepublishState, "Flow 结果当前状态不可重新发布", nil)
+			return
+		}
+		writeFlowErr(c, err)
+		return
+	}
+	s.store.PublishEvent(c.Request.Context(), p.TenantID, eventFlowsChanged, c.Param("id"))
+	writeEnvelope(c, http.StatusOK, codeOK, "", flowRepublishData{FlowID: c.Param("id"), ResultPublishStatus: status})
 }
 
 // resumeFlow POST /api/flows/:id/resume
@@ -302,6 +325,7 @@ func (s *Server) registerFlowRoutes(r *gin.Engine, authn gin.HandlerFunc, member
 	r.POST("/api/flows/:id/pause", authn, member, s.pauseFlow)
 	r.POST("/api/flows/:id/resume", authn, member, s.resumeFlow)
 	r.POST("/api/flows/:id/stop", authn, member, s.stopFlow)
+	r.POST("/api/flows/:id/republish", authn, member, s.republishFlow)
 	r.POST("/api/flows/:id/calls/:callId/resolve", authn, member, s.resolveFlowCall)
 }
 

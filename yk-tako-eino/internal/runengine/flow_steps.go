@@ -1130,7 +1130,9 @@ func (s *Store) flowFailCleanup(ctx context.Context, flowID string, epoch int64,
 	return err
 }
 
-// flowFinishSucceeded 接受最终结果（施工包 §12.1）：succeeded + final_result + 通知同事务。
+// flowFinishSucceeded 接受最终结果（施工包 §12.1）：succeeded + final_result + 通知
+// + 结果发布登记（doc/89 §2.1：同事务置 result_publish_status='pending'，保证「成功必有
+// pending」；发布执行在事务提交后，由 finishSucceeded 同步跑一次、crash 由 reconcile 补）。
 func (s *Store) flowFinishSucceeded(ctx context.Context, flowID string, epoch int64, value json.RawMessage, owner string) error {
 	var resultText string
 	if len(value) == 0 {
@@ -1156,7 +1158,8 @@ func (s *Store) flowFinishSucceeded(ctx context.Context, flowID string, epoch in
 			}
 		}
 		res := tx.Exec(
-			`UPDATE flow_runs SET status = 'succeeded', final_result = ?, finished_at = now(), updated_at = now()
+			`UPDATE flow_runs SET status = 'succeeded', final_result = ?, finished_at = now(),
+			   result_publish_status = 'pending', updated_at = now()
 			  WHERE id = ? AND status = 'running' AND driver_lease_epoch = ?`,
 			resultText, flowID, epoch)
 		if res.Error != nil {
