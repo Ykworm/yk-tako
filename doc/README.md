@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-23（新增 doc/88 外部机会记录（待决策）与 doc/89 Flow 结果发布（方案待点头），未改变已落地能力状态）。
+> 最后核对：2026-11-23（doc/89 Flow 结果发布已落地：终态结果发布进项目 content/ 并回链交付；新增 doc/88 外部机会记录（待决策），未改变其他已落地能力状态）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -51,7 +51,7 @@
 - 改多会话并发（切走保留／实例上限／空对话项目落点／侧栏运行中）：`doc/60`。
 - 改持久 Task／多 Agent 编排：`doc/70`、`doc/72`、`doc/73`；并行任务的工作区隔离、结果交接与发布恢复：`doc/74`（已落地）。
 - 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：`doc/85`（方案待点头、未施工；第一版仅临时 `/flow`，现有可组合原语与旧决定见 `doc/82`）。
-- 改 Flow 结果的发布／交付文件引用：`doc/89`（方案待点头；建立在 doc/85 v1 已施工的终态契约上）。
+- 改 Flow 结果的发布／交付文件引用：`doc/89`（已落地，2026-11-23；建立在 doc/85 v1 已施工的终态契约上）。
 - 改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：`doc/87`（方案待点头、未施工）。
 - 改后台命令（前台等待窗口／job 输出／停止／失联恢复）、`wait_task` 就地认领与路径账本：`doc/82`（已落地）。
 - 改目标可行性判断、继任编排组与 handoff：`doc/75`；改项目内容根、运行资源容器与整容器删除：`doc/76`（两篇 2026-11-13 已落地）。
@@ -400,7 +400,7 @@
   - 落点：—（未施工。预计 `yk-tako-eino/desktop/`（Electron main/preload/打包，新目录）、`yk-tako-eino/web/`（`debug.html` 多页入口 + `src/debug/` + `contract.ts`；现有文件除 `vite.config.ts`/`package.json` 最小改动外不动）、`internal/runengine/`（SQLite 后端、检索 sqlite 模式两臂、审批 kind、diff 捕获）、`scripts/acceptance/`（新契约用例）；`AGENTS.md` 三处过期表述随落地修正）
   - 同一引擎两种落点（服务端多租户 + 桌面单人本地）。桌面 = Electron 薄壳复用 `web/`（normal=现有 UI 原样；debug=独立入口 + 运行时开关，门 = 本地文件/环境变量）+ SQLite 单机化（GORM 换 modernc 纯 Go，Redis 临时键逐类去留，完成线 = 同一套契约验收全绿，服务端极简部署先受益）+ 检索 `sqlite` 模式（词法 FTS5 + bigram external-content 表、向量暴力扫——原样复用 doc/84 臂接口与 RRF）+ 记忆 markdown 档 + 桌面审批制与 diff/编辑（翻 doc/41 §3.1、doc/78 之案）。七项用户拍板见该篇 §2；SSE 过转发为动工前置 spike、判定标准与退路见该篇 §4.3。不变量：客户端不执行工具、run 与客户端解耦、契约真源唯一
 
-- **89** [Flow 结果发布](89-Flow结果发布.md) ⬜（方案待点头，2026-11-23 立项；来源 = doc/85 v1 手工验收 M7 的两个实测发现：交付 2000 字帽截断、结果无处可指）
+- **89** [Flow 结果发布](89-Flow结果发布.md) ✅（2026-11-23 落地；Flow succeeded 后引擎把 final_result 发布成项目 content/ 下的 .md，交付 reply 带 file_ref 日志行可点开预览，blocked 可显式重发；来源 = doc/85 v1 手工验收 M7 的两个实测发现）
   - 落点：—（未施工。预计 `internal/runengine/flow_{steps,store}.go`（发布状态机与 reconcile 补发布）、`agent_task_delivery.go`（通知文案 + `file_ref` 程序帧）、`web/src/FlowView.vue` 与对话页（帧渲染、预览跳转、重试按钮）、`scripts/acceptance/flow_publish_live.sh`）
   - Flow succeeded 后**引擎程序**把 `final_result` 发布成 `content/<YYYY-MM-DD>-<目标短标题>.md`：flowId 只进文件头元信息（路径里没有 ID）、同日同名加 `-2` 永不覆盖、正文优先取终值顶层 `report_md` 字段（脚本作者显式给人话报告的口子）否则 pretty JSON 兜底。交付 reply 由创建交付 run 时预置的 `file_ref` 帧保证可点（点开复用 doc/48 §10 md 预览，顶部可复制路径——首个「reply 里可点开的文件引用」，Task 产物／bash 输出后续复用同帧）；通知 2000 字节选保留，追加文件路径与「以文件为准」声明。`result_publish_status` 状态机 pending→publishing→published/blocked：CAS 抢占防双副本双写、crash 后 reconcile 幂等补发布、blocked 不自动重放只手动 republish。非目标：不改 256KiB 契约与 JS 只读模型，不做在线编辑／多文件导出／自选目录／存量补发
   - 完成线：活体四场（正常发布／kill -9 补发布／同名冲突 `-2`／blocked 重试）全绿 + 手工验收 M13（reply 点文件、预览渲染、顶部路径复制、详情页重试按钮、移动端 Dialog）+ 快闸（帧词表 +19v6-01 §2、flows API 新字段、republish 错误体）红 0；用户四点诉求（入口／md 存文件／迁移项目文件夹／点开+可复制路径）缺一即返工
