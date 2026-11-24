@@ -21,6 +21,74 @@ const error = ref('')
 const busy = ref(false)
 const openStep = ref<number | null>(null)
 const tab = ref<'history' | 'calls' | 'script' | 'result'>('history')
+
+// step 详情抽屉：钉在视图底部、独立于事件列表滚动。高度由顶部手柄拖动，
+// 落 localStorage（与 FlowDock 宽度同一惯例）；双击手柄恢复默认。
+const STEP_H_MIN = 160
+const STEP_H_DEFAULT = 320
+const stepPanelH = ref(Number(localStorage.getItem('tako.flowStepPanel.h')) || STEP_H_DEFAULT)
+let stepDrag: { y: number; start: number } | null = null
+
+function onStepGripDown(ev: PointerEvent) {
+  ev.preventDefault()
+  const el = ev.currentTarget as HTMLElement
+  el.setPointerCapture(ev.pointerId)
+  stepDrag = { y: ev.clientY, start: stepPanelH.value }
+}
+
+function onStepGripMove(ev: PointerEvent) {
+  if (!stepDrag) return
+  const host = (ev.currentTarget as HTMLElement).closest('.flow-view') as HTMLElement | null
+  const hostH = host?.getBoundingClientRect().height ?? window.innerHeight
+  const max = Math.max(STEP_H_MIN, hostH - 140)
+  stepPanelH.value = Math.min(max, Math.max(STEP_H_MIN, stepDrag.start + (stepDrag.y - ev.clientY)))
+}
+
+function onStepGripUp(ev: PointerEvent) {
+  if (!stepDrag) return
+  stepDrag = null
+  const el = ev.currentTarget as HTMLElement
+  if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId)
+  localStorage.setItem('tako.flowStepPanel.h', String(stepPanelH.value))
+}
+
+function resetStepHeight() {
+  stepPanelH.value = STEP_H_DEFAULT
+  localStorage.removeItem('tako.flowStepPanel.h')
+}
+
+// 抽屉内分段页签：段随 step 状态出现（output/input 恒有，returned 加 value、
+// thrown 加 error），选中段在各 step 间保留，方便逐 step 对比同一段。
+type StepSec = 'output' | 'input' | 'value' | 'error'
+const stepSec = ref<StepSec>('output')
+const openStepData = computed(() => steps.value.find((x) => x.stepSeq === openStep.value) ?? null)
+
+const stepSecs = computed<StepSec[]>(() => {
+  const st = openStepData.value
+  if (!st) return []
+  const secs: StepSec[] = ['output', 'input']
+  if (st.state === 'returned') secs.push('value')
+  if (st.state === 'thrown') secs.push('error')
+  return secs
+})
+
+const activeStepSec = computed<StepSec>(() =>
+  stepSecs.value.includes(stepSec.value) ? stepSec.value : (stepSecs.value[0] ?? 'output'))
+
+function secText(sec: StepSec): string {
+  const st = openStepData.value
+  if (!st) return ''
+  if (sec === 'output') return jsonText(st.agentOutput)
+  if (sec === 'input') return jsonText(st.agentInput)
+  if (sec === 'value') return jsonText(st.value)
+  return jsonText(st.error)
+}
+
+// 页签上的长度提示：让人在点之前知道这段有多大，长 input 有预期。
+function secLen(sec: StepSec): string {
+  const n = secText(sec).length
+  return n < 1024 ? String(n) : `${(n / 1024).toFixed(1)}k`
+}
 let timer: ReturnType<typeof setInterval> | null = null
 let stopWatch: (() => void) | null = null
 
@@ -167,6 +235,35 @@ function jsonText(v: unknown): string {
   try { return JSON.stringify(v, null, 2) } catch { return String(v) }
 }
 
+// 脚本页签的复制反馈：每个块一个 key，成功后按钮短暂变「已复制」。
+// clipboard 在非安全上下文 / 权限被拒时会失败，退回隐藏 textarea 方案（WorkspaceFileView 同款惯例）。
+const copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+async function copyBlock(key: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  }
+  copiedKey.value = key
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    if (copiedKey.value === key) copiedKey.value = ''
+  }, 1500)
+}
+
+// 点脚本代码区即复制；用户正在选段拷贝时让位，不用全量文本覆盖他的选区。
+function copyScriptPre() {
+  if (window.getSelection()?.toString()) return
+  void copyBlock('script', detail.value?.script ?? '')
+}
+
 const pendingTotal = computed(() =>
   (detail.value?.calls ?? []).reduce((n, c) => n + (c.incident?.pendingCount ?? 0), 0))
 </script>
@@ -208,30 +305,19 @@ const pendingTotal = computed(() =>
         <button :class="{ on: tab === 'result' }" @click="tab = 'result'">结果</button>
       </nav>
 
-      <section v-show="tab === 'history'" class="flow-pane">
-        <ol class="flow-events">
-          <li v-for="ev in events" :key="ev.eventSeq">
-            <span class="ev-seq">#{{ ev.eventSeq }}</span>
-            <span class="ev-kind" :class="'k-' + ev.kind">{{ ev.kind }}</span>
-            <span class="ev-text">{{ ev.text }}</span>
-            <button v-if="ev.stepSeq !== null" class="ev-open" @click="openStep = ev.stepSeq">
-              step {{ ev.stepSeq }}
-            </button>
-          </li>
-        </ol>
-        <div v-if="openStep !== null" class="flow-step-detail">
-          <div class="step-head">
-            <b>step {{ openStep }}</b>
-            <button @click="openStep = null">收起</button>
-          </div>
-          <template v-for="st in steps.filter((x) => x.stepSeq === openStep)" :key="st.stepSeq">
-            <pre class="flow-pre">output：{{ jsonText(st.agentOutput) }}</pre>
-            <pre class="flow-pre">input：{{ jsonText(st.agentInput) }}</pre>
-            <pre v-if="st.state === 'returned'" class="flow-pre">value：{{ jsonText(st.value) }}</pre>
-            <pre v-if="st.state === 'thrown'" class="flow-pre">error：{{ jsonText(st.error) }}</pre>
-          </template>
-        </div>
-      </section>
+      <div class="flow-body">
+        <section v-show="tab === 'history'" class="flow-pane">
+          <ol class="flow-events">
+            <li v-for="ev in events" :key="ev.eventSeq">
+              <span class="ev-seq">#{{ ev.eventSeq }}</span>
+              <span class="ev-kind" :class="'k-' + ev.kind">{{ ev.kind }}</span>
+              <span class="ev-text">{{ ev.text }}</span>
+              <button v-if="ev.stepSeq !== null" class="ev-open" @click="openStep = ev.stepSeq">
+                step {{ ev.stepSeq }}
+              </button>
+            </li>
+          </ol>
+        </section>
 
       <section v-show="tab === 'calls'" class="flow-pane">
         <div v-for="[phase, calls] in callsByPhase" :key="phase" class="flow-phase">
@@ -251,16 +337,40 @@ const pendingTotal = computed(() =>
         <div v-if="!detail.calls.length" class="flow-empty">还没有调用</div>
       </section>
 
-      <section v-show="tab === 'script'" class="flow-pane">
-        <div class="script-label">args</div>
-        <pre class="flow-pre">{{ jsonText(detail.args) }}</pre>
-        <div class="script-label">allowAgents</div>
-        <pre class="flow-pre">{{ detail.allowAgents.join(', ') }}</pre>
-        <div class="script-label">脚本（创建后不可修改）</div>
-        <pre class="flow-pre">{{ detail.script }}</pre>
+      <section v-show="tab === 'script'" class="flow-pane script-pane">
+        <!-- 两张卡：参数卡（args + allowAgents）固定在上，脚本卡贴底并撑满剩余高度。
+             卡带头 + 细边框把两块边界分清（原来连排的 flow-pre 看不出哪里断开），
+             每块带复制按钮，脚本代码区点击即复制。 -->
+        <div class="script-block">
+          <div class="script-block-head">
+            <span class="script-label">args</span>
+            <button type="button" class="script-copy"
+                    @click="copyBlock('args', jsonText(detail.args))">
+              {{ copiedKey === 'args' ? '已复制' : '复制' }}
+            </button>
+          </div>
+          <pre class="flow-pre script-pre">{{ jsonText(detail.args) }}</pre>
+          <div class="script-block-head">
+            <span class="script-label">allowAgents</span>
+            <button type="button" class="script-copy"
+                    @click="copyBlock('agents', detail.allowAgents.join(', '))">
+              {{ copiedKey === 'agents' ? '已复制' : '复制' }}
+            </button>
+          </div>
+          <pre class="flow-pre script-pre">{{ detail.allowAgents.join(', ') }}</pre>
+        </div>
+        <div class="script-block script-block-main">
+          <div class="script-block-head">
+            <span class="script-label">脚本（创建后不可修改）</span>
+            <button type="button" class="script-copy" @click="copyBlock('script', detail.script)">
+              {{ copiedKey === 'script' ? '已复制' : '复制' }}
+            </button>
+          </div>
+          <pre class="flow-pre script-pre script-code" title="点击复制脚本" @click="copyScriptPre">{{ detail.script }}</pre>
+        </div>
       </section>
 
-      <section v-show="tab === 'result'" class="flow-pane">
+      <section v-show="tab === 'result'" class="flow-pane result-pane">
         <div v-if="!detail.hasResult" class="flow-empty">尚无最终结果</div>
         <template v-else>
           <div v-if="detail.error" class="call-err">{{ detail.error.code }}: {{ detail.error.message }}</div>
@@ -286,6 +396,32 @@ const pendingTotal = computed(() =>
           <span>来源 run：{{ detail.sourceRunId }}</span>
         </div>
       </section>
+      </div>
+
+      <!-- step 详情抽屉：钉在视图底部，独立于上方列表滚动；只挂在历史页签，切走不挡别的页。
+           顶部手柄上下拖调高度（双击恢复默认），高度落 localStorage。 -->
+      <div v-if="openStep !== null && tab === 'history'" class="flow-step-detail"
+           :style="{ height: stepPanelH + 'px' }">
+        <div class="fsd-grip" role="separator" aria-orientation="horizontal"
+             aria-label="拖动调整 step 详情面板高度，双击恢复默认"
+             title="上下拖动调整高度，双击恢复默认"
+             @pointerdown="onStepGripDown" @pointermove="onStepGripMove"
+             @pointerup="onStepGripUp" @pointercancel="onStepGripUp"
+             @dblclick="resetStepHeight" />
+        <div class="step-head">
+          <b>step {{ openStep }}</b>
+          <button @click="openStep = null">收起</button>
+        </div>
+        <div class="fsd-body">
+          <!-- 分段页签：有什么段永远可见（长 input 不再淹没 output），选中段独占抽屉滚动。 -->
+          <div class="fsd-tabs" role="tablist">
+            <button v-for="sec in stepSecs" :key="sec" role="tab" type="button"
+                    :class="{ on: sec === activeStepSec }"
+                    @click="stepSec = sec">{{ sec }}（{{ secLen(sec) }}）</button>
+          </div>
+          <pre class="flow-pre">{{ secText(activeStepSec) }}</pre>
+        </div>
+      </div>
 
       <footer class="flow-foot">
         <span>创建 {{ fmtTime(detail.createdAt) }}</span>
@@ -339,7 +475,24 @@ const pendingTotal = computed(() =>
 </template>
 
 <style scoped>
-.flow-view { display: flex; flex-direction: column; gap: 10px; height: 100%; overflow-y: auto; padding: 8px; }
+/* 按钮基线（形状对齐全站 Projects/Members 的惯例：白底、细边框、8px 圆角、32px 高）：
+   不写这条，<button> 就露浏览器默认灰底凹槽（暂停/继续/停止、收起那种丑样）。
+   页签类按钮（.flow-tabs/.fsd-tabs）自带 ghost 样式且优先级更高，不受影响。 */
+button {
+  height: 32px;
+  border: 1px solid var(--tako-border, #d8dee6);
+  background: #fff;
+  border-radius: 8px;
+  padding: 0 0.7rem;
+  font-size: 13px;
+  font-weight: 500;
+}
+button:hover:not(:disabled) { background: var(--hover, rgba(0, 0, 0, 0.05)); }
+button:disabled { opacity: 0.55; }
+
+.flow-view { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: hidden; padding: 8px; }
+/* 中部滚动区：页签内容各自在这里滚；step 详情抽屉钉在下方，不吃列表的滚动。 */
+.flow-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .flow-loading, .flow-error, .flow-empty { color: var(--tako-muted, #888); padding: 12px; }
 .flow-head { display: flex; flex-direction: column; gap: 6px; }
 .flow-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -367,11 +520,11 @@ const pendingTotal = computed(() =>
 .flow-goal { flex: 1; }
 .flow-meta { display: flex; gap: 12px; color: var(--tako-muted, #888); font-size: 12px; flex-wrap: wrap; }
 .flow-actions { display: flex; gap: 6px; }
-.flow-actions button { padding: 3px 12px; }
-.flow-actions .danger { color: #a22; }
+.flow-actions .danger { border-color: var(--danger, #d92d20); color: var(--danger, #d92d20); }
+.flow-actions .danger:hover:not(:disabled) { background: var(--danger-soft, #fef3f2); }
 .flow-review-hint { background: #fff8e0; border: 1px solid #f0d060; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
 .flow-tabs { display: flex; gap: 4px; }
-.flow-tabs button { border: none; background: transparent; padding: 4px 10px; cursor: pointer; border-bottom: 2px solid transparent; }
+.flow-tabs button { border: none; background: transparent; padding: 4px 10px; cursor: pointer; font-weight: 400; border-bottom: 2px solid transparent; }
 .flow-tabs button.on { border-bottom-color: var(--tako-accent, #3567d6); font-weight: 600; }
 .flow-pane { display: flex; flex-direction: column; gap: 6px; }
 .flow-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -380,9 +533,27 @@ const pendingTotal = computed(() =>
 .ev-kind { min-width: 110px; }
 .k-agent_result { color: #2a7; } .k-agent_requested, .k-agent_running { color: #36c; }
 .k-failed, .k-stopped { color: #a22; } .k-incident_opened { color: #c60; }
-.ev-open { font-size: 11px; padding: 0 6px; cursor: pointer; }
-.flow-step-detail { border: 1px solid var(--tako-border, #ddd); border-radius: 8px; padding: 8px; }
-.step-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+/* 历史里的 step 入口：链接式小标签（accent 字色、无边框），hover 出蓝软底，
+   一列排下来干净；不再用默认灰按钮。 */
+.ev-open { border: 0; background: transparent; color: var(--tako-accent, #3567d6);
+  height: auto; padding: 0 6px; font-size: 11px; font-weight: 500; border-radius: 6px; }
+.ev-open:hover { background: #e6f0ff; }
+/* step 详情抽屉：钉在视图底部的固定高度面板，自身一条滚动条；顶缘手柄上下拖调高度。 */
+.flow-step-detail { flex: none; display: flex; flex-direction: column; min-height: 160px;
+  border: 1px solid var(--tako-border, #ddd); border-radius: 8px; background: #fff; overflow: hidden; }
+.fsd-grip { flex: none; height: 10px; cursor: row-resize; touch-action: none; }
+.fsd-grip::after { content: ''; display: block; width: 36px; height: 4px; margin: 3px auto 0;
+  border-radius: 2px; background: var(--tako-border, #d8dee6); }
+.fsd-grip:hover, .fsd-grip:active { background: var(--hover, rgba(0, 0, 0, 0.05)); }
+.step-head { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 8px 4px; }
+.fsd-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+/* 分段页签：钉在抽屉内顶部，视觉语言与外层 .flow-tabs 一致。 */
+.fsd-tabs { flex: none; display: flex; gap: 2px; border-bottom: 1px solid var(--tako-border, #e3e8ef); }
+.fsd-tabs button { border: none; background: transparent; padding: 3px 10px; cursor: pointer; font-weight: 400;
+  font-size: 12px; color: var(--tako-muted, #888); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.fsd-tabs button.on { border-bottom-color: var(--tako-accent, #3567d6); color: inherit; font-weight: 600; }
+/* 选中段独占抽屉剩余高度，自己滚。 */
+.fsd-body .flow-pre { flex: 1; min-height: 0; max-height: none; overflow-y: auto; margin: 0; }
 .flow-pre { background: var(--tako-code-bg, #f6f8fa); padding: 6px 8px; border-radius: 6px;
   font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow-y: auto; margin: 0; }
 .flow-phase { margin-bottom: 6px; }
@@ -394,8 +565,28 @@ const pendingTotal = computed(() =>
 .cs-running { background: #e6f0ff; }
 .call-agent { color: var(--tako-muted, #888); }
 .call-err { color: #a22; font-size: 12px; }
-.call-resolve { font-size: 12px; padding: 1px 8px; cursor: pointer; }
-.script-label { font-size: 12px; color: var(--tako-muted, #666); margin-top: 4px; }
+/* 「处理未知副作用」：警示软底小按钮，一眼能看到还有事要处理。 */
+.call-resolve { font-size: 12px; color: var(--warn, #b54708);
+  border-color: #f0c36d; background: var(--warn-soft, #fffaeb); }
+.call-resolve:hover:not(:disabled) { background: #fff3d6; }
+/* 脚本页签的两张卡：参数卡钉在上，脚本卡贴底（margin-top:auto + 撑满剩余高度），
+   args 短的时候脚本卡也不悬在半空；卡带头与细边框把两块边界分清。 */
+.script-pane { gap: 10px; min-height: 100%; }
+.script-block { flex: none; display: flex; flex-direction: column; border: 1px solid var(--tako-border, #d8dee6);
+  border-radius: 8px; background: #fff; overflow: hidden; }
+.script-block-head { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 3px 8px; background: var(--tako-code-bg, #f6f8fa); border-bottom: 1px solid var(--tako-border, #e3e8ef); }
+.script-block-head + .script-pre { border-bottom: 1px solid var(--tako-border, #e3e8ef); }
+.script-block .script-pre { border-radius: 0; max-height: 140px; }
+.script-block-main { margin-top: auto; flex: 1; min-height: 220px; }
+.script-block-main .script-pre { flex: 1; min-height: 0; max-height: none; }
+.script-block-main .script-code { cursor: copy; }
+.script-copy { flex: none; height: 22px; padding: 0 8px; font-size: 11px; border-radius: 6px; }
+.script-label { font-size: 12px; font-weight: 600; color: var(--tako-muted, #555); }
+/* 结果页签同脚本页签的贴底逻辑：结果 JSON 独占剩余高度（太长自己滚，不再被
+   max-height 截在半空），发布状态与来源 meta 被顶到页签底部，不悬在半截。 */
+.result-pane { min-height: 100%; }
+.result-pane .flow-pre { flex: 1; min-height: 160px; max-height: none; }
 .flow-foot { display: flex; gap: 14px; color: var(--tako-muted, #999); font-size: 11px; }
 .resolve-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex;
   align-items: center; justify-content: center; z-index: 60; }
@@ -409,6 +600,7 @@ const pendingTotal = computed(() =>
 .resolve-field { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .resolve-input { padding: 4px 8px; border: 1px solid var(--tako-border, #ccc); border-radius: 6px; }
 .resolve-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.resolve-actions .primary { background: var(--tako-accent, #3567d6); color: #fff; }
+.resolve-actions .primary { border-color: transparent; background: var(--tako-accent, #3567d6); color: #fff; }
+.resolve-actions .primary:hover:not(:disabled) { background: #2b54a8; }
 .resolve-note { font-size: 11px; color: var(--tako-muted, #888); margin: 0; }
 </style>
