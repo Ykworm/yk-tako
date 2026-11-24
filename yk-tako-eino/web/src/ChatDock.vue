@@ -34,7 +34,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [value: boolean]
   'open-session': [sessionId: string]
-  'show-tasks-page': []
   attention: [item: AttentionItem]
 }>()
 
@@ -91,6 +90,45 @@ function onDockGripUp() {
 function resetDockWidth() {
   dockWidth.value = 0
   localStorage.removeItem('tako.chatDock.width')
+}
+
+// 项目双栏的分隔条（与 dock 宽度把手同一套）：向右拖加宽目录栏，双击恢复 CSS 默认比例。
+// 拖过就落 px 到 localStorage；没拖过用样式表里的 42%/min/max，两个态不混。
+const SPLIT_W_KEY = 'tako.chatDock.splitW'
+const SPLIT_MIN = 144
+const splitW = ref(Number(localStorage.getItem(SPLIT_W_KEY)) || 0)
+const splitTreeStyle = computed(() => {
+  if (!splitW.value) return undefined
+  const w = `${splitW.value}px`
+  return { width: w, minWidth: w, maxWidth: w }
+})
+let dsDrag: { x: number; start: number } | null = null
+
+function onSplitGripDown(ev: PointerEvent) {
+  ev.preventDefault()
+  const el = ev.currentTarget as HTMLElement
+  el.setPointerCapture(ev.pointerId)
+  const tree = el.previousElementSibling as HTMLElement | null
+  dsDrag = { x: ev.clientX, start: tree ? Math.round(tree.getBoundingClientRect().width) : splitW.value || 200 }
+}
+function onSplitGripMove(ev: PointerEvent) {
+  if (!dsDrag) return
+  const box = (ev.currentTarget as HTMLElement).closest('.dock-split') as HTMLElement | null
+  const boxW = box?.getBoundingClientRect().width ?? window.innerWidth
+  // 文件栏至少留 160px，目录栏本身不低于 SPLIT_MIN。
+  const max = Math.max(SPLIT_MIN, Math.round(boxW) - 160)
+  splitW.value = Math.min(max, Math.max(SPLIT_MIN, dsDrag.start + (ev.clientX - dsDrag.x)))
+}
+function onSplitGripUp(ev: PointerEvent) {
+  if (!dsDrag) return
+  dsDrag = null
+  const el = ev.currentTarget as HTMLElement
+  if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId)
+  localStorage.setItem(SPLIT_W_KEY, String(splitW.value))
+}
+function resetSplitWidth() {
+  splitW.value = 0
+  localStorage.removeItem(SPLIT_W_KEY)
 }
 
 function baseName(path: string): string {
@@ -209,12 +247,6 @@ function itemKey(item: AttentionItem): string {
       <header class="dock-head">
         <span class="dock-title" :title="activeTitle">{{ activeTitle }}</span>
         <button
-          v-if="!showFile && fixedTab === 'tasks'"
-          type="button"
-          class="dock-link"
-          @click="emit('show-tasks-page')"
-        >任务页</button>
-        <button
           type="button"
           class="dock-fold"
           aria-label="收起工作区"
@@ -229,7 +261,7 @@ function itemKey(item: AttentionItem): string {
           v-for="t in FIXED"
           :key="t.key"
           type="button"
-          :class="['dock-tab', { on: !showFile && fixedTab === t.key }]"
+          :class="['dock-tab', { on: fixedTab === t.key && (!showFile || fixedTab === 'files') }]"
           @click="switchFixed(t.key)"
         >{{ t.label }}</button>
         <span
@@ -243,8 +275,36 @@ function itemKey(item: AttentionItem): string {
       </nav>
 
       <div class="dock-pane">
+        <!-- 「项目」页签里打开文件：树与文件双栏并列，树常驻不被文件挡住；
+             其它页签下点文件标签仍是文件占满窗格（那时没有目录在显示）。 -->
+        <div v-if="showFile && fixedTab === 'files'" class="dock-split">
+          <div class="dock-split-tree" :style="splitTreeStyle">
+            <WorkspaceTree
+              :workspace-id="workspaceId"
+              :active-path="activeFile"
+              @open="openFile"
+            />
+          </div>
+          <div
+            class="ds-grip"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整目录栏宽度，双击恢复默认"
+            title="向右拖加宽目录栏，双击恢复默认"
+            @pointerdown="onSplitGripDown"
+            @pointermove="onSplitGripMove"
+            @pointerup="onSplitGripUp"
+            @pointercancel="onSplitGripUp"
+            @dblclick="resetSplitWidth"
+          />
+          <WorkspaceFileView
+            :workspace-id="workspaceId"
+            :path="activeFile"
+            class="dock-split-file"
+          />
+        </div>
         <WorkspaceFileView
-          v-if="showFile"
+          v-else-if="showFile"
           :workspace-id="workspaceId"
           :path="activeFile"
         />
@@ -350,7 +410,6 @@ function itemKey(item: AttentionItem): string {
   font-size: var(--text-sm);
   font-weight: 600;
 }
-.dock-link,
 .dock-fold {
   flex: none;
   border: 0;
@@ -360,7 +419,6 @@ function itemKey(item: AttentionItem): string {
   cursor: pointer;
   padding: 0.15rem 0.25rem;
 }
-.dock-link:hover,
 .dock-fold:hover { color: var(--ink); }
 
 /* 换行不横向滚动：标签多了往下一行排。 */
@@ -424,6 +482,37 @@ function itemKey(item: AttentionItem): string {
   display: flex;
   flex-direction: column;
 }
+/* 项目页签的文件双栏：左树右文件，各自滚动，中间一条分隔线。 */
+.dock-split {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+.dock-split-tree {
+  flex: none;
+  width: 42%;
+  min-width: 9rem;
+  max-width: 19rem;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.dock-split-file {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 双栏分隔条：贴树栏右缘，形态与 dock-grip 一致。 */
+.ds-grip {
+  flex: none;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.ds-grip:hover,
+.ds-grip:active { background: var(--hover); }
 
 .dock-attn {
   flex: none;

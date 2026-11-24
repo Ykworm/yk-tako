@@ -136,15 +136,19 @@ function resetFdWidth() {
 
     <div v-if="!openFlowId" class="flow-cards">
       <button v-for="f in flows" :key="f.flowId" class="flow-card" @click="openFlow(f.flowId)">
-        <span class="fc-status" :class="'s-' + f.status">{{ f.status }}</span>
-        <span class="fc-goal">{{ f.goal }}</span>
-        <!-- 结果发布角标（doc/89）：published 提示可开（点开详情有文件入口），blocked 提示受阻。 -->
-        <span v-if="f.resultPublishStatus === 'published'" class="fc-pub" :title="f.resultPath">已发布</span>
-        <span v-else-if="f.resultPublishStatus === 'blocked'" class="fc-pub blocked">发布受阻</span>
-        <span class="fc-phase">{{ f.currentPhase || '—' }}</span>
-        <span class="fc-counts">
-          ✓{{ f.counts.succeeded }} · ▶{{ f.counts.running }} · ✗{{ f.counts.failed }}
-          <b v-if="f.counts.attention > 0" class="fc-attention">待处理 {{ f.counts.attention }}</b>
+        <span class="fc-top">
+          <span class="fc-status" :class="'s-' + f.status">{{ f.status }}</span>
+          <span class="fc-goal">{{ f.goal }}</span>
+        </span>
+        <!-- 第二行放阶段、计数与结果发布角标（doc/89）：不跟目标文本抢同一行的横向空间。 -->
+        <span class="fc-meta">
+          <span class="fc-phase">{{ f.currentPhase || '—' }}</span>
+          <span class="fc-counts">
+            ✓{{ f.counts.succeeded }} · ▶{{ f.counts.running }} · ✗{{ f.counts.failed }}
+            <b v-if="f.counts.attention > 0" class="fc-attention">待处理 {{ f.counts.attention }}</b>
+          </span>
+          <span v-if="f.resultPublishStatus === 'published'" class="fc-pub" :title="f.resultPath">已发布</span>
+          <span v-else-if="f.resultPublishStatus === 'blocked'" class="fc-pub blocked">发布受阻</span>
         </span>
       </button>
     </div>
@@ -172,14 +176,18 @@ function resetFdWidth() {
 <style scoped>
 .flow-dock { position: relative; min-width: 0; min-height: 0; }
 .flow-cards { display: flex; flex-direction: column; gap: 6px; }
-.flow-card { display: flex; gap: 8px; align-items: center; text-align: left; width: 100%;
+.flow-card { display: flex; flex-direction: column; gap: 4px; align-items: stretch; text-align: left; width: 100%;
   border: 1px solid var(--tako-border, #d8dee6); border-radius: 10px; padding: 8px 10px;
-  background: #fff; cursor: pointer; flex-wrap: wrap; }
-.fc-status { font-size: 11px; padding: 0 8px; border-radius: 9px; background: #eef; min-width: 62px; text-align: center; }
+  background: #fff; cursor: pointer; }
+/* 状态徽章与目标首行对齐（flex-start），长目标换行时徽章不飘到垂直居中。 */
+.fc-top { display: flex; gap: 8px; align-items: flex-start; }
+.fc-status { font-size: 11px; padding: 0 8px; border-radius: 9px; background: #eef; min-width: 62px; text-align: center;
+  flex: none; margin-top: 2px; }
 .s-succeeded { background: #e6f7e6; } .s-failed { background: #fde8e8; color: #a22; }
 .s-running { background: #e6f0ff; } .s-needs_review { background: #fff3d6; color: #963; }
 .s-interrupted { background: #ffe9e0; color: #a51; }
-.fc-goal { font-weight: 600; flex: 1; min-width: 160px; }
+.fc-goal { flex: 1; min-width: 0; }
+.fc-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fc-phase { color: var(--tako-muted, #888); font-size: 12px; }
 .fc-counts { font-size: 12px; color: var(--tako-muted, #666); }
 .fc-attention { color: #963; }

@@ -2719,7 +2719,6 @@ async function loadOlderFromHint() {
           @update:open="taskDockOpen = $event"
           @attention="openAttentionInline"
           @open-session="openSessionFromProjects"
-          @show-tasks-page="goPage('tasks')"
         />
         </div>
       </template>
