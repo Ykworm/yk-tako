@@ -1,9 +1,9 @@
 # 85 · Dynamic Workflow（Flow）
 
-> 性质：**方案（待点头；Flow arena 最终综合稿）**。base 为本文，移植 86-GPT 的 QuickJS-WASM 执行、未知副作用处理与严格结果契约，吸收 86-ds 的运行时前置能力验证；综合记录见 [Flow arena 最终综合记录](log/2026-11-20-Flow-Arena最终综合.md)。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，第一版只保留临时 `/flow`。同日拍定本期采用 QuickJS-WASM 执行 JS，Node 只负责宿主通信与进程边界；动态计划与多 Agent 并非 Flow 独有，跨任务编排复用留到下一期根据真实需求另立方案。
-> 状态：⬜ 未施工；本文只定义方案，不授权 coding。用户确认范围后，主 Agent 另写 `tmp/85-动态工作流/施工包.md` 交审，施工包点头后才能开始实现。
+> 性质：**方案（Flow arena 最终综合稿；v1 代码已施工）**。base 为本文，移植 86-GPT 的 QuickJS-WASM 执行、未知副作用处理与严格结果契约，吸收 86-ds 的运行时前置能力验证；综合记录见 [Flow arena 最终综合记录](log/2026-11-20-Flow-Arena最终综合.md)。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，第一版只保留临时 `/flow`。同日拍定本期采用 QuickJS-WASM 执行 JS，Node 只负责宿主通信与进程边界；动态计划与多 Agent 并非 Flow 独有，跨任务编排复用留到下一期根据真实需求另立方案。
+> 状态：**v1 代码已施工**（2026-11-23，commit `8994272`；修补 `2937bcf`、`9e7164d`），验收未收口，状态保持 ⬜：浏览器手工验收 M1–M13 的结论没有回填，Linux 资源保护没有在真机验证；2026-11-24 复跑 `go test ./internal/runengine` 通过（180 秒）。后续方案 [doc/90](90-动态工作流Flow-执行引擎与脚本版本.md)（执行引擎换 Starlark、脚本多版本、Flow 会话）**待点头**：获点头后本文被它取代的条款见 doc/90 §2.3，v1 的浏览器走查不再追加投入。
 > 日期：2026-11-21（补齐恢复准入、多处理项、后台命令归属、资源保护、模式分工与移动端操作；文档复核明确重放不重复落库、规划提示词替换与 options 存储，删除缓存展示残留；均为待审设计，未实跑）。2026-11-22 删去 `/dag` 用户入口，模式收窄为 `agent|flow`：多节点 DAG 不再作为独立模式，回到主 Agent 的 `create_orchestration` 工具承担。
-> 代码落点：—（未施工；预计落点见 §11）。
+> 代码落点：`internal/runengine/flow_{types,store,service,steps,api,tools,incident,box,schema}.go`、`internal/flowsup/supervisor.go`（监督进程）、`flow-runner/`（Node 通信 runner + QuickJS-WASM）、`cmd/yktako/main.go`（隐藏模式与 `-flow-*` 旗标）、`web/src/{FlowView,FlowDock}.vue` 与 `flowApi.ts`、`scripts/acceptance/flow_*_live.sh`。
 > 参照：Claude Code [Dynamic workflows](https://code.claude.com/docs/zh-CN/workflows)；本地概念澄清见 [2026-11-14 讨论记录](log/2026-11-14-异步委派与DAG讨论.md)。参照外部行为，不把 Claude 未公开的内部存储与实现当成事实。
 > 与 doc/82 的关系：doc/82 当时拍定「不增加用户可见 DAG 模式、不引入 JS 执行器」。本方案若获点头，将只对这两条形成新决定；bash、wait_task、现有 JSON DAG 与其余可靠性边界继续有效，施工时同步补记 doc/82。
 
