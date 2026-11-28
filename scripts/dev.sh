@@ -297,9 +297,15 @@ if [ "$memory_mode" != "markdown" ]; then
     # 调用方显式指向了某个 broker（比如远程真集群），以它为准，不起本地容器。
     echo "Redpanda 用调用方给的 TAKO_REDPANDA_BROKERS，不起本地容器。"
   else
-    redpanda_listener="$(lsof -tiTCP:"$redpanda_port" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
-    if [ -n "$redpanda_listener" ]; then
-      echo "Redpanda 127.0.0.1:${redpanda_port} 已有监听者（PID ${redpanda_listener}），直接复用。"
+    # 本机开发不走 docker：引擎 godotenv 自读 yk-tako-eino/.env，那里配着服务器上的
+    # TAKO_REDPANDA_BROKERS。.env 有值就直接用它（连通性由引擎 fail fast 兜底），
+    # 别再逼调用方装容器运行时——2026-11-28 在没有 docker 的开发机上误停过一次。
+    env_broker="$(grep -E '^TAKO_REDPANDA_BROKERS=' "$repo_root/yk-tako-eino/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\"' | tr -d ' ')"
+    if [ -n "$env_broker" ]; then
+      echo "Redpanda 用 yk-tako-eino/.env 指向的远程 broker（${env_broker%%,*}），不起本地容器；引擎 godotenv 读同一份值。"
+    elif [ -n "$(lsof -tiTCP:"$redpanda_port" -sTCP:LISTEN 2>/dev/null | head -1 || true)" ]; then
+      echo "Redpanda 127.0.0.1:${redpanda_port} 已有监听者（PID $(lsof -tiTCP:"$redpanda_port" -sTCP:LISTEN 2>/dev/null | head -1 || true)），直接复用。"
+      export TAKO_REDPANDA_BROKERS="127.0.0.1:${redpanda_port}"
       echo "复用实例的 topic tako.memory.extract 需自行确认为 8 分区；引擎启动时还会探 topic 存在性（不存在即退出）。"
     else
       container_bin="$(command -v docker 2>/dev/null || command -v podman 2>/dev/null || true)"
@@ -341,8 +347,8 @@ if [ "$memory_mode" != "markdown" ]; then
         exit 1
       fi
       echo "Redpanda 127.0.0.1:${redpanda_port} 就绪（容器 ${redpanda_container}，topic tako.memory.extract 8 分区）。"
+      export TAKO_REDPANDA_BROKERS="127.0.0.1:${redpanda_port}"
     fi
-    export TAKO_REDPANDA_BROKERS="127.0.0.1:${redpanda_port}"
   fi
 fi
 

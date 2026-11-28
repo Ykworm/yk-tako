@@ -78,6 +78,8 @@ export TAKO_MEMORY_MODE=markdown
 
 此模式同步维护用户 `USER.md` 与项目 `runtime/memory/MEMORY.md`，不启动 Redpanda 和 BM25。两种模式共用对话块召回。
 
+**本机开发不走 docker**：Redpanda 用服务器上的 broker，配置在 `yk-tako-eino/.env` 的 `TAKO_REDPANDA_BROKERS`（引擎 godotenv 自读，连通性 2026-11-28 实测可达）；`dev.sh` 识别这份配置，本机没有 docker/podman 也能按 pipeline 模式正常启动。
+
 ### 常用开发命令
 
 ```bash
@@ -102,6 +104,59 @@ npm run build
 ```
 
 单元测试不调用模型，不需要 API Key。契约与活体验收见 [scripts/acceptance/README.md](scripts/acceptance/README.md)；请使用隔离引擎，不要拿开发库做全量重置。
+
+## 排查问题 SOP
+
+排查任何「行为不对」，第一步永远是**确认你在跟哪个引擎进程、哪个库、哪个二进制说话**。本机经常同时跑多个引擎实例（开发 8901、验收 8943/8947…），而本仓库最高频的三类假故障恰好都是定位错误造成的：**改了代码没重启（引擎是旧的）**、**连错库/拿旧库状态复现新问题**、**测试数据没清理**。2026-11-28 排查 Flow 恢复链失败时，前两步差点把整场排查拐进「代码有 bug」的死胡同——实际代码已修、引擎没重启，最后靠二进制字符串比对才排除。
+
+### 第 0 步：定位三件套——谁在跑、连的哪个库、端口上是谁
+
+```bash
+ps aux | grep yktako | grep -v grep     # 所有引擎实例：PID、启动时刻、二进制路径、-pg 指向的库
+lsof -tiTCP:8901 -sTCP:LISTEN           # 你以为你在用的端口上到底是谁
+```
+
+- 从命令行的 `-pg dbname=…` 直接读出每个实例连的库。先钉死「现象发生在哪个库」，再看别的——在验收库上复现开发库的现象（或反过来），查一晚上代码，两边根本不是同一个世界。
+- 端口被占先 `lsof` 查是谁：可能是你自己留着的实例，换端口，不要杀别人的进程。
+- **重启用的是新 shell**：上一次启动的 export（如 `TAKO_MEMORY_MODE`）不会跟过来，环境断档本身就能让引擎「起不来」——先比对两次启动的环境，再怀疑代码。
+
+### 第 1 步：引擎是不是旧的（改动没生效）
+
+```bash
+ls -l <ps 里抄来的二进制路径>                              # 二进制构建时刻
+ls -lt yk-tako-eino/internal/runengine/*.go | head -5      # 源码最近一次改动
+```
+
+- 二进制比源码旧 = 你在跑旧代码：`./scripts/dev.sh restart`（会重新构建）。`go run` 场景看父进程的启动时刻，同一判据。
+- 终手段（确认旧二进制里有没有某个特性）：`LC_ALL=C grep -a -c "<特征字符串>" <二进制>`，比如拿一条新错误文案当探针。
+- 没这一步会怎样：整场排查对着一份已经不存在的代码找 bug。
+
+### 第 2 步：错误现场三查——DB、事件链、日志
+
+Flow 类问题（`host_protocol`／`agent_failed` 等错误码）按顺序查（`$PG` 指向你本机的 psql，不在 PATH 时用 PG bin 目录下的那份）：
+
+```bash
+$PG -h 127.0.0.1 -p 5433 -d <库> -c "SELECT id,status,error_code,left(error_message,120),created_at
+  FROM flow_executions WHERE flow_id='<flowId>' ORDER BY created_at;"
+$PG … -c "SELECT kind,text,payload,created_at FROM flow_events
+  WHERE flow_id='<flowId>' ORDER BY event_seq;"                    # 事件链：死前最后一帧是什么
+$PG … -c "SELECT count(*) FROM flow_agent_calls WHERE flow_id='<flowId>';"
+```
+
+- `error_message` 是唯一真源。像 `record not found` 这种裸 gorm 文本说明错误没被包装，只能反推：零调用行 = 受理事务回滚（死在受理段）；事件链里「死前最后一帧 + 下一帧缺失」框定死在哪两帧之间。
+- 引擎日志：`dev.sh` 起的实例打到你的终端（终端关了日志就没了，重要实验用隔离实例，日志落 `tmp/<实例名>/*.log`）；run／会话类问题同理查 `runs`／`runlog_entries`／`run_questions`。
+- 事件与状态是同事务写入的（见 [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)），事件链不会说谎；终端里的印象会。
+
+### 第 3 步：数据状态——清没清、脏没脏、打的是哪个模型
+
+- **永远不调 `DELETE /api/dev/reset`**：全库 TRUNCATE、无认证、清不掉单个测试账号，会把开发库的会话历史、账号、租户配置一起清掉（2026-10-21 出过一次）。清自己的测试数据用表级 `DELETE`（连带子表，如 `flow_agent_calls` → `flow_executions` → `flow_runs`）。
+- 怀疑「现象是旧数据造成的」：把同一条请求打到**隔离实例的一次成型新库**上对照（起法见 `scripts/acceptance/README.md`）。新库没有历史迁移与残留，一次对照排除「库脏了」这一整类。
+- 确认实例连的是 fake model（`TAKO_MODEL=flowfake/fake-model`）还是真租户密钥。「以为在打 fake、实际在打真模型」既烧额度又污染对照。
+
+### 第 4 步：改最小、复现一次、再定位
+
+- 静态排查到「同码异果」（代码相同、两个环境一绿一红）时，别再猜数据——给可疑路径的裸错误加包装（`fmt.Errorf("accept: recovery root %w", err)`），或起一次性实例开 gorm debug 重放。下次失败，错误信息直接点名是哪张表哪一读。
+- 每次只改一个变量（二进制版本／库／模型路由），否则复现了也不知道是哪个变量起作用。
 
 ## 现在能做什么
 
