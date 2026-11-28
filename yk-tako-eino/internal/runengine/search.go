@@ -30,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -201,20 +202,25 @@ func spillNote(ctx context.Context, workspace string, box *noteBox, subdir, full
 	name := fmt.Sprintf("%s_%d.md", box.run, box.tickSpill())
 	fullPath, err := resolveInWorkspace(physDir, name)
 	if err != nil {
+		log.Printf("spillNote: resolve %s/%s: %v", relDir, name, err)
 		return "", false
 	}
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		log.Printf("spillNote: mkdir %s: %v", physDir, err)
 		return "", false
 	}
 	f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
+		log.Printf("spillNote: open %s: %v", fullPath, err)
 		return "", false
 	}
 	if _, err := f.WriteString(full); err != nil {
 		f.Close()
+		log.Printf("spillNote: write %s: %v", fullPath, err)
 		return "", false
 	}
 	if err := f.Close(); err != nil {
+		log.Printf("spillNote: close %s: %v", fullPath, err)
 		return "", false
 	}
 	return relDir + "/" + name, true

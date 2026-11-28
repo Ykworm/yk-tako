@@ -15,32 +15,53 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"yk-tako-eino/internal/flowhost"
 )
 
 // flowPlanningPrompt 是 Flow 规划 run 的专用系统指令正文（施工包 §5.2 全文引用）。
 // 装配时只保留平台安全约束、团队约束、记忆上下文与可见 Agent 目录，不拼入
 // taskBoardPrompt/askUserPrompt/planPrompt/executionModePrompt。
-const flowPlanningPrompt = `你在为后台 Dynamic Workflow 编写一份不可变 JavaScript，不是在当前 run 里执行工作。
-用 agent(prompt,{agent,key,label,outputSchema}) 调用 allowAgents 中的普通 Agent；
-agent 返回 Promise。直接 await 的业务失败是 FlowAgentError，可用 try/catch；
-parallel(thunks) 与 pipeline(items,mapper,{concurrency}) 等整组收拢后逐项返回
-{ok:true,value} 或 {ok:false,error}；成功的 value:null 仍是成功。
-outputSchema 只约束子 Agent 最终 JSON 输出；缺省返回文本。需要脚本读取字段时显式给出。
-用 args 读取创建参数；用 phase(name) 和 log(text) 留展示记录。
-不得使用 import/require、Node 全局、文件、shell、网络、数据库、计时器、Date.now、
-Math.random、eval 或 Function。需要时间和随机值时从 args 读取。
-return 前必须 await/收拢所有已发起调用与 Promise.race 输家；不要留下未处理 rejection。
-最终返回单个严格 JSON 值。脚本创建后不能修改，因此把循环、分支、失败处理和停止条件写完整。
-调用 start_flow 提交 goal/script/args/allowAgents。拿到 flowId 后结束规划，只告诉用户后台已开始，
-不要继续执行 Flow 中的工作。`
+const flowPlanningPrompt = `你在为后台 Dynamic Workflow 编写一份不可变 Starlark 脚本，不是在当前 run 里执行工作。
+用 agent(prompt, agent="researcher", key="collect", label="收集", outputSchema={...}) 调用 allowAgents 中的普通 Agent。
+agent() 直接返回业务值：有 outputSchema 时就是那个 JSON 对象（例如 plan["topics"]），没有外层 value 信封，禁止写 plan["value"]。
+整组并行用 map_agent(["提示词一", "提示词二"], agent="researcher", concurrency=4)；Driver 收齐整组后才受理，按输入顺序返回结果对象列表。
+map_agent 没有 label= 或 key= 单数参数；要给每项标注或定键，用 labels=["标注一", "标注二"]、keys=["键一", "键二"]（长度必须等于 prompts），或把每项写成字典 {"prompt": "提示词", "key": "键", "label": "标注"}（字段只允许 prompt/key/label/schema）。
+只有 map_agent 的每一项才是结果对象（callId、callSeq、agent、key、label、value）；业务正文在 value 里，用 drafts[i]["value"] 取值，需要认人时用 callId／callSeq。
+业务调用失败会停止脚本；失败后已在运行的调用会收尾，尚未创建的后续调用不会执行。
+outputSchema 使用有界 JSON Schema 子集；需要脚本读取字段时显式给出。map_agent 成功项的 value 可以是 null。
+Starlark 字典键必须是字符串字面量：写 "type":"object"、"properties":{...}，禁止裸写 type / properties（那会变成未定义名字，开跑前检查直接拒收）。示例：outputSchema={"type":"object","properties":{"topics":{"type":"array"}},"required":["topics"]}。
+用 args 读取创建参数；用 phase(name) 和 log(text) 留展示记录；len/range/str/json.encode/json.decode 可用。
+数字或对象拼进字符串优先用 json.encode(x)；str(x) 也可以（只做转字符串）。
+不得使用 while/load、文件、shell、网络、数据库、计时器或随机数。需要时间和随机值时从 args 读取。
+脚本必须恰好有一个顶层 result 赋值，不能再次赋值 result。字符串 result 按原文保存，其他值用 JSON 保存。
+脚本创建后不能修改，因此把循环、分支和停止条件写完整。调用 start_flow 提交 goal/script/args/allowAgents。
+拿到 flowId 后结束规划，只告诉用户后台已开始，不要继续执行 Flow 中的工作。`
 
 // startFlowToolName 是 Flow 规划 run 的唯一工具名。
 const startFlowToolName = "start_flow"
+
+const readFlowToolName = "read_flow"
+
+func ValidateFlowScript(script string, allowAgents []string) error {
+	if len(script) > flowMaxScriptBytes {
+		return fmt.Errorf("脚本超过 %d 字节", flowMaxScriptBytes)
+	}
+	if len(allowAgents) > FlowMaxConcurrentCalls {
+		return fmt.Errorf("allowAgents 超过 %d 项", FlowMaxConcurrentCalls)
+	}
+	if err := flowhost.ValidateFlowScript(script); err != nil {
+		return err
+	}
+	return flowhost.StaticAgentChecks(script)
+}
 
 // flowAgentCatalog 为规划指令拼一段「当前用户可见且可调用的普通 Agent 名字与描述目录」。
 // 只列 runtime=agent 的普通 Agent（subagent / flow 不在列——Flow 不能嵌套）。
@@ -122,58 +143,44 @@ func (s *Server) assembleFlowPlanningRun(ctx context.Context, p principal, agent
 		ModelRef: built.Ref, Model: built.Chat, Translator: TranslatorFor(built.Protocol),
 		Instruction: instruction, Tools: []tool.BaseTool{st},
 		ConfigVer: configVersion(raw), KeyFP: built.KeyFP, Provider: built.Provider,
-		Vision: built.Vision,
+		Vision:   built.Vision,
 		Resolver: tenantResolver{models: s.worker.models, tenantID: p.TenantID, raw: raw, secrets: secrets},
 	}, nil
 }
 
-// freezeAgentSnapshot 冻结 allowAgents 名单里每个普通 Agent 的规格
-// （施工包 §6.2 agent_snapshot_json：name/description/instruction/modelRef/tools/excludeTools）。
-// instruction 含规格正文 + 团队指令；密钥、模型对象、MCP 连接一律不进快照。
-// 执行时按 modelRef 重新解析当前租户的连接与密钥。
-func (s *Store) freezeAgentSnapshot(ctx context.Context, tenantID, userID string, allow []string) (string, error) {
-	specs, err := s.EffectiveSubagentSpecs(ctx, tenantID, userID)
-	if err != nil {
-		return "", err
-	}
-	byName := map[string]AgentSpec{}
-	for _, sp := range specs {
-		byName[sp.Name] = sp
-	}
-	snap := map[string]flowAgentSnapshotEntry{}
-	for _, name := range allow {
-		sp, ok := byName[name]
-		if !ok {
-			return "", fmt.Errorf("allowAgents 里的 %q 不是可见的普通 Agent", name)
-		}
-		instruction := sp.Prompt
-		if team := teamInstructionsSection(s.teamInstructionsFor(ctx)); team != "" {
-			instruction = instruction + "\n\n" + team
-		}
-		snap[name] = flowAgentSnapshotEntry{
-			Name:         sp.Name,
-			Description:  sp.Description,
-			Instruction:  instruction,
-			ModelRef:     sp.Model,
-			Tools:        sp.Tools,
-			ExcludeTools: sp.ExcludeTools,
-		}
-	}
-	b, err := json.Marshal(snap)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+type readFlowArgs struct {
+	FlowID string `json:"flowId"`
 }
 
-// flowAgentSnapshotEntry 是 agent_snapshot_json 的一项（施工包 §6.2）。
-type flowAgentSnapshotEntry struct {
-	Name         string    `json:"name"`
-	Description  string    `json:"description"`
-	Instruction  string    `json:"instruction"`
-	ModelRef     string    `json:"modelRef"`
-	Tools        *[]string `json:"tools"`
-	ExcludeTools *[]string `json:"excludeTools"`
+type readFlowTool struct{ server *Server }
+
+func newReadFlowTool(s *Server) (*readFlowTool, error) { return &readFlowTool{server: s}, nil }
+
+func (t *readFlowTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
+	return &schema.ToolInfo{Name: readFlowToolName, Desc: "读取当前用户可处理的 Flow 现场：状态、执行与调用错误、结果路径和接手关系；不返回秘密。",
+		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+			"flowId": {Desc: "要读取的 Flow ID", Required: true, Type: schema.String},
+		})}, nil
+}
+
+func (t *readFlowTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
+	p, ok := principalFromCtx(ctx)
+	if !ok {
+		return "", errors.New("read_flow: 调用上下文没有身份")
+	}
+	var in readFlowArgs
+	if err := json.Unmarshal([]byte(argumentsInJSON), &in); err != nil || strings.TrimSpace(in.FlowID) == "" {
+		return "错误：read_flow 需要非空 flowId。", nil
+	}
+	detail, err := t.server.store.GetFlowDetailV2(ctx, p, strings.TrimSpace(in.FlowID))
+	if err != nil {
+		return "", fmt.Errorf("read_flow: %w", err)
+	}
+	out, err := json.Marshal(detail)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
 }
 
 // startFlowArgs 是 start_flow 的入参形状（施工包 §5.2）。
@@ -182,6 +189,7 @@ type startFlowArgs struct {
 	Script      string          `json:"script"`
 	Args        json.RawMessage `json:"args"`
 	AllowAgents []string        `json:"allowAgents"`
+	RecoveryOf  string          `json:"recoveryOf,omitempty"`
 }
 
 // flowStartResult 是工具成功回执（JSON 文本，不是 HTTP 响应）。
@@ -203,14 +211,15 @@ func newStartFlowTool(s *Server) (tool.BaseTool, error) {
 		server: s,
 		info: &schema.ToolInfo{
 			Name: startFlowToolName,
-			Desc: "创建一个后台 Dynamic Workflow（Flow）：提交目标、一份不可变的受限 JavaScript、" +
-				"创建参数与允许调用的普通 Agent 名单。脚本由引擎在沙箱里执行，每个 agent() 调用" +
-				"由引擎启动一个普通子代理；拿到 flowId 后立即结束规划，只告诉用户后台已开始。",
+			Desc: "创建一个后台 Dynamic Workflow（Flow）：提交目标、一份不可变的受限 Starlark 脚本、" +
+				"创建参数与允许调用的普通 Agent 名单。脚本由独立 Driver 在沙箱里执行；拿到 flowId 后立即结束规划。" +
+				"普通主 Agent 只在处理 waiting_user Flow 时声明此工具，且必须提供 recoveryOf 创建独立恢复 Flow。",
 			ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 				"goal":        {Desc: "这次 Flow 要达成的目标（一句话）", Required: true, Type: schema.String},
-				"script":      {Desc: "不可变的受限 JavaScript，支持 agent/parallel/pipeline/phase/log/args", Required: true, Type: schema.String},
+				"script":      {Desc: "不可变 Starlark，支持 agent/map_agent/phase/log/args，必须有唯一顶层 result 赋值", Required: true, Type: schema.String},
 				"args":        {Desc: "脚本里通过 args 读取的创建参数（JSON 值，可省）", Required: false, Type: schema.Object},
 				"allowAgents": {Desc: "允许脚本调用的普通 Agent 名字数组（1..16 个，去重）", Required: true, Type: schema.Array},
+				"recoveryOf":  {Desc: "普通主 Agent 接手 waiting_user Flow 时必填；规划 run 必须留空", Required: false, Type: schema.String},
 			}),
 		},
 	}, nil
@@ -245,24 +254,61 @@ func (t *startFlowTool) InvokableRun(ctx context.Context, args string, _ ...tool
 	if callKey == "" {
 		return "", errors.New("start_flow: 拿不到工具调用 id（宿主故障）")
 	}
-	// 运行环境预检（施工包 §3/§5.8 120105）：Node / QuickJS / runner / 沙箱。
-	if t.server.flowCtl == nil {
-		return "错误：Flow 运行环境在本机不可用（Node/QuickJS/沙箱缺失），请稍后再试。", nil
-	}
-	if err := t.server.flowCtl.Precheck(); err != nil {
+	if err := t.server.ensureFlowRuntime(); err != nil {
 		return "错误：Flow 运行环境不可用（" + err.Error() + "），请稍后再试。", nil
 	}
-	// Agent 可见性 + 快照冻结。
-	snap, err := t.store.freezeAgentSnapshot(ctx, p.TenantID, p.UserID, in.AllowAgents)
-	if err != nil {
-		return "错误：" + err.Error() + "。请修改 allowAgents 后重试。", nil
+	if err := ValidateFlowScript(in.Script, in.AllowAgents); err != nil {
+		return "错误：Starlark 脚本不合法（" + err.Error() + "）。", nil
 	}
-	// args 规范化 JSON（对象键序不参与语义；数组顺序保留）。
+	_, agents, err := t.store.flowAgentCatalog(ctx, p.TenantID, p.UserID)
+	if err != nil {
+		return "", err
+	}
+	allowed := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		allowed[a.Name] = true
+	}
+	for _, name := range in.AllowAgents {
+		if !allowed[name] {
+			return "错误：allowAgents 里的 " + name + " 不是当前可见的普通 Agent。", nil
+		}
+	}
+	mode, err := t.store.RunExecutionMode(ctx, target.runID)
+	if err != nil {
+		return "", err
+	}
+	if mode == runModeFlow && in.RecoveryOf != "" {
+		return "错误：规划 run 不能用 recoveryOf 创建 Flow。", nil
+	}
+	if mode == runModeAgent && in.RecoveryOf == "" {
+		return "错误：普通主 Agent 只能用 recoveryOf 接手一条 waiting_user Flow。", nil
+	}
 	argsNorm, err := normalizeFlowArgsJSON(in.Args)
 	if err != nil {
 		return "错误：args 必须是一个合法 JSON 值（" + err.Error() + "）。", nil
 	}
-	flowID, conflict, err := t.store.CreateFlow(ctx, p, target.runID, callKey, in, argsNorm, snap)
+	// 联网策略是 run 级装配（95-flow-net-hitl §4.1）：从 ctx 上的 profile 读用户当次选择；
+	// 恢复路径没有这个字段时落默认 autonomous。模型工具入参不感知策略（施工包 §4.2）。
+	netPolicy := FlowNetAutonomous
+	if prof := profileFrom(ctx); prof != nil && prof.NetworkMode != "" {
+		netPolicy = prof.NetworkMode
+	}
+	flowID, conflict, err := t.store.createFlowV2(ctx, p, target.runID, target.epoch, callKey, in, argsNorm, netPolicy)
+	if errors.Is(err, errFlowCreateLimit) {
+		return "错误：这次规划已经提交过 3 个 Flow，不能继续创建。结束规划。", nil
+	}
+	if errors.Is(err, errRecoveryDepthLimit) {
+		return "错误：这条恢复链已经达到上限。", nil
+	}
+	if errors.Is(err, errRecoveryProcessLimit) {
+		return "错误：这条恢复链已经达到进程上限。", nil
+	}
+	if errors.Is(err, errFlowDraining) {
+		return "错误：Flow 正在排空，暂不接收新 Flow。", nil
+	}
+	if errors.Is(err, errFlowStateConflict) {
+		return "错误：这条 Flow 已不再是 waiting_user，可能已被其他方式接手。请重新读取现场。", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("start_flow: 创建失败（宿主故障）: %w", err)
 	}
@@ -270,14 +316,17 @@ func (t *startFlowTool) InvokableRun(ctx context.Context, args string, _ ...tool
 		return "错误：这个创建键已经用于另一个 Flow（同一次工具调用的重复提交内容不同）。结束规划，不要重试。", nil
 	}
 	t.store.PublishEvent(context.WithoutCancel(ctx), p.TenantID, eventFlowsChanged, flowID)
-	t.store.PublishTaskWake(context.WithoutCancel(ctx), p.TenantID, "flow_created", flowID)
+	if in.RecoveryOf != "" {
+		t.store.PublishEvent(context.WithoutCancel(ctx), p.TenantID, eventFlowsChanged, in.RecoveryOf)
+		t.store.PublishEvent(context.WithoutCancel(ctx), p.TenantID, eventFlowNotificationsChanged, in.RecoveryOf)
+	}
 	out, _ := json.Marshal(flowStartResult{FlowID: flowID, Status: flowStatusQueued})
 	return string(out), nil
 }
 
 // validateStartFlowArgs 形状与上限校验（施工包 §5.2/§10.1）。
 func validateStartFlowArgs(in startFlowArgs) string {
-	if len([]rune(in.Goal)) == 0 || len(in.Goal) > flowMaxGoalBytes {
+	if len([]rune(in.Goal)) == 0 || len(in.Goal) > FlowMaxGoalBytes {
 		return "goal 必填且不超过 8KiB。"
 	}
 	if in.Script == "" || len(in.Script) > flowMaxScriptBytes {
@@ -324,101 +373,190 @@ func normalizeFlowArgsJSON(raw json.RawMessage) (string, error) {
 	return string(b), nil
 }
 
-// CreateFlow 幂等创建（施工包 §5.2）：同一 (source_run_id, create_idempotency_key) 重打，
-// 逐项比较 goal/script/args/allowAgents；相同返回原 Flow，不同回幂等冲突（不新建）。
-// 注意：创建事务必须带「run 仍持有执行权」检查（施工包 §5.2a 第 4 条：接管后旧 epoch
-// 不得再提交创建）。
-func (s *Store) CreateFlow(ctx context.Context, p principal, sourceRun RunID, callKey string,
-	in startFlowArgs, argsNorm, snapshot string) (string, bool, error) {
+func flowArgsJSONEqual(a, b string) bool {
+	return flowJSONTextEqual(a, b)
+}
+
+var (
+	errFlowCreateLimit = errors.New("this planning run already created three flows")
+	errFlowDraining    = errors.New("flow binary build is draining")
+	errFlowCreateRace  = errors.New("concurrent flow creation")
+)
+
+func (s *Store) createFlowV2(ctx context.Context, p principal, sourceRun RunID, sourceEpoch int64, callKey string,
+	in startFlowArgs, argsNorm string, netPolicy string) (string, bool, error) {
 	var flowID string
+	var sourceSession SessionID
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 归属：从 run → session 取 workspace/tenant/user（不从请求或模型参数接受）。
 		var src struct {
 			TenantID    string
 			UserID      string
 			WorkspaceID *string
-			Epoch       int64
-			Status      string
+			SessionID   string
 		}
-		if err := tx.Raw(`
-SELECT r.lease_epoch AS epoch, r.status, s.tenant_id, s.user_id, s.workspace_id
-  FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = ?`, sourceRun).Scan(&src).Error; err != nil {
+		if err := tx.Raw(`SELECT s.tenant_id,s.user_id,s.workspace_id,s.id AS session_id FROM runs r
+		 JOIN sessions s ON s.id=r.session_id AND s.deleted_at IS NULL WHERE r.id=?`, sourceRun).Scan(&src).Error; err != nil {
 			return err
 		}
-		if src.TenantID == "" {
-			return errors.New("start_flow: 来源 run 归属丢失")
+		if src.TenantID == "" || src.TenantID != p.TenantID || src.UserID != p.UserID {
+			return errors.New("start_flow: 来源 run 不属于当前用户")
 		}
-		if src.Status != "running" || src.Epoch == 0 {
-			return errors.New("start_flow: 来源 run 不在执行中")
+		sourceSession = SessionID(src.SessionID)
+		wid := src.WorkspaceID
+		if wid == nil || *wid == "" {
+			ws, err := findDefaultWorkspace(tx, src.TenantID, src.UserID)
+			if err != nil {
+				return err
+			}
+			wid = &ws.ID
 		}
-		// 幂等：先查同键。
+		if wid == nil || *wid == "" {
+			return errors.New("start_flow: 来源会话没有可用项目")
+		}
+		res := tx.Exec(`SELECT id FROM workspaces WHERE id=? AND tenant_id=? AND user_id=? FOR UPDATE`, *wid, p.TenantID, p.UserID)
+		if res.Error != nil || res.RowsAffected == 0 {
+			if res.Error != nil {
+				return res.Error
+			}
+			return errors.New("start_flow: 来源项目不可用")
+		}
+		if err := lockWorkspacePublicationTx(tx, *wid); err != nil {
+			return err
+		}
+		var live struct {
+			Epoch  int64
+			Status string
+		}
+		res = tx.Raw(`SELECT r.lease_epoch AS epoch,r.status FROM runs r
+		 JOIN sessions s ON s.id=r.session_id AND s.deleted_at IS NULL
+		 WHERE r.id=? AND r.session_id=? AND s.tenant_id=? AND s.user_id=? FOR UPDATE OF r`,
+			sourceRun, src.SessionID, p.TenantID, p.UserID).Scan(&live)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 || live.Status != "running" || live.Epoch != sourceEpoch {
+			return errors.New("start_flow: 来源 run 的执行权已经变化")
+		}
 		var existing []FlowRun
-		if err := tx.Raw(
-			`SELECT * FROM flow_runs WHERE source_run_id = ? AND create_idempotency_key = ?`,
-			sourceRun, callKey).Scan(&existing).Error; err != nil {
+		if err := tx.Where("source_run_id=? AND create_idempotency_key=?", sourceRun, callKey).Find(&existing).Error; err != nil {
 			return err
 		}
 		if len(existing) > 0 {
-			f := existing[0]
-			same := f.Goal == in.Goal && f.Script == in.Script && f.ArgsJSON == argsNorm
-			var oldAllow []string
-			_ = json.Unmarshal([]byte(f.AllowAgents), &oldAllow)
-			same = same && flowStringSliceEqual(oldAllow, in.AllowAgents)
-			if same {
-				flowID = f.ID
+			if flowCreateMatches(existing[0], p, SessionID(src.SessionID), sourceRun, callKey, in, argsNorm) {
+				flowID = existing[0].ID
 				return nil
 			}
 			return errFlowCreateUsed
+		}
+		var draining int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM flow_draining_builds WHERE binary_build_id=? AND released_at IS NULL`, currentFlowBuildID()).Scan(&draining).Error; err != nil {
+			return err
+		}
+		if draining > 0 {
+			return errFlowDraining
+		}
+		var created int64
+		if err := tx.Model(&FlowRun{}).Where("source_run_id=?", sourceRun).Count(&created).Error; err != nil {
+			return err
+		}
+		if created >= 3 {
+			return errFlowCreateLimit
+		}
+		var old *FlowRun
+		if in.RecoveryOf != "" {
+			row := FlowRun{}
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND deleted_at IS NULL", in.RecoveryOf).Take(&row).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errFlowNotFound
+				}
+				return err
+			}
+			if row.TenantID != p.TenantID || row.UserID != p.UserID || row.SourceSessionID != SessionID(src.SessionID) || row.Status != flowStatusWaitingUser {
+				return errFlowStateConflict
+			}
+			if row.RecoveryDepth >= flowMaxRecoveryDepth {
+				return errRecoveryDepthLimit
+			}
+			rootID := row.RecoveryRoot
+			if rootID == "" {
+				rootID = row.ID
+			}
+			var root FlowRun
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", rootID).Take(&root).Error; err != nil {
+				return err
+			}
+			if root.ChainProcessCount+root.ChainProcessReserved >= flowMaxChainProcesses {
+				return errRecoveryProcessLimit
+			}
+			old = &row
+		}
+		rootID, depth := "", 0
+		if old != nil {
+			rootID = old.RecoveryRoot
+			if rootID == "" {
+				rootID = old.ID
+			}
+			depth = int(old.RecoveryDepth) + 1
 		}
 		id, err := newFlowID()
 		if err != nil {
 			return err
 		}
-		allowJSON, _ := json.Marshal(in.AllowAgents)
-		wid := src.WorkspaceID
-		if wid == nil || *wid == "" {
-			// 会话没挂项目时落到默认工作区（与 AcquireRun 同一条纪律）。
-			ws, werr := findDefaultWorkspace(tx, src.TenantID, src.UserID)
-			if werr != nil {
-				return werr
-			}
-			if ws.ID == "" {
-				return errors.New("start_flow: 来源会话没有可用项目")
-			}
-			wid = &ws.ID
+		if old == nil {
+			rootID = id
 		}
-		allowText := string(allowJSON)
-		if err := tx.Exec(
-			`INSERT INTO flow_runs (id, tenant_id, user_id, workspace_id, source_kind,
-			   source_session_id, source_run_id, create_idempotency_key, goal, status,
-			   script, args_json, allow_agents, agent_snapshot_json, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, 'flow_slash',
-			   (SELECT session_id FROM runs WHERE id = ?), ?, ?, ?, 'queued', ?, ?, ?, ?, now(), now())`,
-			id, src.TenantID, src.UserID, *wid, sourceRun, sourceRun, callKey,
-			in.Goal, in.Script, argsNorm, allowText, snapshot).Error; err != nil {
+		allowJSON, err := json.Marshal(in.AllowAgents)
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		row := map[string]any{
+			"id": id, "tenant_id": p.TenantID, "user_id": p.UserID, "workspace_id": *wid,
+			"source_session_id": src.SessionID, "source_run_id": sourceRun, "create_idempotency_key": callKey,
+			"goal": in.Goal, "status": flowStatusQueued, "net_policy": netPolicy, "script": in.Script, "args_json": argsNorm,
+			"allow_agents": string(allowJSON), "recovery_of": nullable(in.RecoveryOf), "recovery_root": rootID,
+			"recovery_depth": depth, "current_phase": "", "stop_intent": "", "publication_epoch": 0,
+			"created_at": now, "updated_at": now,
+		}
+		if err := tx.Table("flow_runs").Create(row).Error; err != nil {
 			if isUniqueViolation(err) {
-				// 并发重打：回读比对。
-				var again []FlowRun
-				if qerr := tx.Raw(
-					`SELECT * FROM flow_runs WHERE source_run_id = ? AND create_idempotency_key = ?`,
-					sourceRun, callKey).Scan(&again).Error; qerr == nil && len(again) > 0 {
-					f := again[0]
-					same := f.Goal == in.Goal && f.Script == in.Script && f.ArgsJSON == argsNorm
-					var oldAllow []string
-					_ = json.Unmarshal([]byte(f.AllowAgents), &oldAllow)
-					same = same && flowStringSliceEqual(oldAllow, in.AllowAgents)
-					if same {
-						flowID = f.ID
-						return nil
-					}
-				}
-				return errFlowCreateUsed
+				return errFlowCreateRace
 			}
 			return err
+		}
+		if err := appendFlowHandoffEventTx(tx, id, "", "", flowEventFlowCreated, "Flow 已创建", map[string]any{"recoveryOf": in.RecoveryOf}); err != nil {
+			return err
+		}
+		if old != nil {
+			res := tx.Model(&FlowRun{}).Where("id=? AND status='waiting_user'", old.ID).Updates(map[string]any{
+				"status": flowStatusHandedOff, "handoff_flow_id": id, "stop_intent": "", "finished_at": now, "updated_at": now,
+			})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errFlowStateConflict
+			}
+			if err := appendFlowHandoffEventTx(tx, old.ID, "", "", flowEventHandedOff, "已由恢复 Flow 接手", map[string]any{"handoffFlowId": id}); err != nil {
+				return err
+			}
+			if err := s.resolveFlowWaitingTx(tx, old.ID, "", id); err != nil {
+				return err
+			}
 		}
 		flowID = id
 		return nil
 	})
+	if errors.Is(err, errFlowCreateRace) {
+		var winner FlowRun
+		if lookupErr := s.db.WithContext(ctx).Where("source_run_id=? AND create_idempotency_key=?", sourceRun, callKey).Take(&winner).Error; lookupErr != nil {
+			return "", false, lookupErr
+		}
+		if !flowCreateMatches(winner, p, sourceSession, sourceRun, callKey, in, argsNorm) {
+			return "", true, nil
+		}
+		return winner.ID, false, nil
+	}
 	if errors.Is(err, errFlowCreateUsed) {
 		return "", true, nil
 	}
@@ -427,6 +565,27 @@ SELECT r.lease_epoch AS epoch, r.status, s.tenant_id, s.user_id, s.workspace_id
 		return "", false, err
 	}
 	return flowID, false, nil
+}
+
+func flowCreateMatches(f FlowRun, p principal, sessionID SessionID, sourceRun RunID, callKey string,
+	in startFlowArgs, argsNorm string) bool {
+	if f.TenantID != p.TenantID || f.UserID != p.UserID || f.SourceSessionID != sessionID ||
+		f.SourceRunID != sourceRun || f.CreateIdempotencyKey != callKey || f.Goal != in.Goal ||
+		f.Script != in.Script || recoveryOfString(f.RecoveryOf) != in.RecoveryOf || !flowArgsJSONEqual(f.ArgsJSON, argsNorm) {
+		return false
+	}
+	var allowed []string
+	if err := json.Unmarshal([]byte(f.AllowAgents), &allowed); err != nil {
+		return false
+	}
+	return flowStringSliceEqual(allowed, in.AllowAgents)
+}
+
+func recoveryOfString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func flowStringSliceEqual(a, b []string) bool {
@@ -448,7 +607,6 @@ func flowScriptFingerprint(script string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-
 // flowRepairStartFlowReceipts 是规划 run 恢复的回执补写分支（施工包 §5.2a）。
 // 仅对 execution_mode=flow 的用户规划 run：正常 ClaimResume 成功后、replayJournal 之前，
 // 程序检查账本中缺 tool_result 的 start_flow，按原 toolCallId 查回创建事实：
@@ -457,6 +615,7 @@ func flowScriptFingerprint(script string) string {
 //   - 未命中：持久创建事务没有提交——注入明确的「这次调用没有创建 Flow」失败回执，
 //     不报成副作用未知，也不由恢复程序自动再建；
 //   - 数据库读写失败：返回错误，调用方按现有恢复补偿 AbandonClaim，不启动模型。
+//
 // 返回值 repaired 表示补写了几条；已有原 toolCallId 的 tool_result 不重复追加。
 func (s *Store) flowRepairStartFlowReceipts(ctx context.Context, runID RunID, epoch int64) (int, error) {
 	repaired := 0

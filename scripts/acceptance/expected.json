@@ -1,6 +1,6 @@
 {
- "version": "2026-11-23",
- "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批",
+ "version": "2026-11-27",
+ "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批",
  "note": [
   "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
   "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -7714,7 +7714,7 @@
    "id": "87-flow-unauth",
    "case": "用例 87",
    "tier": "core",
-   "desc": "Flow 新端点未登录全部 401 111102",
+   "desc": "Flow v2 读面、写面、通知与已下线 v1 路由：未登录一律 401 111102；登录后的 410 由用例 92 断言",
    "steps": [
     {
      "method": "GET",
@@ -7729,20 +7729,13 @@
     },
     {
      "method": "GET",
-     "path": "/api/flows/fl_x/steps",
-     "auth": false,
-     "expect": {
-      "http": 401,
-      "code": 111102
-     }
-    },
-    {
-     "method": "GET",
      "path": "/api/flows/fl_x/history",
      "auth": false,
      "expect": {
       "http": 401,
-      "code": 111102
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
      }
     },
     {
@@ -7751,25 +7744,20 @@
      "auth": false,
      "expect": {
       "http": 401,
-      "code": 111102
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
      }
     },
     {
-     "method": "POST",
-     "path": "/api/flows/fl_x/pause",
+     "method": "GET",
+     "path": "/api/flow-notifications",
      "auth": false,
      "expect": {
       "http": 401,
-      "code": 111102
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_x/resume",
-     "auth": false,
-     "expect": {
-      "http": 401,
-      "code": 111102
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
      }
     },
     {
@@ -7778,7 +7766,64 @@
      "auth": false,
      "expect": {
       "http": 401,
-      "code": 111102
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_x/abandon",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_x/republish",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/fn_x/dismiss",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_x/steps",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_x/pause",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
      }
     },
     {
@@ -7787,7 +7832,9 @@
      "auth": false,
      "expect": {
       "http": 401,
-      "code": 111102
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
      }
     }
    ]
@@ -7796,51 +7843,108 @@
    "id": "88-flow-list",
    "case": "用例 88",
    "tier": "core",
-   "desc": "空列表（flows/nextCursor 键序）、未知项目 404 114001",
+   "needs": "pg",
+   "desc": "项目 Flow 列表：空列表 flows/nextCursor 键序、未知项目 404 114001、静态 waiting_user/succeeded 行可读且不启动 Driver",
    "steps": [
     {
-     "op": "signup"
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
     },
     {
      "method": "POST",
      "path": "/api/workspaces",
      "body": {
-      "name": "flow-acc"
+      "name": "flow-acc-88"
      },
      "capture": {
       "wid": "data.workspace.id"
      },
      "expect": {
       "http": 201,
-      "code": 0
+      "code": 0,
+      "message": ""
      }
     },
     {
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
      "method": "GET",
-     "path": "/api/workspaces/{wid}/flows?sessionId=s_nope",
+     "path": "/api/workspaces/{wid}/flows",
      "expect": {
       "http": 200,
       "code": 0,
       "message": "",
-      "data_keys": [
-       "flows",
-       "nextCursor"
-      ],
       "data": {
        "flows": [],
        "nextCursor": ""
-      }
+      },
+      "data_keys": [
+       "flows",
+       "nextCursor"
+      ]
      }
     },
     {
      "method": "GET",
-     "path": "/api/workspaces/ws_unknown/flows",
+     "path": "/api/workspaces/ws_unknown_88/flows",
      "expect": {
       "http": 404,
       "code": 114001,
       "message": "找不到这个项目",
       "data": null
      }
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'w','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'w','k'||substring('{wid}' from 4)||'w','Flow 契约 w','waiting_user','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'w',0,'',NULL,'','','','',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',CASE WHEN 'waiting_user' IN ('waiting_user','succeeded','stopped') THEN now()-interval '2 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidw"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'s','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'s','k'||substring('{wid}' from 4)||'s','Flow 契约 s','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'s',0,'',NULL,'','','','',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second',CASE WHEN 'succeeded' IN ('waiting_user','succeeded','stopped') THEN now()-interval '1 second' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fids"
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "flows": [
+        {
+         "flowId": "{fids}",
+         "status": "succeeded"
+        },
+        {
+         "flowId": "{fidw}",
+         "status": "waiting_user"
+        }
+       ]
+      },
+      "data_keys": [
+       "flows",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
     }
    ]
   },
@@ -7848,28 +7952,51 @@
    "id": "89-flow-404-detail",
    "case": "用例 89",
    "tier": "core",
-   "desc": "Flow 不存在统一 404 120001；坏游标 400 120101（data.reason）",
+   "needs": "pg",
+   "desc": "未知 Flow 404 120001；非法 base64 与缺字段 JSON 游标均 400 120101（data.reason）；waiting_user 详情与空历史",
    "steps": [
     {
-     "op": "signup"
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
     },
     {
      "method": "POST",
      "path": "/api/workspaces",
      "body": {
-      "name": "flow-seed"
+      "name": "flow-seed-89"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
      },
      "expect": {
       "http": 201,
-      "code": 0
+      "code": 0,
+      "message": ""
      }
     },
     {
-     "sql": "INSERT INTO flow_runs (id, tenant_id, user_id, workspace_id, source_kind, source_session_id, source_run_id, create_idempotency_key, goal, status, script, args_json, allow_agents, agent_snapshot_json, created_at, updated_at) VALUES ('fl_acc', (SELECT tenant_id FROM tenant_members WHERE user_id=(SELECT id FROM users WHERE email='{email}') LIMIT 1), (SELECT id FROM users WHERE email='{email}'), (SELECT id FROM workspaces WHERE tenant_id=(SELECT tenant_id FROM tenant_members WHERE user_id=(SELECT id FROM users WHERE email='{email}') LIMIT 1) LIMIT 1), 'flow_slash', (SELECT id FROM sessions LIMIT 1), 'r_acc', 'k1', 'acc', 'paused', 'return 1;', '{}', '[]', '{}', now(), now()) ON CONFLICT DO NOTHING"
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'w','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'w','k'||substring('{wid}' from 4)||'w','Flow 契约 w','waiting_user','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'w',0,'',NULL,'','','','',now()-interval '0 seconds',now()-interval '0 seconds',now()-interval '0 seconds',CASE WHEN 'waiting_user' IN ('waiting_user','succeeded','stopped') THEN now()-interval '0 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidw"
+     ]
     },
     {
      "method": "GET",
-     "path": "/api/flows/fl_nope",
+     "path": "/api/flows/fl_unknown_89",
      "expect": {
       "http": 404,
       "code": 120001,
@@ -7879,465 +8006,33 @@
     },
     {
      "method": "GET",
-     "path": "/api/flows/fl_nope/steps",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_nope/history",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/calls/fc_nope/resolve",
-     "body": {
-      "incidentVersion": 0,
-      "incidentId": "",
-      "decision": "abandon",
-      "evidence": null
-     },
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_nope/steps?limit=500",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc/steps?cursor=bad!!",
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "message": "Flow 请求不合法",
-      "data": {
-       "reason": "游标不合法"
-      }
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc/history?cursor=zzz",
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "data": {
-       "reason": "游标不合法"
-      }
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc/steps",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "data": {
-       "steps": [],
-       "nextCursor": ""
-      }
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc/history",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "data": {
-       "events": [],
-       "nextCursor": ""
-      }
-     }
-    }
-   ],
-   "needs": "pg"
-  },
-  {
-   "id": "90-flow-cursors",
-   "case": "用例 90",
-   "tier": "core",
-   "desc": "limit 超界端点仍回（钳制在存储层）、坏 history 游标 400 120101",
-   "steps": [
-    {
-     "op": "signup"
-    },
-    {
-     "method": "POST",
-     "path": "/api/workspaces",
-     "body": {
-      "name": "flow-seed2"
-     },
-     "expect": {
-      "http": 201,
-      "code": 0
-     }
-    },
-    {
-     "sql": "INSERT INTO flow_runs (id, tenant_id, user_id, workspace_id, source_kind, source_session_id, source_run_id, create_idempotency_key, goal, status, script, args_json, allow_agents, agent_snapshot_json, created_at, updated_at) VALUES ('fl_acc2', (SELECT tenant_id FROM tenant_members WHERE user_id=(SELECT id FROM users WHERE email='{email}') LIMIT 1), (SELECT id FROM users WHERE email='{email}'), (SELECT id FROM workspaces WHERE tenant_id=(SELECT tenant_id FROM tenant_members WHERE user_id=(SELECT id FROM users WHERE email='{email}') LIMIT 1) LIMIT 1), 'flow_slash', (SELECT id FROM sessions LIMIT 1), 'r_acc2', 'k2', 'acc2', 'paused', 'return 1;', '{}', '[]', '{}', now(), now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "sql": "INSERT INTO flow_steps (flow_id, step_seq, status, agent_output_json, agent_input_json, state, value, pending_count, created_at, accepted_at) VALUES ('fl_acc2', 1, 'accepted', 'null', '[]', 'waiting', 'null', 1, now(), now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc2/steps",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "data": {
-       "steps": [
-        {
-         "stepSeq": 1,
-         "status": "accepted"
-        }
-       ],
-       "nextCursor": ""
-      }
-     }
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_acc2/steps?cursor=bad!!",
-     "expect": {
-      "http": 400,
-      "code": 120101
-     }
-    },
-    {
-     "sql": "DELETE FROM flow_steps WHERE flow_id='fl_acc2'"
-    },
-    {
-     "sql": "DELETE FROM flow_runs WHERE id='fl_acc2'"
-    },
-    {
-     "sql": "DELETE FROM flow_runs WHERE id='fl_acc'"
-    }
-   ],
-   "needs": "pg"
-  },
-  {
-   "id": "91-flow-control",
-   "case": "用例 91",
-   "tier": "core",
-   "desc": "pause/resume/stop 状态机字节（202=状态发生迁移，200=重复/当前态）：pause running→202 pausing、重复 pause→200、resume paused→202 queued、stop→202 stopping、重复 stop→200；未知 Flow 404 120001。pausing→paused 的过渡（driver 收尾/对账）由 Go 测试 TestFlowPauseResumeStop 与 flow_security/replica 活体验证，契约夹具直接落 paused 以固定响应字节",
-   "steps": [
-    {
-     "op": "signup"
-    },
-    {
-     "method": "POST",
-     "path": "/api/workspaces",
-     "body": {
-      "name": "flow-202"
-     },
-     "capture": {
-      "wid": "data.workspace.id"
-     },
-     "expect": {
-      "http": 201,
-      "code": 0
-     }
-    },
-    {
-     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,kind,created_at) VALUES ('s_contract_91','x','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'private','chat',now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,driver_lease_epoch,driver_owner,driver_lease_until,created_at,updated_at) VALUES ('fl_contract_91','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_91','r_contract_91','k_contract_91','contract 91','running','return 1;','{}','[]','{}',1,'fake',now()+interval '30 seconds',now(),now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_contract_91/pause",
-     "expect": {
-      "http": 202,
-      "code": 0,
-      "message": "",
-      "data_keys": [
-       "flowId",
-       "status"
-      ],
-      "data": {
-       "flowId": "fl_contract_91",
-       "status": "pausing"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_contract_91/pause",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "data": {
-       "flowId": "fl_contract_91",
-       "status": "pausing"
-      }
-     }
-    },
-    {
-     "sql": "UPDATE flow_runs SET status='paused', driver_lease_until=now()-interval '1 second' WHERE id='fl_contract_91'"
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_contract_91/resume",
-     "expect": {
-      "http": 202,
-      "code": 0,
-      "data": {
-       "flowId": "fl_contract_91",
-       "status": "queued"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_contract_91/stop",
-     "expect": {
-      "http": 202,
-      "code": 0,
-      "data": {
-       "flowId": "fl_contract_91",
-       "status": "stopping"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_contract_91/stop",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "data": {
-       "flowId": "fl_contract_91",
-       "status": "stopping"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/pause",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/resume",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/stop",
-     "expect": {
-      "http": 404,
-      "code": 120001
-     }
-    },
-    {
-     "sql": "DELETE FROM flow_agent_calls WHERE flow_id='fl_contract_91'"
-    },
-    {
-     "sql": "DELETE FROM flow_steps WHERE flow_id='fl_contract_91'"
-    },
-    {
-     "sql": "DELETE FROM flow_events WHERE flow_id='fl_contract_91'"
-    },
-    {
-     "sql": "DELETE FROM flow_runs WHERE id='fl_contract_91'"
-    },
-    {
-     "sql": "DELETE FROM sessions WHERE id='s_contract_91'"
-    }
-   ],
-   "needs": "pg"
-  },
-  {
-   "id": "92-flow-resolve-shape",
-   "case": "用例 92",
-   "tier": "core",
-   "desc": "resolve 形状错误 400 120101：未知 decision、abandon 带证据、accept_evidence 缺 incidentId、证据类型自由文本",
-   "steps": [
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/calls/fc_nope/resolve",
-     "body": {
-      "incidentVersion": 0,
-      "incidentId": "",
-      "decision": "ignore",
-      "evidence": null
-     },
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "message": "Flow 请求不合法",
-      "data": {
-       "reason": "decision 只接受 accept_evidence 或 abandon"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/calls/fc_nope/resolve",
-     "body": {
-      "incidentVersion": 0,
-      "incidentId": "",
-      "decision": "abandon",
-      "evidence": {
-       "kind": "journal_result",
-       "journalSeq": 1
-      }
-     },
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "data": {
-       "reason": "abandon 不接受证据"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/calls/fc_nope/resolve",
-     "body": {
-      "incidentVersion": 0,
-      "incidentId": "",
-      "decision": "accept_evidence",
-      "evidence": null
-     },
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "data": {
-       "reason": "accept_evidence 必须指定 incidentId"
-      }
-     }
-    },
-    {
-     "method": "POST",
-     "path": "/api/flows/fl_nope/calls/fc_nope/resolve",
-     "body": {
-      "incidentVersion": 0,
-      "incidentId": "fi_1",
-      "decision": "accept_evidence",
-      "evidence": {
-       "kind": "free_text",
-       "text": "我已经确认过了"
-      }
-     },
-     "expect": {
-      "http": 400,
-      "code": 120101,
-      "data": {
-       "reason": "证据只接受 file 或 journal_result"
-      }
-     }
-    }
-   ],
-   "needs": "pg"
-  },
-  {
-   "id": "93-runs-execution-mode",
-   "case": "用例 93",
-   "tier": "core",
-   "desc": "POST /api/runs：executionMode 非法值 400 111002（202 三态字节已实测，进 model tier）",
-   "steps": [
-    {
-     "method": "POST",
-     "path": "/api/runs",
-     "body": {
-      "messageId": "m_mode_pulse",
-      "text": "executionMode 非法",
-      "workspaceId": "{wid}",
-      "executionMode": "pulse"
-     },
-     "expect": {
-      "http": 400,
-      "code": 111002,
-      "message": "执行方式只支持 agent 或 flow",
-      "data": null
-     }
-    }
-   ]
-  },
-  {
-   "id": "94-flow-visibility",
-   "case": "用例 94",
-   "tier": "core",
-   "desc": "跨租户读 Flow 404 120001 同形（不泄露存在性）",
-   "steps": [
-    {
-     "op": "signup"
-    },
-    {
-     "method": "GET",
-     "path": "/api/flows/fl_cross",
+     "path": "/api/flows/fl_unknown_89/history",
      "expect": {
       "http": 404,
       "code": 120001,
       "message": "找不到这个 Flow",
       "data": null
      }
-    }
-   ]
-  },
-  {
-   "id": "98-flow-publish",
-   "case": "用例 98",
-   "tier": "core",
-   "desc": "Flow 结果发布（doc/89）：详情新键 resultPath/resultPublishStatus/resultPublishError（键序末尾）与列表两键；republish 仅 blocked→200 pending，published/pending 回 400 120106，未知 Flow 404 120001；会话 log 行 role=file_ref 原样透出（text 键序 path→title）",
-   "steps": [
-    {
-     "op": "signup"
-    },
-    {
-     "method": "POST",
-     "path": "/api/workspaces",
-     "body": {
-      "name": "flow-pub-95"
-     },
-     "capture": {
-      "wid": "data.workspace.id"
-     },
-     "expect": {
-      "http": 201,
-      "code": 0
-     }
-    },
-    {
-     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,kind,created_at) VALUES ('s_contract_95','x','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'private','chat',now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95','k_pub_95_a','发布验收甲','succeeded','return 1;','{}','[]','{}','{\"report_md\":\"# 甲\"}','2026-11-23-发布验收甲.md','blocked','mkdir content: 只读文件系统',now(),now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95b','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95b','k_pub_95_b','发布验收乙','succeeded','return 1;','{}','[]','{}','{\"ok\":true}','2026-11-23-发布验收乙.md','published','',now(),now()) ON CONFLICT DO NOTHING"
-    },
-    {
-     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_kind,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,agent_snapshot_json,final_result,result_path,result_publish_status,result_publish_error,created_at,updated_at) VALUES ('fl_pub_95c','{ten}',(SELECT user_id FROM tenant_members WHERE tenant_id='{ten}' LIMIT 1),'{wid}','flow_slash','s_contract_95','r_fl_pub_95c','k_pub_95_c','发布验收丙','succeeded','return 1;','{}','[]','{}','{\"ok\":true}','','pending','',now(),now()) ON CONFLICT DO NOTHING"
     },
     {
      "method": "GET",
-     "path": "/api/flows/fl_pub_95",
+     "path": "/api/flows/fl_{suffix}w",
      "expect": {
       "http": 200,
       "code": 0,
       "message": "",
+      "data": {
+       "flowId": "{fidw}",
+       "workspaceId": "{wid}",
+       "status": "waiting_user",
+       "health": "normal",
+       "stopIntent": "",
+       "calls": [],
+       "executions": [],
+       "hasResult": false,
+       "result": null,
+       "linkedTaskIds": []
+      },
       "data_keys": [
        "flowId",
        "workspaceId",
@@ -8350,11 +8045,19 @@
        "script",
        "args",
        "allowAgents",
+       "stopIntent",
        "calls",
+       "executions",
        "hasResult",
        "result",
        "error",
-       "driverEpoch",
+       "settleError",
+       "recoveryOf",
+       "recoveryDepth",
+       "chainProcessCount",
+       "chainProcessReserved",
+       "linkedTaskIds",
+       "handoffFlowId",
        "lastHeartbeatAt",
        "createdAt",
        "startedAt",
@@ -8363,75 +8066,376 @@
        "resultPath",
        "resultPublishStatus",
        "resultPublishError"
-      ],
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}w/history",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
       "data": {
-       "flowId": "fl_pub_95",
-       "status": "succeeded",
-       "health": "normal",
-       "hasResult": true,
-       "resultPath": "2026-11-23-发布验收甲.md",
-       "resultPublishStatus": "blocked",
-       "resultPublishError": "mkdir content: 只读文件系统"
+       "events": [],
+       "nextCursor": ""
+      },
+      "data_keys": [
+       "events",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows?cursor=bad!!",
+     "expect": {
+      "http": 400,
+      "code": 120101,
+      "message": "Flow 请求不合法",
+      "data": {
+       "reason": "游标不合法"
       }
      }
     },
     {
      "method": "GET",
-     "path": "/api/workspaces/{wid}/flows",
+     "path": "/api/flows/fl_{suffix}w/history?cursor=e30",
+     "expect": {
+      "http": 400,
+      "code": 120101,
+      "message": "Flow 请求不合法",
+      "data": {
+       "reason": "游标不合法"
+      }
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "90-flow-cursors",
+   "case": "用例 90",
+   "tier": "core",
+   "needs": "pg",
+   "desc": "项目列表与历史按 cursor/limit 分页：第一页精确行数、续游标不重复、limit=500 仍可读；历史事件按 seq 倒序",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "flow-seed-90"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'w','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'w','k'||substring('{wid}' from 4)||'w','Flow 契约 w','waiting_user','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'w',0,'',NULL,'','','','',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',CASE WHEN 'waiting_user' IN ('waiting_user','succeeded','stopped') THEN now()-interval '2 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidw"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'s','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'s','k'||substring('{wid}' from 4)||'s','Flow 契约 s','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'s',0,'',NULL,'','','','',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second',CASE WHEN 'succeeded' IN ('waiting_user','succeeded','stopped') THEN now()-interval '1 second' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fids"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_events (flow_id,event_seq,kind,text,payload,created_at) SELECT 'fl_'||substring('{wid}' from 4)||'s',n,'log','事件 '||n,jsonb_build_object('n',n),now()-interval '1 second' FROM generate_series(1,3) n"
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows?limit=1",
+     "capture": {
+      "listCursor": "data.nextCursor"
+     },
      "expect": {
       "http": 200,
       "code": 0,
-      "data_items_some": {
-       "path": "flows",
-       "match": {
-        "flowId": "fl_pub_95",
-        "status": "succeeded",
-        "resultPath": "2026-11-23-发布验收甲.md",
-        "resultPublishStatus": "blocked"
+      "message": "",
+      "data": {
+       "flows": [
+        {
+         "flowId": "{fids}",
+         "status": "succeeded"
+        }
+       ],
+       "nextCursor": "$any"
+      },
+      "data_keys": [
+       "flows",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows?limit=1&cursor={listCursor}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "flows": [
+        {
+         "flowId": "{fidw}",
+         "status": "waiting_user"
+        }
+       ],
+       "nextCursor": ""
+      },
+      "data_keys": [
+       "flows",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}s/history?limit=2",
+     "capture": {
+      "historyCursor": "data.nextCursor"
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "events": [
+        {
+         "eventSeq": 3,
+         "kind": "log"
+        },
+        {
+         "eventSeq": 2,
+         "kind": "log"
+        }
+       ],
+       "nextCursor": "$any"
+      },
+      "data_keys": [
+       "events",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}s/history?limit=2&cursor={historyCursor}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "events": [
+        {
+         "eventSeq": 1,
+         "kind": "log"
+        }
+       ],
+       "nextCursor": ""
+      },
+      "data_keys": [
+       "events",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}s/history?limit=500",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "events": [
+        {
+         "eventSeq": 3
+        },
+        {
+         "eventSeq": 2
+        },
+        {
+         "eventSeq": 1
+        }
+       ],
+       "nextCursor": ""
+      },
+      "data_keys": [
+       "events",
+       "nextCursor"
+      ]
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "91-flow-control",
+   "case": "用例 91",
+   "tier": "core",
+   "needs": "pg",
+   "desc": "stop/abandon：静态 stopped 上 stop 幂等 200；waiting_user 上 stop 409、abandon 202 stopping；waiting_user 夹具带已终结 execution 与持久清场证据，SQL 断言 abandon 已持久受理（stopping/abandon 或已收敛 stopped）；succeeded 上两者 409；未知 Flow 404。禁止造 queued/running/settling/stopping 夹具",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "flow-control-91"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'t','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'t','k'||substring('{wid}' from 4)||'t','Flow 契约 t','stopped','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'t',0,'',NULL,'','','','',now()-interval '3 seconds',now()-interval '3 seconds',now()-interval '3 seconds',CASE WHEN 'stopped' IN ('waiting_user','succeeded','stopped') THEN now()-interval '3 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidt"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'w','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'w','k'||substring('{wid}' from 4)||'w','Flow 契约 w','waiting_user','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'w',0,'',NULL,'','','','',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',CASE WHEN 'waiting_user' IN ('waiting_user','succeeded','stopped') THEN now()-interval '2 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidw"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'s','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'s','k'||substring('{wid}' from 4)||'s','Flow 契约 s','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'s',0,'',NULL,'','','','',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second',CASE WHEN 'succeeded' IN ('waiting_user','succeeded','stopped') THEN now()-interval '1 second' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fids"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_executions (id,flow_id,attempt_no,status,script,args_json,script_sha256,host_clearance_attested_at,host_clearance_attested_by,host_clearance_reason,root_pids_json,started_at,finished_at,error_code,error_message,created_at,updated_at) VALUES ('fex_'||substring('{wid}' from 4)||'w','fl_'||substring('{wid}' from 4)||'w',1,'failed','result = {}','{}',encode(sha256(convert_to('result = {}','UTF8')),'hex'),now()-interval '2 seconds','acceptance:91','persisted_process_groups_empty','[]',now()-interval '2 seconds',now()-interval '2 seconds','fixture_failed','acceptance fixture',now()-interval '2 seconds',now()-interval '2 seconds');UPDATE flow_runs SET last_execution_id='fex_'||substring('{wid}' from 4)||'w' WHERE id='fl_'||substring('{wid}' from 4)||'w'"
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}t/stop",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "flowId": "{fidt}",
+       "status": "stopped"
+      },
+      "data_keys": [
+       "flowId",
+       "status"
+      ]
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}w/stop",
+     "expect": {
+      "http": 409,
+      "code": 120103,
+      "message": "这个 Flow 现在不能执行这个操作",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}w/abandon",
+     "expect": {
+      "http": 202,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "flowId",
+       "status"
+      ],
+      "data": {
+       "flowId": "{fidw}",
+       "status": {
+        "$in": [
+         "stopping",
+         "stopped"
+        ]
        }
       }
      }
     },
     {
-     "method": "POST",
-     "path": "/api/flows/fl_pub_95/republish",
-     "expect": {
-      "http": 200,
-      "code": 0,
-      "message": "",
-      "data_keys": [
-       "flowId",
-       "resultPublishStatus"
-      ],
-      "data": {
-       "flowId": "fl_pub_95",
-       "resultPublishStatus": "pending"
-      }
-     }
+     "sql": "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM flow_runs WHERE id='{fidw}' AND ((status='stopping' AND stop_intent='abandon') OR (status='stopped' AND stop_intent=''))) THEN RAISE EXCEPTION 'abandon was not accepted durably'; END IF; END $$;"
     },
     {
      "method": "POST",
-     "path": "/api/flows/fl_pub_95b/republish",
+     "path": "/api/flows/fl_{suffix}s/stop",
      "expect": {
-      "http": 400,
-      "code": 120106,
-      "message": "Flow 结果当前状态不可重新发布",
+      "http": 409,
+      "code": 120103,
+      "message": "这个 Flow 现在不能执行这个操作",
       "data": null
      }
     },
     {
      "method": "POST",
-     "path": "/api/flows/fl_pub_95c/republish",
+     "path": "/api/flows/fl_{suffix}s/abandon",
      "expect": {
-      "http": 400,
-      "code": 120106,
-      "message": "Flow 结果当前状态不可重新发布",
+      "http": 409,
+      "code": 120103,
+      "message": "这个 Flow 现在不能执行这个操作",
       "data": null
      }
     },
     {
      "method": "POST",
-     "path": "/api/flows/fl_nope/republish",
+     "path": "/api/flows/fl_unknown_91/stop",
      "expect": {
       "http": 404,
       "code": 120001,
@@ -8440,24 +8444,798 @@
      }
     },
     {
-     "sql": "INSERT INTO runlog_entries (id,session_id,seq,run_id,role,text,internal,created_at) VALUES ('rl_file_ref_95','s_contract_95',1,'r_file_ref_95','file_ref','{\"path\":\"2026-11-23-发布验收甲.md\",\"title\":\"发布验收甲\"}',false,now()) ON CONFLICT DO NOTHING"
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_91/abandon",
+     "expect": {
+      "http": 404,
+      "code": 120001,
+      "message": "找不到这个 Flow",
+      "data": null
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "92-flow-retired-v1",
+   "case": "用例 92",
+   "tier": "core",
+   "desc": "v1 /steps、pause、resume、continue、calls/:callId/resolve 已下线：登录后统一 410 120204，不再校验旧请求体或返回旧业务错误",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
     },
     {
      "method": "GET",
-     "path": "/api/sessions/s_contract_95/log?runlogOffset=0",
+     "path": "/api/flows/fl_unknown_92/steps",
+     "expect": {
+      "http": 410,
+      "code": 120204,
+      "message": "这个 Flow 操作已下线",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_92/pause",
+     "expect": {
+      "http": 410,
+      "code": 120204,
+      "message": "这个 Flow 操作已下线",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_92/resume",
+     "expect": {
+      "http": 410,
+      "code": 120204,
+      "message": "这个 Flow 操作已下线",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_92/continue",
+     "expect": {
+      "http": 410,
+      "code": 120204,
+      "message": "这个 Flow 操作已下线",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_92/calls/fc_unknown_92/resolve",
+     "body": {
+      "incidentVersion": 0,
+      "incidentId": "",
+      "decision": "ignore",
+      "evidence": null
+     },
+     "expect": {
+      "http": 410,
+      "code": 120204,
+      "message": "这个 Flow 操作已下线",
+      "data": null
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "93-runs-execution-mode",
+   "case": "用例 93",
+   "tier": "core",
+   "desc": "POST /api/runs 保留 executionMode：非法值 pulse 在会话准入前回 400 111002；使用本条新建项目，不依赖引导账号或模型",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "run-mode-93"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/runs",
+     "body": {
+      "messageId": "m_mode_93",
+      "text": "executionMode 非法",
+      "workspaceId": "{wid}",
+      "executionMode": "pulse"
+     },
+     "expect": {
+      "http": 400,
+      "code": 111002,
+      "message": "执行方式只支持 agent 或 flow",
+      "data": null
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "94-flow-visibility",
+   "case": "用例 94",
+   "tier": "core",
+   "needs": "pg",
+   "desc": "真实跨租户：另一新租户读 Flow/项目/通知均不可见；同租户 viewer 的 stop/abandon/republish/dismiss 写面一律 403 111203",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "flow-owner-94"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'w','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'w','k'||substring('{wid}' from 4)||'w','Flow 契约 w','waiting_user','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'w',0,'',NULL,'','','','',now()-interval '0 seconds',now()-interval '0 seconds',now()-interval '0 seconds',CASE WHEN 'waiting_user' IN ('waiting_user','succeeded','stopped') THEN now()-interval '0 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidw"
+     ]
+    },
+    {
+     "sql": "SELECT tenant_id FROM tenant_members WHERE user_id=(SELECT id FROM users WHERE email='{email}') AND role='owner'",
+     "capture_stdout": [
+      "ownerTen"
+     ]
+    },
+    {
+     "sql": "SELECT email FROM users WHERE id=(SELECT user_id FROM tenant_members WHERE tenant_id='{ownerTen}' AND role='owner')",
+     "capture_stdout": [
+      "ownerEmail"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_notifications (id,tenant_id,user_id,workspace_id,flow_id,kind,status,title,created_at,updated_at) VALUES ('fn_'||substring('{wid}' from 4),'{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','fl_'||substring('{wid}' from 4)||'w','flow_waiting','pending','Flow 契约 w',now(),now())"
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}w",
      "expect": {
       "http": 200,
       "code": 0,
-      "rows_len_equals": 1,
-      "data_items_some": {
-       "path": "rows",
-       "match": {
-        "role": "file_ref",
-        "runId": "r_file_ref_95",
-        "text": "{\"path\":\"2026-11-23-发布验收甲.md\",\"title\":\"发布验收甲\"}"
-       }
+      "message": "",
+      "data": {
+       "flowId": "{fidw}",
+       "status": "waiting_user"
       }
      }
+    },
+    {
+     "op": "invite_viewer"
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}w/stop",
+     "tokenVar": "viewerTok",
+     "expect": {
+      "http": 403,
+      "code": 111203,
+      "message": "没有权限做这件事",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}w/abandon",
+     "tokenVar": "viewerTok",
+     "expect": {
+      "http": 403,
+      "code": 111203,
+      "message": "没有权限做这件事",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}w/republish",
+     "tokenVar": "viewerTok",
+     "expect": {
+      "http": 403,
+      "code": 111203,
+      "message": "没有权限做这件事",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/fn_{suffix}/dismiss",
+     "tokenVar": "viewerTok",
+     "expect": {
+      "http": 403,
+      "code": 111203,
+      "message": "没有权限做这件事",
+      "data": null
+     }
+    },
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}w",
+     "expect": {
+      "http": 404,
+      "code": 120001,
+      "message": "找不到这个 Flow",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces/{wid}/flows",
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flow-notifications",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [],
+       "nextCursor": "",
+       "pendingCount": 0
+      },
+      "data_keys": [
+       "items",
+       "nextCursor",
+       "pendingCount"
+      ]
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ownerTen}','{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ownerTen}','{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ownerTen}','{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ownerTen}','{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ownerTen}','{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ownerTen}','{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}','{viewerEmail}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ownerTen}','{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}','{viewerEmail}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ownerTen}','{ten}');DELETE FROM tenants WHERE id IN ('{ownerTen}','{ten}');DELETE FROM users WHERE email IN ('{ownerEmail}','{email}','{viewerEmail}');"
+    }
+   ]
+  },
+  {
+   "id": "98-flow-publish",
+   "case": "用例 98",
+   "tier": "core",
+   "needs": "pg",
+   "desc": "succeeded 详情含 executions/calls/resource:null/结果元数据；republish blocked→pending，published/pending→400；通知列表、dismiss 幂等、resolved 冲突与不存在通知",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true,
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "flow-publish-98"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "SELECT substring('{wid}' from 4)",
+     "capture_stdout": [
+      "suffix"
+     ]
+    },
+    {
+     "sql": "INSERT INTO sessions (id,title,tenant_id,user_id,visibility,workspace_id,kind,created_at) VALUES ('s'||substring('{wid}' from 3),'Flow 契约来源','{ten}',(SELECT id FROM users WHERE email='{email}'),'private','{wid}','chat',now())"
+    },
+    {
+     "sql": "UPDATE workspaces SET publication_orchestration_id='contract98',publication_epoch=1 WHERE id='{wid}'"
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'b','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'b','k'||substring('{wid}' from 4)||'b','Flow 契约 b','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'b',0,'','{\"report_md\":\"# 发布验收甲\",\"ok\":true}','runtime/flows/result.json','2026-11-23-发布验收甲.md','blocked','mkdir content: 只读文件系统',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',CASE WHEN 'succeeded' IN ('waiting_user','succeeded','stopped') THEN now()-interval '2 seconds' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidb"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,final_result_path,result_path,result_publish_status,result_publish_error,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'p','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'p','k'||substring('{wid}' from 4)||'p','Flow 契约 p','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'p',0,'','{\"ok\":true}','','2026-11-23-发布验收乙.md','published','',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second',CASE WHEN 'succeeded' IN ('waiting_user','succeeded','stopped') THEN now()-interval '1 second' ELSE NULL END) RETURNING id",
+     "capture_stdout": [
+      "fidp"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_runs (id,tenant_id,user_id,workspace_id,source_session_id,source_run_id,create_idempotency_key,goal,status,script,args_json,allow_agents,recovery_root,recovery_depth,stop_intent,final_result,created_at,updated_at,started_at,finished_at) VALUES ('fl_'||substring('{wid}' from 4)||'q','{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','s'||substring('{wid}' from 3),'r'||substring('{wid}' from 4)||'q','k'||substring('{wid}' from 4)||'q','Flow 契约 q','succeeded','result = {}','{}','[]','fl_'||substring('{wid}' from 4)||'q',0,'','{\"ok\":true}',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second',now()-interval '1 second')"
+    },
+    {
+     "sql": "UPDATE flow_runs SET result_publish_status='pending' WHERE id='fl_'||substring('{wid}' from 4)||'q'"
+    },
+    {
+     "sql": "INSERT INTO flow_executions (id,flow_id,attempt_no,status,script,args_json,script_sha256,root_pids_json,resource_json,started_at,finished_at,created_at,updated_at) VALUES ('fe_'||substring('{wid}' from 4),'fl_'||substring('{wid}' from 4)||'b',1,'succeeded','result = {}','{}',repeat('a',64),'[]',NULL,now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds') RETURNING id",
+     "capture_stdout": [
+      "executionId"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_agent_calls (id,execution_id,flow_id,tenant_id,call_seq,key,label,agent_name,prompt,status,agent_snapshot_json,resource_json,created_at,updated_at,started_at,finished_at) VALUES ('fc_'||substring('{wid}' from 4),'fe_'||substring('{wid}' from 4),'fl_'||substring('{wid}' from 4)||'b','{ten}',1,'a','调用甲','researcher','调研','succeeded','{}',NULL,now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds',now()-interval '2 seconds') RETURNING id",
+     "capture_stdout": [
+      "callId"
+     ]
+    },
+    {
+     "sql": "UPDATE flow_runs SET last_execution_id='fe_'||substring('{wid}' from 4) WHERE id='fl_'||substring('{wid}' from 4)||'b'"
+    },
+    {
+     "sql": "INSERT INTO flow_notifications (id,tenant_id,user_id,workspace_id,flow_id,kind,status,execution_id,title,created_at,updated_at) VALUES ('fn_s_'||substring('{wid}' from 4),'{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','fl_'||substring('{wid}' from 4)||'b','flow_succeeded','pending','fe_'||substring('{wid}' from 4),'Flow 契约 b',now()-interval '1 second',now()-interval '1 second') RETURNING id",
+     "capture_stdout": [
+      "notifyS"
+     ]
+    },
+    {
+     "sql": "INSERT INTO flow_notifications (id,tenant_id,user_id,workspace_id,flow_id,kind,status,execution_id,title,created_at,updated_at) VALUES ('fn_w_'||substring('{wid}' from 4),'{ten}',(SELECT id FROM users WHERE email='{email}'),'{wid}','fl_'||substring('{wid}' from 4)||'q','flow_waiting','pending','','Flow 契约 q',now()-interval '2 seconds',now()-interval '2 seconds') RETURNING id",
+     "capture_stdout": [
+      "notifyW"
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}b",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "flowId": "{fidb}",
+       "status": "succeeded",
+       "hasResult": true,
+       "result": {
+        "report_md": "# 发布验收甲",
+        "ok": true
+       },
+       "calls": [
+        {
+         "callId": "{callId}",
+         "status": "succeeded",
+         "resource": null
+        }
+       ],
+       "executions": [
+        {
+         "executionId": "{executionId}",
+         "status": "succeeded",
+         "resource": null
+        }
+       ],
+       "resultPath": "2026-11-23-发布验收甲.md",
+       "resultPublishStatus": "blocked",
+       "resultPublishError": "mkdir content: 只读文件系统"
+      },
+      "data_keys": [
+       "flowId",
+       "workspaceId",
+       "sourceSessionId",
+       "sourceRunId",
+       "goal",
+       "status",
+       "health",
+       "currentPhase",
+       "script",
+       "args",
+       "allowAgents",
+       "stopIntent",
+       "calls",
+       "executions",
+       "hasResult",
+       "result",
+       "error",
+       "settleError",
+       "recoveryOf",
+       "recoveryDepth",
+       "chainProcessCount",
+       "chainProcessReserved",
+       "linkedTaskIds",
+       "handoffFlowId",
+       "lastHeartbeatAt",
+       "createdAt",
+       "startedAt",
+       "finishedAt",
+       "updatedAt",
+       "resultPath",
+       "resultPublishStatus",
+       "resultPublishError"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flow-notifications",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "notificationId": "{notifyS}",
+         "kind": "flow_succeeded",
+         "status": "pending",
+         "resolvedAt": null
+        },
+        {
+         "notificationId": "{notifyW}",
+         "kind": "flow_waiting",
+         "status": "pending",
+         "resolvedAt": null
+        }
+       ],
+       "nextCursor": "",
+       "pendingCount": 2
+      },
+      "data_keys": [
+       "items",
+       "nextCursor",
+       "pendingCount"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flow-notifications?cursor=bad!!",
+     "expect": {
+      "http": 400,
+      "code": 120101,
+      "message": "Flow 请求不合法",
+      "data": {
+       "reason": "游标不合法"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}b/republish",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "flowId": "{fidb}",
+       "resultPublishStatus": "pending"
+      },
+      "data_keys": [
+       "flowId",
+       "resultPublishStatus"
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flows/fl_{suffix}b",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "resultPublishStatus": "pending",
+       "resultPublishError": ""
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}p/republish",
+     "expect": {
+      "http": 400,
+      "code": 120106,
+      "message": "Flow 结果当前状态不可重新发布",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_{suffix}q/republish",
+     "expect": {
+      "http": 400,
+      "code": 120106,
+      "message": "Flow 结果当前状态不可重新发布",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/fl_unknown_98/republish",
+     "expect": {
+      "http": 404,
+      "code": 120001,
+      "message": "找不到这个 Flow",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/{notifyW}/dismiss",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "notificationId": "{notifyW}",
+       "status": "dismissed"
+      },
+      "data_keys": [
+       "notificationId",
+       "flowId",
+       "relatedFlowId",
+       "taskId",
+       "kind",
+       "status",
+       "executionId",
+       "title",
+       "createdAt",
+       "updatedAt",
+       "resolvedAt"
+      ]
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/{notifyW}/dismiss",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "notificationId": "{notifyW}",
+       "status": "dismissed"
+      },
+      "data_keys": [
+       "notificationId",
+       "flowId",
+       "relatedFlowId",
+       "taskId",
+       "kind",
+       "status",
+       "executionId",
+       "title",
+       "createdAt",
+       "updatedAt",
+       "resolvedAt"
+      ]
+     }
+    },
+    {
+     "sql": "UPDATE flow_notifications SET status='resolved',resolved_at=now(),updated_at=now() WHERE id='fn_w_'||substring('{wid}' from 4)"
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/{notifyW}/dismiss",
+     "expect": {
+      "http": 409,
+      "code": 120202,
+      "message": "这条 Flow 通知当前状态不能这样处理",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flow-notifications/fn_unknown_98/dismiss",
+     "expect": {
+      "http": 404,
+      "code": 120201,
+      "message": "找不到这条 Flow 通知",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/flow-notifications",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "notificationId": "{notifyW}",
+         "status": "resolved"
+        },
+        {
+         "notificationId": "{notifyS}",
+         "status": "pending"
+        }
+       ],
+       "nextCursor": "",
+       "pendingCount": 1
+      },
+      "data_keys": [
+       "items",
+       "nextCursor",
+       "pendingCount"
+      ]
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_notifications WHERE tenant_id IN ('{ten}');DELETE FROM flow_events WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_call_reservations WHERE tenant_id IN ('{ten}') OR call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_network_leases WHERE call_id IN (SELECT id FROM flow_agent_calls WHERE tenant_id IN ('{ten}'));DELETE FROM flow_model_receipts WHERE tenant_id IN ('{ten}');DELETE FROM flow_model_usage_keys WHERE tenant_id IN ('{ten}');DELETE FROM flow_agent_calls WHERE tenant_id IN ('{ten}');DELETE FROM flow_executions WHERE flow_id IN (SELECT id FROM flow_runs WHERE tenant_id IN ('{ten}'));DELETE FROM flow_runs WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_invitations WHERE tenant_id IN ('{ten}');DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenant_usage_daily WHERE tenant_id IN ('{ten}');DELETE FROM tenant_agents WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "99-flow-net-hitl-envelope",
+   "case": "用例 99",
+   "tier": "core",
+   "desc": "Flow 联网 HITL 信封（doc/95）：非法 networkMode 111006；审批缺失 120301；decision 非法 120302；已决定 120303；成功决定 data.status；端到端活体由 flow_net_hitl_live.sh 判红（不进 core tier）",
+   "needs": "pg",
+   "steps": [
+    {
+     "op": "signup"
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "net-hitl-99"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/runs",
+     "body": {
+      "messageId": "m_net_bad_{ten}",
+      "text": "ping",
+      "executionMode": "agent",
+      "workspaceId": "{wid}",
+      "networkMode": "bogus"
+     },
+     "expect": {
+      "http": 400,
+      "code": 111006,
+      "message": "联网方式只支持 联网前确认、自主模式 或 完全访问",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/net-approval",
+     "body": {
+      "approvalId": "na_missing_99",
+      "decision": "allow"
+     },
+     "expect": {
+      "http": 404,
+      "code": 120301,
+      "message": "找不到这条联网审批",
+      "data": null
+     }
+    },
+    {
+     "sql": "INSERT INTO flow_net_approvals (id,tenant_id,session_id,flow_id,call_id,agent_name,policy,status,created_at) VALUES ('na_seed_99_{ten}','{ten}','s_seed_99','fl_seed_99','c_seed_99','researcher','autonomous','pending',now())"
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/net-approval",
+     "body": {
+      "approvalId": "na_seed_99_{ten}",
+      "decision": "maybe"
+     },
+     "expect": {
+      "http": 400,
+      "code": 120302,
+      "message": "decision 只能是 allow 或 deny",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/net-approval",
+     "body": {
+      "approvalId": "na_seed_99_{ten}",
+      "decision": "deny"
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "status": "denied"
+      },
+      "data_keys": [
+       "status"
+      ]
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/flows/net-approval",
+     "body": {
+      "approvalId": "na_seed_99_{ten}",
+      "decision": "deny"
+     },
+     "expect": {
+      "http": 409,
+      "code": 120303,
+      "message": "这条联网审批已经决定了",
+      "data": null
+     }
+    },
+    {
+     "sql": "DELETE FROM flow_net_approvals WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
     }
    ]
   }
@@ -8488,9 +9266,9 @@
   "用例 64": "迁移命令、真实模型重规划与故障场景（doc/75 §10.2；doc/76 §6）——存量迁移与幂等、真模型对「不可行／不确定／同组可修订」的判定、Git／Directory 两类 Provider 的结果复用、创建各窗口 kill -9、双副本只创建一个继任组与旧 epoch 防写，都要真模型＋真 Git／文件现场＋特殊起引擎／双实例才造得出，core tier 没有对应 HTTP 路径；由 scripts/acceptance/project_layout_live.sh、project_layout_migration_live.sh、goal_replan_live.sh、goal_replan_crash_live.sh 判红，纯函数与存储侧由 go test 的 project_layout_test.go / project_cleanup_test.go / agent_task_successor_test.go 钉住",
   "用例 85": "111001（JSON 坏体）的信封字节由快闸 TestContractDialogueQueryBytes 钉住；隔离引擎已 curl 取证（tmp/84-历史对话混合检索/p4-curl证据.md §5），清单没有 raw-body 表达进不了断言器。",
   "用例 86": "119001–119004（ES/Milvus/embedding 宕机与维度漂移的 503/409 失败信封）要外部依赖真宕才造得出，健康隔离引擎打不出；映射语义由 go test 的 dialogue_clients_test.go 钉住，信封字节由快闸 TestContractDialogueQueryBytes 钉住（文案即哨兵错误原文）。",
-  "用例 95": "503 120105 需要「runner/QuickJS 缺失」的引擎（-flow-runner 指到不存在路径）才能造出；正常引擎预检通过时 /flow 创建 202。隔离实例实测字节见 tmp/85-动态工作流 curl 证据；机器断言需专用启动参数，登记启动要求：-flow-runner=/nonexistent/runner.mjs",
-  "用例 96": "start_flow 幂等与回执恢复依赖真实模型行为与 kill 窗口：由 flow_crash_live.sh 活体判红（创建事务已提交/未提交两窗口、PG 按 source_run_id 计数=1、模型输入含原 toolCallId 回执），快闸只钉纯函数层",
-  "用例 93": "executionMode 合法值的 202 字节已实测（隔离实例 curl：默认/agent/flow 三种都 202 且 data 只有 sessionId→runId→messageId 三键，runs.execution_mode 落列正确）；断言器的 {wid} 捕获与租户模型密钥前置在 core tier 不可用，202 场景进 model tier 由活体覆盖",
+  "用例 95": "Flow Driver 的 OS 进程组清扫、Linux cgroup 硬限与 macOS RSS 软杀属于运行环境边界；本条隔离实例不重启、不杀进程，不能仅凭静态 waiting_user/succeeded 行证明。旧版 QuickJS/Node 预检已随 v1 执行链删除。运行环境由 Flow sandbox/crash 活体套件验证，静态 API 只证明终态读面不要求执行记录存在。",
+  "用例 96": "start_flow 幂等与回执恢复依赖真实模型行为与 kill 窗口：由 flow_crash_live.sh 活体判红（创建事务已提交/未提交两窗口、PG 按 source_run_id 计数=1、模型输入含原 toolCallId 回执），快闸只钉纯函数层。",
+  "用例 93": "executionMode 合法值 agent/flow 的 202 需要可执行模型与真实规划 run；core tier 本条只断言非法值 400 111002。合法值落列与 202 三键字节由 Flow/run 活体覆盖，不以静态 SQL 冒充执行。",
   "用例 97": "思考帧 reasoning（19v6-01 §2）——断言器（assert_contract.py）用 TAKO_MODEL 默认的 deepseek/deepseek-flash，不是 reasoning 模型，跑不出这条帧；帧 kind 词表由快闸 TestContractFrameKindVocabulary 钉住（10 种，含 reasoning），单帧字节由快闸 TestContractReasoningFrameBytes 钉住（期望字节取自 2026-11-23 deepseek/deepseek-reasoner 隔离引擎 8943 实跑），reasoning 只进 runlive、不落库、不计入 box.addFrames 计数；实跑实录（会出思考的模型出帧、非 reasoning 模型零帧）见 19v6-04 用例 97"
  }
 }

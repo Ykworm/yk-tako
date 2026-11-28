@@ -320,6 +320,10 @@ func (s *Server) deleteWorkspace(c *gin.Context) {
 		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 	case errors.Is(err, ErrWorkspaceDefault):
 		writeEnvelope(c, http.StatusConflict, codeWorkspaceDefault, "默认工作区不能删除", nil)
+	case errors.Is(err, ErrWorkspaceUnfinishedFlow):
+		writeEnvelope(c, http.StatusConflict, codeWorkspaceUnfinishedFlow, "项目还有未完成的工作", nil)
+	case errors.Is(err, errWorkspacePublishing):
+		writeEnvelope(c, http.StatusConflict, codeWorkspacePublishing, "项目正在发布结果，请稍后再试", nil)
 	case errors.Is(err, ErrWorkspaceBusy):
 		writeEnvelope(c, http.StatusConflict, codeWorkspaceBusyLive, "项目里有正在运行的会话，等它跑完再删", nil)
 	case err != nil:

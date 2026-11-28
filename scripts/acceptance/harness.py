@@ -159,6 +159,7 @@ def match(expected, actual):
     """按期望比对实际。
 
     - '$any' 是通配：**单独当一个值**用（值会变但存在即可），也可放在 dict 里当整对象通配。
+    - '$in' 是有限枚举：实际值必须等于列表中的一项，用于响应后被并发推进的合法状态。
     - dict：**子集**语义（只断期望里点名的键）；要连键集与键序一起断，用 expect.data_keys。
     - list：逐位比对，长度必须相同。
     """
@@ -166,6 +167,9 @@ def match(expected, actual):
         return True
     if isinstance(expected, dict) and "$any" in expected:
         return True
+    if isinstance(expected, dict) and set(expected) == {"$in"}:
+        choices = expected["$in"]
+        return isinstance(choices, list) and any(match(choice, actual) for choice in choices)
     if isinstance(expected, dict):
         if not isinstance(actual, dict):
             return False

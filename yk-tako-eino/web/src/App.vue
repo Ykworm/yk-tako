@@ -14,6 +14,7 @@ import {
   stopRun,
   type AttentionItem,
   type MediaRef,
+  type NetworkMode,
   type RunID,
   type SessionID,
   type SessionListItem,
@@ -22,10 +23,16 @@ import {
   type Usage,
   type Workspace,
 } from './api'
+import {
+  decideFlowNetApproval,
+  listFlowNetApprovals,
+  type FlowNetApprovalItem,
+} from './flowApi'
 import { MD_BODY_CLASS, renderSafe } from './markdown'
 import Configure from './Configure.vue'
 import ChatDock from './ChatDock.vue'
 import FlowDock from './FlowDock.vue'
+import FlowNotifications, { FlowWaitingNotice, type FlowWaitingNoticeItem } from './FlowNotifications.vue'
 import InviteLanding from './InviteLanding.vue'
 import PlanDoc from './PlanDoc.vue'
 import PendingInvites from './PendingInvites.vue'
@@ -128,6 +135,8 @@ const resumeRun = (b: Bubble) => activeChat.value.resumeRun(b)
 const answerQuestion = (q: AskQuestion, answer: string, decision?: 'approve' | 'revise' | 'cancel') =>
   activeChat.value.answerQuestion(q, answer, decision)
 const setActiveWorkspace = (id: string | null) => activeChat.value.setActiveWorkspace(id)
+const setNetworkMode = (mode: NetworkMode) => activeChat.value.setNetworkMode(mode)
+const networkMode = computed(() => activeChat.value.networkMode.value)
 const showTenantSession = () => activeChat.value.showTenantSession()
 
 // 丢实例：停轮询、清队列、移出池。只给「切走空白实例 / 会话被删 / 换租户 / 超上限」用。
@@ -328,6 +337,138 @@ const canWriteFlows = computed(() => {
   const role = tenantState.value.role
   return role === 'owner' || role === 'admin' || role === 'member'
 })
+
+const flowNotificationsOpen = ref(false)
+const flowWaitingNotices = ref<FlowWaitingNoticeItem[]>([])
+const flowFocus = ref({ flowId: '', nonce: 0 })
+
+// 联网策略 chip（95-flow-net-hitl §5）：三档菜单，默认自主模式。
+// 形态照人类喜欢的样子（2026-11-28 参考图）：chip 上方的小浮层，行 = 图标 + 标题 + 描述，
+// 当前项右侧打勾——不是盖满输入框的接管层。
+const NETWORK_MODES: { mode: NetworkMode; label: string; desc: string; icon: string }[] = [
+  { mode: 'ask_each', label: '联网前确认', desc: '每个 agent 联网前都问我', icon: '✋' },
+  { mode: 'autonomous', label: '自主模式', desc: '首次联网时询问', icon: '🛡️' },
+  { mode: 'full', label: '完全访问', desc: '联网不再询问', icon: '⚡' },
+]
+const networkMenuOpen = ref(false)
+// 外点收起用：菜单浮层挪回 .net-mode 里（锚在 chip 上方），一个 ref 圈住 chip+菜单。
+const netModeEl = ref<HTMLElement | null>(null)
+const networkModeLabel = computed(
+  () => NETWORK_MODES.find((m) => m.mode === networkMode.value)?.label ?? '自主模式',
+)
+// chip 行首的图标跟着当前档走（参考图里 chip = 图标 + 名字 + 箭头）。
+const networkModeIcon = computed(
+  () => NETWORK_MODES.find((m) => m.mode === networkMode.value)?.icon ?? '🛡️',
+)
+function pickNetworkMode(mode: NetworkMode) {
+  setNetworkMode(mode)
+  networkMenuOpen.value = false
+}
+
+// 联网审批卡：SSE requested → 弹卡；resolved → 消卡；重连 GET 恢复 pending。
+type NetApprovalCard = {
+  approvalId: string
+  sessionId: string
+  flowId: string
+  callId: string
+  agentName: string
+  policy: string
+}
+const netApprovals = ref<NetApprovalCard[]>([])
+const netApprovalBusy = ref('')
+const netApprovalError = ref('')
+
+function upsertNetApproval(card: NetApprovalCard) {
+  if (netApprovals.value.some((c) => c.approvalId === card.approvalId)) return
+  netApprovals.value = [...netApprovals.value, card]
+}
+
+function dropNetApproval(approvalId: string) {
+  netApprovals.value = netApprovals.value.filter((c) => c.approvalId !== approvalId)
+}
+
+async function refreshNetApprovals(sessionId: string) {
+  if (!sessionId) return
+  try {
+    const page = await listFlowNetApprovals(sessionId)
+    const pending = page.approvals
+      .filter((a: FlowNetApprovalItem) => a.status === 'pending')
+      .map((a) => ({
+        approvalId: a.approvalId,
+        sessionId: a.sessionId,
+        flowId: a.flowId,
+        callId: a.callId,
+        agentName: a.agentName,
+        policy: a.policy,
+      }))
+    // 只保留本会话的 pending，其它会话的卡留给各自打开时恢复。
+    netApprovals.value = [
+      ...netApprovals.value.filter((c) => c.sessionId !== sessionId),
+      ...pending,
+    ]
+  } catch {
+    /* 重连恢复失败不挡对话；下次 SSE / 手动刷新再试 */
+  }
+}
+
+async function decideNetApproval(approvalId: string, decision: 'allow' | 'deny') {
+  if (netApprovalBusy.value) return
+  netApprovalBusy.value = approvalId
+  netApprovalError.value = ''
+  try {
+    await decideFlowNetApproval(approvalId, decision)
+    dropNetApproval(approvalId)
+  } catch (e) {
+    netApprovalError.value = e instanceof ApiError ? e.message : '联网审批失败'
+  } finally {
+    netApprovalBusy.value = ''
+  }
+}
+
+function openFlowDetail(flowId: string) {
+  page.value = 'chat'
+  flowNotificationsOpen.value = false
+  flowFocus.value = { flowId, nonce: flowFocus.value.nonce + 1 }
+}
+
+// 统一入口（doc/92 §6.2）：FlowView 两处「去会话处理」与通知的「去来源会话」都走这里——
+// 跳来源会话，目标会话空闲时代发一条指针种子（只有 flowId 与流程提醒，不含方向指令）；
+// 主 Agent 恢复轮自己读现场、解释、再用问卡问方向。人始终在回路上，程序不替用户选分支。
+async function gotoFlowRecovery(flowId: string, sourceSessionId?: string) {
+  if (!sourceSessionId) {
+    // 没带来源会话（详情未载全）：只钉开详情，看完再点。
+    openFlowDetail(flowId)
+    return
+  }
+  await openSessionFromProjects(sourceSessionId, flowId)
+  await nextTick()
+  // viewer 无写权限：只跳转不发种子（发了也 403，白烧一轮）。
+  if (!canWriteFlows.value) return
+  // 幂等只做前端状态检查：恢复轮中 Flow 仍 waiting_user，重复点击会起第二轮重复解释。
+  const hasPendingQuestion = bubbles.value.some((b) => (b.questions ?? []).some((q) => q.status === 'pending'))
+  if (busy.value || hasLiveBubble.value || hasPendingQuestion) return
+  draft.value = `接手处理 Flow ${flowId}：它已停在 waiting_user。请先 read_flow 读现场，再向我解释问题，并用 ask_user 问下一步（给选项，我也可以自己写）。`
+  onSend()
+}
+
+function openFlowTask(taskId: string) {
+  flowNotificationsOpen.value = false
+  taskFocus.value = {
+    workspaceId: '',
+    taskId,
+    orchestrationId: '',
+    questionId: '',
+    notificationId: '',
+    nonce: taskFocus.value.nonce + 1,
+  }
+  goPage('tasks')
+}
+
+async function prepareIndependentFlow(goal: string, sourceSessionId: string) {
+  await openSessionFromProjects(sourceSessionId)
+  draft.value = `/flow ${goal}`
+  focusComposer()
+}
 
 // 「此来源在本会话中未出现」是前端对**用户气泡文本**的核对：提议只存在模型侧的 args 里，
 // 没有服务端字段记录「用户原话里提过它」——用户说过 owner/repo 或链接就算出现过。
@@ -587,6 +728,15 @@ onMutation((evt) => {
   } else if (evt.type === 'agent_tasks_changed' || evt.type === 'agent_orchestrations_changed') {
     // 全局左侧入口也消费任务事件（doc/72 §7.3）：只重拉聚合，不在事件里带状态。
     scheduleAttention()
+  } else if (evt.type === 'flow_net_approval_requested') {
+    try {
+      const payload = evt.data ? JSON.parse(evt.data) as NetApprovalCard : null
+      if (payload?.approvalId && payload.sessionId) upsertNetApproval(payload)
+    } catch {
+      /* 坏载荷忽略 */
+    }
+  } else if (evt.type === 'flow_net_approval_resolved') {
+    dropNetApproval(evt.id)
   }
 })
 
@@ -834,6 +984,7 @@ async function closeDrawer(returnFocus = true) {
 
 function goPage(next: Page) {
   page.value = next
+  flowNotificationsOpen.value = false
   void closeDrawer(false)
 }
 
@@ -915,11 +1066,19 @@ async function createWorkspace() {
 }
 
 function onDocPointer(ev: PointerEvent) {
-  if (!menuOpen.value) return
-  const root = switcherEl.value
-  if (root && ev.target instanceof Node && !root.contains(ev.target)) {
-    menuOpen.value = false
-    createOpen.value = false
+  if (menuOpen.value) {
+    const root = switcherEl.value
+    if (root && ev.target instanceof Node && !root.contains(ev.target)) {
+      menuOpen.value = false
+      createOpen.value = false
+    }
+  }
+  // 联网模式菜单（95-flow-net-hitl §5）：点 chip 与浮层之外的任何地方都收起——
+  // 与 switcher 同一套纪律。chip 自己的 @click 负责开/关，这里只管「点别处」。
+  // 浮层在 .net-mode 里（锚 chip 上方），一个 contains 就圈住两者。
+  if (networkMenuOpen.value) {
+    const t = ev.target instanceof Node ? ev.target : null
+    if (!netModeEl.value?.contains(t)) networkMenuOpen.value = false
   }
 }
 
@@ -1130,6 +1289,7 @@ watch(attentionWorkspaceId, () => void loadAttention())
 onEventStreamOpen(() => {
   scheduleAttention()
   dockReloadNonce.value++
+  if (sessionId.value) void refreshNetApprovals(sessionId.value)
 })
 function onWindowFocus() {
   if (!loggedIn.value) return
@@ -1195,9 +1355,19 @@ const runningIds = computed(
   () => new Set(chatList.filter((c) => c.busy.value && c.sessionId.value).map((c) => c.sessionId.value as string)),
 )
 
-async function openSessionFromProjects(id: string) {
+async function openSessionFromProjects(id: string, flowId?: string) {
   page.value = 'chat'
+  flowNotificationsOpen.value = false
+  if (flowId) {
+    // 先钉 flowFocus，再切会话：避免 FlowDock 的 session 监听把「随后才打开」的详情清掉。
+    openFlowDetail(flowId)
+  } else {
+    // 面板「去会话处理」：清掉定位，防止切会话时又被 focus 钉回详情。
+    flowFocus.value = { flowId: '', nonce: flowFocus.value.nonce + 1 }
+  }
   await openChat(id)
+  if (flowId) openFlowDetail(flowId)
+  else focusComposer()
 }
 
 // 删除一场会话：后台实例直接丢；正在看的那场保留实例、清成空白并显示死因横幅（落点不变）。
@@ -1677,11 +1847,12 @@ function continueSubagent(sa: SubagentItem) {
 }
 
 // 会话切换：旧会话的档案不能留在新会话的条上；切到有 id 的会话才拉。
-watch(sessionId, () => {
+watch(sessionId, (id) => {
   subagents.value = []
   subagentsOpen.value = false
   void loadSubagents()
   void loadSidebarTree()
+  if (id) void refreshNetApprovals(id)
 }, { immediate: true })
 
 // 打开某条会话时展开它所属项目，并保证它没被上限截掉：否则人会「打开了一个在
@@ -1888,6 +2059,17 @@ async function loadOlderFromHint() {
           <strong>tako</strong>
           <span class="brand-sub">工作区</span>
         </div>
+        <FlowNotifications
+          class="brand-flow"
+          v-model:open="flowNotificationsOpen"
+          :session-id="sessionId || ''"
+          :workspace-id="activeWorkspaceId || ''"
+          :can-write="canWriteFlows"
+          @waiting-change="flowWaitingNotices = $event"
+          @open-flow="openFlowDetail"
+          @goto-recovery="gotoFlowRecovery"
+          @open-task="openFlowTask"
+        />
         <button
           type="button"
           class="rail-fold"
@@ -2326,7 +2508,7 @@ async function loadOlderFromHint() {
                     class="resume-btn"
                     @click="resumeRun(b)"
                   >继续这一轮</button>
-                  <p v-if="b.state === 'error'" class="note">失败，没有写进历史</p>
+                  <p v-if="b.state === 'error' && !b.text" class="note">失败，没有写进历史</p>
                 </div>
               </div>
               <!-- 用量与复制是这一轮的元信息，不是正文（doc/51 §6）：
@@ -2582,7 +2764,18 @@ async function loadOlderFromHint() {
             </template>
           </aside>
 
-          <form v-else class="composer" @submit.prevent="onSend">
+          <template v-else>
+          <div v-if="flowWaitingNotices.length" class="flow-waiting-row">
+            <FlowWaitingNotice
+              v-for="notice in flowWaitingNotices"
+              :key="notice.flowId"
+              :flow-id="notice.flowId"
+              :title="notice.title"
+              :session-id="notice.sessionId"
+              @goto-recovery="gotoFlowRecovery"
+            />
+          </div>
+          <form class="composer" @submit.prevent="onSend">
             <!-- 高度拖动条（composer-resize）：参照形态是卡片上沿正中一条白色短条。
                  往上拖长高、往下拖变矮，双击回到自动高度。 -->
             <div
@@ -2642,6 +2835,39 @@ async function loadOlderFromHint() {
               @keydown="onDraftKeydown"
               @paste="onPaste"
             />
+            <div
+              v-if="netApprovals.some((c) => !sessionId || c.sessionId === sessionId)"
+              class="net-approval-stack"
+              role="region"
+              aria-label="联网审批"
+            >
+              <div
+                v-for="card in netApprovals.filter((c) => !sessionId || c.sessionId === sessionId)"
+                :key="card.approvalId"
+                class="net-approval-card"
+              >
+                <div class="net-approval-body">
+                  <b>Flow 想联网</b>
+                  <span>{{ card.agentName || 'agent' }} · {{ card.flowId }}</span>
+                  <span class="net-approval-policy">{{ card.policy === 'ask_each' ? '联网前确认' : '自主模式·首次' }}</span>
+                </div>
+                <div class="net-approval-actions">
+                  <button
+                    type="button"
+                    class="net-allow"
+                    :disabled="netApprovalBusy === card.approvalId"
+                    @click="decideNetApproval(card.approvalId, 'allow')"
+                  >允许联网</button>
+                  <button
+                    type="button"
+                    class="net-deny"
+                    :disabled="netApprovalBusy === card.approvalId"
+                    @click="decideNetApproval(card.approvalId, 'deny')"
+                  >拒绝</button>
+                </div>
+              </div>
+              <p v-if="netApprovalError" class="net-approval-error" role="alert">{{ netApprovalError }}</p>
+            </div>
             <div class="composer-bar">
               <!-- 空对话的落点（A3b）：发过消息后会话已由服务端绑定项目，选择器收起。 -->
               <label v-if="!sessionId && landingOptions.length" class="landing-pick">
@@ -2657,6 +2883,44 @@ async function loadOlderFromHint() {
                   </option>
                 </select>
               </label>
+              <div ref="netModeEl" class="net-mode">
+                <button
+                  type="button"
+                  class="net-mode-chip"
+                  :aria-expanded="networkMenuOpen"
+                  aria-haspopup="listbox"
+                  @click="networkMenuOpen = !networkMenuOpen"
+                >
+                  <span class="net-mode-chip-icon" aria-hidden="true">{{ networkModeIcon }}</span>
+                  <span>{{ networkModeLabel }}</span>
+                  <svg class="net-mode-chip-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6.5 8 10.5 12 6.5" />
+                  </svg>
+                </button>
+                <!-- 联网模式菜单（95-flow-net-hitl §5）：锚在 chip 上方的小浮层（2026-11-28
+                     参考图定的形态——行 = 图标 + 标题 + 描述，当前项右侧打勾），不是接管
+                     整个输入框的层。点 chip 与浮层之外收起（onDocPointer 的 netModeEl 判）。 -->
+                <div v-if="networkMenuOpen" class="net-mode-menu" role="listbox" aria-label="联网策略">
+                  <button
+                    v-for="m in NETWORK_MODES"
+                    :key="m.mode"
+                    type="button"
+                    role="option"
+                    :aria-selected="networkMode === m.mode"
+                    :class="['net-mode-item', { on: networkMode === m.mode }]"
+                    @click="pickNetworkMode(m.mode)"
+                  >
+                    <span class="net-mode-item-icon" aria-hidden="true">{{ m.icon }}</span>
+                    <span class="net-mode-item-text">
+                      <span class="net-mode-label">{{ m.label }}</span>
+                      <span class="net-mode-desc">{{ m.desc }}</span>
+                    </span>
+                    <svg v-if="networkMode === m.mode" class="net-mode-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 8.5 6.5 12 13 4.5" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
               <button
                 type="button"
                 class="icon-btn"
@@ -2690,17 +2954,23 @@ async function loadOlderFromHint() {
               </button>
             </div>
           </form>
+          </template>
           <button v-if="!pinned && bubbles.length && !ask" type="button" class="jump" @click="jumpBottom">回到最新</button>
         </div>
         <!-- Dynamic Workflow / Flow（doc/85 §12.2）：本会话/本项目的 Flow 卡 + 右侧详情面板。
              斜杠在 composer 输入时由 chat.ts 识别；卡片点击在 >860px 打开右侧 Flow 标签、
              ≤860px 全屏 Dialog，两种容器复用同一个 FlowView。 -->
         <FlowDock
-          v-if="page === 'chat' && (activeWorkspaceId || sessionId)"
+          v-if="page === 'chat' && (activeWorkspaceId || sessionId || flowFocus.flowId)"
           :workspace-id="activeWorkspaceId || ''"
           :session-id="sessionId || ''"
           :can-write="canWriteFlows"
+          :flow-focus="flowFocus"
           @open-file="openDockFile"
+          @open-flow="openFlowDetail"
+          @goto-recovery="gotoFlowRecovery"
+          @open-task="openFlowTask"
+          @new-flow="prepareIndependentFlow"
         />
 
         <!-- 右侧工作区（doc/78）：项目目录 / 任务 / Todo 三个固定标签 + 临时文件标签；
@@ -2783,9 +3053,11 @@ async function loadOlderFromHint() {
     padding: 0.95rem 0.2rem 0.8rem;
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
-  /* 品牌行保持横排：logo 在左、展开按钮紧贴其右（不另起一行）。 */
+  /* 品牌行保持横排：logo 在左、铃铛紧贴其右，展开按钮钉最右（不另起一行）。 */
   .rail.collapsed .brand { gap: 0.1rem; padding: 0; justify-content: space-between; }
-  .rail.collapsed .brand > div { display: none; }
+  .rail.collapsed .brand > div:not(.brand-flow) { display: none; }
+  .rail.collapsed .brand-flow { margin-left: 0.2rem; margin-right: auto; }
+  .rail.collapsed .brand-flow :deep(.fn-bell) { width: 1.5rem; height: 1.5rem; }
   .rail.collapsed .mark { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
   .rail.collapsed .rail-fold { margin-left: 0; width: 1.15rem; height: 1.15rem; font-size: 0.8rem; }
   .rail.collapsed .new-chat { font-size: 0; gap: 0; padding: 0; }
@@ -2846,6 +3118,35 @@ async function loadOlderFromHint() {
 .file-meta {
   color: var(--muted);
   font-size: 0.75rem;
+}
+
+/* Flow 通知进品牌行：收成纯铃铛图标 + 角标，紧挨品牌文字（偏 tako 一侧）；
+   折叠箭头靠自己的 margin-left:auto 钉在最右。
+   注意 brand-flow 与 flow-notifications 是同一个元素（class 落在组件根上），
+   覆盖根样式必须写 .brand-flow 本身，不能写成 .brand-flow :deep(...) 后代选择器。 */
+.brand-flow {
+  flex: none;
+  width: auto;
+}
+.brand-flow :deep(.fn-bell) {
+  position: relative;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  justify-content: center;
+}
+.brand-flow :deep(.fn-label) {
+  display: none;
+}
+.brand-flow :deep(.fn-badge) {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  margin: 0;
+  min-width: 0.95rem;
+  height: 0.95rem;
+  font-size: 9px;
+  line-height: 0.95rem;
 }
 
 .mark {
@@ -4025,8 +4326,15 @@ button.older:hover {
   pointer-events: none;
   font-size: 1rem;
 }
+.flow-waiting-row {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+}
 .composer {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 0.35rem;
   position: relative;
@@ -4147,6 +4455,89 @@ button.older:hover {
 }
 .chip-x:hover { color: var(--danger); }
 .composer-bar { gap: var(--space-2); padding-left: 0.1rem; }
+.net-mode { position: relative; }
+.net-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.net-mode-chip:hover { border-color: var(--muted); }
+.net-mode-chip-icon { font-size: 0.85rem; line-height: 1; }
+.net-mode-chip-chev { width: 0.7rem; height: 0.7rem; color: var(--muted); }
+.net-mode-menu {
+  /* chip 上方的小浮层（2026-11-28 参考图定的形态）：白卡 + 阴影 + 圆角，
+     锚在 chip 正上方（bottom: calc(100% + 6px)），不接管输入框。
+     行是三栏：图标 | 标题/描述 | 当前项打勾。 */
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 15rem;
+  z-index: 6;
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.3rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.net-mode-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: left;
+  padding: 0.5rem 0.55rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+}
+.net-mode-item:hover { background: var(--hover); }
+.net-mode-item.on { background: var(--accent-soft); }
+.net-mode-item-icon { font-size: 1.05rem; line-height: 1; }
+.net-mode-item-text { display: grid; gap: 0.1rem; min-width: 0; }
+.net-mode-check { width: 0.95rem; height: 0.95rem; color: var(--accent-ink); }
+.net-mode-label { font-size: var(--text-sm); font-weight: 600; }
+.net-mode-desc { font-size: var(--text-xs); color: var(--muted); }
+.net-approval-stack {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.55rem;
+}
+.net-approval-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+.net-approval-body { display: grid; gap: 0.15rem; font-size: var(--text-sm); }
+.net-approval-body b { font-size: var(--text-sm); }
+.net-approval-policy { color: var(--muted); font-size: var(--text-xs); }
+.net-approval-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.net-allow, .net-deny {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  background: var(--bg-raised);
+}
+.net-allow { background: var(--accent-soft); border-color: transparent; }
+.net-deny { color: var(--danger); }
+.net-approval-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
 /* 空对话的落点选择（doc/60 A3b）：跟发送按钮同一行，选中即写当前实例的落点。 */
 .landing-pick {
   display: inline-flex;
@@ -4161,7 +4552,7 @@ button.older:hover {
   height: 26px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--bg-raised);
   color: var(--ink);
   font-size: var(--text-xs);
   padding: 0 0.3rem;

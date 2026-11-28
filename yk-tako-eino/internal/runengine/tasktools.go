@@ -31,11 +31,14 @@ import (
 // RunTask 是看板正本（doc/41 §5.1）：一场 run 一块看板。
 type RunTask struct {
 	ID        string    `gorm:"primaryKey"`
-	TenantID  string    `gorm:"not null;index:run_tasks_scope,priority:1"`
+	TenantID  string    `gorm:"not null;index:run_tasks_scope,priority:1;index:run_tasks_source_flow,priority:1"`
 	RunID     RunID     `gorm:"not null;uniqueIndex:run_tasks_run_no,priority:1"`
 	TaskNo    int       `gorm:"not null;uniqueIndex:run_tasks_run_no,priority:2"`
 	SessionID SessionID `gorm:"not null;index:run_tasks_scope,priority:2"`
-	Subject   string    `gorm:"not null"`
+	// SourceFlowID 是 waiting_user Flow 的第一条接手 Task（doc/92 §13.3）。
+	// NULL 保持普通 Task 原行为；非 NULL 唯一，防止同一 Flow 重复派发。
+	SourceFlowID *string `gorm:"index:run_tasks_source_flow,priority:2"`
+	Subject      string  `gorm:"not null"`
 	// SkillName 是这条任务替哪个技能办的（doc/52 D32）：TaskCreate 时按本 run 最近一次
 	// use_skill 盖戳，空串 = 不是技能任务。归属只由「建任务」决定——read_skill 不盖戳。
 	SkillName   string `gorm:"not null;default:''"`
@@ -122,11 +125,24 @@ func taskBoxFrom(ctx context.Context) *taskBox {
 }
 
 // CreateTask 记一行（task_no = run 内自增）。返回 task_no（= 旧线的 taskId）。
-// skillName 是盖在行上的技能归属（本 run 最近一次 use_skill；空串 = 不是技能任务）。
+// skillName 是盖在行上的技能归属。可选 sourceFlowID 非空时，Task 创建与 Flow 首次接手、
+// waiting 通知销账在同一事务完成（doc/92 §13.3）；未提供时保持普通 Task 原行为。
 func (s *Store) CreateTask(ctx context.Context, tenantID string, runID RunID, sessionID SessionID,
-	subject, description, activeForm, skillName string) (int, error) {
+	subject, description, activeForm, skillName string, sourceFlowID ...string) (int, error) {
 	var no int
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 普通 Task 只锁 run；带 sourceFlowId 时由 helper 按 workspace → Flow → run
+		// 的顺序锁，避免先拿 run 再等 workspace，与发布/删除/新 run 准入形成反序。
+		var source *string
+		if len(sourceFlowID) > 0 && sourceFlowID[0] != "" {
+			id, err := s.prepareTaskFlowHandoffTx(tx, tenantID, string(runID), string(sessionID), sourceFlowID[0])
+			if err != nil {
+				return err
+			}
+			source = &id
+		} else if err := tx.Exec(`SELECT id FROM runs WHERE id = ? FOR UPDATE`, runID).Error; err != nil {
+			return err
+		}
 		if err := tx.Model(&RunTask{}).
 			Where("run_id = ?", runID).
 			Select("COALESCE(MAX(task_no), 0) + 1").Scan(&no).Error; err != nil {
@@ -136,12 +152,19 @@ func (s *Store) CreateTask(ctx context.Context, tenantID string, runID RunID, se
 		if err != nil {
 			return err
 		}
+		now := time.Now()
 		row := RunTask{
-			ID: id, TenantID: tenantID, RunID: runID, TaskNo: no, SessionID: sessionID,
+			ID: id, TenantID: tenantID, RunID: runID, TaskNo: no, SessionID: sessionID, SourceFlowID: source,
 			Subject: subject, SkillName: skillName, Description: description, ActiveForm: activeForm,
-			Status: taskStatusPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			Status: taskStatusPending, CreatedAt: now, UpdatedAt: now,
 		}
-		return tx.Create(&row).Error
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		if source != nil {
+			return s.resolveFlowWaitingTx(tx, *source, id, "")
+		}
+		return nil
 	})
 	return no, err
 }
@@ -404,9 +427,10 @@ const taskBoardPrompt = `## 任务看板
 // —— 四把工具 ——
 
 type taskCreateInput struct {
-	Subject     string `json:"subject" jsonschema:"description=任务主题（一句话，祈使句，如「列出工作区文件」）"`
-	Description string `json:"description,omitempty" jsonschema:"description=这一步具体做什么。下一场（新 run）只能靠它续上：写清输入、要跑的脚本/命令与产物，别省步骤"`
-	ActiveForm  string `json:"active_form,omitempty" jsonschema:"description=可选：进行中的现在时短语（如「正在列出文件」）"`
+	Subject      string `json:"subject" jsonschema:"description=任务主题（一句话，祈使句，如「列出工作区文件」）"`
+	Description  string `json:"description,omitempty" jsonschema:"description=这一步具体做什么。下一场（新 run）只能靠它续上：写清输入、要跑的脚本/命令与产物，别省步骤"`
+	ActiveForm   string `json:"active_form,omitempty" jsonschema:"description=可选：进行中的现在时短语（如「正在列出文件」）"`
+	SourceFlowID string `json:"source_flow_id,omitempty" jsonschema:"description=可选：接手同用户、同会话中 waiting_user 的 Flow；每条 Flow 只能关联一条 Task"`
 }
 
 type taskUpdateInput struct {
@@ -428,14 +452,15 @@ func newTaskCreateTool(store *Store) (tool.BaseTool, error) {
 	return utils.InferTool("TaskCreate",
 		"建一条任务并加进看板，返回任务号（run 内自增的整数）。"+
 			"**建表约定**：≥3 步、或用户列了多件事时才建看板；一步任务不建。主题用祈使句一句话。"+
-			"description 写「这一步具体做什么」——下一场（新 run）只能靠它续上，别省步骤。",
+			"description 写「这一步具体做什么」——下一场（新 run）只能靠它续上，别省步骤。"+
+			"处理 waiting_user Flow 时传 source_flow_id；创建成功即代表接手，旧 Flow 转 handed_off。",
 		func(ctx context.Context, in taskCreateInput) (string, error) {
 			box := taskBoxFrom(ctx)
 			if box == nil {
 				return "", fmt.Errorf("看板不可用（没有 run 身份）")
 			}
 			no, err := store.CreateTask(ctx, taskTenantOf(ctx), box.run, box.session,
-				in.Subject, in.Description, in.ActiveForm, usedSkillName(ctx))
+				in.Subject, in.Description, in.ActiveForm, usedSkillName(ctx), in.SourceFlowID)
 			if err != nil {
 				return "", err
 			}

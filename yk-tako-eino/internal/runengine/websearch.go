@@ -70,6 +70,16 @@ func newWebSearchTool(workspace string, counter TokenCounter) (tool.BaseTool, er
 	})
 }
 
+// newFlowWebSearchTool 造 Flow call 的 web_search（95-flow-net-hitl §4.7）：出站经 call
+// 代理，厂商用冻结模型 ref 的前缀。其余行为（落盘形状、描述段）与普通 run 同一份。
+func newFlowWebSearchTool(workspace string, counter TokenCounter, gateway *flowNetOutbound, vendor string) (tool.BaseTool, error) {
+	return utils.InferTool("web_search", webSearchDesc, func(ctx context.Context, in webSearchInput) (string, error) {
+		return flowWebSearchFn(ctx, in, workspace, counter, gateway, vendor)
+	})
+}
+
+// webSearchFn 是普通 run 的 web_search 实现（worker 装配；agentModelTable 选厂商）。
+// Flow call 的 web_search 走 flowWebSearchFn（同一落盘与描述装配，出站经 call 代理）。
 func webSearchFn(ctx context.Context, in webSearchInput, workspace string, counter TokenCounter) (string, error) {
 	query := strings.TrimSpace(in.Query)
 	if query == "" {
@@ -97,42 +107,81 @@ func webSearchFn(ctx context.Context, in webSearchInput, workspace string, count
 	if i := strings.Index(ref, "/"); i >= 0 {
 		vendor = ref[:i]
 	}
+	source, note, hits, err := searchExecute(ctx, query, vendor, "")
+	if err != nil {
+		return "", err
+	}
+	return finalizeSearchResult(ctx, query, workspace, counter, source, note, hits), nil
+}
 
-	var deepseekErr error
-	var hits []searchHit
-	source, note := "deepseek", ""
-	switch {
-	case vendor != "deepseek":
-		source, note = "searchfree", fmt.Sprintf("厂商 %s 没有搜索实现", vendor)
-	case os.Getenv("DEEPSEEK_API_KEY") == "":
-		source, note = "searchfree", "未配置 DEEPSEEK_API_KEY"
-	default:
-		h, err := deepseekSearch(ctx, query)
-		if err == nil {
-			hits = h
-			break
-		}
-		deepseekErr = err
-		source, note = "searchfree", "deepseek 搜索失败："+err.Error()
+// flowWebSearchFn 是 Flow call 的 web_search 实现（95-flow-net-hitl §4.7）：出站请求经
+// call 出站代理（同一 unix socket、按路径区分），放行判定（含挂起审批）在代理侧。
+// 厂商选择用冻结模型 ref 的厂商 id；代理侧密钥与真实网络都不进沙箱子进程。
+func flowWebSearchFn(ctx context.Context, in webSearchInput, workspace string, counter TokenCounter, gateway *flowNetOutbound, vendor string) (string, error) {
+	query := strings.TrimSpace(in.Query)
+	if query == "" {
+		return "", errors.New("查询是空的")
 	}
-	if source == "searchfree" {
-		h, err := searchfreeSearch(ctx, query)
-		if err != nil {
-			if deepseekErr != nil {
-				return "", fmt.Errorf("deepseek 搜索失败：%s；searchfree 失败：%s", deepseekErr, err)
-			}
-			return "", err
-		}
-		hits = h
+	if utf8.RuneCountInString(query) > webSearchQueryMaxRunes {
+		query = string([]rune(query)[:webSearchQueryMaxRunes])
 	}
-	// 始终落盘（doc/22 §3 二稿）：deepseek 与 searchfree 两行过同一装配。noteBox 缺失
-	// （旁路调用）与写失败同路降级——描述段报「仅本次可见」，不报路径。
+	result, err := gateway.search(ctx, query)
+	if err != nil {
+		return "", err
+	}
+	if result.Denied {
+		// 拒绝是工具结果不是工具错误：模型按「错误：」开头的原句照实写未能查证（施工包 §4.7）。
+		return result.DenyText, nil
+	}
+	if result.UpstreamError != "" {
+		return "", errors.New(result.UpstreamError)
+	}
+	source, note, hits := result.Source, result.Note, result.Hits
+	return finalizeSearchResult(ctx, query, workspace, counter, source, note, hits), nil
+}
+
+// finalizeSearchResult 是两条 web_search 路径共用的收尾：始终落盘 + 描述段装配（doc/22 §3）。
+func finalizeSearchResult(ctx context.Context, query, workspace string, counter TokenCounter, source, note string, hits []searchHit) string {
 	full := renderSearchFile(source, query, hits)
 	rel := ""
 	if box := noteBoxFrom(ctx); box != nil {
 		rel, _ = spillSearchResult(ctx, activeRoot(ctx, workspace), box, full)
 	}
-	return describeSearchResult(source, note, query, len(hits), rel, counter, full), nil
+	return describeSearchResult(source, note, query, len(hits), rel, counter, full)
+}
+
+// searchExecute 是选择器的主体（doc/22 §5/§6）：按厂商挑实现，厂商行失败回落 searchfree。
+// webSearchFn（普通 run）与代理侧 serveNetSearch（Flow 出站）共用同一份，选择口径不分叉。
+// apiKey 非空时优先用它（Flow Driver 侧解封的租户钥）；空串才回落到进程 DEEPSEEK_API_KEY
+// （普通 run 仍靠引擎进程 env／租户同步进 env 的那份）。
+func searchExecute(ctx context.Context, query, vendor, apiKey string) (source, note string, hits []searchHit, err error) {
+	key := strings.TrimSpace(apiKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
+	}
+	var deepseekErr error
+	source, note = "deepseek", ""
+	switch {
+	case vendor != "deepseek":
+		source, note = "searchfree", fmt.Sprintf("厂商 %s 没有搜索实现", vendor)
+	case key == "":
+		source, note = "searchfree", "未配置 DEEPSEEK_API_KEY"
+	default:
+		h, err := deepseekSearch(ctx, query, key)
+		if err == nil {
+			return "deepseek", "", h, nil
+		}
+		deepseekErr = err
+		source, note = "searchfree", "deepseek 搜索失败："+err.Error()
+	}
+	h, err := searchfreeSearch(ctx, query)
+	if err != nil {
+		if deepseekErr != nil {
+			return source, note, nil, fmt.Errorf("deepseek 搜索失败：%s；searchfree 失败：%s", deepseekErr, err)
+		}
+		return source, note, nil, err
+	}
+	return source, note, h, nil
 }
 
 // searchHit 是一行搜索结果的中间形状（文件装配的输入）：title 截 200；snippet 在 deepseek
@@ -148,9 +197,9 @@ type searchHit struct {
 // 查询词，响应 results 每条自带 title/url/summary（summary 是页面原文抽取，不是模型转述）。
 // need_content 显式给 false（snippet/summary 不依赖它）；count 不传 = 端点默认 10；
 // 60 秒上限只兜「ctx 没被取消但厂商不回」（ctx 取消经手动停止拍自动生效）。
-func deepseekSearch(ctx context.Context, query string) ([]searchHit, error) {
+func deepseekSearch(ctx context.Context, query, apiKey string) ([]searchHit, error) {
 	base := strings.TrimRight(envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com"), "/")
-	headers := map[string]string{"Authorization": "Bearer " + os.Getenv("DEEPSEEK_API_KEY")}
+	headers := map[string]string{"Authorization": "Bearer " + apiKey}
 	raw, err := postJSON(ctx, base+"/v1/tools/search", headers,
 		map[string]any{"query": query, "need_content": false}, 60*time.Second)
 	if err != nil {

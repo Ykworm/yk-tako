@@ -213,7 +213,12 @@ func TestPGLockReleasedWhenBackendDies(t *testing.T) {
 	// 找到持有 advisory 锁的那个 PG 后端。
 	var pid int
 	if err := storeA.db.Raw(
-		`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted LIMIT 1`).Scan(&pid).Error; err != nil {
+		`SELECT pid FROM pg_locks
+		 WHERE locktype = 'advisory' AND granted
+		   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		   AND classid = ((hashtextextended($1, 0)::bigint >> 32) & 4294967295)::oid
+		   AND objid = (hashtextextended($1, 0)::bigint & 4294967295)::oid
+		 LIMIT 1`, pgLockKey(tenantKeyFrom(ctx), subject)).Scan(&pid).Error; err != nil {
 		t.Fatalf("查 advisory 锁持有者: %v", err)
 	}
 	if pid == 0 {

@@ -67,6 +67,7 @@ type Store struct {
 	// 隔离组的工作区摘要要现读组目录 state.json 与验证证据（doc/74 §4.3）；
 	// 空 = 没有文件面（单测直接构造 Store），摘要退化为 pending/未运行。
 	workspaceRoot string
+	flowStopGrace time.Duration
 	// dialogueRetrieval 是历史对话混合检索的运行配置（doc/84 §3）：启动装配期由
 	// ConfigureDialogueRetrieval 写入一次，之后只读。hybrid=false（pg_search）时
 	// outbox 登记、relay 与消费者全部不启动——pg_search 模式零新增行为。
@@ -94,6 +95,12 @@ func (s *Store) ConfigureDialogueRetrieval(hybrid bool, embeddingModel string) {
 func (s *Store) SetWorkspaceRoot(root string) {
 	if s != nil {
 		s.workspaceRoot = root
+	}
+}
+
+func (s *Store) SetFlowStopGrace(grace time.Duration) {
+	if s != nil && grace > 0 {
+		s.flowStopGrace = grace
 	}
 }
 
@@ -1033,8 +1040,33 @@ func (s *Store) AbandonClaim(ctx context.Context, runID RunID, epoch int64) erro
 // 旧的 `notes` 表已随存量迁移退役（doc/65 §6.1），不再出现在 TRUNCATE 列表里——
 // 表都不在了，还 TRUNCATE 它会直接报错。
 func (s *Store) Reset(ctx context.Context) (deleted int, err error) {
-	if err := s.db.WithContext(ctx).Exec(
-		`TRUNCATE TABLE tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs, flow_runs, flow_steps, flow_agent_calls, flow_events`).Error; err != nil {
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := dropTrackedFlowRolesTx(tx); err != nil {
+			return err
+		}
+		// v2 过程表按依赖顺序清；只 TRUNCATE 当前库真实存在的表，不引用已删除的 flow_steps。
+		// CASCADE 用于旧库升级窗口的残留 v1 依赖，正常 v2 库无额外依赖。
+		flowTables := []string{
+			"flow_model_receipts", "flow_call_reservations", "flow_network_leases",
+			"flow_notifications", "flow_events", "flow_agent_calls", "flow_executions",
+			"flow_driver_instances", "flow_draining_builds", "flow_model_usage_keys", "flow_runs",
+		}
+		existing := make([]string, 0, len(flowTables))
+		for _, table := range flowTables {
+			var ok bool
+			if err := tx.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Scan(&ok).Error; err != nil {
+				return err
+			}
+			if ok {
+				existing = append(existing, table)
+			}
+		}
+		base := `tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs`
+		if len(existing) > 0 {
+			base += ", " + strings.Join(existing, ", ")
+		}
+		return tx.Exec(`TRUNCATE TABLE ` + base + ` CASCADE`).Error
+	}); err != nil {
 		return 0, err
 	}
 	var cursor uint64

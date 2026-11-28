@@ -196,6 +196,7 @@ def run_case(case, key, tally, only_print, seed):
                 tally.no(label, f"切到邀请方租户失败：HTTP {code} {body!r}")
                 return False
             vars["viewerTok"] = body["data"]["accessToken"]
+            vars["viewerEmail"] = email
             tally.ok(f"{label} viewer 就位")
             continue
 

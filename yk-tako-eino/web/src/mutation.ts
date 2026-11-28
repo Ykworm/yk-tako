@@ -26,7 +26,15 @@ export type MutationEvent = {
     // flows_changed（doc/85 §8.5；施工包 §5.9）：Flow 创建/状态翻转后发；id 是 flowId。
     //   事件不携带状态，Flow 卡与详情收到后重拉 PG。
     | 'flows_changed'
+    // flow_notifications_changed（doc/93 §6）：通知写入/销账后发；id 是 flowId。
+    //   事件只触发重拉，列表与 pendingCount 仍以通知 API 为真源。
+    | 'flow_notifications_changed'
+    // flow_net_approval_*（95-flow-net-hitl §4.5）：联网审批请求/决定；id 是 approvalId。
+    //   data 是 JSON 载荷（approvalId/sessionId/flowId/…）；缺省空 = 旧事件形态。
+    | 'flow_net_approval_requested'
+    | 'flow_net_approval_resolved'
   id: string
+  data?: string
 }
 
 type Handler = (evt: MutationEvent) => void
@@ -97,9 +105,15 @@ export function ensureEventStream() {
   es = new EventSource(`/api/events?access_token=${encodeURIComponent(token)}${resume}`)
   es.onmessage = (e) => {
     try {
-      const evt = JSON.parse(e.data) as MutationEvent & { seq?: string }
+      const evt = JSON.parse(e.data) as MutationEvent & { seq?: string; data?: string }
       if (evt.seq) lastSeq = evt.seq
-      if (evt.type && evt.id) dispatch(evt)
+      if (evt.type && evt.id) {
+        dispatch({
+          type: evt.type,
+          id: evt.id,
+          ...(typeof evt.data === 'string' && evt.data ? { data: evt.data } : {}),
+        })
+      }
     } catch {
       /* 单帧坏 JSON 不炸通道 */
     }

@@ -7,6 +7,7 @@
 package runengine
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -215,5 +216,37 @@ func TestGetMediaEndpoint(t *testing.T) {
 	}
 	if w := call("/api/media"); w.Code != http.StatusBadRequest {
 		t.Fatalf("缺 path 应 400: code=%d", w.Code)
+	}
+}
+
+func TestGetMediaReadsRuntimePrefix(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t, testLease, testTTL)
+	root := t.TempDir()
+	ws, err := store.CreateWorkspace(ctx, testOwner.TenantID, testOwner.UserID, "runtime media")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, runtimeDir, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultPath := filepath.Join(runtimeDir, "flows", "fl_x", "fe_x", "calls", "fc_x", "result.json")
+	if err := os.MkdirAll(filepath.Dir(resultPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte(`{"ok":true}`)
+	if err := os.WriteFile(resultPath, want, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{store: store, mediaRoot: root}
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("tako.principal", testOwner)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/media?path=workspaces/"+ws.ID+"/runtime/flows/fl_x/fe_x/calls/fc_x/result.json", nil)
+	s.getMedia(c)
+	if w.Code != http.StatusOK || w.Body.String() != string(want) {
+		t.Fatalf("runtime/ 路径应回流字节: code=%d body=%q", w.Code, w.Body.String())
 	}
 }

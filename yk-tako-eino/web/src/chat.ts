@@ -20,6 +20,7 @@ import {
   postRuns,
   type Frame,
   type MediaRef,
+  type NetworkMode,
   type PostImage,
   type QuestionDecision,
   type QuestionRow,
@@ -152,6 +153,8 @@ type Pending = {
   // executionMode 是用户显式选择的执行方式（doc/85 §4；施工包 §5.1）：
   // 缺省 agent；/flow 只取输入最前面的一个指令，普通文本里的 /flow 不切模式。
   executionMode?: 'agent' | 'flow'
+  // networkMode 是联网策略（95-flow-net-hitl §4.1）：缺省 autonomous；随 POST /api/runs 上行。
+  networkMode?: NetworkMode
 }
 
 const LS_SESSION = 'tako.sessionId'
@@ -394,6 +397,16 @@ export function useChat() {
   const atStart = ref(true)
   // 新对话落点（doc/44 §2.2）：null = 让服务端挂默认项目。
   const activeWorkspaceId = ref<string | null>(readStoredWorkspace())
+  // 联网策略（95-flow-net-hitl）：本机偏好，默认 autonomous；随每场 run 上行写进 flow_runs.net_policy。
+  const NETWORK_MODE_KEY = 'tako.networkMode'
+  const networkMode = ref<NetworkMode>((() => {
+    const raw = localStorage.getItem(NETWORK_MODE_KEY)
+    return raw === 'full' || raw === 'ask_each' || raw === 'autonomous' ? raw : 'autonomous'
+  })())
+  function setNetworkMode(mode: NetworkMode) {
+    networkMode.value = mode
+    localStorage.setItem(NETWORK_MODE_KEY, mode)
+  }
 
   // 多会话并发（台账 60）：每个实例一份状态。active = 当前屏幕上显示的那个。
   // 只有 active 实例能写「最后打开的会话/项目」两个存储键——后台实例收口时不许
@@ -475,6 +488,7 @@ export function useChat() {
       images: imgs.length ? imgs : undefined,
       workspaceId: sessionId.value ? undefined : activeWorkspaceId.value,
       executionMode: mode,
+      networkMode: networkMode.value,
     })
     void pump()
   }
@@ -653,17 +667,17 @@ export function useChat() {
     // 已有会话永远不带 workspaceId（带也不会改绑定，反而会被一个已删项目在预检上挡掉）。
     const workspaceId = sid ? undefined : targetWorkspace ?? undefined
     try {
-      return await postRuns(p.messageId, p.text, sid ?? undefined, p.images, workspaceId, p.executionMode)
+      return await postRuns(p.messageId, p.text, sid ?? undefined, p.images, workspaceId, p.executionMode, p.networkMode)
     } catch (e) {
       if (sid && isNotFound(e)) {
         dropSession()
-        return await postRuns(p.messageId, p.text, undefined, p.images, targetWorkspace ?? undefined, p.executionMode)
+        return await postRuns(p.messageId, p.text, undefined, p.images, targetWorkspace ?? undefined, p.executionMode, p.networkMode)
       }
       // 落点项目已被删（114001）：清落点、回落默认项目重试一次（doc/46 A2 自愈）。
       // 只对「发送时定下的落点仍等于当前落点」下手——排队期间被人切过落点就不乱清；只重投这一次。
       if (!sid && isWorkspaceMissing(e) && targetWorkspace && activeWorkspaceId.value === targetWorkspace) {
         setActiveWorkspace(null)
-        return await postRuns(p.messageId, p.text, undefined, p.images, undefined, p.executionMode)
+        return await postRuns(p.messageId, p.text, undefined, p.images, undefined, p.executionMode, p.networkMode)
       }
       throw e
     }
@@ -1495,9 +1509,9 @@ export function useChat() {
 
   return {
     sessionId, bubbles, draft, attachments, busy, liveRunId, pending, loadingOlder, atStart,
-    activeWorkspaceId, sessionGone, active,
+    activeWorkspaceId, sessionGone, active, networkMode,
     send, reconcile, loadOlder, newSession, showTenantSession, resumeRun, probeLive,
-    setActiveWorkspace, openSession, closeOnDeleted, answerQuestion,
+    setActiveWorkspace, setNetworkMode, openSession, closeOnDeleted, answerQuestion,
     setActive, dispose,
   }
 }

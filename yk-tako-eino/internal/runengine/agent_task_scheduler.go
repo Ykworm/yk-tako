@@ -719,7 +719,9 @@ func NewTaskScheduler(store *Store, worker *Worker, interval time.Duration) *Tas
 // AttachTaskScheduler 把 Server 的两条装配口交给调度器（main 装配时用）：普通聊天的
 // assembleRun 给协调 run，agent_task_runner.go 的装配给 Task 执行者。
 func (s *Server) AttachTaskScheduler(ts *TaskScheduler) {
-	ts.assemble = s.assembleRun
+	ts.assemble = func(ctx context.Context, p principal, agentID string) (*RunProfile, *assembleError) {
+		return s.assembleRun(ctx, p, agentID, "")
+	}
 	ts.assembleTask = s.assembleAgentTaskRun
 	ts.inputTimeout = s.taskInputTimeout
 	s.tasks = ts
@@ -818,6 +820,9 @@ func (ts *TaskScheduler) RunOnce(ctx context.Context) {
 	}
 	ts.finishCancellingRuns(ctx)
 	ts.reconcilePublications(ctx)
+	if err := ts.store.ReconcilePendingResultPublish(ctx); err != nil {
+		log.Printf("task scheduler flow result publish: %v", err)
+	}
 	if _, err := ts.store.AdvanceOrchestrations(ctx); err != nil {
 		log.Printf("task scheduler advance: %v", err)
 	}

@@ -1,15 +1,6 @@
-// flow_types.go — Dynamic Workflow / Flow 的持久 model 与 API DTO。
-// 方案真源 = doc/85-动态工作流Flow.md；契约真源 = tmp/85-动态工作流/施工包.md §6/§5。
-//
-// 四张表各管一件持久事实：
-//   - flow_runs：一次 Flow——不可变脚本、args、来源归属、driver 租约与终态。
-//     (source_run_id, create_idempotency_key) 唯一约束就是 start_flow 的创建幂等本身。
-//   - flow_steps：求值 step——evaluating 固定输入、accepted 一次性固定完整输出，之后不可改。
-//   - flow_agent_calls：一次 agent() 调用——执行 session/run 绑定、结果版本、incident 集合。
-//   - flow_events：append-only 执行历史（页面与审计），event_seq 展示序，不参与重放身份。
-//
-// 「interrupted / unresponsive」不是存储状态：driver 租约过期为 interrupted（读侧派生），
-// runner 超 15 秒无心跳而租约仍有效为 unresponsive（health 读侧派生）。
+// flow_types.go — Flow v2 持久模型与 API DTO。
+// 方案真源：doc/92 §5.2/§6/§12 与 doc/93 §4/§5。
+// Flow 子代理不是 session/run；本文件不保留 step、incident、runId 或 Flow 级 driver lease。
 package runengine
 
 import (
@@ -17,441 +8,636 @@ import (
 	"time"
 )
 
-// Flow 存储状态词表（施工包 §7.1）。resume 把 paused/stopped/派生 interrupted 显式带回 queued；
-// resolve 从不直接 queued。paused/stopped/needs_review/failed/succeeded 不持有有效 driver 租约。
+// 导出词表供 Driver、supervisor、API 与前端契约测试共用。
 const (
-	flowStatusQueued      = "queued"
-	flowStatusRunning     = "running"
-	flowStatusPausing     = "pausing"
-	flowStatusPaused      = "paused"
-	flowStatusStopping    = "stopping"
-	flowStatusStopped     = "stopped"
-	flowStatusNeedsReview = "needs_review"
-	flowStatusFailed      = "failed"
-	flowStatusSucceeded   = "succeeded"
+	FlowStatusQueued      = "queued"
+	FlowStatusRunning     = "running"
+	FlowStatusSettling    = "settling"
+	FlowStatusWaitingUser = "waiting_user"
+	FlowStatusHandedOff   = "handed_off"
+	FlowStatusSucceeded   = "succeeded"
+	FlowStatusStopping    = "stopping"
+	FlowStatusStopped     = "stopped"
+
+	FlowCallQueued      = "queued"
+	FlowCallRunning     = "running"
+	FlowCallSucceeded   = "succeeded"
+	FlowCallFailed      = "failed"
+	FlowCallInterrupted = "interrupted"
+	FlowCallCancelled   = "cancelled"
+
+	FlowExecutionQueued      = "queued"
+	FlowExecutionRunning     = "running"
+	FlowExecutionSucceeded   = "succeeded"
+	FlowExecutionFailed      = "failed"
+	FlowExecutionInterrupted = "interrupted"
+	FlowExecutionStopped     = "stopped"
+
+	FlowStopRecover       = "recover"
+	FlowStopAbandon       = "abandon"
+	FlowPublishPending    = "pending"
+	FlowPublishPublishing = "publishing"
+	FlowPublishPublished  = "published"
+	FlowPublishBlocked    = "blocked"
+
+	FlowNotificationWaiting   = "flow_waiting"
+	FlowNotificationSucceeded = "flow_succeeded"
+	FlowNotificationPending   = "pending"
+	FlowNotificationResolved  = "resolved"
+	FlowNotificationDismissed = "dismissed"
+
+	FlowEventFlowCreated           = "flow_created"
+	FlowEventExecutionStarted      = "execution_started"
+	FlowEventExecutionFinished     = "execution_finished"
+	FlowEventCallStarted           = "call_started"
+	FlowEventCallFinished          = "call_finished"
+	FlowEventCallProgress          = "call_progress"
+	FlowEventCallTool              = "call_tool"
+	FlowEventPhaseChanged          = "phase_changed"
+	FlowEventLog                   = "log"
+	FlowEventStopRequested         = "stop_requested"
+	FlowEventAbandonRequested      = "abandon_requested"
+	FlowEventHandedOff             = "handed_off"
+	FlowEventDriverDeadReported    = "driver_dead_reported"
+	FlowEventHostClearanceAttested = "host_clearance_attested"
+	FlowEventResultPublishStarted  = "result_publish_started"
+	FlowEventResultPublished       = "result_published"
+	FlowEventResultPublishBlocked  = "result_publish_blocked"
+
+	FlowHealthNormal       = "normal"
+	FlowHealthUnresponsive = "unresponsive"
+	FlowHealthCleaning     = "cleaning"
 )
 
-// flowDerivedInterrupted 是读侧派生值（非存储值）：需要 driver 的业务状态 +
-// driver_lease_until < now()。queued 尚未领取（租约为空）不误报。
-const flowDerivedInterrupted = "interrupted"
-
-// flowActiveStatuses 判定一个存储状态是否需要有效 driver（派生 interrupted 的定义域）。
-func flowActiveStatuses(s string) bool {
-	switch s {
-	case flowStatusRunning, flowStatusPausing, flowStatusStopping:
-		return true
-	}
-	return false
-}
-
-// 调用状态词表（施工包 §7.2）。调用上的 interrupted 同样是读侧派生（current_run 租约过期）。
-const (
-	flowCallQueued         = "queued"
-	flowCallRunning        = "running"
-	flowCallSucceeded      = "succeeded"
-	flowCallFailed         = "failed"
-	flowCallOutcomeUnknown = "outcome_unknown"
-	flowCallCancelled      = "cancelled"
-)
-
-// 执行历史 kind 词表（施工包 §6.5）。
-const (
-	flowEventPhase             = "phase"
-	flowEventLog               = "log"
-	flowEventStepAccepted      = "step_accepted"
-	flowEventAgentRequested    = "agent_requested"
-	flowEventAgentRunning      = "agent_running"
-	flowEventAgentResult       = "agent_result"
-	flowEventReplayed          = "replayed"
-	flowEventResumed           = "resumed"
-	flowEventAgentRunContinued = "agent_run_continued"
-	flowEventIncidentOpened    = "incident_opened"
-	flowEventIncidentResolved  = "incident_resolved"
-	flowEventFailed            = "failed"
-	flowEventStopped           = "stopped"
-)
-
-// source_kind 词表：第一版只有 /flow 临时来源。
-const flowSourceSlash = "flow_slash"
-
-// 会话 kind 词表追加（施工包 §6.1）：flow_agent 是 Flow 子 Agent 的独占执行会话，
-// 不进普通聊天列表；公共 run resume 入口对它一律拒绝（施工包 §5.7a）。
-const sessionKindFlowAgent = "flow_agent"
-
-// runs.execution_mode 词表（施工包 §5.1）：缺省 agent；恢复从该列读，不读页面选择。
+// 兼容包内新施工面使用的短名；值只有 v2 词表。
 const (
 	runModeAgent = "agent"
 	runModeFlow  = "flow"
+
+	flowStatusQueued               = FlowStatusQueued
+	flowStatusRunning              = FlowStatusRunning
+	flowStatusSettling             = FlowStatusSettling
+	flowStatusWaitingUser          = FlowStatusWaitingUser
+	flowStatusHandedOff            = FlowStatusHandedOff
+	flowStatusSucceeded            = FlowStatusSucceeded
+	flowStatusStopping             = FlowStatusStopping
+	flowStatusStopped              = FlowStatusStopped
+	flowCallQueued                 = FlowCallQueued
+	flowCallRunning                = FlowCallRunning
+	flowCallSucceeded              = FlowCallSucceeded
+	flowCallFailed                 = FlowCallFailed
+	flowCallInterrupted            = FlowCallInterrupted
+	flowCallCancelled              = FlowCallCancelled
+	flowExecutionQueued            = FlowExecutionQueued
+	flowExecutionRunning           = FlowExecutionRunning
+	flowExecutionSucceeded         = FlowExecutionSucceeded
+	flowExecutionFailed            = FlowExecutionFailed
+	flowExecutionInterrupted       = FlowExecutionInterrupted
+	flowExecutionStopped           = FlowExecutionStopped
+	flowPublishPending             = FlowPublishPending
+	flowPublishPublishing          = FlowPublishPublishing
+	flowPublishPublished           = FlowPublishPublished
+	flowPublishBlocked             = FlowPublishBlocked
+	flowEventFlowCreated           = FlowEventFlowCreated
+	flowEventExecutionStarted      = FlowEventExecutionStarted
+	flowEventExecutionFinished     = FlowEventExecutionFinished
+	flowEventCallStarted           = FlowEventCallStarted
+	flowEventCallFinished          = FlowEventCallFinished
+	flowEventCallProgress          = FlowEventCallProgress
+	flowEventCallTool              = FlowEventCallTool
+	flowEventPhaseChanged          = FlowEventPhaseChanged
+	flowEventLog                   = FlowEventLog
+	flowEventStopRequested         = FlowEventStopRequested
+	flowEventAbandonRequested      = FlowEventAbandonRequested
+	flowEventHandedOff             = FlowEventHandedOff
+	flowEventDriverDeadReported    = FlowEventDriverDeadReported
+	flowEventHostClearanceAttested = FlowEventHostClearanceAttested
+	flowEventResultPublishStarted  = FlowEventResultPublishStarted
+	flowEventResultPublished       = FlowEventResultPublished
+	flowEventResultPublishBlocked  = FlowEventResultPublishBlocked
+	flowUnresponsiveAfter          = 15 * time.Second
 )
 
-// Flow 新业务码（施工包 §5.8；落地同批登记 doc/40 §4）。
+// v2 固定上限（doc/92 §7.4/§8/§13.4）。
 const (
-	codeFlowMissing       = 120001 // 404 找不到这个 Flow（不存在/不可见/跨租户/已删除）
-	codeFlowCallMissing   = 120002 // 404 找不到这次调用
-	codeFlowBadInput      = 120101 // 400 Flow 请求不合法（原因进 data.reason）
-	codeFlowCreateKeyUsed = 120102 // 409 这个创建键已经用于另一个 Flow
-	codeFlowStateConflict = 120103 // 409 这个 Flow 现在不能执行这个操作
-	codeFlowIncidentStale = 120104 // 409 这个处理项已经更新，请重新读取后再试
-	codeFlowRuntimeDown   = 120105 // 503 Flow 运行环境不可用
-	codeFlowRepublishState = 120106 // 400 Flow 结果当前状态不可重新发布（仅 blocked 可 republish）
+	FlowMaxScriptBytes                     = 65536
+	FlowMaxGoalBytes                       = 8192
+	FlowMaxArgsBytes                       = 65536
+	FlowMaxSchemaBytes                     = 65536
+	FlowMaxPromptBytes                     = 32768
+	FlowMaxResultBytes                     = 262144
+	FlowMaxFinalBytes                      = 262144
+	FlowMaxJSONDepth                       = 32
+	FlowMaxSchemaNodes                     = 256
+	FlowMaxConcurrentCalls                 = 8
+	FlowMaxModelRounds                     = 50
+	FlowMaxRecoveryDepth                   = 8
+	FlowMaxRecoveryProcesses               = 64
+	FlowUnresponsiveAfter                  = 15 * time.Second
+	FlowMaxEventSummaryBytes               = 2048
+	FlowMaxEventPayloadBytes               = 8192
+	FlowMaxCallEvents                      = 1000
+	FlowDefaultCallStorageBytes      int64 = 33554432
+	FlowDefaultExecutionStorageBytes int64 = 268435456
 )
 
-// Flow 结果发布状态词表（doc/89 §2.1）：空串 = 未登记（Flow 未成功或终态事务之前）；
-// succeeded 的终态事务同事务置 pending，之后由发布器驱动 publishing → published/blocked。
+// 短上限名供同包新施工面使用。
 const (
-	flowPublishPending    = "pending"
-	flowPublishPublishing = "publishing"
-	flowPublishPublished  = "published"
-	flowPublishBlocked    = "blocked"
-)
-
-// Flow 预算（施工包 §7.3/§10.1/§8.1；main 旗标只调调度节奏，不动这些契约上限）。
-const (
-	flowMaxAgentCalls       = 64
-	flowMaxConcurrentAgents = 8
-	flowPipelineConcurrency = 4
-	flowMaxResultBytes      = 262144
-	flowMaxFinalBytes       = 262144
-	flowMaxJSONDepth        = 32
-	flowMaxGoalBytes        = 8192
-	flowMaxScriptBytes      = 65536
-	flowMaxArgsBytes        = 65536
-	flowMaxPromptBytes      = 32768
-	flowMaxKeyBytes         = 128
-	flowMaxLabelBytes       = 256
-	flowMaxSchemaNodes      = 256
-	flowMaxLogEntries       = 256
-	flowMaxLogEntryBytes    = 8192
-	flowMaxPhaseEntries     = 64
-	flowMaxPhaseBytes       = 256
+	flowMaxScriptBytes      = FlowMaxScriptBytes
+	flowMaxArgsBytes        = FlowMaxArgsBytes
+	flowMaxPromptBytes      = FlowMaxPromptBytes
+	flowMaxResultBytes      = FlowMaxResultBytes
+	flowMaxFinalBytes       = FlowMaxFinalBytes
+	flowMaxJSONDepth        = FlowMaxJSONDepth
+	flowMaxSchemaNodes      = FlowMaxSchemaNodes
+	flowMaxConcurrentAgents = FlowMaxConcurrentCalls
 	flowMaxProtocolBytes    = 1048576
-	flowMaxHistoryBytes     = 16777216
-	flowMemoryBytes         = 67108864
-	flowStackBytes          = 1048576
-	flowMaxIncidentItems    = 256
-	flowUnresponsiveAfter   = 15 * time.Second
 )
 
-// FlowRun = `flow_runs` 表（施工包 §6.2）。
+// FlowRun = flow_runs。JSON 列用 string 保存数据库原始 JSON 文本；API DTO 再以
+// json.RawMessage 注入，避免 map 重排 final_result 的键序或把 JSON null 变成 SQL NULL。
 type FlowRun struct {
-	ID         string `gorm:"primaryKey"` // fl_<ULID>
-	TenantID   string `gorm:"not null;index"`
-	UserID     string `gorm:"not null"`
-	WorkspaceID string `gorm:"not null;index:flow_runs_workspace_list,priority:1"`
-	SourceKind string    `gorm:"not null;default:flow_slash"`
-	SourceSessionID SessionID `gorm:"not null;index:flow_runs_source_session"`
-	// SourceRunID + CreateIdempotencyKey 是 start_flow 的创建幂等（部分唯一约束在 DDL 里：
-	// UNIQUE (source_run_id, create_idempotency_key)——同一 toolCallId 重打只有一行）。
-	SourceRunID           RunID  `gorm:"not null;uniqueIndex:flow_runs_create_idem,priority:1"`
-	CreateIdempotencyKey  string `gorm:"not null;uniqueIndex:flow_runs_create_idem,priority:2;size:128"`
-	Goal                  string `gorm:"not null"`
-	Status                string `gorm:"not null;default:queued"`
-	Script                string `gorm:"not null"` // 原 JS 字符串，创建后不可改
-	ArgsJSON              string `gorm:"not null"` // 规范 JSON；'null' 文本 = 合法 JSON null
-	CurrentPhase          string `gorm:"not null;default:''"`
-	AllowAgents           string `gorm:"not null"` // JSON 数组文本
-	AgentSnapshotJSON     string `gorm:"not null"` // 对象：agent 名 → 冻结规格（不含密钥）
-	DriverLeaseEpoch      int64  `gorm:"not null;default:0"`
-	DriverLeaseUntil      *time.Time
-	DriverOwner           string `gorm:"not null;default:''"`
-	LastHeartbeatAt       *time.Time
-	FinalResult           *string // SQL NULL = 无最终结果；文本 'null' = 合法 JSON null
-	ErrorCode             string `gorm:"not null;default:''"`
-	ErrorMessage          string `gorm:"not null;default:''"`
-	CreatedAt             time.Time `gorm:"not null;index:flow_runs_workspace_list,priority:2"`
-	StartedAt             *time.Time
-	FinishedAt            *time.Time
-	UpdatedAt             time.Time `gorm:"not null;default:now()"`
-	DeletedAt             *time.Time
-	// 结果发布（doc/89）：succeeded 终态事务置 pending；发布器驱动到 published/blocked。
-	// ResultPath 是逻辑路径（相对 content 根，如 2026-11-23-标题.md），content/ 前缀不进字节。
-	ResultPath          string `gorm:"not null;default:''"`
-	ResultPublishStatus string `gorm:"not null;default:''"`
-	ResultPublishError  string `gorm:"not null;default:''"`
+	ID                   string    `gorm:"primaryKey"`
+	TenantID             string    `gorm:"not null"`
+	UserID               string    `gorm:"not null"`
+	WorkspaceID          string    `gorm:"not null"`
+	SourceSessionID      SessionID `gorm:"not null"`
+	SourceRunID          RunID     `gorm:"not null"`
+	CreateIdempotencyKey string    `gorm:"not null"`
+	Goal                 string    `gorm:"not null"`
+	Status               string    `gorm:"not null"`
+	// NetPolicy 是联网策略（95-flow-net-hitl §4.2）：full / autonomous / ask_each。
+	// start_flow 从来源 run 的装配带出；Driver 与 call 出站代理从本列读。
+	NetPolicy    string `gorm:"not null;default:'autonomous'"`
+	CurrentPhase string `gorm:"not null;default:''"`
+	Script               string    `gorm:"not null"`
+	ArgsJSON             string    `gorm:"type:jsonb;not null"`
+	AllowAgents          string    `gorm:"type:jsonb;not null"`
+	RecoveryOf           *string
+	RecoveryRoot         string `gorm:"not null"`
+	RecoveryDepth        int16  `gorm:"not null;default:0"`
+	HandoffFlowID        *string
+	ChainProcessCount    int64  `gorm:"not null;default:0"`
+	ChainProcessReserved int64  `gorm:"not null;default:0"`
+	StopIntent           string `gorm:"not null;default:''"`
+	FinalResult          *string
+	FinalResultPath      string `gorm:"not null;default:''"`
+	ResultPath           string `gorm:"not null;default:''"`
+	PublicationEpoch     int64  `gorm:"not null;default:0"`
+	ResultPublishStatus  string `gorm:"not null;default:''"`
+	ResultPublishError   string `gorm:"not null;default:''"`
+	ErrorCode            string `gorm:"not null;default:''"`
+	ErrorMessage         string `gorm:"not null;default:''"`
+	SettleErrorCode      string `gorm:"not null;default:''"`
+	SettleErrorMessage   string `gorm:"not null;default:''"`
+	LastExecutionID      *string
+	DeletedAt            *time.Time
+	CreatedAt            time.Time `gorm:"not null"`
+	UpdatedAt            time.Time `gorm:"not null"`
+	StartedAt            *time.Time
+	FinishedAt           *time.Time
 }
 
 func (FlowRun) TableName() string { return "flow_runs" }
 
-// FlowStep = `flow_steps` 表（施工包 §6.3）。
-type FlowStep struct {
-	FlowID         string `gorm:"primaryKey;column:flow_id"`
-	StepSeq        int64  `gorm:"primaryKey;column:step_seq"`
-	Status         string `gorm:"not null"` // evaluating / accepted
-	AgentOutputJSON string `gorm:"not null"` // 首步 'null'；之后 {callSeq,ok,result|error}
-	AgentInputJSON *string
-	State          *string // waiting / returned / thrown（accepted 才非空）
-	Value          *string
-	Error          *string
-	PendingCount   *int
-	CreatedAt      time.Time `gorm:"not null"`
-	AcceptedAt     *time.Time
+// FlowNetApproval = flow_net_approvals（95-flow-net-hitl §4.3）：挂起中的出站联网审批
+// 落 PG，引擎重启/页面刷新不丢；autonomous 档 session 级一条、ask_each 档每 call 一条。
+type FlowNetApproval struct {
+	ID        string `gorm:"primaryKey"`
+	TenantID  string `gorm:"not null"`
+	SessionID string `gorm:"not null"`
+	FlowID    string `gorm:"not null"`
+	CallID    string `gorm:"not null"`
+	AgentName string `gorm:"not null;default:''"`
+	Policy    string `gorm:"not null"`
+	Status    string `gorm:"not null;default:'pending'"`
+	CreatedAt time.Time `gorm:"not null;default:now()"`
+	DecidedAt *time.Time
 }
 
-func (FlowStep) TableName() string { return "flow_steps" }
+func (FlowNetApproval) TableName() string { return "flow_net_approvals" }
 
-// FlowAgentCall = `flow_agent_calls` 表（施工包 §6.4）。
+// FlowNetPolicy 三档联网策略（施工包 §4.1）。NetworkFlowNetFull = 完全访问。
+const (
+	FlowNetFull       = "full"
+	FlowNetAutonomous = "autonomous"
+	FlowNetAskEach    = "ask_each"
+)
+
+// validNetworkMode 校验 POST /api/runs 的 networkMode；空值 = 默认自主模式。
+func validNetworkMode(mode string) (string, bool) {
+	switch mode {
+	case "":
+		return FlowNetAutonomous, true
+	case FlowNetFull, FlowNetAutonomous, FlowNetAskEach:
+		return mode, true
+	default:
+		return "", false
+	}
+}
+
+// FlowExecution = flow_executions。只在 Claim 成功时创建。
+type FlowExecution struct {
+	ID                      string `gorm:"primaryKey"`
+	FlowID                  string `gorm:"not null"`
+	AttemptNo               int32  `gorm:"not null"`
+	Status                  string `gorm:"not null"`
+	ExecutionKind           string `gorm:"not null;default:script"`
+	Script                  string `gorm:"not null"`
+	ArgsJSON                string `gorm:"type:jsonb;not null"`
+	ScriptSHA256            string `gorm:"not null"`
+	BinaryBuildID           string `gorm:"not null;default:''"`
+	DriverInstanceID        string `gorm:"not null;default:''"`
+	DriverPID               *int32 `gorm:"column:driver_pid"`
+	DriverProcessStart      string `gorm:"not null;default:''"`
+	HostPID                 *int32 `gorm:"column:host_pid"`
+	HostPGID                *int32 `gorm:"column:host_pgid"`
+	HostProcessStart        string `gorm:"not null;default:''"`
+	DriverLeaseEpoch        int64  `gorm:"not null;default:1"`
+	DriverLeaseUntil        *time.Time
+	LastHeartbeatAt         *time.Time
+	DriverDeathReportedAt   *time.Time
+	DriverDeathReportedBy   string `gorm:"not null;default:''"`
+	HostClearanceAttestedAt *time.Time
+	HostClearanceAttestedBy string  `gorm:"not null;default:''"`
+	HostClearanceReason     string  `gorm:"not null;default:''"`
+	RootCgroup              string  `gorm:"not null;default:''"`
+	DriverCgroup            string  `gorm:"not null;default:''"`
+	HostCgroup              string  `gorm:"not null;default:''"`
+	RootPIDsJSON            string  `gorm:"column:root_pids_json;type:jsonb;not null;default:'[]'"`
+	ResourceJSON            *string `gorm:"type:jsonb"`
+	StartedAt               *time.Time
+	FinishedAt              *time.Time
+	ErrorCode               string    `gorm:"not null;default:''"`
+	ErrorMessage            string    `gorm:"not null;default:''"`
+	StorageReservedBytes    int64     `gorm:"not null;default:0"`
+	StorageAllocatedBytes   int64     `gorm:"not null;default:0"`
+	ResultPath              string    `gorm:"not null;default:''"`
+	ResultSHA256            string    `gorm:"not null;default:''"`
+	ResultBytes             int64     `gorm:"not null;default:0"`
+	CreatedAt               time.Time `gorm:"not null"`
+	UpdatedAt               time.Time `gorm:"not null"`
+}
+
+func (FlowExecution) TableName() string { return "flow_executions" }
+
+// FlowAgentCall = flow_agent_calls。每个 map_agent 组在 Driver 受理时一次性创建。
 type FlowAgentCall struct {
-	ID        string `gorm:"primaryKey"` // fc_<ULID>
-	FlowID    string `gorm:"not null;uniqueIndex:flow_agent_calls_flow_seq,priority:1"`
-	CallSeq   int64  `gorm:"not null;uniqueIndex:flow_agent_calls_flow_seq,priority:2"`
-	NodeKey   *string `gorm:"index:flow_agent_calls_key_once"` // 非空时同 Flow 唯一（部分索引）
-	Phase     string `gorm:"not null;default:''"`
-	AgentName string `gorm:"not null"`
-	Prompt    string `gorm:"not null"`
-	OptionsJSON string `gorm:"not null"` // 规范化 {agent,key,label,outputSchema}
-	Status    string `gorm:"not null;default:queued"`
-	ExecutionSessionID *string `gorm:"index:flow_agent_calls_session_once"`
-	CurrentRunID       *string `gorm:"index:flow_agent_calls_run_once"`
-	CreatedStepSeq int64  `gorm:"not null"`
-	SettledStepSeq *int64
-	Result         *string // JSON 文本；无结果 SQL NULL，合法 null 存 'null'
-	ResultRevision int    `gorm:"not null;default:0"`
-	ErrorCode      string `gorm:"not null;default:''"`
-	ErrorMessage   string `gorm:"not null;default:''"`
-	IncidentJSON   *string
-	IncidentVersion int `gorm:"not null;default:0"`
-	StopRequested  bool `gorm:"not null;default:false"`
-	CreatedAt      time.Time `gorm:"not null"`
-	StartedAt      *time.Time
-	FinishedAt     *time.Time
-	UpdatedAt      time.Time `gorm:"not null;default:now()"`
+	ID                      string  `gorm:"primaryKey"`
+	ExecutionID             string  `gorm:"not null"`
+	FlowID                  string  `gorm:"not null"`
+	TenantID                string  `gorm:"not null"`
+	CallSeq                 int32   `gorm:"not null"`
+	Key                     string  `gorm:"not null;default:''"`
+	Label                   string  `gorm:"not null;default:''"`
+	Phase                   string  `gorm:"not null;default:''"`
+	AgentName               string  `gorm:"not null;default:''"`
+	Prompt                  string  `gorm:"not null;default:''"`
+	OutputSchemaJSON        *string `gorm:"type:jsonb"`
+	Status                  string  `gorm:"not null"`
+	PID                     *int32 `gorm:"column:pid"`
+	PGID                    *int32 `gorm:"column:pgid"`
+	ProcessStart            string `gorm:"not null;default:''"`
+	Cgroup                  string `gorm:"not null;default:''"`
+	NetworkNamespace        string `gorm:"not null;default:''"`
+	PGRoleName              string `gorm:"not null;default:''"`
+	AgentSnapshotJSON       string `gorm:"type:jsonb;not null"`
+	ProcessCounted          bool   `gorm:"not null;default:false"`
+	DBNetworkSubnet         string `gorm:"not null;default:''"`
+	PGRelayPort             int32  `gorm:"not null;default:0"`
+	ModelRounds             int32  `gorm:"not null;default:0"`
+	InputTokens             int64  `gorm:"not null;default:0"`
+	OutputTokens            int64  `gorm:"not null;default:0"`
+	StorageUsedBytes        int64  `gorm:"not null;default:0"`
+	LastProgress            string `gorm:"not null;default:''"`
+	ActiveCommandCount      int32  `gorm:"not null;default:0"`
+	ActiveCommand           string `gorm:"not null;default:''"`
+	ActiveCommandStartedAt  *time.Time
+	ActiveCommandOutputPath string  `gorm:"not null;default:''"`
+	ResourceJSON            *string `gorm:"type:jsonb"`
+	ResultPath              string  `gorm:"not null;default:''"`
+	ResultSHA256            string  `gorm:"not null;default:''"`
+	ErrorCode               string  `gorm:"not null;default:''"`
+	ErrorMessage            string  `gorm:"not null;default:''"`
+	ResultBytes             int64   `gorm:"not null;default:0"`
+	CancelRequestedAt       *time.Time
+	CancelReason            string `gorm:"not null;default:''"`
+	KillAfter               *time.Time
+	StorageReservationID    *string
+	ProcessClearedAt        *time.Time
+	RoleCleanupAfter        *time.Time
+	RoleDroppedAt           *time.Time
+	CreatedAt               time.Time `gorm:"not null"`
+	StartedAt               *time.Time
+	FinishedAt              *time.Time
+	UpdatedAt               time.Time `gorm:"not null"`
 }
 
 func (FlowAgentCall) TableName() string { return "flow_agent_calls" }
 
-// FlowEvent = `flow_events` 表（施工包 §6.5）。append-only；event_seq 在锁 flow 行的事务内分配。
+// FlowReservation = flow_call_reservations。
+type FlowReservation struct {
+	ID                string `gorm:"primaryKey"`
+	CallID            string `gorm:"not null;uniqueIndex"`
+	TenantID          string `gorm:"not null"`
+	ExecutionID       string `gorm:"not null"`
+	ReservedBytes     int64  `gorm:"not null"`
+	MaterializedBytes int64  `gorm:"not null;default:0"`
+	ReleasedAt        *time.Time
+	CreatedAt         time.Time `gorm:"not null"`
+}
+
+func (FlowReservation) TableName() string { return "flow_call_reservations" }
+
+// FlowEvent = flow_events。event_seq 是展示序号，id 只是物理主键。
 type FlowEvent struct {
 	ID          int64  `gorm:"primaryKey;autoIncrement"`
-	FlowID      string `gorm:"not null;uniqueIndex:flow_events_flow_seq,priority:1"`
-	EventSeq    int64  `gorm:"not null;uniqueIndex:flow_events_flow_seq,priority:2"`
-	Kind        string `gorm:"not null"`
-	CallSeq     *int64
-	StepSeq     *int64
-	Text        string `gorm:"not null;default:''"`
-	PayloadJSON string `gorm:"not null;default:'{}'"`
+	FlowID      string `gorm:"not null"`
+	ExecutionID *string
+	CallID      *string
+	EventSeq    int64     `gorm:"not null"`
+	Kind        string    `gorm:"not null"`
+	Text        string    `gorm:"not null;default:''"`
+	Payload     string    `gorm:"type:jsonb;not null;default:'{}'"`
 	CreatedAt   time.Time `gorm:"not null"`
 }
 
 func (FlowEvent) TableName() string { return "flow_events" }
 
-// incidentItem 是 call.incident_json 的一项（施工包 §6.4）：一个 (runId, toolCallId) 的
-// 未知工具结果。已处理项不可覆盖或删除；反复扫描无新增不递增版本。
-type incidentItem struct {
-	IncidentID     string          `json:"incidentId"`
-	Status         string          `json:"status"` // pending / accepted / abandoned
-	RunID          string          `json:"runId"`
-	JournalSeq     int64           `json:"journalSeq"`
-	ToolCallID     string          `json:"toolCallId"`
-	ToolName       string          `json:"toolName"`
-	Args           json.RawMessage `json:"args"`
-	Decision       string          `json:"decision"` // accept_evidence / abandon；无决定 ""
-	Verification   *incidentVerify `json:"verification"`
-	Evidence       json.RawMessage `json:"evidence"`
-	InjectedResult *string         `json:"injectedResult"`
-	ResolvedBy     string          `json:"resolvedBy"`
-	ResolvedAt     *time.Time      `json:"resolvedAt"`
+// FlowNotification = flow_notifications（doc/93）。只存指针与标题快照。
+type FlowNotification struct {
+	ID            string `gorm:"primaryKey"`
+	TenantID      string `gorm:"not null"`
+	UserID        string `gorm:"not null"`
+	WorkspaceID   string `gorm:"not null"`
+	FlowID        string `gorm:"not null"`
+	RelatedFlowID *string
+	TaskID        *string
+	ExecutionID   string    `gorm:"not null;default:''"`
+	Kind          string    `gorm:"not null"`
+	Status        string    `gorm:"not null"`
+	Title         string    `gorm:"not null"`
+	CreatedAt     time.Time `gorm:"not null"`
+	UpdatedAt     time.Time `gorm:"not null"`
+	ResolvedAt    *time.Time
 }
 
-type incidentVerify struct {
-	Kind      string `json:"kind"` // file / journal_result
-	VerifiedAt string `json:"verifiedAt"`
-	VerifiedBy string `json:"verifiedBy"`
-	SHA256     string `json:"sha256,omitempty"`
+func (FlowNotification) TableName() string { return "flow_notifications" }
+
+// 管理面模型（不出现在公开 DTO）。
+type FlowModelReceipt struct {
+	ReceiptID         string    `gorm:"primaryKey"`
+	CallID            string    `gorm:"not null"`
+	TenantID          string    `gorm:"not null"`
+	KeyID             string    `gorm:"not null"`
+	RoundNo           int32     `gorm:"not null"`
+	Model             string    `gorm:"not null"`
+	InputTokens       int64     `gorm:"not null"`
+	OutputTokens      int64     `gorm:"not null"`
+	UsagePresent      bool      `gorm:"not null"`
+	PayloadSHA256     string    `gorm:"not null"`
+	ProviderRequestID string    `gorm:"not null;default:''"`
+	FinishedAt        time.Time `gorm:"not null"`
 }
 
-// incidentSet 是 incident_json 的整体形状。
-type incidentSet struct {
-	Items []incidentItem `json:"items"`
+func (FlowModelReceipt) TableName() string { return "flow_model_receipts" }
+
+type FlowModelUsageKey struct {
+	KeyID            string    `gorm:"primaryKey"`
+	TenantID         string    `gorm:"not null"`
+	DriverInstanceID string    `gorm:"not null"`
+	SecretBytea      []byte    `gorm:"type:bytea;not null"`
+	CreatedAt        time.Time `gorm:"not null"`
+	ExpiresAt        time.Time `gorm:"not null"`
+	RevokedAt        *time.Time
 }
 
-// ---- API DTO（施工包 §5.4/§5.5/§5.6/§5.7：键序即契约字节序） ----
+func (FlowModelUsageKey) TableName() string { return "flow_model_usage_keys" }
 
-// flowListItem 是列表行。字段序由 struct 顺序定：flowId → goal → status → currentPhase
-// → counts → createdAt → updatedAt。
-type flowListItem struct {
-	FlowID       string       `json:"flowId"`
-	Goal         string       `json:"goal"`
-	Status       string       `json:"status"`
-	CurrentPhase string       `json:"currentPhase"`
-	Counts       flowCounts   `json:"counts"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
-	ResultPath           string `json:"resultPath"`
-	ResultPublishStatus  string `json:"resultPublishStatus"`
+type FlowDriverInstance struct {
+	InstanceID        string `gorm:"primaryKey"`
+	BinaryBuildID     string `gorm:"not null"`
+	HostID            string `gorm:"not null"`
+	BootID            string `gorm:"not null"`
+	PID               int32  `gorm:"column:pid;not null"`
+	ProcessStart      string `gorm:"not null"`
+	OwnerPID          int32  `gorm:"column:owner_pid;not null"`
+	OwnerProcessStart string `gorm:"not null"`
+	State             string `gorm:"not null"`
+	StartedAt         *time.Time
+	LastHeartbeatAt   *time.Time
+	EndedAt           *time.Time
+	ReleasedAt        *time.Time
 }
 
-type flowCounts struct {
-	Total     int64 `json:"total"`
-	Queued    int64 `json:"queued"`
-	Running   int64 `json:"running"`
-	Succeeded int64 `json:"succeeded"`
-	Failed    int64 `json:"failed"`
-	Attention int64 `json:"attention"`
+func (FlowDriverInstance) TableName() string { return "flow_driver_instances" }
+
+type FlowDrainingBuild struct {
+	BinaryBuildID string    `gorm:"primaryKey"`
+	RequestedAt   time.Time `gorm:"not null"`
+	DrainAfter    time.Time `gorm:"not null"`
+	ForceAfter    time.Time `gorm:"not null"`
+	ReleasedAt    *time.Time
 }
 
-type flowListData struct {
-	Flows      []flowListItem `json:"flows"`
+func (FlowDrainingBuild) TableName() string { return "flow_draining_builds" }
+
+type FlowNetworkLease struct {
+	CallID     string `gorm:"primaryKey"`
+	Subnet     string `gorm:"not null;uniqueIndex:idx_flow_network_leases_active_subnet,where:released_at IS NULL"`
+	CreatedAt  *time.Time
+	ReleasedAt *time.Time
+}
+
+func (FlowNetworkLease) TableName() string { return "flow_network_leases" }
+
+// ---- API DTO：字段顺序就是 doc/92 §12 的 JSON 键序。 ----
+
+type FlowListItem struct {
+	FlowID              string     `json:"flowId"`
+	Goal                string     `json:"goal"`
+	Status              string     `json:"status"`
+	CurrentPhase        string     `json:"currentPhase"`
+	Counts              FlowCounts `json:"counts"`
+	SourceSessionID     SessionID  `json:"sourceSessionId"`
+	SourceRunID         RunID      `json:"sourceRunId"`
+	RecoveryOf          string     `json:"recoveryOf"`
+	RecoveryDepth       int16      `json:"recoveryDepth"`
+	ChainProcessCount   int64      `json:"chainProcessCount"`
+	ResultPath          string     `json:"resultPath"`
+	ResultPublishStatus string     `json:"resultPublishStatus"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt"`
+}
+
+type FlowCounts struct {
+	Total       int64 `json:"total"`
+	Queued      int64 `json:"queued"`
+	Running     int64 `json:"running"`
+	Succeeded   int64 `json:"succeeded"`
+	Failed      int64 `json:"failed"`
+	Interrupted int64 `json:"interrupted"`
+	Cancelled   int64 `json:"cancelled"`
+	Attention   int64 `json:"attention"`
+}
+
+type FlowListData struct {
+	Flows      []FlowListItem `json:"flows"`
 	NextCursor string         `json:"nextCursor"`
 }
 
-// flowDetail 是详情体。键序：flowId → workspaceId → sourceSessionId → sourceRunId → goal
-// → status → health → currentPhase → script → args → allowAgents → calls → hasResult
-// → result → error → driverEpoch → lastHeartbeatAt → createdAt → startedAt → finishedAt
-// → updatedAt → resultPath → resultPublishStatus → resultPublishError。
-// resultPublishError 只在详情给（blocked 的错误文案，列表不承载）。agent_snapshot_json 不从详情暴露。
-type flowDetail struct {
-	FlowID          string          `json:"flowId"`
-	WorkspaceID     string          `json:"workspaceId"`
-	SourceSessionID SessionID       `json:"sourceSessionId"`
-	SourceRunID     RunID           `json:"sourceRunId"`
-	Goal            string          `json:"goal"`
-	Status          string          `json:"status"`
-	Health          string          `json:"health"`
-	CurrentPhase    string          `json:"currentPhase"`
-	Script          string          `json:"script"`
-	Args            json.RawMessage `json:"args"`
-	AllowAgents     []string        `json:"allowAgents"`
-	Calls           []flowCallView  `json:"calls"`
-	HasResult       bool            `json:"hasResult"`
-	Result          json.RawMessage `json:"result"`
-	Error           *flowErrorView  `json:"error"`
-	DriverEpoch     int64           `json:"driverEpoch"`
-	LastHeartbeatAt *time.Time      `json:"lastHeartbeatAt"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	StartedAt       *time.Time      `json:"startedAt"`
-	FinishedAt      *time.Time      `json:"finishedAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
-	ResultPath           string `json:"resultPath"`
-	ResultPublishStatus  string `json:"resultPublishStatus"`
-	ResultPublishError   string `json:"resultPublishError"`
-}
-
-type flowErrorView struct {
+type FlowErrorView struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-// flowCallView 是详情里一个 calls[] 项。键序：callId → callSeq → key → label → phase
-// → agent → prompt → outputSchema → status → runId → hasResult → result → error
-// → incident → createdAt → startedAt → finishedAt。
-type flowCallView struct {
-	CallID       string          `json:"callId"`
-	CallSeq      int64           `json:"callSeq"`
-	Key          string          `json:"key"`
-	Label        string          `json:"label"`
-	Phase        string          `json:"phase"`
-	Agent        string          `json:"agent"`
-	Prompt       string          `json:"prompt"`
-	OutputSchema json.RawMessage `json:"outputSchema"`
-	Status       string          `json:"status"`
-	RunID        string          `json:"runId"`
-	HasResult    bool            `json:"hasResult"`
-	Result       json.RawMessage `json:"result"`
-	Error        *flowErrorView  `json:"error"`
-	Incident     *flowIncident   `json:"incident"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	StartedAt    *time.Time      `json:"startedAt"`
-	FinishedAt   *time.Time      `json:"finishedAt"`
+type FlowResourceLimitView struct {
+	MemoryBytes int64 `json:"memoryBytes"`
+	PIDs        int32 `json:"pids"`
 }
 
-// flowIncident 存在时为 {version,pendingCount,items:[...]}；items 按 journal 身份排序。
-type flowIncident struct {
-	Version      int                    `json:"version"`
-	PendingCount int                    `json:"pendingCount"`
-	Items        []flowIncidentItemView `json:"items"`
+type FlowResourceView struct {
+	MemoryBytes int64                 `json:"memoryBytes"`
+	CPUPercent  float64               `json:"cpuPercent"`
+	PIDs        int32                 `json:"pids"`
+	Limit       FlowResourceLimitView `json:"limit"`
+	Source      string                `json:"source"`
 }
 
-// flowIncidentItemView 键序：incidentId → status → runId → journalSeq → toolCallId
-// → toolName → args → decision → verification → evidence。
-type flowIncidentItemView struct {
-	IncidentID   string          `json:"incidentId"`
-	Status       string          `json:"status"`
-	RunID        string          `json:"runId"`
-	JournalSeq   int64           `json:"journalSeq"`
-	ToolCallID   string          `json:"toolCallId"`
-	ToolName     string          `json:"toolName"`
-	Args         json.RawMessage `json:"args"`
-	Decision     string          `json:"decision"`
-	Verification *incidentVerify `json:"verification"`
-	Evidence     json.RawMessage `json:"evidence"`
+type FlowCallView struct {
+	CallID                  string            `json:"callId"`
+	CallSeq                 int32             `json:"callSeq"`
+	ExecutionID             string            `json:"executionId"`
+	AttemptNo               int32             `json:"attemptNo"`
+	Key                     string            `json:"key"`
+	Label                   string            `json:"label"`
+	Phase                   string            `json:"phase"`
+	Agent                   string            `json:"agent"`
+	Prompt                  string            `json:"prompt"`
+	OutputSchema            json.RawMessage   `json:"outputSchema"`
+	Status                  string            `json:"status"`
+	ModelRounds             int32             `json:"modelRounds"`
+	InputTokens             int64             `json:"inputTokens"`
+	OutputTokens            int64             `json:"outputTokens"`
+	LastProgress            string            `json:"lastProgress"`
+	ActiveCommand           string            `json:"activeCommand"`
+	ActiveCommandCount      int32             `json:"activeCommandCount"`
+	ActiveCommandStartedAt  *time.Time        `json:"activeCommandStartedAt"`
+	ActiveCommandOutputPath string            `json:"activeCommandOutputPath"`
+	Resource                *FlowResourceView `json:"resource"`
+	ResultPath              string            `json:"resultPath"`
+	Error                   *FlowErrorView    `json:"error"`
+	CreatedAt               time.Time         `json:"createdAt"`
+	StartedAt               *time.Time        `json:"startedAt"`
+	FinishedAt              *time.Time        `json:"finishedAt"`
 }
 
-// flowStepView 是 GET steps 的一行。键序：stepSeq → status → agentOutput → agentInput
-// → state → value → error → pendingCount → createdAt → acceptedAt。
-type flowStepView struct {
-	StepSeq      int64           `json:"stepSeq"`
-	Status       string          `json:"status"`
-	AgentOutput  json.RawMessage `json:"agentOutput"`
-	AgentInput   json.RawMessage `json:"agentInput"`
-	State        *string         `json:"state"`
-	Value        json.RawMessage `json:"value"`
-	Error        json.RawMessage `json:"error"`
-	PendingCount *int            `json:"pendingCount"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	AcceptedAt   *time.Time      `json:"acceptedAt"`
+type FlowExecutionView struct {
+	ExecutionID      string            `json:"executionId"`
+	AttemptNo        int32             `json:"attemptNo"`
+	Status           string            `json:"status"`
+	BinaryBuildID    string            `json:"binaryBuildId"`
+	DriverInstanceID string            `json:"driverInstanceId"`
+	Health           string            `json:"health"`
+	Resource         *FlowResourceView `json:"resource"`
+	Error            *FlowErrorView    `json:"error"`
+	StartedAt        *time.Time        `json:"startedAt"`
+	FinishedAt       *time.Time        `json:"finishedAt"`
 }
 
-type flowStepsData struct {
-	Steps      []flowStepView `json:"steps"`
-	NextCursor string         `json:"nextCursor"`
+type FlowDetail struct {
+	FlowID               string              `json:"flowId"`
+	WorkspaceID          string              `json:"workspaceId"`
+	SourceSessionID      SessionID           `json:"sourceSessionId"`
+	SourceRunID          RunID               `json:"sourceRunId"`
+	Goal                 string              `json:"goal"`
+	Status               string              `json:"status"`
+	Health               string              `json:"health"`
+	CurrentPhase         string              `json:"currentPhase"`
+	Script               string              `json:"script"`
+	Args                 json.RawMessage     `json:"args"`
+	AllowAgents          []string            `json:"allowAgents"`
+	StopIntent           string              `json:"stopIntent"`
+	Calls                []FlowCallView      `json:"calls"`
+	Executions           []FlowExecutionView `json:"executions"`
+	HasResult            bool                `json:"hasResult"`
+	Result               json.RawMessage     `json:"result"`
+	Error                *FlowErrorView      `json:"error"`
+	SettleError          *FlowErrorView      `json:"settleError"`
+	RecoveryOf           string              `json:"recoveryOf"`
+	RecoveryDepth        int16               `json:"recoveryDepth"`
+	ChainProcessCount    int64               `json:"chainProcessCount"`
+	ChainProcessReserved int64               `json:"chainProcessReserved"`
+	LinkedTaskIDs        []string            `json:"linkedTaskIds"`
+	HandoffFlowID        string              `json:"handoffFlowId"`
+	LastHeartbeatAt      *time.Time          `json:"lastHeartbeatAt"`
+	CreatedAt            time.Time           `json:"createdAt"`
+	StartedAt            *time.Time          `json:"startedAt"`
+	FinishedAt           *time.Time          `json:"finishedAt"`
+	UpdatedAt            time.Time           `json:"updatedAt"`
+	ResultPath           string              `json:"resultPath"`
+	ResultPublishStatus  string              `json:"resultPublishStatus"`
+	ResultPublishError   string              `json:"resultPublishError"`
 }
 
-// flowEventView 是 GET history 的一行。键序：eventSeq → kind → callSeq → stepSeq → text
-// → payload → createdAt。
-type flowEventView struct {
-	EventSeq  int64           `json:"eventSeq"`
-	Kind      string          `json:"kind"`
-	CallSeq   *int64          `json:"callSeq"`
-	StepSeq   *int64          `json:"stepSeq"`
-	Text      string          `json:"text"`
-	Payload   json.RawMessage `json:"payload"`
-	CreatedAt time.Time       `json:"createdAt"`
+type FlowEventView struct {
+	EventSeq    int64           `json:"eventSeq"`
+	Kind        string          `json:"kind"`
+	ExecutionID string          `json:"executionId"`
+	CallID      string          `json:"callId"`
+	Text        string          `json:"text"`
+	Payload     json.RawMessage `json:"payload"`
+	CreatedAt   time.Time       `json:"createdAt"`
 }
 
-type flowHistoryData struct {
-	Events     []flowEventView `json:"events"`
+type FlowHistoryData struct {
+	Events     []FlowEventView `json:"events"`
 	NextCursor string          `json:"nextCursor"`
 }
 
-// flowControlData 是 pause/resume/stop 的响应体 {flowId,status}。
-type flowControlData struct {
-	FlowID string `json:"flowId"`
-	Status string `json:"status"`
+type FlowControlData struct {
+	FlowID      string `json:"flowId"`
+	Status      string `json:"status"`
+	acceptedNow bool
 }
 
-// flowRepublishData 是 POST /flows/:id/republish 的响应体（doc/89 §2.4）：
-// {flowId,resultPublishStatus}，status 恒为回置后的 pending。
-type flowRepublishData struct {
+type FlowRepublishData struct {
 	FlowID              string `json:"flowId"`
 	ResultPublishStatus string `json:"resultPublishStatus"`
 }
 
-// flowResolveRequest 是 POST /flows/:id/calls/:callId/resolve 的请求（施工包 §5.7 键序：
-// incidentVersion → incidentId → decision → evidence）。
-type flowResolveRequest struct {
-	IncidentVersion int             `json:"incidentVersion"`
-	IncidentID      string          `json:"incidentId"`
-	Decision        string          `json:"decision"`
-	Evidence        json.RawMessage `json:"evidence"`
+type FlowNotificationDTO struct {
+	NotificationID string     `json:"notificationId"`
+	FlowID         string     `json:"flowId"`
+	RelatedFlowID  string     `json:"relatedFlowId"`
+	TaskID         string     `json:"taskId"`
+	Kind           string     `json:"kind"`
+	Status         string     `json:"status"`
+	ExecutionID    string     `json:"executionId"`
+	Title          string     `json:"title"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
+	ResolvedAt     *time.Time `json:"resolvedAt"`
 }
 
-type flowResolveData struct {
-	FlowID          string `json:"flowId"`
-	CallID          string `json:"callId"`
-	Status          string `json:"status"`
-	IncidentVersion int    `json:"incidentVersion"`
+type FlowNotificationListData struct {
+	Items        []FlowNotificationDTO `json:"items"`
+	NextCursor   string                `json:"nextCursor"`
+	PendingCount int64                 `json:"pendingCount"`
 }
 
-// flowResolveResponse 之外，accept_evidence 的两类证据形状（程序验证，自由文本不接受）：
-//   {"kind":"file","path":"…","sha256":"64 位小写十六进制"}
-//   {"kind":"journal_result","journalSeq":123}
-type flowEvidenceFile struct {
-	Kind   string `json:"kind"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-type flowEvidenceJournal struct {
-	Kind       string `json:"kind"`
-	JournalSeq int64  `json:"journalSeq"`
+// FlowHealth 是读侧派生值，不是存储状态。stopping 的组空证明由 supervisor 持有；
+// 在它完成收敛前详情只能显示 cleaning，不能假装正常。
+func FlowHealth(status string, heartbeat *time.Time, now time.Time) string {
+	if status == FlowStatusStopping {
+		return FlowHealthCleaning
+	}
+	if status == FlowStatusQueued || status == FlowStatusWaitingUser || status == FlowStatusHandedOff ||
+		status == FlowStatusSucceeded || status == FlowStatusStopped {
+		return FlowHealthNormal
+	}
+	if heartbeat == nil || now.Sub(*heartbeat) > FlowUnresponsiveAfter {
+		return FlowHealthUnresponsive
+	}
+	return FlowHealthNormal
 }

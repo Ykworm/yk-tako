@@ -759,6 +759,12 @@ func resolveReadMediaPath(ctx context.Context, store *Store, fallbackRoot, rootB
 		if relPath, ok := strings.CutPrefix(rel, mediaDirName+"/"); ok {
 			return resolveInWorkspace(filepath.Join(runtimeDir, projectMediaDirName), relPath)
 		}
+		if relPath, ok := strings.CutPrefix(rel, projectRuntimeDirName+"/"); ok {
+			return resolveInWorkspace(runtimeDir, relPath)
+		}
+		if rel == projectRuntimeDirName {
+			return "", fmt.Errorf("文件不存在：%s", path)
+		}
 		return resolveInWorkspace(contentDir, rel)
 	}
 	cleaned := filepath.ToSlash(filepath.Clean(filepath.ToSlash(strings.TrimSpace(path))))

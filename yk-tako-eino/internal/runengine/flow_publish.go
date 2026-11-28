@@ -9,7 +9,7 @@
 // 多副本纪律（AGENTS.md「闸放数据库不放进程」）：并发双发布的防重靠单行 CAS
 // （pending/blocked → publishing 的 UPDATE，RowsAffected 就是闸），不是靠进程互斥；
 // 两个副本同时 reconcile 也只有一个能抢到。幂等靠文件头第 3 行
-// `Flow: \`<flowId>\`` 的逐字比对——同一 flowId 的文件已存在 = 已发布，直接置
+// `Flow: \`<flowId>\“ 的逐字比对——同一 flowId 的文件已存在 = 已发布，直接置
 // published 复用该路径，不重复建文件。文件写入走 atomicWriteFile（temp+rename），
 // 读者只见完整旧版或完整新版。
 package runengine
@@ -25,6 +25,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // errFlowResultNameExhausted：同日同标题的候选名 -1…-99 全被别的 Flow（或无 flowId 头
@@ -32,7 +35,7 @@ import (
 var errFlowResultNameExhausted = errors.New("结果文件名候选耗尽（-99）")
 
 // flowResultHeaderIDRE 从已发布文件的头里找回 flowId（doc/89 §2.2：第 3 行
-// `Flow: \`<flowId>\``）。幂等判定与「这份文件是不是本 Flow 发的」都靠它。
+// `Flow: \`<flowId>\“）。幂等判定与「这份文件是不是本 Flow 发的」都靠它。
 var flowResultHeaderIDRE = regexp.MustCompile("(?m)^Flow: `(fl_[0-9A-Za-z]+)`")
 
 // fileRefLogText 是交付 run 的 file_ref 日志行 text（doc/89 §2.3，键序 path→title 即契约）。
@@ -155,44 +158,30 @@ func flowResultUniqueName(taken func(name string) (string, bool), base, flowID s
 	return "", false, errFlowResultNameExhausted
 }
 
-// publishFlowResult 把 succeeded Flow 的结果发布进项目 content/（doc/89 §2.1）。
-//
-// 返回约定（调用方据 changed 决定要不要发 flows_changed）：
-//
-//	(false, "", nil)：CAS 没抢到（他人已领/已发布），调用方静默退出；
-//	(true, path, nil)：落 published（新写或幂等复用），path 是逻辑路径；
-//	(true, "", err)：落 blocked，err 是已入库的单行原因（调用方只记日志，不上抛）。
-//
-//	失败路径（读不到行、状态非 succeeded、无结果、写盘失败、候选耗尽）一律落 blocked——
-//	除了前置校验在 CAS 之前的：那些还没抢到发布权，直接回错不变态。
+type flowPublicationAdmission struct {
+	flow       FlowRun
+	epoch      int64
+	contentDir string
+}
+
+// publishFlowResult 把 succeeded Flow 的结果发布进项目 content/（doc/89 §2.1、doc/92 §13.1）。
+// 新领取只允许 pending；publishing 仅同 flow:<id> 标记且同 epoch 时续跑。共享 flock 在
+// 准入事务提交前取得，跨过文件写入，直到带 epoch 的最终状态事务提交后才释放。
 func (s *Store) publishFlowResult(ctx context.Context, flowID string) (changed bool, path string, err error) {
-	var f FlowRun
-	if err := s.db.WithContext(ctx).Where("id = ?", flowID).Take(&f).Error; err != nil {
+	admission, unlock, err := s.admitFlowPublication(ctx, flowID)
+	if err != nil {
 		return false, "", err
 	}
-	if f.Status != flowStatusSucceeded {
-		return false, "", fmt.Errorf("flow %s 状态是 %s，不能发布结果", flowID, f.Status)
+	if unlock != nil {
+		defer unlock()
 	}
-	if f.FinalResult == nil || *f.FinalResult == "" {
-		return false, "", fmt.Errorf("flow %s 没有最终结果，不能发布", flowID)
-	}
-	// CAS 抢占（多副本防重闸）：只有从 pending/blocked 翻到 publishing 的执行者写文件。
-	res := s.db.WithContext(ctx).Exec(
-		`UPDATE flow_runs SET result_publish_status = 'publishing', result_publish_error = '', updated_at = now()
-		  WHERE id = ? AND result_publish_status IN ('pending', 'blocked')`, flowID)
-	if res.Error != nil {
-		return false, "", res.Error
-	}
-	if res.RowsAffected == 0 {
+	if admission == nil {
 		return false, "", nil
 	}
-	md, err := flowResultMarkdown(f)
-	if err != nil {
-		return s.blockFlowResult(ctx, flowID, err)
-	}
-	contentDir, _, err := ensureProjectLayout(s.workspaceRoot, f.TenantID, f.WorkspaceID)
-	if err != nil {
-		return s.blockFlowResult(ctx, flowID, err)
+	f, epoch := admission.flow, admission.epoch
+	md, cause := flowResultMarkdown(f)
+	if cause != nil {
+		return s.finishFlowPublication(ctx, f, epoch, "", cause)
 	}
 	finishedAt := time.Now()
 	if f.FinishedAt != nil && !f.FinishedAt.IsZero() {
@@ -200,54 +189,207 @@ func (s *Store) publishFlowResult(ctx context.Context, flowID string) (changed b
 	}
 	base := flowResultFileName(finishedAt, flowResultTitle(f.Goal))
 	taken := func(name string) (string, bool) {
-		b, rerr := os.ReadFile(filepath.Join(contentDir, name))
-		if rerr != nil {
-			return "", false // 不存在（或暂时读不到）= 空位；真写不进会在写盘时报 blocked
+		b, readErr := os.ReadFile(filepath.Join(admission.contentDir, name))
+		if readErr != nil {
+			return "", false
 		}
 		m := flowResultHeaderIDRE.FindSubmatch(b)
 		if m == nil {
-			return "", true // 占了名但没有 flowId 头——那是用户文件，永不去覆盖
+			return "", true
 		}
 		return string(m[1]), true
 	}
-	name, already, err := flowResultUniqueName(taken, base, f.ID)
-	if err != nil {
-		return s.blockFlowResult(ctx, flowID, err)
+	name, already, cause := flowResultUniqueName(taken, base, f.ID)
+	if cause != nil {
+		return s.finishFlowPublication(ctx, f, epoch, "", cause)
 	}
-	if already {
-		// 幂等命中：目标文件已存在且头里的 flowId 是本 Flow——重复驱动不重复建文件。
-		if err := s.db.WithContext(ctx).Exec(
-			`UPDATE flow_runs SET result_publish_status = 'published', result_path = ?, result_publish_error = '', updated_at = now()
-			  WHERE id = ? AND result_publish_status = 'publishing'`, name, flowID).Error; err != nil {
-			return false, "", err
+	if !already {
+		if cause = atomicWriteFile(filepath.Join(admission.contentDir, name), md, 0o644); cause != nil {
+			return s.finishFlowPublication(ctx, f, epoch, "", cause)
 		}
-		log.Printf("flow %s result publish: 已存在同 flowId 文件，复用 %s", flowID, name)
-		return true, name, nil
 	}
-	if err := atomicWriteFile(filepath.Join(contentDir, name), md, 0o644); err != nil {
-		return s.blockFlowResult(ctx, flowID, err)
-	}
-	if err := s.db.WithContext(ctx).Exec(
-		`UPDATE flow_runs SET result_publish_status = 'published', result_path = ?, result_publish_error = '', updated_at = now()
-		  WHERE id = ? AND result_publish_status = 'publishing'`, name, flowID).Error; err != nil {
-		return false, "", err
-	}
-	log.Printf("flow %s result published: %s", flowID, name)
-	return true, name, nil
+	return s.finishFlowPublication(ctx, f, epoch, name, nil)
 }
 
-// blockFlowResult 把发布失败落 blocked（doc/89 §2.1：失败可见、不重试死循环）：
-// 原因是单行、≤200 字符的机器文案；调用方只记日志。CAS 条件挂 'publishing'——
-// 没抢到发布权的行不该被别人的失败改写。
-func (s *Store) blockFlowResult(ctx context.Context, flowID string, cause error) (bool, string, error) {
-	reason := oneLineReason(cause, 200)
-	if err := s.db.WithContext(ctx).Exec(
-		`UPDATE flow_runs SET result_publish_status = 'blocked', result_publish_error = ?, updated_at = now()
-		  WHERE id = ? AND result_publish_status = 'publishing'`, reason, flowID).Error; err != nil {
+// admitFlowPublication 按 workspace 行 → advisory → flock → Flow 的顺序受理发布。
+// 锁忙/活写者/别人的有效标记都保持 pending；publishing 的标记丢失或冲突落 blocked。
+func (s *Store) admitFlowPublication(ctx context.Context, flowID string) (*flowPublicationAdmission, func(), error) {
+	var admission *flowPublicationAdmission
+	var unlock func()
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var f FlowRun
+		if err := tx.Where("id = ? AND deleted_at IS NULL", flowID).Take(&f).Error; err != nil {
+			return err
+		}
+		if f.Status != flowStatusSucceeded || (f.ResultPublishStatus != flowPublishPending && f.ResultPublishStatus != flowPublishPublishing) {
+			return nil
+		}
+		var ws Workspace
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", f.WorkspaceID).Take(&ws).Error; err != nil {
+			return err
+		}
+		if err := lockWorkspacePublicationTx(tx, f.WorkspaceID); err != nil {
+			return err
+		}
+		contentDir, _, err := ensureProjectLayout(s.workspaceRoot, f.TenantID, f.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		lockPath, err := workspacePublicationLockPath(s.workspaceRoot, f.TenantID, f.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		unlock, err = lockWorkspacePublicationFile(lockPath)
+		if err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", flowID).Take(&f).Error; err != nil {
+			return err
+		}
+		if f.Status != flowStatusSucceeded || (f.ResultPublishStatus != flowPublishPending && f.ResultPublishStatus != flowPublishPublishing) {
+			return nil
+		}
+		var flowEpoch int64
+		if err := tx.Raw(`SELECT publication_epoch FROM flow_runs WHERE id = ?`, flowID).Scan(&flowEpoch).Error; err != nil {
+			return err
+		}
+		mark := ws.PublicationOrchestrationID
+		if mark != "" && !strings.HasPrefix(mark, "flow:") {
+			return nil
+		}
+		if mark != "" {
+			otherID := strings.TrimPrefix(mark, "flow:")
+			var other struct {
+				Status string
+				Epoch  int64 `gorm:"column:publication_epoch"`
+			}
+			err := tx.Raw(`SELECT result_publish_status AS status, publication_epoch FROM flow_runs WHERE id = ?`, otherID).Scan(&other).Error
+			if err != nil {
+				return err
+			}
+			stale := other.Status != flowPublishPublishing || other.Epoch != ws.PublicationEpoch
+			if stale {
+				if err := clearPublicationMarkTx(tx, ws.ID, mark, ws.PublicationEpoch); err != nil {
+					return err
+				}
+				mark, ws.PublicationEpoch = "", 0
+			}
+		}
+		var live int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM runs WHERE workspace_id = ? AND status = 'running' AND lease_until > now()`, ws.ID).Scan(&live).Error; err != nil {
+			return err
+		}
+		if live == 0 {
+			live, err = countLiveFlowWritersTx(tx, ws.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if live > 0 {
+			return nil
+		}
+		ownMark := "flow:" + flowID
+		if f.ResultPublishStatus == flowPublishPublishing {
+			switch {
+			case mark == ownMark && ws.PublicationEpoch == flowEpoch:
+				admission = &flowPublicationAdmission{flow: f, epoch: flowEpoch, contentDir: contentDir}
+				return nil
+			case mark == "":
+				return s.blockFlowPublishingTx(tx, flowID, "发布标记丢失，请重新发布")
+			default:
+				return s.blockFlowPublishingTx(tx, flowID, "发布标记冲突，请重新发布")
+			}
+		}
+		if mark != "" {
+			return nil
+		}
+		epoch := ws.PublicationEpoch + 1
+		res := tx.Model(&FlowRun{}).
+			Where("id = ? AND result_publish_status = 'pending'", flowID).
+			Updates(map[string]any{
+				"result_publish_status": flowPublishPublishing,
+				"result_publish_error":  "",
+				"publication_epoch":     epoch,
+				"updated_at":            nowUTC(),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Model(&Workspace{}).Where("id = ?", ws.ID).
+			Updates(map[string]any{"publication_orchestration_id": ownMark, "publication_epoch": epoch}).Error; err != nil {
+			return err
+		}
+		if err := tx.Raw(`SELECT publication_epoch FROM flow_runs WHERE id = ?`, flowID).Scan(&flowEpoch).Error; err != nil {
+			return err
+		}
+		f.ResultPublishStatus, f.ResultPublishError = flowPublishPublishing, ""
+		admission = &flowPublicationAdmission{flow: f, epoch: flowEpoch, contentDir: contentDir}
+		return nil
+	})
+	if err != nil {
+		if unlock != nil {
+			unlock()
+		}
+		return nil, nil, err
+	}
+	return admission, unlock, nil
+}
+
+func (s *Store) blockFlowPublishingTx(tx *gorm.DB, flowID, reason string) error {
+	return tx.Model(&FlowRun{}).
+		Where("id = ? AND result_publish_status = 'publishing'", flowID).
+		Updates(map[string]any{"result_publish_status": flowPublishBlocked, "result_publish_error": reason, "updated_at": nowUTC()}).Error
+}
+
+// finishFlowPublication 用新短事务按本场 epoch 收尾。条件更新为 0 行时绝不清 workspace
+// 标记，旧发布者不能覆盖新状态或清掉别人的标记。事务提交后调用方才释放 flock。
+func (s *Store) finishFlowPublication(ctx context.Context, f FlowRun, epoch int64, name string, cause error) (bool, string, error) {
+	status := flowPublishPublished
+	reason := ""
+	if cause != nil {
+		status, reason = flowPublishBlocked, oneLineReason(cause, 200)
+	}
+	committed := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var ws Workspace
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", f.WorkspaceID).Take(&ws).Error; err != nil {
+			return err
+		}
+		if err := lockWorkspacePublicationTx(tx, f.WorkspaceID); err != nil {
+			return err
+		}
+		res := tx.Model(&FlowRun{}).
+			Where("id = ? AND result_publish_status = 'publishing' AND publication_epoch = ?", f.ID, epoch).
+			Updates(map[string]any{
+				"result_publish_status": status,
+				"result_path":           name,
+				"result_publish_error":  reason,
+				"updated_at":            nowUTC(),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		committed = true
+		return clearPublicationMarkTx(tx, f.WorkspaceID, "flow:"+f.ID, epoch)
+	})
+	if err != nil {
 		return false, "", err
 	}
-	log.Printf("flow %s result publish blocked: %s", flowID, reason)
-	return true, "", errors.New(reason)
+	if !committed {
+		return false, "", nil
+	}
+	if cause != nil {
+		log.Printf("flow %s result publish blocked: %s", f.ID, reason)
+		return true, "", errors.New(reason)
+	}
+	log.Printf("flow %s result published: %s", f.ID, name)
+	return true, name, nil
 }
 
 // oneLineReason 把错误原因收成单行短文案（换行/制表折空格、按 rune 截断）：

@@ -37,6 +37,13 @@ func newWebFetchTool(workspace string, counter TokenCounter) (tool.BaseTool, err
 	})
 }
 
+// newFlowWebFetchTool 造 Flow call 的 web_fetch（95-flow-net-hitl §4.7）：出站经 call 代理。
+func newFlowWebFetchTool(workspace string, counter TokenCounter, gateway *flowNetOutbound, vendor string) (tool.BaseTool, error) {
+	return utils.InferTool("web_fetch", webFetchDesc, func(ctx context.Context, in webFetchInput) (string, error) {
+		return flowWebFetchFn(ctx, in, workspace, counter, gateway, vendor)
+	})
+}
+
 // fetchedPage 是一次抓取的结果：URL 存调用方给的原字符串（厂商不回显）。
 type fetchedPage struct {
 	URL     string
@@ -45,26 +52,11 @@ type fetchedPage struct {
 }
 
 func webFetchFn(ctx context.Context, in webFetchInput, workspace string, counter TokenCounter) (string, error) {
-	target := strings.TrimSpace(in.URL)
-	if target == "" {
-		return "", errors.New("url 是空的")
+	target, errMsg := validateWebFetchTarget(in)
+	if errMsg != "" {
+		return "", errors.New(errMsg)
 	}
-	if utf8.RuneCountInString(target) > webFetchURLMax {
-		return "", fmt.Errorf("url 超过 %d 字符", webFetchURLMax)
-	}
-	u, err := url.Parse(target)
-	if err != nil {
-		return "", errors.New("url 不是合法链接")
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", errors.New("url 必须是 http(s) 链接")
-	}
-	if u.Host == "" {
-		return "", errors.New("url 缺少主机名")
-	}
-	if u.User != nil {
-		return "", errors.New("url 不能带用户名密码")
-	}
+	// 同 web_search：严格读、不回落到 root，免得子代理换了厂商仍打主模型的端点。
 	name, ok := callerNameFrom(ctx)
 	if !ok {
 		return "", errors.New("web_fetch 不知道当前模型")
@@ -75,37 +67,98 @@ func webFetchFn(ctx context.Context, in webFetchInput, workspace string, counter
 	}
 	ref, ok := table.lookupStrict(name)
 	if !ok {
-		// 同 web_search：严格读、不回落到 root，免得子代理换了厂商仍打主模型的端点。
 		return "", errors.New("web_fetch 不知道当前模型")
 	}
 	vendor := ref
 	if i := strings.Index(ref, "/"); i >= 0 {
 		vendor = ref[:i]
 	}
-	if vendor != "deepseek" {
-		return "", fmt.Errorf("厂商 %s 没有抓取实现", vendor)
-	}
-	if os.Getenv("DEEPSEEK_API_KEY") == "" {
-		return "", errors.New("未配置 DEEPSEEK_API_KEY")
-	}
-	page, err := deepseekFetch(ctx, target)
+	page, err := fetchExecute(ctx, target, vendor, "")
 	if err != nil {
 		return "", err
 	}
+	return finalizeFetchResult(ctx, target, workspace, counter, page), nil
+}
+
+// flowWebFetchFn 是 Flow call 的 web_fetch 实现（95-flow-net-hitl §4.7）：抓取请求经 call
+// 出站代理；拒绝/超时按工具结果原句回给模型，上游失败按工具错误上抛。
+func flowWebFetchFn(ctx context.Context, in webFetchInput, workspace string, counter TokenCounter, gateway *flowNetOutbound, vendor string) (string, error) {
+	target, errMsg := validateWebFetchTarget(in)
+	if errMsg != "" {
+		return "", errors.New(errMsg)
+	}
+	result, err := gateway.fetch(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	if result.Denied {
+		return result.DenyText, nil
+	}
+	if result.UpstreamError != "" {
+		return "", errors.New(result.UpstreamError)
+	}
+	page := fetchedPage{URL: target, Title: result.Title, Content: result.Content}
+	return finalizeFetchResult(ctx, target, workspace, counter, page), nil
+}
+
+// validateWebFetchTarget 是 web_fetch 入参的形状校验（两条路径共用，错误口径不变）。
+func validateWebFetchTarget(in webFetchInput) (target, errMsg string) {
+	target = strings.TrimSpace(in.URL)
+	if target == "" {
+		return "", "url 是空的"
+	}
+	if utf8.RuneCountInString(target) > webFetchURLMax {
+		return "", fmt.Sprintf("url 超过 %d 字符", webFetchURLMax)
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return "", "url 不是合法链接"
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", "url 必须是 http(s) 链接"
+	}
+	if u.Host == "" {
+		return "", "url 缺少主机名"
+	}
+	if u.User != nil {
+		return "", "url 不能带用户名密码"
+	}
+	return target, ""
+}
+
+// fetchExecute 是选择器的 deepseek 行（doc/57 §3）：抓取没有免费兜底，非 deepseek 厂商
+// 直接报错。webFetchFn（普通 run）与代理侧 serveNetFetch（Flow 出站）共用同一份。
+// apiKey 非空时优先用它（Flow Driver 侧解封的租户钥）；空串才回落到进程 DEEPSEEK_API_KEY。
+func fetchExecute(ctx context.Context, target, vendor, apiKey string) (fetchedPage, error) {
+	if vendor != "deepseek" {
+		return fetchedPage{}, fmt.Errorf("厂商 %s 没有抓取实现", vendor)
+	}
+	key := strings.TrimSpace(apiKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
+	}
+	if key == "" {
+		return fetchedPage{}, errors.New("未配置 DEEPSEEK_API_KEY")
+	}
+	return deepseekFetch(ctx, target, key)
+}
+
+// finalizeFetchResult 是两条 web_fetch 路径共用的收尾：整页落盘 + 描述段装配（doc/57 §2）。
+func finalizeFetchResult(ctx context.Context, target, workspace string, counter TokenCounter, page fetchedPage) string {
 	full := renderFetchFile(page)
 	rel := ""
 	if box := noteBoxFrom(ctx); box != nil {
 		rel, _ = spillNote(ctx, activeRoot(ctx, workspace), box, ".tako/fetch", full)
 	}
-	return describeFetchResult(page, rel, counter, full), nil
+	return describeFetchResult(page, rel, counter, full)
 }
 
 // deepseekFetch 是选择器的 deepseek 行（doc/57 §3）：POST /v1/tools/fetch，响应 {title, content}。
 // 正文不设字节上限（2026-11-01 拍），所以不走 postJSON 的 1 MiB 读法，直接解响应流。
-func deepseekFetch(ctx context.Context, target string) (fetchedPage, error) {
+func deepseekFetch(ctx context.Context, target, apiKey string) (fetchedPage, error) {
 	base := strings.TrimRight(envOrDefault("DEEPSEEK_FETCH_BASE_URL",
 		envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com")), "/")
-	headers := map[string]string{"Authorization": "Bearer " + os.Getenv("DEEPSEEK_API_KEY")}
+	headers := map[string]string{"Authorization": "Bearer " + apiKey}
 	var resp struct {
 		Title   string `json:"title"`
 		Content string `json:"content"`
@@ -141,6 +194,11 @@ func postJSONDecode(ctx context.Context, endpoint string, headers map[string]str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		// DeepSeek Fetch 文档：404 = 目标页抓不到可用正文（站点拦截／无 Markdown／目标出错等），
+		// 不是 /v1/tools/fetch 路径不存在。写成人话，避免研究员和用户去改 base URL。
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("HTTP 404（目标页抓不到可用正文，不是 Fetch 接口路径错误）")
+		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

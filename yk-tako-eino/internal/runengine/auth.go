@@ -217,6 +217,15 @@ const (
 	codeToolTooLarge = 116118
 	// 116119：找不到这个工具。
 	codeToolMissing = 116119
+	// 111006：POST /api/runs 的 networkMode 不在 full/autonomous/ask_each 三档里
+	// （95-flow-net-hitl §4.1，2026-11-27）。抢闸前拒收，零痕迹。
+	codeBadNetworkMode = 111006
+	// 12 段的 Flow 联网审批面（95-flow-net-hitl §4.4，2026-11-27）：
+	// 120301 审批不存在或看不见（含跨租户同形 404）；120302 decision 字段不合法；
+	// 120303 审批已决定（CAS 影响 0 行——迟到的决定回它，前端提示已处理过）。
+	codeNetApprovalMissing = 120301
+	codeNetDecisionBad     = 120302
+	codeNetApprovalDecided = 120303
 	// 118001：当前记忆模式不提供这个观测口（doc/65 §6.5：markdown 模式调 items/jobs/recall）。
 	codeMemoryMode = 118001
 	// 17 = 持久 Task 与编排（doc/40 §4.2c）。1170xx 资源缺失，1171xx 计划与状态冲突。
@@ -239,9 +248,10 @@ const (
 	codeTaskNotRepublishable   = 117112 // 409 这件任务现在不能重新发布（非最终、非 blocked、非发布错误等）
 	codeWorkspacePublishing    = 117113 // 409 项目正在发布结果，请稍后再试（只在 workspaces 有当前发布标记时挡同项目新 run）
 	// 117114–117116：目标重规划与项目目录（doc/75／doc/76）。
-	codeSuccessorNotAllowed = 117114 // 409 这个编排组现在不能创建继任组（已有继任者／状态不允许）
-	codeSuccessorInvalid    = 117115 // 400 继任方案不合法（可行性判定、原因、复用或画布；原因进 data.reason）
-	codeLayoutUnmigrated    = 117116 // 409 这个项目还是旧目录布局，需要先跑显式迁移
+	codeSuccessorNotAllowed     = 117114 // 409 这个编排组现在不能创建继任组（已有继任者／状态不允许）
+	codeSuccessorInvalid        = 117115 // 400 继任方案不合法（可行性判定、原因、复用或画布；原因进 data.reason）
+	codeLayoutUnmigrated        = 117116 // 409 这个项目还是旧目录布局，需要先跑显式迁移
+	codeWorkspaceUnfinishedFlow = 120205 // 409 项目还有未完成的工作（未终态 Flow 或结果正在发布）
 	// 117117–117118：后台命令（doc/82 §6.3）。117119（Task 尚有未收口后台命令）只在 doc/40 词表登记，
 	// 没有 HTTP 提交面——实际拒绝走工具错误句子（submitErrText 的 errSubmitJobsRunning）。
 	codeJobMissing      = 117117 // 404 找不到这条命令（不存在、不可见或跨租户）

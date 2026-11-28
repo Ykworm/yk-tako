@@ -1,6 +1,9 @@
 package runengine
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"sort"
@@ -189,6 +192,7 @@ func TestContractBusinessCodes(t *testing.T) {
 		{"成功", codeOK, 0},
 		{"请求格式不对", codeBadJSON, 111001},
 		{"请求参数不对", codeBadInput, 111002},
+		{"联网方式不合法", codeBadNetworkMode, 111006},
 		{"缺 token", codeMissingToken, 111102},
 		{"token 过期", codeTokenExpired, 111104},
 		{"模型不可用", codeModelUnavailable, 111408},
@@ -219,6 +223,10 @@ func TestContractBusinessCodes(t *testing.T) {
 		{"工作区配置不合法", codeWorkspaceConfigInvalid, 117111},
 		{"任务不可重新发布", codeTaskNotRepublishable, 117112},
 		{"项目正在发布结果", codeWorkspacePublishing, 117113},
+		{"项目还有未完成的工作", codeWorkspaceUnfinishedFlow, 120205},
+		{"找不到联网审批", codeNetApprovalMissing, 120301},
+		{"联网审批 decision 不合法", codeNetDecisionBad, 120302},
+		{"联网审批已决定", codeNetApprovalDecided, 120303},
 		{"找不到命令", codeJobMissing, 117117},
 		{"命令不可停止", codeJobNotStoppable, 117118},
 		{"内部错误", codeInternal, 111901},
@@ -857,7 +865,7 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 		NotificationID: "an_3", Kind: "bash_job_finished", Status: notifStatusPending,
 		BackgroundJobID: "bj_1",
 		CreatedAt:       time.Unix(0, 0).UTC(), UpdatedAt: time.Unix(0, 0).UTC(),
-		Attempts:        []notificationAttemptView{},
+		Attempts: []notificationAttemptView{},
 	})
 	const wantBash = `{"notificationId":"an_3","orchestrationId":"","taskId":"","kind":"bash_job_finished","status":"pending","runId":"","attempt":0,"errorCode":"",` +
 		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"bj_1","flowId":""}`
@@ -1049,7 +1057,7 @@ func TestContractSuccessorBytes(t *testing.T) {
 
 // TestContractDialogueStatusBytes 钉 GET /api/dev/dialogue-retrieval/status 的两种
 // data 形状：用例 84（hybrid 全形状，needs=dialogue_hybrid）与用例 86 的 status 半边
-//（非 hybrid 只剩 mode+coverage，pointer/lexical/vector 三段 omitempty 缺席）。
+// （非 hybrid 只剩 mode+coverage，pointer/lexical/vector 三段 omitempty 缺席）。
 func TestContractDialogueStatusBytes(t *testing.T) {
 	data := dialogueStatusData{
 		Mode: DialogueModeHybrid,
@@ -1151,5 +1159,124 @@ func TestContractDialogueQueryBytes(t *testing.T) {
 		if got != a.want {
 			t.Fatalf("119xxx 失败信封字节（code=%d）= %s\nwant %s", a.code, got, a.want)
 		}
+	}
+}
+
+// ── doc/92 Flow v2（用例 87–98）────────────────────────────────────────────
+// 期望字节取自 2026-11-27 隔离引擎 8943 的真实 curl；取证文件：
+// tmp/92-Flow项目进程与用户触发恢复/flow-v2-contract-curl-evidence.txt。
+// 这里只 marshal DTO/信封，不打模型、不连 PG/Redis。
+
+// TestContractFlowV2DetailBytes 钉住详情 32 键顺序，以及 calls/executions 的嵌套顺序。
+// resource 没有快照时必须是显式 null，不能省略；result 保留脚本终值的 JSON 键序。
+func TestContractFlowV2DetailBytes(t *testing.T) {
+	t0 := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	got := mustJSON(t, envelope{Code: 0, Message: "", Data: FlowDetail{
+		FlowID: "fl_1", WorkspaceID: "ws_1", SourceSessionID: "s_1", SourceRunID: "r_1",
+		Goal: "Flow 契约 b", Status: "succeeded", Health: "normal", CurrentPhase: "",
+		Script: "result = {}", Args: json.RawMessage(`{}`), AllowAgents: []string{}, StopIntent: "",
+		Calls: []FlowCallView{{
+			CallID: "fc_1", CallSeq: 1, ExecutionID: "fe_1", AttemptNo: 1,
+			Key: "a", Label: "调用甲", Agent: "researcher", Prompt: "调研",
+			OutputSchema: json.RawMessage(`null`), Status: "succeeded", Resource: nil,
+			CreatedAt: t0, StartedAt: &t0, FinishedAt: &t0,
+		}},
+		Executions: []FlowExecutionView{{
+			ExecutionID: "fe_1", AttemptNo: 1, Status: "succeeded", Health: "normal",
+			Resource: nil, StartedAt: &t0, FinishedAt: &t0,
+		}},
+		HasResult: true, Result: json.RawMessage(`{"report_md":"# 发布验收甲","ok":true}`),
+		RecoveryDepth: 0, LinkedTaskIDs: []string{},
+		CreatedAt: t0, StartedAt: &t0, FinishedAt: &t0, UpdatedAt: t0,
+		ResultPath: "2026-11-23-发布验收甲.md", ResultPublishStatus: "blocked",
+		ResultPublishError: "mkdir content: 只读文件系统",
+	}})
+	const want = `{"code":0,"message":"","data":{"flowId":"fl_1","workspaceId":"ws_1","sourceSessionId":"s_1","sourceRunId":"r_1","goal":"Flow 契约 b","status":"succeeded","health":"normal","currentPhase":"","script":"result = {}","args":{},"allowAgents":[],"stopIntent":"","calls":[{"callId":"fc_1","callSeq":1,"executionId":"fe_1","attemptNo":1,"key":"a","label":"调用甲","phase":"","agent":"researcher","prompt":"调研","outputSchema":null,"status":"succeeded","modelRounds":0,"inputTokens":0,"outputTokens":0,"lastProgress":"","activeCommand":"","activeCommandCount":0,"activeCommandStartedAt":null,"activeCommandOutputPath":"","resource":null,"resultPath":"","error":null,"createdAt":"2026-11-27T00:00:00Z","startedAt":"2026-11-27T00:00:00Z","finishedAt":"2026-11-27T00:00:00Z"}],"executions":[{"executionId":"fe_1","attemptNo":1,"status":"succeeded","binaryBuildId":"","driverInstanceId":"","health":"normal","resource":null,"error":null,"startedAt":"2026-11-27T00:00:00Z","finishedAt":"2026-11-27T00:00:00Z"}],"hasResult":true,"result":{"report_md":"# 发布验收甲","ok":true},"error":null,"settleError":null,"recoveryOf":"","recoveryDepth":0,"chainProcessCount":0,"chainProcessReserved":0,"linkedTaskIds":[],"handoffFlowId":"","lastHeartbeatAt":null,"createdAt":"2026-11-27T00:00:00Z","startedAt":"2026-11-27T00:00:00Z","finishedAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z","resultPath":"2026-11-23-发布验收甲.md","resultPublishStatus":"blocked","resultPublishError":"mkdir content: 只读文件系统"}}`
+	if got != want {
+		t.Fatalf("Flow v2 详情字节 = %s\nwant %s", got, want)
+	}
+}
+
+// TestContractFlowV2ListHistoryBytes 钉住列表行（含 counts 八键）与历史事件行。
+// 真实历史按 eventSeq 倒序；nextCursor 是不透明字节，这里只钉它在 data 中的位置。
+func TestContractFlowV2ListHistoryBytes(t *testing.T) {
+	t0 := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	item := FlowListItem{
+		FlowID: "fl_1", Goal: "Flow 契约 w", Status: "waiting_user", CurrentPhase: "",
+		Counts: FlowCounts{Attention: 1}, SourceSessionID: "s_1", SourceRunID: "r_1",
+		CreatedAt: t0, UpdatedAt: t0,
+	}
+	got := mustJSON(t, envelope{Code: 0, Message: "", Data: FlowListData{Flows: []FlowListItem{item}, NextCursor: "cursor"}})
+	const wantList = `{"code":0,"message":"","data":{"flows":[{"flowId":"fl_1","goal":"Flow 契约 w","status":"waiting_user","currentPhase":"","counts":{"total":0,"queued":0,"running":0,"succeeded":0,"failed":0,"interrupted":0,"cancelled":0,"attention":1},"sourceSessionId":"s_1","sourceRunId":"r_1","recoveryOf":"","recoveryDepth":0,"chainProcessCount":0,"resultPath":"","resultPublishStatus":"","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z"}],"nextCursor":"cursor"}}`
+	if got != wantList {
+		t.Fatalf("Flow v2 列表字节 = %s\nwant %s", got, wantList)
+	}
+
+	got = mustJSON(t, envelope{Code: 0, Message: "", Data: FlowHistoryData{
+		Events: []FlowEventView{
+			{EventSeq: 3, Kind: "log", Text: "事件 3", Payload: json.RawMessage(`{"n":3}`), CreatedAt: t0},
+			{EventSeq: 2, Kind: "log", Text: "事件 2", Payload: json.RawMessage(`{"n":2}`), CreatedAt: t0},
+		},
+		NextCursor: "eyJzZXEiOjJ9",
+	}})
+	const wantHistory = `{"code":0,"message":"","data":{"events":[{"eventSeq":3,"kind":"log","executionId":"","callId":"","text":"事件 3","payload":{"n":3},"createdAt":"2026-11-27T00:00:00Z"},{"eventSeq":2,"kind":"log","executionId":"","callId":"","text":"事件 2","payload":{"n":2},"createdAt":"2026-11-27T00:00:00Z"}],"nextCursor":"eyJzZXEiOjJ9"}}`
+	if got != wantHistory {
+		t.Fatalf("Flow v2 历史字节 = %s\nwant %s", got, wantHistory)
+	}
+}
+
+// TestContractFlowV2ControlAndErrorBytes 钉住 stop/abandon/republish 的 data 与 HTTP 状态，
+// 以及 retired、未知 id、坏游标等失败信封。状态迁移本身由活体断言，不在这里连存储。
+func TestContractFlowV2ControlAndErrorBytes(t *testing.T) {
+	assertEnvelope := func(httpStatus, code int, message string, data any, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		writeEnvelope(c, httpStatus, code, message, data)
+		if w.Code != httpStatus || w.Body.String() != want {
+			t.Fatalf("Flow 信封 = HTTP %d %s\nwant HTTP %d %s", w.Code, w.Body.String(), httpStatus, want)
+		}
+	}
+	assertEnvelope(http.StatusOK, 0, "", FlowControlData{FlowID: "fl_1", Status: "stopped"},
+		`{"code":0,"message":"","data":{"flowId":"fl_1","status":"stopped"}}`)
+	assertEnvelope(http.StatusAccepted, 0, "", FlowControlData{FlowID: "fl_1", Status: "stopping"},
+		`{"code":0,"message":"","data":{"flowId":"fl_1","status":"stopping"}}`)
+	assertEnvelope(http.StatusOK, 0, "", FlowRepublishData{FlowID: "fl_1", ResultPublishStatus: "pending"},
+		`{"code":0,"message":"","data":{"flowId":"fl_1","resultPublishStatus":"pending"}}`)
+	assertEnvelope(http.StatusGone, 120204, "这个 Flow 操作已下线", nil,
+		`{"code":120204,"message":"这个 Flow 操作已下线","data":null}`)
+	assertEnvelope(http.StatusNotFound, 120001, "找不到这个 Flow", nil,
+		`{"code":120001,"message":"找不到这个 Flow","data":null}`)
+	assertEnvelope(http.StatusBadRequest, 120101, "Flow 请求不合法", gin.H{"reason": "游标不合法"},
+		`{"code":120101,"message":"Flow 请求不合法","data":{"reason":"游标不合法"}}`)
+	assertEnvelope(http.StatusConflict, 120103, "这个 Flow 现在不能执行这个操作", nil,
+		`{"code":120103,"message":"这个 Flow 现在不能执行这个操作","data":null}`)
+	assertEnvelope(http.StatusConflict, 120205, "项目还有未完成的工作", nil,
+		`{"code":120205,"message":"项目还有未完成的工作","data":null}`)
+	assertEnvelope(http.StatusConflict, 117113, "项目正在发布结果，请稍后再试", nil,
+		`{"code":117113,"message":"项目正在发布结果，请稍后再试","data":null}`)
+	assertEnvelope(http.StatusBadRequest, 120106, "Flow 结果当前状态不可重新发布", nil,
+		`{"code":120106,"message":"Flow 结果当前状态不可重新发布","data":null}`)
+}
+
+// TestContractFlowV2NotificationBytes 钉住通知 DTO 的十二键顺序与显式 null。
+// 真实 dismiss 返回完整 DTO（不是两键投影）；列表外层为 items→nextCursor→pendingCount。
+func TestContractFlowV2NotificationBytes(t *testing.T) {
+	t0 := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	item := FlowNotificationDTO{
+		NotificationID: "fn_1", FlowID: "fl_1", Kind: "flow_waiting", Status: "dismissed",
+		Title: "Flow 契约 w", CreatedAt: t0, UpdatedAt: t0,
+	}
+	got := mustJSON(t, envelope{Code: 0, Message: "", Data: item})
+	const want = `{"code":0,"message":"","data":{"notificationId":"fn_1","flowId":"fl_1","relatedFlowId":"","taskId":"","kind":"flow_waiting","status":"dismissed","executionId":"","title":"Flow 契约 w","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z","resolvedAt":null}}`
+	if got != want {
+		t.Fatalf("Flow 通知 DTO 字节 = %s\nwant %s", got, want)
+	}
+	got = mustJSON(t, envelope{Code: 0, Message: "", Data: FlowNotificationListData{
+		Items: []FlowNotificationDTO{item}, NextCursor: "", PendingCount: 0,
+	}})
+	const wantList = `{"code":0,"message":"","data":{"items":[{"notificationId":"fn_1","flowId":"fl_1","relatedFlowId":"","taskId":"","kind":"flow_waiting","status":"dismissed","executionId":"","title":"Flow 契约 w","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z","resolvedAt":null}],"nextCursor":"","pendingCount":0}}`
+	if got != wantList {
+		t.Fatalf("Flow 通知列表字节 = %s\nwant %s", got, wantList)
 	}
 }

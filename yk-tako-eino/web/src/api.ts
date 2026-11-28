@@ -274,6 +274,8 @@ export function mediaUrl(path: string): string {
 
 // POST /api/runs（19v6-01 §1）：sessionId 省略 = 懒建会话；带上 = 只认登记过的。
 // workspaceId 只对新会话生效：已有会话带项目 id 不会改绑定，反而让一个被删项目在预检上把这一发挡掉。
+export type NetworkMode = 'full' | 'autonomous' | 'ask_each'
+
 export function postRuns(
   messageId: string,
   text: string,
@@ -281,6 +283,7 @@ export function postRuns(
   images?: PostImage[],
   workspaceId?: string,
   executionMode?: 'agent' | 'flow',
+  networkMode?: NetworkMode,
 ): Promise<PostRunsResponse> {
   return request<PostRunsResponse>('/api/runs', {
     method: 'POST',
@@ -293,6 +296,8 @@ export function postRuns(
       ...(images?.length ? { images } : {}),
       // executionMode 可省，缺省 agent（doc/85 §4；施工包 §5.1）。
       ...(executionMode && executionMode !== 'agent' ? { executionMode } : {}),
+      // networkMode 可省，缺省 autonomous（95-flow-net-hitl §4.1）；只在非默认时带。
+      ...(networkMode && networkMode !== 'autonomous' ? { networkMode } : {}),
     }),
   })
 }

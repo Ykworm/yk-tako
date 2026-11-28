@@ -2,12 +2,11 @@ package main
 
 import (
 	"context"
-
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/cloudwego/eino/components/model"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,8 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudwego/eino/components/model"
+
 	"yk-tako-eino/internal/config"
-	"yk-tako-eino/internal/flowsup"
 	"yk-tako-eino/internal/observability"
 	"yk-tako-eino/internal/runengine"
 )
@@ -63,6 +63,17 @@ func (a modelRegistryResolver) Build(ctx context.Context, cacheKey, ref string, 
 	}, nil
 }
 
+func (a modelRegistryResolver) ResolveFlowRoute(env map[string]string, ref string) (runengine.FlowResolvedModel, error) {
+	resolved, err := config.ResolveFlowModelWithRef(config.Env(env), ref)
+	if err != nil {
+		return runengine.FlowResolvedModel{}, err
+	}
+	return runengine.FlowResolvedModel{
+		Ref: resolved.Ref, ModelID: resolved.ModelID, Protocol: string(resolved.Provider.Protocol),
+		BaseURL: resolved.Provider.BaseURL, APIKey: resolved.Provider.APIKey,
+	}, nil
+}
+
 // defaultCompactWindow 是上下文压缩的窗口 token 数（C 系列；doc/12 §2：查不到就用 256000）。
 // 触发阈值 limit = window − min(window/5, 16384)（三期重裁，19v6-09 §9）；0 = 关压缩（验收对照跑法）。
 const defaultCompactWindow = 256000
@@ -104,10 +115,21 @@ func envOn(key string) bool {
 }
 
 func main() {
-	// Flow runner 独立监督进程（施工包 §11.1a）：同一个可执行文件的隐藏模式。
-	// 必须在任何旗标解析/存储连接之前分流——它只碰 runner 子进程。
-	if os.Getenv(flowsup.EnvConfigKey) != "" {
-		os.Exit(flowsup.Main())
+	// 内部模式必须先于 .env、普通 flags、模型配置和 PG/Redis 连接分流。内部进程
+	// 只拿各自的最小环境；未知 mode 与坏启动身份都直接非零退出。
+	if mode, selected := os.LookupEnv("TAKO_INTERNAL_MODE"); selected {
+		_, err := runInternalMode(
+			mode, os.Stdin, os.Stdout, os.Stderr, internalEnvironmentMap(os.Environ()), applyInternalEnvironment,
+			func(ctx context.Context, startup flowDriverStartup) error {
+				return runProductionFlowDriver(ctx, startup)
+			},
+			runFlowAgent,
+		)
+		if err != nil {
+			log.Printf("internal mode %s failed: %v", mode, err)
+			os.Exit(1)
+		}
+		return
 	}
 	// 先读 .env 再注册旗标：-lease-ttl/-lease-renew 的默认值取自 TAKO_LEASE_TTL/TAKO_LEASE_RENEW。
 	// Open() 内那次调用照旧（godotenv 不覆盖已设变量、可重复调），这里只是把它提前一步。
@@ -119,7 +141,11 @@ func main() {
 	dev := flag.Bool("dev", true, "register dev-only endpoints (reset)")
 	bootstrapAdmin := flag.String("bootstrap-admin-email", os.Getenv("TAKO_BOOTSTRAP_ADMIN_EMAIL"), "existing user email to mark system admin at startup")
 	redisAddr := flag.String("redis", "127.0.0.1:6390", "redis address holding the tk:runlive/tk:runepoch keys")
-	pgDSN := flag.String("pg", defaultPGDSN, "postgres DSN (sessions/runs/run_model_messages/runlog_entries)")
+	pgDefault := strings.TrimSpace(os.Getenv("TAKO_PG_DSN"))
+	if pgDefault == "" {
+		pgDefault = defaultPGDSN
+	}
+	pgDSN := flag.String("pg", pgDefault, "postgres DSN (sessions/runs/run_model_messages/runlog_entries)")
 	leaseTTL := flag.Duration("lease-ttl", durationEnv("TAKO_LEASE_TTL", defaultLeaseTTL), "gate lease TTL; watchdog keeps renewing it during generation (env TAKO_LEASE_TTL)")
 	leaseRenew := flag.Duration("lease-renew", durationEnv("TAKO_LEASE_RENEW", defaultLeaseRenew), "watchdog renew interval (must be < lease-ttl; env TAKO_LEASE_RENEW)")
 	compactWindow := flag.Int("compact-window", defaultCompactWindow, "context window in tokens for compaction; limit = window - min(window/5, 16384); 0 disables")
@@ -142,15 +168,58 @@ func main() {
 	migrateTo := flag.String("memory-migrate-to", "", "offline memory mode migration: markdown|pipeline; stop all engine replicas first; does not start HTTP/worker/consumer (doc/65 §6.2)")
 	migrateProjectLayout := flag.Bool("migrate-project-layout", false, "offline project container layout migration: content/ + runtime/ split (doc/76 §8); stop all engine replicas first; does not start HTTP/worker/consumer")
 	migrateProjectID := flag.String("migrate-project-id", "", "with -migrate-project-layout, migrate only this workspace id (default: every project, at most 32 per run)")
-	// Flow runner 参数（施工包 §11.3）：只控制调度节奏与上限，不提供「关闭沙箱」「关闭
-	// 重放校验」「允许 Node 直接执行」开关。interval < 0 仅契约测试关闭调度。
-	flowInterval := flag.Duration("flow-interval", durationEnv("TAKO_FLOW_INTERVAL", 1*time.Second), "flow driver reconcile interval; negative disables scheduling")
-	flowLease := flag.Duration("flow-lease", durationEnv("TAKO_FLOW_LEASE", 30*time.Second), "flow driver lease TTL")
-	flowRenew := flag.Duration("flow-renew", durationEnv("TAKO_FLOW_RENEW", 10*time.Second), "flow driver renew interval")
-	flowHeartbeat := flag.Duration("flow-heartbeat", durationEnv("TAKO_FLOW_HEARTBEAT", 5*time.Second), "flow runner idle heartbeat interval")
-	flowMaxDrivers := flag.Int("flow-max-drivers", 8, "max concurrent flow drivers per tenant")
-	flowRunner := flag.String("flow-runner", "flow-runner/runner.mjs", "fixed flow runner entry (production: absolute path)")
+	flowMigrateV2 := flag.Bool("flow-migrate-v2", false, "offline Flow v2 schema migration; stop every engine replica first; does not load models or connect Redis")
+	flowConfirmDiscard := flag.Bool(runengine.FlowV2ConfirmDiscardFlag, false, "with -flow-migrate-v2, explicitly discard nonempty v1 Flow tables after dependency checks")
+	flowAttestExecution := flag.String("flow-attest-host-cleared", "", "offline operator command: attest that this execution's foreign host process tree is empty")
+	flowAttestHost := flag.String("host", "", "persisted host_id of the foreign Driver instance")
+	flowAttestBoot := flag.String("boot", "", "persisted boot_id of the foreign Driver instance")
+	flowAttestPGID := flag.Int("pgid", 0, "persisted process group of the foreign Driver")
+	flowConfirmClearance := flag.Bool("confirm", false, "with -flow-attest-host-cleared, explicitly confirm deployment-level process-tree termination")
+	flowClearanceReason := flag.String("reason", "", "audit reason for -flow-attest-host-cleared")
+	// Flow v2 只暴露施工包 §14.1 的调度、资源与排空参数；没有 Node/QuickJS/runner 开关。
+	flowInterval := flag.Duration("flow-interval", durationEnv("TAKO_FLOW_INTERVAL", 1*time.Second), "Flow v2 Claim polling interval; negative disables polling but keeps Wake available")
+	flowLease := flag.Duration("flow-lease", durationEnv("TAKO_FLOW_LEASE", 30*time.Second), "Flow Driver health/drain reference lease; never an automatic takeover timer")
+	flowHeartbeat := flag.Duration("flow-heartbeat", durationEnv("TAKO_FLOW_HEARTBEAT", 5*time.Second), "Flow Driver heartbeat/resource interval")
+	flowMaxDrivers := flag.Int("flow-max-drivers", 8, "max concurrent Flow executions per tenant")
+	flowDrainTimeout := flag.Duration("flow-drain-timeout", 10*time.Minute, "maximum same-build Flow drain interval on SIGTERM")
+	flowStopGrace := flag.Duration("flow-stop-grace", 10*time.Second, "grace before a requested Flow stop kills its process group")
+	flowCallStorage := flag.Int64("flow-call-storage-bytes", 32<<20, "storage reservation per Flow agent call")
+	flowExecutionStorage := flag.Int64("flow-execution-storage-bytes", 256<<20, "total storage reservation per Flow execution")
+	flowNetNSPrefix := flag.String("flow-netns-prefix", "10.253.0.0/16", "Linux Flow call network lease prefix")
 	flag.Parse()
+
+	// 离线 Flow schema 迁移与普通引擎装配完全分离：只连 PG，不加载模型、不连
+	// Redis、不起 Worker/HTTP。非空 v1 数据必须由操作者显式确认丢弃。
+	if *flowConfirmDiscard && !*flowMigrateV2 {
+		fmt.Fprintf(os.Stderr, "-%s 只能和 -flow-migrate-v2 一起用\n", runengine.FlowV2ConfirmDiscardFlag)
+		flag.Usage()
+		os.Exit(2)
+	}
+	if *flowAttestExecution != "" || *flowAttestHost != "" || *flowAttestBoot != "" || *flowAttestPGID != 0 || *flowConfirmClearance || *flowClearanceReason != "" {
+		if *flowAttestExecution == "" || *flowAttestHost == "" || *flowAttestBoot == "" || *flowAttestPGID <= 1 || !*flowConfirmClearance || *flowClearanceReason == "" {
+			log.Fatal("-flow-attest-host-cleared, -host, -boot, -pgid, -reason and -confirm must be supplied together")
+		}
+		wsAbs, err := filepath.Abs(*workspace)
+		if err != nil {
+			log.Fatalf("Flow operator workspace: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := runengine.RunFlowV2HostClearanceCommand(ctx, *pgDSN, os.Getenv("TAKO_FLOW_ROLE_ADMIN_DSN"), wsAbs, *flowAttestExecution, *flowAttestHost, *flowAttestBoot, *flowAttestPGID, *flowClearanceReason, *flowConfirmClearance); err != nil {
+			log.Fatalf("Flow host clearance: %v", err)
+		}
+		fmt.Printf("Flow execution %s Driver death and host clearance recorded\n", *flowAttestExecution)
+		return
+	}
+	if *flowMigrateV2 {
+		counts, err := runFlowV2Migration(context.Background(), *pgDSN, *flowConfirmDiscard)
+		if err != nil {
+			log.Fatalf("flow v2 migration: %v", err)
+		}
+		fmt.Printf("Flow v2 schema ready; discarded v1 rows: tenants=%d flows=%d steps=%d events=%d calls=%d notifications=%d\n",
+			counts.TenantCount, counts.FlowCount, counts.StepCount, counts.EventCount, counts.CallCount, counts.NotifyCount)
+		return
+	}
 
 	// 离线迁移项目容器布局（doc/76 §8）：与 memory-migrate-to 同一处置——不起 HTTP /
 	// Worker / 消费者 / 定时器，只连 PG 与工作区。迁移全程持有项目级 advisory lock，
@@ -380,6 +449,17 @@ func main() {
 	tenantModels := runengine.NewTenantModels(modelRegistryResolver{modelRegistry}, os.Environ(), opened.Ref)
 	store.SetTenantModels(tenantModels)
 
+	// 开发期：.env／进程环境的 *_API_KEY 与主模型 ref（opened.Ref）同步进
+	// TAKO_DEV_TEST_EMAIL 个人租户（配置页不好用时改 .env 再启动即可）。-dev 默认开；
+	// 也可 TAKO_SYNC_ENV_SECRETS=on。同步失败只打日志，不挡启动。
+	if *dev || envOn("TAKO_SYNC_ENV_SECRETS") {
+		if n, err := store.SyncEnvRuntimeFromDevEnv(ctx, opened.Ref); err != nil {
+			log.Printf("env runtime sync: %v", err)
+		} else if n == 0 {
+			log.Printf("env runtime sync: unchanged (or no TAKO_DEV_TEST_EMAIL)")
+		}
+	}
+
 	// 记忆层的存量迁移（doc/65 §6.1）：notes 表的数据搬进 memory_items 的 resident 层、
 	// 旧 memory_items 行迁成 recall/workspace、旧列与旧表清掉。**可重入**——第二次启动
 	// 整步跳过（每一步都以「输入还在不在」为闸），不会重复搬、不会把 teamInstructions 追加两遍。
@@ -480,30 +560,67 @@ func main() {
 	} else {
 		log.Printf("job supervisor loop off (-job-reconcile-interval <= 0; stop/query endpoints still work)")
 	}
-	// Dynamic Workflow / Flow 运行时（施工包 §14.4）：预检 + 调度循环。interval < 0 只关
-	// 调度；预检不可用时 /flow 创建即 503（不创建永远 queued 的 Flow）。
-	if *flowInterval >= 0 {
-		flowCtl := runengine.NewFlowController(srv, runengine.FlowRunnerConfig{
-			Interval: *flowInterval, Lease: *flowLease, Renew: *flowRenew,
-			Heartbeat: *flowHeartbeat, MaxDrivers: *flowMaxDrivers, RunnerPath: *flowRunner,
-		})
-		if err := flowCtl.Precheck(); err != nil {
-			log.Printf("flow runtime unavailable: %v（/flow 创建将回 503 120105）", err)
-		} else {
-			log.Printf("flow runtime ok: runner=%s lease=%s renew=%s maxDrivers=%d", *flowRunner, *flowLease, *flowRenew, *flowMaxDrivers)
-		}
-		srv.AttachFlowController(flowCtl)
-		flowCtl.Start(ctx)
-	} else {
-		log.Printf("flow scheduler off (-flow-interval < 0)")
+	// Dynamic Workflow / Flow v2（doc/92 施工包 §11/§14）：真实 PG Store、进程
+	// adapter、sandbox、build identity 与启动对账在监听前完成。任何依赖缺失都
+	// fail closed，不能留下一个声称支持 Flow、实际只会积压 queued 行的 HTTP 进程。
+	var flowRuntime *runengine.FlowV2Runtime
+	var cancelFlow context.CancelFunc
+	var stopFlow func()
+	flowBuildID, err := currentFlowBuildID()
+	if err != nil {
+		log.Fatalf("flow build identity: %v", err)
 	}
+	if configuredRoot := strings.TrimSpace(os.Getenv("TAKO_FLOW_WORKSPACE_ROOT")); configuredRoot != "" {
+		configuredRoot, err = filepath.Abs(configuredRoot)
+		if err != nil || filepath.Clean(configuredRoot) != filepath.Clean(wsAbs) {
+			log.Fatalf("TAKO_FLOW_WORKSPACE_ROOT must match -workspace (%s)", wsAbs)
+		}
+	}
+	flowRuntime, err = assembleFlowRuntime(store, flowRuntimeOptions{
+		Interval: *flowInterval, MaxDrivers: *flowMaxDrivers, Heartbeat: *flowHeartbeat,
+		Lease: *flowLease, DrainTimeout: *flowDrainTimeout, StopGrace: *flowStopGrace,
+		CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
+		NetNSPrefix: *flowNetNSPrefix, BinaryBuildID: flowBuildID, WorkspaceRoot: wsAbs,
+		DriverEnv: flowDriverLaunchEnvironment(*pgDSN, flowBuildID, wsAbs, flowRuntimeOptions{
+			Heartbeat: *flowHeartbeat, StopGrace: *flowStopGrace,
+			CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
+			NetNSPrefix: *flowNetNSPrefix,
+		}),
+	})
+	if err != nil {
+		log.Fatalf("flow runtime assembly: %v", err)
+	}
+	if err := flowRuntime.Ready(); err != nil {
+		log.Fatalf("flow runtime preflight: %v", err)
+	}
+	if err := flowRuntime.ReconcileStartup(ctx); err != nil {
+		log.Fatalf("flow startup reconciliation: %v", err)
+	}
+	if err := attachFlowRuntime(srv, flowRuntime); err != nil {
+		log.Fatalf("flow HTTP attachment: %v", err)
+	}
+	// Flow 联网审批 SSE 旁路（95-flow-net-hitl）：Driver 是 PG-only，引擎轮询 pending
+	// 行转 Redis 事件流，前端才能弹审批卡。
+	stopNetRelay := store.RunFlowNetApprovalRelay(ctx)
+	_ = stopNetRelay
+	flowCtx, cancel := context.WithCancel(context.Background())
+	cancelFlow = cancel
 	r := srv.RouterFor()
 	// 优雅退出（doc/84 施工包 §6.2）：SIGINT/SIGTERM 先停 hybrid 检索后台（relay/两个消费者
 	// 把手头的批处理完、写回 job 状态），再收 HTTP 监听。改用 http.Server 才有 Shutdown 可调。
 	httpSrv := &http.Server{Addr: *engine, Handler: r}
+	listener, err := net.Listen("tcp", *engine)
+	if err != nil {
+		cancelFlow()
+		log.Fatalf("listen %s: %v", *engine, err)
+	}
+	// 监听成功后才开始 Claim；端口被占等启动失败不能留下已经拉起的 Driver。
+	stopFlow = flowRuntime.Start(flowCtx)
+	log.Printf("flow runtime ready: interval=%s lease=%s maxDrivers=%d drain=%s stopGrace=%s",
+		*flowInterval, *flowLease, *flowMaxDrivers, *flowDrainTimeout, *flowStopGrace)
 	listenErr := make(chan error, 1)
 	go func() {
-		if e := httpSrv.ListenAndServe(); e != nil && !errors.Is(e, http.ErrServerClosed) {
+		if e := httpSrv.Serve(listener); e != nil && !errors.Is(e, http.ErrServerClosed) {
 			listenErr <- e
 		}
 	}()
@@ -514,8 +631,22 @@ func main() {
 		if dialogueStop != nil {
 			dialogueStop()
 		}
+		if cancelFlow != nil {
+			cancelFlow()
+		}
+		if stopFlow != nil {
+			stopFlow()
+		}
 		log.Fatal(e)
 	case <-ctx.Done():
+		// 收到信号先异步启动 Drain，并等到 Claim 准入关闭，再停 HTTP。若先
+		// Shutdown，排空开始前仍可能继续 Claim，旧 build 会拿到新任务。
+		var drainReports <-chan runengine.FlowDrainReport
+		var claimStopped <-chan struct{}
+		if flowRuntime != nil {
+			drainReports, claimStopped = beginFlowDrain(flowRuntime, *flowDrainTimeout+2*(*flowStopGrace)+15*time.Second)
+			<-claimStopped
+		}
 		if dialogueStop != nil {
 			dialogueStop()
 		}
@@ -523,6 +654,18 @@ func main() {
 		defer cancel()
 		if e := httpSrv.Shutdown(shutCtx); e != nil {
 			log.Printf("http shutdown: %v", e)
+		}
+		// Drain 超时不是清场证明：报告错误并保留 PG 排空行，绝不伪造 released。
+		if drainReports != nil {
+			report := <-drainReports
+			if report.Err != nil {
+				log.Printf("flow drain incomplete: %v (local=%d buildDrivers=%d buildExecutions=%d)",
+					report.Err, len(report.RemainingLocal), report.RemainingBuild.ActiveDrivers, report.RemainingBuild.ActiveExecutions)
+			} else {
+				log.Printf("flow drain complete: build=%s released=%v", report.BuildID, report.Released)
+			}
+			cancelFlow()
+			stopFlow()
 		}
 		log.Printf("engine stopped")
 	}

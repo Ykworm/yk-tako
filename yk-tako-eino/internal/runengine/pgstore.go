@@ -62,6 +62,8 @@ type Run struct {
 	// 原「活行上的部分唯一索引 one_live_run_per_workspace 保证同一项目同时只有一场 running」
 	// 已随项目闸退役而删除（doc/42）。
 	WorkspaceID *string
+	// ExecutionMode 固定这场 run 的装配方式；恢复不能借 UI 选择改成 Flow。
+	ExecutionMode string `gorm:"not null;default:agent"`
 	// PlanMode 是计划模式真源（doc/47 §5.1）：enter_plan_mode 置 true、方案批准置 false。
 	// 不出 API；resume 起手从这里播种进程内守卫快照。
 	PlanMode bool `gorm:"not null;default:false"`
@@ -260,6 +262,10 @@ var ErrSessionBusy = errors.New("session busy")
 // ErrWorkspaceDefault 表示这行是默认工作区，不能删。
 var ErrWorkspaceDefault = errors.New("default workspace")
 
+// ErrWorkspaceUnfinishedFlow 表示项目还有未完成 Flow 或待收尾发布（doc/92 §13.2）。
+// 同时包装 ErrWorkspaceBusy，兼容尚未切换业务码的调用方；新调用方应优先映射 120205。
+var ErrWorkspaceUnfinishedFlow = fmt.Errorf("%w: unfinished flow", ErrWorkspaceBusy)
+
 // lockOwnedWorkspace 锁住创建者自己的项目行。删除和 PATCH 挪进仍走这把锁。
 // 新建会话改走 lockVisibleWorkspace：同租户里 visibility=tenant 的项目，成员也能挂上新会话。
 func lockOwnedWorkspace(tx *gorm.DB, id, tenantID, userID string) error {
@@ -351,13 +357,22 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 	}); err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockOwnedWorkspace(tx, id, tenantID, userID); err != nil {
+	var unlock func()
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// doc/92 §13.2：workspace 行 NOWAIT → publication advisory try → 共享 flock try。
+		// flock 持有到软删事务提交，blocked 的 succeeded Flow 也必须证明没有旧发布者写盘。
+		if err := tryLockWorkspacePublicationTx(tx, id); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrWorkspaceNotFound
+			}
 			return err
 		}
-		// doc/74 §9.1 第 7 条：删除与发布准入共用同一把 workspaceID advisory lock。
-		// 锁项目行在前、advisory 在后，与 AcquireRun／发布器同序；有发布标记 = 短发布窗口内，拒删。
-		if err := lockWorkspacePublicationTx(tx, id); err != nil {
+		lockPath, err := workspacePublicationLockPath(s.workspaceRoot, tenantID, id)
+		if err != nil {
+			return err
+		}
+		unlock, err = lockWorkspacePublicationFile(lockPath)
+		if err != nil {
 			return err
 		}
 		var mark string
@@ -365,7 +380,7 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 			return err
 		}
 		if mark != "" {
-			return ErrWorkspaceBusy
+			return errWorkspacePublishing
 		}
 		var flags []bool
 		if err := tx.Raw(`SELECT is_default FROM workspaces WHERE id = ?`, id).Scan(&flags).Error; err != nil {
@@ -448,19 +463,18 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 		if n > 0 {
 			return ErrWorkspaceBusy
 		}
-		// Flow 忙保护（施工包 §6.6）：活跃 Flow 挡项目删除；succeeded/failed/stopped 随删
-		// （同事务写 deleted_at，列表与详情立即不可见）。
+		// Flow 忙保护（doc/92 §13.2）：所有未终态 Flow 都挡删除；succeeded 只有
+		// pending/publishing 挡删除，blocked/published 在取得共享发布锁后可删。
 		if err := tx.Raw(
 			`SELECT COUNT(*) FROM flow_runs
 			  WHERE workspace_id = ? AND deleted_at IS NULL
-			    AND (status IN ('queued','running','pausing','paused','stopping','needs_review')
-			         OR (status IN ('running','pausing','stopping')
-			             AND driver_lease_until IS NOT NULL AND driver_lease_until > now()))`,
+			    AND (status IN ('queued','running','settling','waiting_user','handed_off','stopping')
+			         OR result_publish_status IN ('pending','publishing'))`,
 			id).Scan(&n).Error; err != nil {
 			return err
 		}
 		if n > 0 {
-			return ErrWorkspaceBusy
+			return ErrWorkspaceUnfinishedFlow
 		}
 		if err := tx.Exec(
 			`UPDATE flow_runs SET deleted_at = now() WHERE workspace_id = ? AND deleted_at IS NULL`,
@@ -533,6 +547,10 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 		}
 		return nil
 	})
+	if unlock != nil {
+		defer unlock()
+	}
+	return err
 }
 
 // DeleteSession 软删属主自己的一场会话。锁的是 sessions 行，和 AcquireRun 抢同一把。
@@ -614,14 +632,12 @@ func (s *Store) DeleteSession(ctx context.Context, tenantID, userID string, id S
 		if n > 0 {
 			return ErrSessionBusy
 		}
-		// Flow 忙保护（施工包 §6.6）：关联 Flow 处于 queued/running/pausing/paused/stopping/
-		// needs_review 或租约派生 interrupted 时拒绝删除；不能先删记录让后台失去归属。
+		// Flow 忙保护（施工包 §13.2）：非终态与尚未收尾的发布都挡删除。
 		if err := tx.Raw(
 			`SELECT COUNT(*) FROM flow_runs
 			  WHERE source_session_id = ? AND deleted_at IS NULL
-			    AND (status IN ('queued','running','pausing','paused','stopping','needs_review')
-			         OR (status IN ('running','pausing','stopping')
-			             AND driver_lease_until IS NOT NULL AND driver_lease_until > now()))`,
+			    AND (status IN ('queued','running','settling','waiting_user','handed_off','stopping')
+			         OR result_publish_status IN ('pending','publishing'))`,
 			id).Scan(&n).Error; err != nil {
 			return err
 		}
@@ -925,7 +941,11 @@ func withStartupDDLLock(db *gorm.DB, fn func(tx *gorm.DB) error) error {
 // GORM 的 AutoMigrate **只加列不删列**：旧列（kind/topic）与旧唯一索引必须显式 DROP，
 // 否则它们会继续挡着「A→B→A 改口产生新历史行」这条正确性要求。
 func autoMigrate(db *gorm.DB) error {
-	return withStartupDDLLock(db, autoMigrateLocked)
+	if err := withStartupDDLLock(db, autoMigrateLocked); err != nil {
+		return err
+	}
+	// Flow 使用独立 DDL 锁与显式 schema；空库直建，发现 v1/混合库拒绝静默改写。
+	return EnsureFlowV2Schema(context.Background(), db)
 }
 
 func autoMigrateLocked(db *gorm.DB) error {
@@ -954,12 +974,12 @@ func autoMigrateLocked(db *gorm.DB) error {
 		&Workspace{}, &CleanerState{}, &RunTask{}, &RunQuestion{},
 		&SkillRow{}, &SkillDisable{},
 		&AgentOrchestration{}, &AgentTask{}, &AgentTaskLink{}, &AgentNotification{}, &AgentPlanRevision{},
-		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{},
-		&FlowRun{}, &FlowStep{}, &FlowAgentCall{}, &FlowEvent{}); err != nil {
+		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{}); err != nil {
 		return err
 	}
-	// Flow 的升级预置、词表 CHECK 与部分索引（施工包 §6；幂等，重复启动安全）。
-	if err := migrateFlowSchema(db); err != nil {
+	// Flow 四表禁止 AutoMigrate：doc/92 的 flow_v2_schema.sql 是唯一 DDL 真源。
+	// 这里只补 Task↔Flow 横切字段；Flow schema 由 autoMigrate 在外层 DDL 事务提交后创建。
+	if err := migrateFlowHandoffSchema(db); err != nil {
 		return err
 	}
 	// dialogue_index_jobs 的词表（doc/84 §4.2）：status/target/kind 固定枚举，CHECK 闸在

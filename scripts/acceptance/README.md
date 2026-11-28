@@ -82,7 +82,7 @@ TAKO_BASE=http://127.0.0.1:8943 TAKO_ENV=yk-tako-eino/.env \
 TAKO_BASE=... TAKO_ENV=... python3 scripts/acceptance/matrix.py
 
 # 活体抽验（doc/28 / doc/35 / doc/32）
-TAKO_BASE=... TAKO_ENV=... bash scripts/acceptance/spotcheck.sh
+TAKO_BASE=... TAKO_ENV=... TAKO_MODEL=... bash scripts/acceptance/spotcheck.sh
 
 # 散文 ↔ 机器真源的用例号一致性
 bash scripts/acceptance/check-expected.sh
@@ -94,7 +94,7 @@ bash scripts/acceptance/check-expected.sh
 |---|---|---|
 | `TAKO_BASE` | `http://127.0.0.1:8943` | 引擎地址 |
 | `TAKO_ENV` | `<仓库根>/yk-tako-eino/.env` | 取模型密钥的 .env |
-| `TAKO_MODEL` | `deepseek/deepseek-flash` | 租户里配的模型 ref（只有 `matrix.py` 用） |
+| `TAKO_MODEL` | `deepseek/deepseek-flash` | 租户里配的模型 ref（`matrix.py`、`assert_contract.py`、`spotcheck.sh` 用） |
 | `TAKO_PG_DSN` | 空 | 直连 PG 的 DSN。**`4-busy-rejected` 那条要它**（要造「running + 活租约」的忙闸）；不给就跳过并明说，不假装跑过 |
 | `TAKO_PSQL` | `psql` | psql 可执行文件路径 |
 | `TAKO_WS_ROOT` | `<仓库根>/tmp/workspace-acc` | 引擎的 workspace 根；`op=seed_ws` 往项目目录造文件要用 |
@@ -206,6 +206,12 @@ TAKO_PG_DSN="host=127.0.0.1 port=5433 dbname=tako_task sslmode=disable" \
 TAKO_PSQL="$PGBIN/psql" \
   bash scripts/acceptance/agent_task_two_replicas_live.sh
 ```
+
+## Flow v2 崩溃活体（doc/92）
+
+`flow_crash_live.sh` 会真实杀死并重启隔离引擎，覆盖 launcher、Driver、Host、子代理和已落盘用量回执等窗口。运行前必须让同一套 PG、Redis 和 workspace 上**只有一个 Flow 调度器**：`launcher_before_release` 发生在 Claim 之前，此时还没有 Flow 身份，暂停的 launcher 与另一个调度器争领 `queued` Flow 是合法行为，会让“停止尚未提交的 Flow”场景失去固定前提。跨副本领取与停止竞争改用 `flow_multireplica_live.sh`，不要两台一起跑崩溃套件。
+
+脚本要求 `TAKO_FLOW_CRASH_CONTROL` 指向当前用户独占的绝对 0700 目录，并要求真实崩溃探针、引擎精确 PID＋启动时间、重启命令和异机清扫证明助手；缺适配器就失败，不跳过窗口。普通模型／厂商密钥不得进入子进程环境，确定性模型由 Flow 验收底座单独配置。
 
 ## 期望字节在哪
 

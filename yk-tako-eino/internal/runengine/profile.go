@@ -32,9 +32,12 @@ type RunProfile struct {
 	// Provider 是目录里的厂商 id。图片 token 目前只有 deepseek 有计算器。
 	Provider string
 	// Vision 是这场 root 模型在目录里的收图标记。mediaRestoreHandler 每次调用读它。
-	Vision   bool
-	Resolver ModelResolver
-	conns    []*mcpServerConn
+	Vision bool
+	// NetworkMode 是这场 run 用户选的联网策略（95-flow-net-hitl §4.1）：full / autonomous /
+	// ask_each。只被 start_flow 消费（写进 flow_runs.net_policy）；普通 run 不感知。
+	NetworkMode string
+	Resolver    ModelResolver
+	conns       []*mcpServerConn
 }
 
 func (p *RunProfile) Close() {
@@ -101,7 +104,7 @@ func (r tenantResolver) Get(ctx context.Context, ref string) (ModelInstance, err
 
 // assembleRun 在 AcquireRun 之前把模型、工具和 MCP 定下来。
 // 失败时调用方还没建 run。连上的 MCP 由返回的 profile 持有，抢闸失败时调用方关掉。
-func (s *Server) assembleRun(ctx context.Context, p principal, agentID string) (*RunProfile, *assembleError) {
+func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, sourceSessionID SessionID) (*RunProfile, *assembleError) {
 	if s.worker == nil || s.worker.models == nil {
 		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", errors.New("tenant models not configured"))
 	}
@@ -153,6 +156,30 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string) (
 		closeMCP(conns)
 		return nil, aerr
 	}
+	recoveryInstruction := ""
+	if sourceSessionID != "" {
+		var waiting int64
+		if err := s.store.db.WithContext(ctx).Model(&FlowRun{}).
+			Where("tenant_id=? AND user_id=? AND source_session_id=? AND status=? AND deleted_at IS NULL", p.TenantID, p.UserID, sourceSessionID, flowStatusWaitingUser).
+			Count(&waiting).Error; err != nil {
+			closeMCP(conns)
+			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		}
+		if waiting > 0 {
+			st, err := newStartFlowTool(s)
+			if err != nil {
+				closeMCP(conns)
+				return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			}
+			rt, err := newReadFlowTool(s)
+			if err != nil {
+				closeMCP(conns)
+				return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			}
+			filtered = append(filtered, st, rt)
+			recoveryInstruction = "\n\n当前会话有等待处理的 Flow。先用 read_flow 读取现场（失败调用、错误、已有产物），然后先向用户解释哪里出了问题，再用 ask_user 问下一步方向——给 2–4 个选项（例如：修好后用 start_flow(recoveryOf=旧FlowId) 重开新 Flow／转成会话 Task 在本会话做完／建议放弃），用户也可以自由写。用户回答前不要动手改任何东西。start_flow 的 recoveryOf 必填。"
+		}
+	}
 
 	instruction := s.worker.system
 	if agent.ID != "" {
@@ -166,6 +193,7 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string) (
 	if catalog := s.skillCatalogBlock(ctx, p.TenantID, skillPolicy); catalog != "" {
 		instruction = instruction + "\n\n" + catalog
 	}
+	instruction += recoveryInstruction
 	prof := &RunProfile{
 		TenantID:    p.TenantID,
 		UserID:      p.UserID,

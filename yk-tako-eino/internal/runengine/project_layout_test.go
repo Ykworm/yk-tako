@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -167,7 +168,8 @@ func TestMediaPlaceholderReadsRuntimeMedia(t *testing.T) {
 	}
 }
 
-// runtimeOutputDir：有运行资源根走 runtime/tmp/<kind>，纯会话退回旧 .tako/<kind>。
+// runtimeOutputDir：有运行资源根走 runtime/tmp/<kind>，纯会话退回旧 .tako/<kind>；
+// CallSpillRoot 优先落到 call 目录下 .tako/<kind>（doc/98 第 4 节）。
 func TestRuntimeOutputDir(t *testing.T) {
 	fallback := t.TempDir()
 	runtimeRoot := t.TempDir()
@@ -179,6 +181,24 @@ func TestRuntimeOutputDir(t *testing.T) {
 	phys, rel = runtimeOutputDir(context.Background(), fallback, "fetch")
 	if phys != filepath.Join(fallback, ".tako", "fetch") || rel != ".tako/fetch" {
 		t.Fatalf("纯会话布局不符：phys=%s rel=%s", phys, rel)
+	}
+	callRoot := filepath.Join(runtimeRoot, "flows", "fl_x", "fe_x", "calls", "fc_x")
+	spillCtx := withWorkspace(context.Background(), WorkspaceRef{
+		Root: filepath.Join(fallback, "content"), RuntimeRoot: runtimeRoot, CallSpillRoot: callRoot,
+	})
+	phys, rel = runtimeOutputDir(spillCtx, fallback, "search")
+	wantPhys := filepath.Join(callRoot, ".tako", "search")
+	wantRel := "runtime/flows/fl_x/fe_x/calls/fc_x/.tako/search"
+	if phys != wantPhys || rel != wantRel {
+		t.Fatalf("CallSpillRoot 布局不符：phys=%s rel=%s", phys, rel)
+	}
+	box := newNoteBox("", RunID("fc_x"), 0)
+	relPath, ok := spillNote(spillCtx, fallback, box, ".tako/search", "full search body")
+	if !ok || !strings.HasPrefix(relPath, wantRel+"/") {
+		t.Fatalf("CallSpill spillNote = %q ok=%v", relPath, ok)
+	}
+	if _, err := os.Stat(filepath.Join(wantPhys, filepath.Base(relPath))); err != nil {
+		t.Fatalf("spill 文件应在 CallRoot 下: %v", err)
 	}
 }
 

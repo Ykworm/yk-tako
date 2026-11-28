@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -97,6 +98,28 @@ func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env En
 	r.forCache[cacheKey] = built
 	log.Printf("modelregistry: tenant new ref=%s provider=%s model=%s keyfp=%s", built.Model.Ref, built.Provider, built.ModelID, built.KeyFP)
 	return built, nil
+}
+
+// ResolveFlowModelWithRef 是 Flow Driver 的严格路由解析：复用普通 ref 词表与
+// 目录，但无目录预设的自定义厂商必须显式声明协议，不能沿用普通解析的 OpenAI
+// 回退。返回值含密钥，只允许在内部 Driver 内短时持有，禁止日志化或持久化。
+func ResolveFlowModelWithRef(env Env, ref string) (ResolvedModel, error) {
+	resolved, err := ResolveModelWithRef(env, ref)
+	if err != nil {
+		return ResolvedModel{}, err
+	}
+	protocol := strings.ToLower(strings.TrimSpace(env["TAKO_PROVIDER_"+envToken(resolved.Provider.ID)+"_PROTOCOL"]))
+	_, preset := findPreset(resolved.Provider.ID)
+	if !preset && protocol == "" {
+		return ResolvedModel{}, fmt.Errorf("Flow 厂商 %s 未声明协议；请设置 TAKO_PROVIDER_%s_PROTOCOL 为 openai 或 anthropic", resolved.Provider.ID, envToken(resolved.Provider.ID))
+	}
+	if protocol != "" && protocol != string(ProtocolOpenAI) && protocol != string(ProtocolAnthropic) {
+		return ResolvedModel{}, fmt.Errorf("Flow 厂商 %s 的协议不受支持", resolved.Provider.ID)
+	}
+	if protocol != "" && protocol != string(resolved.Provider.Protocol) {
+		return ResolvedModel{}, fmt.Errorf("Flow 厂商 %s 的协议解析不一致", resolved.Provider.ID)
+	}
+	return resolved, nil
 }
 
 func keyFingerprint(key string) string {

@@ -65,7 +65,10 @@ type WorkspaceRef struct {
 	// 普通聊天 = 项目容器的 runtime/；异步 Task = 该组的运行资源区。
 	// 空串 = 没有项目容器（纯会话目录），bash/fetch/搜索仍写旧的 .tako/ 布局。
 	RuntimeRoot string
-	MaxBytes    int64
+	// CallSpillRoot 非空时，web_search / web_fetch 等 spill 写到该目录下的 .tako/<kind>
+	// （Flow call = CallRoot），不写 runtime/tmp 或项目根 .tako（doc/98 第 4 节）。
+	CallSpillRoot string
+	MaxBytes      int64
 	// Reserve 在落盘前占住字节。没设时 write_file 仍用目录大小做一次检查。
 	Reserve func(adding int) (func(), error)
 }

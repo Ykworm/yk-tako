@@ -42,8 +42,8 @@ type Server struct {
 	// resumeMax 是单场 run 的续跑上限（-resume-max，doc/30 A1）：GET /api/runs/{id} 的
 	// resumable = interrupted && resumeCount < resumeMax。A1 只读侧用它，A4a 的 claim 同值裁决。
 	resumeMax int
-	// flowCtl 是 Dynamic Workflow / Flow 的运行时（main 装配注入；nil = /flow 不可用）。
-	flowCtl *FlowController
+	// flowRuntime 是 Flow v2 调度与进程监督运行时（main 装配注入；nil = /flow 不可用）。
+	flowRuntime FlowRuntime
 	// systemSkillsDir 是系统技能根（doc/52 §4.2）：默认 <workspace>/system-skills，
 	// 部署时由发布流程同步到这块卷上，应用只读。A2 只用它做全量 rescan 的扫描范围；
 	// 团队技能根由 -workspace 推导，不另设旗标。
@@ -60,6 +60,8 @@ type Server struct {
 
 // SetTaskInputTimeout 注入 Task 提问超时（main 在起调度器与 HTTP 之前调用）。
 func (s *Server) SetTaskInputTimeout(d time.Duration) { s.taskInputTimeout = d }
+
+func (s *Server) AttachFlowRuntime(runtime FlowRuntime) { s.flowRuntime = runtime }
 
 // 访问日志脱敏（doc/49 A12）：EventSource 只能把 access token 放查询串，而默认的 gin 访问日志
 // 原样打印整条 URL——日志一旦被采集/外送，凭证就跟着出去了。只打码这一个键，其余 query 照旧保留。
@@ -301,6 +303,9 @@ type postRunsRequest struct {
 	// ExecutionMode 是用户显式选择的执行方式（施工包 §5.1）：缺省 agent；
 	// 只认 agent|flow；runs.execution_mode 与 run 同事务写入，恢复从该列读。
 	ExecutionMode string `json:"executionMode,omitempty"`
+	// NetworkMode 是用户显式选择的联网策略（95-flow-net-hitl §4.1）：缺省 autonomous；
+	// 只认 full|autonomous|ask_each。它是 run 级装配，start_flow 带进 flow_runs.net_policy。
+	NetworkMode string `json:"networkMode,omitempty"`
 }
 
 // 字段序 = 19v6-01 §1 期望字节序：sessionId → runId → messageId。
@@ -402,9 +407,14 @@ func (s *Server) postRuns(c *gin.Context) {
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "执行方式只支持 agent 或 flow", nil)
 		return
 	}
-	// /flow 创建前预检（施工包 §3）：Node/QuickJS/runner/沙箱任一不可用 → 503 120105，
-	// 不能创建后永远停在 queued。
-	if executionMode == runModeFlow && s.flowCtl != nil {
+	// networkMode 校验同样在抢闸之前（95-flow-net-hitl §4.1）：非法值 400 111006，零痕迹。
+	networkMode, netOK := validNetworkMode(strings.TrimSpace(req.NetworkMode))
+	if !netOK {
+		writeEnvelope(c, http.StatusBadRequest, codeBadNetworkMode, "联网方式只支持 联网前确认、自主模式 或 完全访问", nil)
+		return
+	}
+	// Flow 创建前必须通过当前平台沙箱与角色管理员预检；失败不留下永远 queued 的行。
+	if executionMode == runModeFlow {
 		if err := s.ensureFlowRuntime(); err != nil {
 			writeFlowErr(c, err)
 			return
@@ -480,7 +490,7 @@ func (s *Server) postRuns(c *gin.Context) {
 	if executionMode == runModeFlow {
 		prof, aerr = s.assembleFlowPlanningRun(ctx, p, agentID)
 	} else {
-		prof, aerr = s.assembleRun(ctx, p, agentID)
+		prof, aerr = s.assembleRun(ctx, p, agentID, SessionID(sessionID))
 	}
 	if aerr != nil {
 		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
@@ -635,6 +645,9 @@ func (s *Server) postRuns(c *gin.Context) {
 		_ = s.store.db.WithContext(ctx).Exec(`UPDATE sessions SET agent_id = ? WHERE id = ?`, req.AgentID, sessionID).Error
 	}
 	bg := withRunProfile(withPrincipal(launchContext(c.Request.Context()), p), prof)
+	// 联网策略是用户本次发送时点的选择（95-flow-net-hitl §4.1）：装配之后补在 profile 上，
+	// start_flow 经 ctx 读它写进 flow_runs.net_policy。
+	prof.NetworkMode = networkMode
 	// Flow 规划 run 的身份盒：worker 的 MCP / 委派 handler 据它跳过装载，
 	// 保证工具面确实只有 start_flow（施工包 §5.2）。
 	if executionMode == runModeFlow {
@@ -816,15 +829,6 @@ func (s *Server) resumeRun(c *gin.Context) {
 	if denyRunWrite(c, s.viewRun(c, runID)) {
 		return
 	}
-	// Flow 子执行的公共恢复一律拒绝（施工包 §5.7a）：无论 Flow 当前何态都回 409 120103、
-	// data:null，在 ClaimResume / replayJournal / Redis seed 之前返回。页面使用 Flow resume；
-	// 该端点不创建 incident、不改租约、不启动模型。
-	if sessID, found, err := s.store.RunSession(ctx, runID); err == nil && found {
-		if kind, kerr := s.store.SessionKind(ctx, sessID); kerr == nil && kind == sessionKindFlowAgent {
-			writeEnvelope(c, http.StatusConflict, codeFlowStateConflict, "这个 Flow 现在不能执行这个操作", nil)
-			return
-		}
-	}
 	// 协调 run 的身份必须在 ClaimResume 之前定下来（doc/73 §6.4）：通知当前 claim 指向这场
 	// run 且仍 claimed 才是合法恢复；只是历史 attempt（通知已被人工新尝试接手）按既有 112102
 	// 拒绝，不执行认领——旧交付不得借恢复复活。
@@ -919,7 +923,7 @@ func (s *Server) resumeRun(c *gin.Context) {
 			internal(c, errors.New("tenant models not configured"))
 			return
 		}
-		prof, aerr := s.assembleRun(ctx, p, coord.AgentID)
+		prof, aerr := s.assembleRun(ctx, p, coord.AgentID, claim.SessionID)
 		if aerr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
 			writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
@@ -990,7 +994,7 @@ func (s *Server) resumeRun(c *gin.Context) {
 			if sess, _, serr := s.store.SessionAccess(ctx, claim.SessionID, p); serr == nil {
 				agentID = sess.AgentID
 			}
-			prof, aerr := s.assembleRun(ctx, p, agentID)
+			prof, aerr := s.assembleRun(ctx, p, agentID, claim.SessionID)
 			if aerr != nil {
 				_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
 				writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
@@ -1726,10 +1730,16 @@ func (s *Server) getMedia(c *gin.Context) {
 			return
 		}
 		// 媒体占位路径逐字不变（workspaces/<wid>/.media/…），物理字节在 runtime/media；
-		// 其余项目内路径按 content 读。
+		// runtime/…（Flow 结果等）读 runtime 树；其余项目内路径按 content 读（doc/98 第 1 节）。
 		if relPath, ok := strings.CutPrefix(inside, mediaDirName+"/"); ok {
 			root = filepath.Join(runtimeDir, projectMediaDirName)
 			rel = relPath
+		} else if relPath, ok := strings.CutPrefix(inside, projectRuntimeDirName+"/"); ok {
+			root = runtimeDir
+			rel = relPath
+		} else if inside == projectRuntimeDirName {
+			root = runtimeDir
+			rel = "."
 		} else {
 			root = contentDir
 			rel = inside

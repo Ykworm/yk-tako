@@ -2,10 +2,11 @@
 // 收尾对账与过窗清理。RunEnd 快路径（ReconcileRun 落 pending 后当场调）与调度慢路径
 // （reconcilePublications 列 pending/publishing/blocked）调用同一个服务。
 //
-// 锁顺序全仓统一：workspace 行 → workspaceID advisory lock → 组行 → Task 行。
-// AcquireRun（新 run 准入）与 DeleteWorkspaceCascade（项目删除）取同一把 advisory lock，
-// 所以「排除活 run + 写发布标记」与「插新 run」「删项目」不可能交错。
-// Provider 的文件/Git 操作一律在 PG 事务外；事务只裁决状态与标记。
+// 锁顺序全仓统一：workspace 行 → workspaceID advisory lock → 共享 runtime flock →
+// Flow/组行 → Task 行。AcquireRun（新 run 准入）、Flow Claim、发布器与项目删除取同一把
+// advisory lock；发布、republish 与删除还取同一把 runtime/workspace-publish.lock。
+// 所以「排除活写者 + 写发布标记」与「插新 run」「领 Flow」「删项目」不可能交错。
+// Provider 的文件/Git 操作在 PG 事务外，但共享 flock 从准入事务提交前一直持有到收尾提交后。
 //
 // 发布标记（workspaces.publication_orchestration_id + publication_epoch）只表示当前短发布
 // 窗口：有标记时同项目新 run 回 409 117113。清标记按 orchestration ID + epoch 条件更新——
@@ -18,8 +19,11 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/attribute"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -31,8 +35,74 @@ func lockWorkspacePublicationTx(tx *gorm.DB, workspaceID string) error {
 	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('workspace-pub:' || ?, 0))`, workspaceID).Error
 }
 
-// checkWorkspacePublicationTx 是新 run 准入的发布标记检查（doc/74 §9.1 第 4 条）：
-// 取锁 → 读标记 → 有标记拒新 run。无标记时既有行为不变。
+// tryLockWorkspacePublicationTx 是删除/republish 的非阻塞准入：workspace 行 NOWAIT →
+// publication advisory try。调用方已经完成可见性检查，并负责在失败时映射 117113。
+func tryLockWorkspacePublicationTx(tx *gorm.DB, workspaceID string) error {
+	res := tx.Exec(`SELECT id FROM workspaces WHERE id = ? FOR UPDATE NOWAIT`, workspaceID)
+	if res.Error != nil {
+		if isPGLockNotAvailable(res.Error) {
+			return errWorkspacePublishing
+		}
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	var ok bool
+	if err := tx.Raw(`SELECT pg_try_advisory_xact_lock(hashtextextended('workspace-pub:' || ?, 0))`, workspaceID).Scan(&ok).Error; err != nil {
+		return err
+	}
+	if !ok {
+		return errWorkspacePublishing
+	}
+	return nil
+}
+
+func isPGLockNotAvailable(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "55P03" || pgErr.Code == "40P01")
+}
+
+// workspacePublicationLockPath 返回发布与删除共用的 OS 锁文件。它位于项目 runtime 容器，
+// 多副本必须共享同一 workspace 文件系统；PG 标记仍是跨副本业务状态真源。
+func workspacePublicationLockPath(root, tenantID, workspaceID string) (string, error) {
+	container, err := projectContainerDir(root, tenantID, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(container, projectRuntimeDirName, "workspace-publish.lock"), nil
+}
+
+// lockWorkspacePublicationFile 非阻塞取共享 flock。release 幂等；关闭 fd 即释放锁。
+// 调用方必须在准入事务提交前取得，在最终状态事务提交后才释放。
+func lockWorkspacePublicationFile(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, errWorkspacePublishing
+		}
+		return nil, err
+	}
+	var released bool
+	return func() {
+		if released {
+			return
+		}
+		released = true
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
+// checkWorkspacePublicationTx 是新 run 准入的发布标记与活 Flow 检查（doc/92 §13.1）：
+// 取锁 → 读标记 → 检查活 Flow；发布标记或活 Flow 都拒新 run。无标记且无活 Flow 时行为不变。
 func checkWorkspacePublicationTx(tx *gorm.DB, workspaceID string) error {
 	if err := lockWorkspacePublicationTx(tx, workspaceID); err != nil {
 		return err
@@ -45,7 +115,69 @@ func checkWorkspacePublicationTx(tx *gorm.DB, workspaceID string) error {
 	if mark != "" {
 		return errWorkspacePublishing
 	}
+	live, err := countLiveFlowWritersTx(tx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if live > 0 {
+		return errWorkspacePublishing
+	}
 	return nil
+}
+
+// checkFlowClaimPublicationTx 是 v2 Claim 的准入接口：先锁 candidate 的 workspace 行，
+// 再取与发布/新 run 相同的 advisory lock，拒绝发布标记与除 candidate 外的活 Flow。
+// candidate 自己仍是 queued，不能把它算成“别的活写者”；Claim 调用方随后锁 Flow 行并
+// 重读 status='queued'，两者在同一事务，锁序固定为 workspace → advisory → Flow。
+func checkFlowClaimPublicationTx(tx *gorm.DB, flowID string) error {
+	var workspaceID string
+	if err := tx.Raw(`SELECT workspace_id FROM flow_runs WHERE id = ? AND deleted_at IS NULL`, flowID).Scan(&workspaceID).Error; err != nil {
+		return err
+	}
+	if workspaceID == "" {
+		return errFlowNotFound
+	}
+	res := tx.Exec(`SELECT id FROM workspaces WHERE id = ? FOR UPDATE`, workspaceID)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrWorkspaceNotFound
+	}
+	if err := lockWorkspacePublicationTx(tx, workspaceID); err != nil {
+		return err
+	}
+	var mark string
+	if err := tx.Raw(`SELECT publication_orchestration_id FROM workspaces WHERE id = ?`, workspaceID).Scan(&mark).Error; err != nil {
+		return err
+	}
+	if mark != "" {
+		return errWorkspacePublishing
+	}
+	var live int64
+	if err := tx.Raw(`SELECT COUNT(*) FROM flow_runs f
+	 WHERE f.workspace_id = ? AND f.deleted_at IS NULL AND f.id <> ?
+	   AND (f.status IN ('queued','running','settling','stopping')
+	        OR EXISTS (SELECT 1 FROM flow_executions e WHERE e.flow_id = f.id AND e.status = 'running'))`,
+		workspaceID, flowID).Scan(&live).Error; err != nil {
+		return err
+	}
+	if live > 0 {
+		return errWorkspacePublishing
+	}
+	return nil
+}
+
+// countLiveFlowWritersTx 与 doc/92 §13.1 的活写者谓词逐字一致。waiting_user/handed_off
+// 没有活写入者，不挡发布或新 run；queued 即使尚无 execution 也算活写者。
+func countLiveFlowWritersTx(tx *gorm.DB, workspaceID string) (int64, error) {
+	var live int64
+	err := tx.Raw(`SELECT COUNT(*) FROM flow_runs f
+	 WHERE f.workspace_id = ? AND f.deleted_at IS NULL
+	   AND (f.status IN ('queued','running','settling','stopping')
+	        OR EXISTS (SELECT 1 FROM flow_executions e
+	                    WHERE e.flow_id = f.id AND e.status = 'running'))`, workspaceID).Scan(&live).Error
+	return live, err
 }
 
 // reconcileOrchestrationPublication 是一个组的发布收尾服务（doc/74 §9.3）。
@@ -84,12 +216,18 @@ func (s *Store) reconcileOrchestrationPublication(ctx context.Context, orchID st
 		return s.abandonPublication(ctx, o)
 	}
 
-	epoch, err := s.admitPublication(ctx, o, final)
+	epoch, unlock, err := s.admitPublication(ctx, o, final)
+	if errors.Is(err, errWorkspacePublishing) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
+	if unlock != nil {
+		defer unlock()
+	}
 	if epoch == 0 {
-		return nil // 别的组占着项目，或还有别的活 run：下一轮再试
+		return nil // 别的组占着项目，还有活写者或锁忙：下一轮再试
 	}
 
 	// Provider 半（事务外）：读不可变结果 → 有进度记录走 ReconcilePublication，否则 Prepare + Publish。
@@ -127,8 +265,9 @@ func isPublicationErrorCode(code string) bool {
 // workspace 行 → advisory → 组行复查 → 标记检查 → 排除除最终 run 外的活 run →
 // 同事务写 workspaces 标记 + 组 publishing + epoch+1。返回 0 = 本轮条件不满足（不改状态）。
 // publishing 的续跑也走这里：标记仍是自己 → 沿用当前 epoch；标记丢失（理论上不该发生）→ 重新准入。
-func (s *Store) admitPublication(ctx context.Context, o AgentOrchestration, final AgentTask) (int64, error) {
+func (s *Store) admitPublication(ctx context.Context, o AgentOrchestration, final AgentTask) (int64, func(), error) {
 	var epoch int64
+	var unlock func()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ws Workspace
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -141,6 +280,15 @@ func (s *Store) admitPublication(ctx context.Context, o AgentOrchestration, fina
 		if err := lockWorkspacePublicationTx(tx, o.WorkspaceID); err != nil {
 			return err
 		}
+		// 共享 flock 必须在提交前取得，提交后继续持有到 finishPublication 提交。
+		path, err := workspacePublicationLockPath(s.workspaceRoot, o.TenantID, o.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		unlock, err = lockWorkspacePublicationFile(path)
+		if err != nil {
+			return err
+		}
 		var locked AgentOrchestration
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id = ?", o.ID).Take(&locked).Error; err != nil {
@@ -148,17 +296,15 @@ func (s *Store) admitPublication(ctx context.Context, o AgentOrchestration, fina
 		}
 		if locked.Status != orchStatusActive ||
 			(locked.PublicationStatus != publicationStatusPending && locked.PublicationStatus != publicationStatusPublishing) {
-			return nil // 锁后复查：已被停止或别的副本先收口
+			return nil
 		}
-		if locked.PublicationStatus == publicationStatusPublishing && ws.PublicationOrchestrationID == o.ID {
-			epoch = locked.PublicationEpoch // 续跑：标记仍是自己，沿用当前 epoch
+		if locked.PublicationStatus == publicationStatusPublishing && ws.PublicationOrchestrationID == o.ID && ws.PublicationEpoch == locked.PublicationEpoch {
+			epoch = locked.PublicationEpoch
 			return nil
 		}
 		if ws.PublicationOrchestrationID != "" && ws.PublicationOrchestrationID != o.ID {
-			return nil // 别的组正在发布这个项目：稍后再试
+			return nil
 		}
-		// 排除除当前最终 run 外的其他活 run（租约有效才算活）。最终 run 已 complete，
-		// 排除它是把话说死：发布窗口内不允许第二个写者。
 		var live int64
 		finalRunID := ""
 		if final.CurrentRunID != nil {
@@ -168,6 +314,13 @@ func (s *Store) admitPublication(ctx context.Context, o AgentOrchestration, fina
 SELECT COUNT(*) FROM runs
  WHERE workspace_id = ? AND status = 'running' AND lease_until > now() AND id <> ?`,
 			o.WorkspaceID, finalRunID).Scan(&live).Error; err != nil {
+			return err
+		}
+		if live > 0 {
+			return nil
+		}
+		live, err = countLiveFlowWritersTx(tx, o.WorkspaceID)
+		if err != nil {
 			return err
 		}
 		if live > 0 {
@@ -190,12 +343,15 @@ SELECT COUNT(*) FROM runs
 			}).Error
 	})
 	if err != nil {
-		return 0, err
+		if unlock != nil {
+			unlock()
+		}
+		return 0, nil, err
 	}
 	if epoch > 0 {
 		s.PublishEvent(ctx, o.TenantID, eventAgentOrchestrationsChanged, o.ID)
 	}
-	return epoch, nil
+	return epoch, unlock, nil
 }
 
 // runProviderPublication 是事务外的 Provider 半：不可变结果必须完整（缺失 = 受阻，需人工检查）；

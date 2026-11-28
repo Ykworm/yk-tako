@@ -259,11 +259,22 @@ func projectLayoutNeedsMigration(root, tenantID, workspaceID string) (bool, erro
 
 // runtimeOutputDir 返回内部输出（bash 全文、抓取整页、搜索全文）的物理目录与逻辑前缀。
 //
-// 有运行资源根（项目容器内）→ 物理 <runtime>/tmp/<kind>，逻辑 runtime/tmp/<kind>；
+// Flow call（CallSpillRoot 非空）→ 物理 <CallSpillRoot>/.tako/<kind>，逻辑相对 RuntimeRoot
+// 拼成 runtime/flows/…/calls/<callId>/.tako/<kind>（seatbelt 只允许写 CallRoot）；
+// 有运行资源根（普通聊天）→ 物理 <runtime>/tmp/<kind>，逻辑 runtime/tmp/<kind>；
 // 纯会话（没有项目容器）→ 物理 <会话根>/.tako/<kind>，逻辑 .tako/<kind>（旧布局不迁移）。
 // 逻辑路径要进工具回执并落进永久历史，所以必须与物理布局解耦：历史消息里的旧路径由
 // resolveRuntimeReadPath 映射回新位置。
 func runtimeOutputDir(ctx context.Context, fallbackRoot, kind string) (physDir, relDir string) {
+	if ref, ok := workspaceFrom(ctx); ok && ref.CallSpillRoot != "" {
+		physDir = filepath.Join(ref.CallSpillRoot, ".tako", kind)
+		if ref.RuntimeRoot != "" {
+			if rel, err := filepath.Rel(ref.RuntimeRoot, physDir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return physDir, "runtime/" + filepath.ToSlash(rel)
+			}
+		}
+		return physDir, ".tako/" + kind
+	}
 	if ref, ok := workspaceFrom(ctx); ok && ref.RuntimeRoot != "" {
 		return filepath.Join(ref.RuntimeRoot, "tmp", kind), "runtime/tmp/" + kind
 	}

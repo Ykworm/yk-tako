@@ -938,6 +938,18 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 					}
 				}
 				log.Printf("agent %s/%s: %v", sessionID, runID, event.Err)
+				// 厂商拒因（如 401 Authentication Fails）写入 delta + turn：实时可见，
+				// EndRun error 路径按失败留痕落 runlog；空则仍是「失败且无产出」。
+				if msg := publicFailureMessage(event.Err); msg != "" {
+					agentName := event.AgentName
+					entry := table.entryFor(agentName)
+					if accepted, ferr := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "delta", Agent: agentName, Model: entry.ref, Text: msg}); ferr != nil {
+						log.Printf("frame %s/%s: %v", sessionID, runID, ferr)
+					} else if accepted {
+						box.addFrames(1)
+					}
+					turn = append(turn, TurnEntry{Role: "assistant", Agent: agentName, Text: msg, Model: entry.ref})
+				}
 				status = "error"
 				return
 			}

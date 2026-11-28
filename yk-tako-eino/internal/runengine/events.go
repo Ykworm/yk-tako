@@ -112,11 +112,14 @@ func (st *Store) deleteEvents(ctx context.Context, tenantID string) {
 
 // streamEvent 是 SSE 帧的 JSON 载体：seq/type/id/at 键序固定（doc/46 §3.3 的字节）。
 // 只通知、不带状态——客户端收到后让本地失效并永远跟一次重拉（doc/46 §3.1）。
+// Data 是 95-flow-net-hitl 加的可选载荷（审批事件的 approvalId/agentName 等）；
+// 既有事件不带它，字节不变。
 type streamEvent struct {
 	Seq  string `json:"seq"`
 	Type string `json:"type"`
 	ID   string `json:"id"`
 	At   string `json:"at"`
+	Data string `json:"data,omitempty"`
 }
 
 // getEvents：账号级变更事件流（doc/46 Loop B）。SSE 帧面不进信封（doc/40 §6 的同款裁决）。
@@ -177,11 +180,15 @@ func (s *Server) getEvents(c *gin.Context) {
 		}
 		for _, msg := range res {
 			for _, e := range msg.Messages {
+				// data 只有审批事件带（95-flow-net-hitl）；缺键时留空，不能让 fmt.Sprint
+				// 把缺键变成 "<nil>" 塞进字节。
+				data, _ := e.Values["data"].(string)
 				b, mErr := json.Marshal(streamEvent{
 					Seq:  e.ID,
 					Type: fmt.Sprint(e.Values["type"]),
 					ID:   fmt.Sprint(e.Values["id"]),
 					At:   fmt.Sprint(e.Values["at"]),
+					Data: data,
 				})
 				if mErr != nil {
 					continue
