@@ -140,11 +140,32 @@ onMounted(load)
 
 // 变更同步（doc/46 Loop A）：别的窗口删了会话/项目、改了名，本列表当场跟着变，
 // 不等人手动点「刷新」；load() 里还自带「落点项目没了就清落点」的自愈。
+// 图标变更走**就地更新**的小拉取，不落进兜底 load()——整表重拉会把展开态冲掉（doc/50）。
 const offMutation = onMutation((evt) => {
   if (evt.type === 'session_deleted') {
     for (const p of projects.value) {
       if (p.sessions) p.sessions = p.sessions.filter((s) => s.id !== evt.id)
     }
+    return
+  }
+  if (evt.type === 'session_icon_changed') {
+    // 只重拉缓存过会话清单的项目；没展开过的项目下次展开自然拉到新值。
+    for (const p of projects.value) {
+      if (p.sessions?.some((s) => s.id === evt.id)) void loadSessions(p)
+    }
+    return
+  }
+  if (evt.type === 'workspace_icon_changed') {
+    void (async () => {
+      try {
+        const res = await listWorkspaces()
+        const w = res.workspaces.find((x) => x.id === evt.id)
+        const p = projects.value.find((x) => x.workspace.id === evt.id)
+        if (w && p) p.workspace = w
+      } catch {
+        /* 失效是优化不是真源：拉不动就等下一次刷新对齐 */
+      }
+    })()
     return
   }
   void load()
@@ -520,7 +541,7 @@ function closeDialog() {
               <p v-if="editError" class="banner error" role="alert">{{ editError }}</p>
             </form>
             <template v-else>
-              <strong>{{ p.workspace.name }}</strong>
+              <strong><span v-if="p.workspace.icon" class="row-icon" aria-hidden="true">{{ p.workspace.icon }}</span>{{ p.workspace.name }}</strong>
               <span v-if="p.workspace.isDefault" class="badge default">默认</span>
               <span v-if="p.workspace.id === props.activeWorkspaceId" class="badge">默认进入</span>
               <span class="meta">创建于 {{ fmtTime(p.workspace.createdAt) }}</span>
@@ -560,7 +581,7 @@ function closeDialog() {
           <ul v-else>
             <li v-for="s in p.sessions" :key="s.id" class="session">
               <div class="session-main">
-                <strong>{{ s.title || '未命名对话' }}</strong>
+                <strong><span v-if="s.icon" class="row-icon" aria-hidden="true">{{ s.icon }}</span>{{ s.title || '未命名对话' }}</strong>
                 <!-- 内部 session id 不给用户看（doc/48 D3）：它读不出任何含义，
                      却比时间更显眼。要查就放进 title 属性。 -->
                 <span class="meta" :title="s.id">{{ fmtTime(s.createdAt) }}</span>
@@ -1005,6 +1026,10 @@ button.file-name:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 右键挑的 emoji（doc/50）：标题前的行内小标记，没有时不占位。 */
+.row-icon {
+  margin-right: 0.3rem;
 }
 .placeholder {
   margin: 0.4rem 0;

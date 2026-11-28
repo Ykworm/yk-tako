@@ -21,6 +21,8 @@ var (
 	ErrSessionNotFound  = errors.New("session not found")
 	ErrSessionForbidden = errors.New("session forbidden")
 	ErrBadVisibility    = errors.New("bad visibility")
+	// ErrBadIcon：icon 不在固定 emoji 白名单里（icons.go）。handler 回 400 codeBadInput。
+	ErrBadIcon = errors.New("bad icon")
 )
 
 // decideAccess：同 tenant 的 owner 可写；visibility=tenant 的其他成员只读；
@@ -120,6 +122,32 @@ func (s *Store) SetSessionVisibility(ctx context.Context, id SessionID, p princi
 			return ErrSessionForbidden
 		}
 		return tx.Exec(`UPDATE sessions SET visibility = ? WHERE id = ?`, visibility, id).Error
+	})
+}
+
+// SetSessionIcon 只有 owner 能改会话的 emoji 标记（icons.go 白名单；空串 = 清除）。
+// 事务口径照 SetSessionVisibility：锁行判 owner，软删的行当不存在。
+func (s *Store) SetSessionIcon(ctx context.Context, id SessionID, p principal, icon string) error {
+	if !ValidIcon(icon) {
+		return ErrBadIcon
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []Session
+		// 已软删的行不锁、不改。调用方看到的和没有这场会话一样。
+		if err := tx.Raw(`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrSessionNotFound
+		}
+		kind := decideAccess(rows[0], p)
+		if kind == accessNone {
+			return ErrSessionNotFound
+		}
+		if kind != accessOwner {
+			return ErrSessionForbidden
+		}
+		return tx.Exec(`UPDATE sessions SET icon = ? WHERE id = ?`, icon, id).Error
 	})
 }
 

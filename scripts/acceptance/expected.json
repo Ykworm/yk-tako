@@ -1,6 +1,6 @@
 {
- "version": "2026-11-27",
- "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批",
+ "version": "2026-11-28",
+ "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批",
  "note": [
   "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
   "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -6350,7 +6350,7 @@
    "case": "用例 62",
    "tier": "core",
    "needs": "pg",
-   "desc": "项目内容目录（doc/76 §4/§5）：文件清单只枚举 content（目录在前、runtime 不列）、媒体别名 .media/… 读 runtime/media 字节、runtime 路径经媒体读 404 114101、无 layout 的非空容器在文件/任务/编排/media 入口一律 409 117116",
+   "desc": "项目内容目录（doc/76 §4/§5）：文件清单只枚举 content（目录在前、runtime 不列）、媒体别名 .media/… 读 runtime/media 字节、runtime 路径经媒体读回原字节（doc/98 §1 起放行，仍限本工作区内；清单 files 仍 404）、无 layout 的非空容器在文件/任务/编排/media 入口一律 409 117116",
    "steps": [
     {
      "method": "POST",
@@ -6436,11 +6436,10 @@
     {
      "method": "GET",
      "path": "/api/media?path=workspaces/{wid}/runtime/media/note.txt",
+     "raw": true,
      "expect": {
-      "http": 404,
-      "code": 114101,
-      "message": "找不到这个文件",
-      "data": null
+      "http": 200,
+      "raw": "媒体正文\n"
      }
     },
     {
@@ -9185,13 +9184,16 @@
      }
     },
     {
-     "sql": "INSERT INTO flow_net_approvals (id,tenant_id,session_id,flow_id,call_id,agent_name,policy,status,created_at) VALUES ('na_seed_99_{ten}','{ten}','s_seed_99','fl_seed_99','c_seed_99','researcher','autonomous','pending',now())"
+     "sql": "INSERT INTO flow_net_approvals (id,tenant_id,session_id,flow_id,call_id,agent_name,policy,status,created_at) VALUES ('na_seed_99_{ten}','{ten}','s_seed_99_{ten}','fl_seed_99','c_seed_99_{ten}','researcher','autonomous','pending',now()) RETURNING id",
+     "capture_stdout": [
+      "na99"
+     ]
     },
     {
      "method": "POST",
      "path": "/api/flows/net-approval",
      "body": {
-      "approvalId": "na_seed_99_{ten}",
+      "approvalId": "{na99}",
       "decision": "maybe"
      },
      "expect": {
@@ -9205,7 +9207,7 @@
      "method": "POST",
      "path": "/api/flows/net-approval",
      "body": {
-      "approvalId": "na_seed_99_{ten}",
+      "approvalId": "{na99}",
       "decision": "deny"
      },
      "expect": {
@@ -9224,7 +9226,7 @@
      "method": "POST",
      "path": "/api/flows/net-approval",
      "body": {
-      "approvalId": "na_seed_99_{ten}",
+      "approvalId": "{na99}",
       "decision": "deny"
      },
      "expect": {
@@ -9236,6 +9238,269 @@
     },
     {
      "sql": "DELETE FROM flow_net_approvals WHERE tenant_id IN ('{ten}');DELETE FROM sessions WHERE tenant_id IN ('{ten}');DELETE FROM workspaces WHERE tenant_id IN ('{ten}');DELETE FROM refresh_tokens WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_members WHERE tenant_id IN ('{ten}') OR user_id IN (SELECT id FROM users WHERE email IN ('{email}'));DELETE FROM tenant_settings WHERE tenant_id IN ('{ten}');DELETE FROM tenant_storage WHERE tenant_id IN ('{ten}');DELETE FROM tenants WHERE id IN ('{ten}');DELETE FROM users WHERE email IN ('{email}');"
+    }
+   ]
+  },
+  {
+   "id": "101-session-icon",
+   "case": "用例 101",
+   "tier": "core",
+   "needs": "pg",
+   "desc": "会话图标（doc/50 右键菜单）：列表行带 icon（新行空串、键在）；PATCH 未知会话 404 112001；非白名单 400 111002；owner 改/清成功且回读；tenant 可见的非 owner 403 111204",
+   "steps": [
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-icon"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "INSERT INTO sessions (id, title, tenant_id, user_id, visibility, workspace_id, kind, created_at) SELECT 's'||substring('{wid}' from 3), 'icon 来源', '{ten}', id, 'tenant', '{wid}', 'chat', now() FROM users WHERE email='{email}' RETURNING id",
+     "capture_stdout": [
+      "sid"
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/api/sessions?workspaceId={wid}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_items_some": {
+       "path": "sessions",
+       "match": {
+        "id": "{sid}",
+        "icon": ""
+       }
+      }
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/sessions/s_nope_icon/icon",
+     "body": {
+      "icon": "🎯"
+     },
+     "expect": {
+      "http": 404,
+      "code": 112001,
+      "message": "找不到这场会话",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/sessions/{sid}/icon",
+     "body": {
+      "icon": "👍"
+     },
+     "expect": {
+      "http": 400,
+      "code": 111002,
+      "message": "这个图标不在可选列表里",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/sessions/{sid}/icon",
+     "body": {
+      "icon": "🎯"
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "icon": "🎯"
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/sessions?workspaceId={wid}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_items_some": {
+       "path": "sessions",
+       "match": {
+        "id": "{sid}",
+        "icon": "🎯"
+       }
+      }
+     }
+    },
+    {
+     "op": "invite_viewer"
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/sessions/{sid}/icon",
+     "tokenVar": "viewerTok",
+     "body": {
+      "icon": "🔥"
+     },
+     "expect": {
+      "http": 403,
+      "code": 111204,
+      "message": "只有本人能修改",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/sessions/{sid}/icon",
+     "body": {
+      "icon": ""
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "icon": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "102-workspace-icon",
+   "case": "用例 102",
+   "tier": "core",
+   "desc": "项目图标（doc/50 右键菜单）：列表带 icon（新项目空串）；未知项目 404 114001（非创建者与不存在同形，不透露存在性）；非白名单 400 111002；创建者改/清成功且回读",
+   "steps": [
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-ws-icon"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_items_some": {
+       "path": "workspaces",
+       "match": {
+        "id": "{wid}",
+        "icon": ""
+       }
+      }
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/workspaces/ws_nope_icon/icon",
+     "body": {
+      "icon": "📌"
+     },
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/workspaces/{wid}/icon",
+     "body": {
+      "icon": "👍"
+     },
+     "expect": {
+      "http": 400,
+      "code": 111002,
+      "message": "这个图标不在可选列表里",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/workspaces/{wid}/icon",
+     "body": {
+      "icon": "📌"
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "icon": "📌"
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/workspaces",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_items_some": {
+       "path": "workspaces",
+       "match": {
+        "id": "{wid}",
+        "icon": "📌"
+       }
+      }
+     }
+    },
+    {
+     "op": "invite_viewer"
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/workspaces/{wid}/icon",
+     "tokenVar": "viewerTok",
+     "body": {
+      "icon": "🔥"
+     },
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    },
+    {
+     "method": "PATCH",
+     "path": "/api/workspaces/{wid}/icon",
+     "body": {
+      "icon": ""
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "icon": ""
+      }
+     }
     }
    ]
   }

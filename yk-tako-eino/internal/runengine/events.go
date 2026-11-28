@@ -30,7 +30,11 @@ const (
 	eventSessionDeleted   = "session_deleted"
 	eventWorkspaceDeleted = "workspace_deleted"
 	eventWorkspaceRenamed = "workspace_renamed"
-	eventSkillsChanged    = "skills_changed"
+	// session_icon_changed / workspace_icon_changed（doc/50 侧栏右键菜单）：icon PATCH 成功后发；
+	// id = sessionId / workspaceId。事件不带图标值，客户端收到就重拉列表。
+	eventSessionIconChanged   = "session_icon_changed"
+	eventWorkspaceIconChanged = "workspace_icon_changed"
+	eventSkillsChanged        = "skills_changed"
 	// tools_changed（doc/52 D36）：工具根变了。与 skills_changed 分开是**故意的**——
 	// 客户端按 type 决定重拉哪一页；合一个类型会让技能页为一次工具上传白拉一遍。
 	eventToolsChanged = "tools_changed"

@@ -18,6 +18,10 @@ export type MutationEvent = {
     | 'session_deleted'
     | 'workspace_deleted'
     | 'workspace_renamed'
+    // session_icon_changed / workspace_icon_changed（doc/50 侧栏右键菜单）：icon PATCH 成功后
+    // 服务端发；id 分别是 sessionId / workspaceId。事件不带图标值，收到就重拉列表对齐。
+    | 'session_icon_changed'
+    | 'workspace_icon_changed'
     | 'skills_changed'
     | 'tools_changed'
     | 'agent_tasks_changed'

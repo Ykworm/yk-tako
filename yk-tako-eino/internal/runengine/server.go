@@ -138,6 +138,7 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.POST("/api/questions/:id/answer", authn, s.answerQuestion)
 	r.GET("/api/sessions", authn, s.listSessions)
 	r.PATCH("/api/sessions/:id/visibility", authn, s.patchSessionVisibility)
+	r.PATCH("/api/sessions/:id/icon", authn, s.patchSessionIcon)
 	r.PATCH("/api/sessions/:id", authn, s.patchSessionWorkspace)
 	r.GET("/api/sessions/:id", authn, s.getSession)
 	r.DELETE("/api/sessions/:id", authn, s.deleteSession)
@@ -188,6 +189,7 @@ func (s *Server) RouterFor() *gin.Engine {
 	// 今天就能读，缺的只有「列目录」这一半。
 	r.GET("/api/workspaces/:id/files", authn, s.listWorkspaceFiles)
 	r.PATCH("/api/workspaces/:id", authn, s.patchWorkspace)
+	r.PATCH("/api/workspaces/:id/icon", authn, s.patchWorkspaceIcon)
 	r.PATCH("/api/workspaces/:id/visibility", authn, s.patchWorkspaceVisibility)
 	r.DELETE("/api/workspaces/:id", authn, s.deleteWorkspace)
 	// 持久 Task 与编排（doc/70）：写面 member，读面 authn + store 层可见性 JOIN。
@@ -1096,8 +1098,11 @@ func (s *Server) getSessionSubagents(c *gin.Context) {
 }
 
 type sessionListItem struct {
-	ID          SessionID `json:"id"`
-	Title       string    `json:"title"`
+	ID    SessionID `json:"id"`
+	Title string    `json:"title"`
+	// Icon：用户挑的 emoji 标记（icons.go 白名单），侧栏/项目页展示用；空串 = 没设。
+	// 只进列表响应；GET /api/sessions/:id 详情响应不带它（验收用例钉死详情五键）。
+	Icon        string    `json:"icon"`
 	Visibility  string    `json:"visibility"`
 	Owner       bool      `json:"owner"`
 	CreatedAt   time.Time `json:"createdAt"`
@@ -1141,7 +1146,7 @@ func (s *Server) listSessions(c *gin.Context) {
 	items := make([]sessionListItem, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, sessionListItem{
-			ID: row.ID, Title: row.Title, Visibility: row.Visibility,
+			ID: row.ID, Title: row.Title, Icon: row.Icon, Visibility: row.Visibility,
 			Owner: row.UserID == p.UserID, CreatedAt: row.CreatedAt, WorkspaceID: row.WorkspaceID,
 		})
 	}
@@ -1221,6 +1226,37 @@ func (s *Server) patchSessionVisibility(c *gin.Context) {
 		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
 		writeEnvelope(c, http.StatusOK, codeOK, "", visibilityRequest{Visibility: req.Visibility})
+	}
+}
+
+// patchSessionIcon 改/清 owner 自己会话的 emoji 标记（icons.go 白名单；空串 = 清除）。
+// 权限与错误口径照 patchSessionVisibility：看不见 404，看得见非本人 403。
+// 成功发 session_icon_changed（doc/46 §7）：别的标签页与别的人重拉会话列表。
+func (s *Server) patchSessionIcon(c *gin.Context) {
+	p, ok := principalFrom(c)
+	if !ok {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	var req iconData
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		return
+	}
+	err := s.store.SetSessionIcon(c.Request.Context(), SessionID(c.Param("id")), p, req.Icon)
+	switch {
+	case errors.Is(err, ErrBadIcon):
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
+	case errors.Is(err, ErrSessionNotFound):
+		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+	case errors.Is(err, ErrSessionForbidden):
+		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+	case err != nil:
+		log.Printf("PATCH /api/sessions/%s/icon: %v", c.Param("id"), err)
+		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+	default:
+		s.publishEvent(c.Request.Context(), p.TenantID, eventSessionIconChanged, c.Param("id"))
+		writeEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: req.Icon})
 	}
 }
 

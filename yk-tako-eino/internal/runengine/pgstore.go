@@ -27,13 +27,15 @@ import (
 // Session = `sessions` 表（19v6-03 + doc/28 A1）：会话登记，存在即已登记（懒建于 POST 事务内）。永久状态。
 // TenantID/UserID 是归属；Visibility 默认 private，tenant 表示同租户成员只读。
 type Session struct {
-	ID          SessionID `gorm:"primaryKey"`
-	Title       string    `gorm:"not null"` // 展示字段（会话列表用），非契约；初值 = 首条用户消息截断
-	TenantID    string    `gorm:"not null;default:'';index:sessions_tenant_visibility,priority:1"`
-	UserID      string    `gorm:"not null;default:''"`
-	Visibility  string    `gorm:"not null;default:private;index:sessions_tenant_visibility,priority:2"`
-	AgentID     string    `gorm:"not null;default:''"`
-	WorkspaceID *string   `gorm:"index"` // 空 = 游离会话，作业根仍是 sessions/<sid>/
+	ID    SessionID `gorm:"primaryKey"`
+	Title string    `gorm:"not null"` // 展示字段（会话列表用），非契约；初值 = 首条用户消息截断
+	// Icon 是用户在侧栏右键给会话挑的 emoji 标记（icons.go 白名单）；空串 = 没设图标。
+	Icon        string  `gorm:"not null;default:''"`
+	TenantID    string  `gorm:"not null;default:'';index:sessions_tenant_visibility,priority:1"`
+	UserID      string  `gorm:"not null;default:''"`
+	Visibility  string  `gorm:"not null;default:private;index:sessions_tenant_visibility,priority:2"`
+	AgentID     string  `gorm:"not null;default:''"`
+	WorkspaceID *string `gorm:"index"` // 空 = 游离会话，作业根仍是 sessions/<sid>/
 	// Kind 区分普通聊天会话与 Task 执行会话（doc/70 §5.5）：agent_task 会话不进普通聊天列表，
 	// 归属仍是原用户与原项目。
 	Kind      string    `gorm:"not null;default:chat"`
@@ -153,10 +155,12 @@ func (RunJournal) TableName() string { return "run_journal" }
 // 一行记归属、名字和 visibility。磁盘目录 tenants/<tid>/workspaces/<id>/ 不在创建时建，
 // 挂上第一场 run 时由 worker 建。visibility 只有 private 和 tenant，新建是 private。
 type Workspace struct {
-	ID         string `gorm:"primaryKey"`
-	TenantID   string `gorm:"not null;index:workspaces_owner,priority:1"`
-	UserID     string `gorm:"not null;index:workspaces_owner,priority:2"`
-	Name       string `gorm:"not null"`
+	ID       string `gorm:"primaryKey"`
+	TenantID string `gorm:"not null;index:workspaces_owner,priority:1"`
+	UserID   string `gorm:"not null;index:workspaces_owner,priority:2"`
+	Name     string `gorm:"not null"`
+	// Icon 是用户在侧栏右键给项目挑的 emoji 标记（icons.go 白名单）；空串 = 没设图标。
+	Icon       string `gorm:"not null;default:''"`
 	Visibility string `gorm:"not null;default:private"`
 	// IsDefault 标记「当前租户 × 这个用户」的默认工作区。部分唯一索引保证每对至多一个。
 	IsDefault bool      `gorm:"not null;default:false"`
@@ -237,6 +241,28 @@ func (s *Store) RenameWorkspace(ctx context.Context, tenantID, userID, id, name 
 	res := s.db.WithContext(ctx).Model(&Workspace{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ?", id, tenantID, userID).
 		Update("name", name)
+	if res.Error != nil {
+		return Workspace{}, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return Workspace{}, ErrWorkspaceNotFound
+	}
+	var row Workspace
+	err := s.db.WithContext(ctx).
+		Where("id = ? AND tenant_id = ? AND user_id = ?", id, tenantID, userID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Workspace{}, ErrWorkspaceNotFound
+	}
+	return row, err
+}
+
+// SetWorkspaceIcon 只改创建者自己的那一行的 emoji 标记（icons.go 白名单，空串 = 清除）。
+// 对不上就当没有这个项目（与 RenameWorkspace 同口径：不透露别人有没有这个项目）。
+func (s *Store) SetWorkspaceIcon(ctx context.Context, tenantID, userID, id, icon string) (Workspace, error) {
+	res := s.db.WithContext(ctx).Model(&Workspace{}).
+		Where("id = ? AND tenant_id = ? AND user_id = ?", id, tenantID, userID).
+		Update("icon", icon)
 	if res.Error != nil {
 		return Workspace{}, res.Error
 	}

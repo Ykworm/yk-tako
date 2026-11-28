@@ -4,6 +4,8 @@ import { useChat, type AskQuestion, type Bubble, type ToolCard } from './chat'
 import { MAX_CHATS, pickEviction } from './chatpool'
 import {
   ApiError,
+  deleteSession,
+  deleteWorkspace,
   getNotification,
   getOrchestration,
   getSessionSubagents,
@@ -11,6 +13,8 @@ import {
   listSessions,
   listWorkspaces,
   mediaUrl,
+  patchSessionIcon,
+  patchWorkspaceIcon,
   stopRun,
   type AttentionItem,
   type MediaRef,
@@ -31,6 +35,7 @@ import {
 import { MD_BODY_CLASS, renderSafe } from './markdown'
 import Configure from './Configure.vue'
 import ChatDock from './ChatDock.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import FlowDock from './FlowDock.vue'
 import FlowNotifications, { FlowWaitingNotice, type FlowWaitingNoticeItem } from './FlowNotifications.vue'
 import InviteLanding from './InviteLanding.vue'
@@ -42,8 +47,9 @@ import SkillInstallCard from './SkillInstallCard.vue'
 import SkillsView from './SkillsView.vue'
 import TasksView from './TasksView.vue'
 import ToolsView from './ToolsView.vue'
+import TreeContextMenu from './TreeContextMenu.vue'
 import { authExpired, authFetch, authState, clearAuth, loginWithPassword, switchTenant, tenantState } from './auth'
-import { onMutation, ensureEventStream, closeEventStream, onEventStreamOpen } from './mutation'
+import { onMutation, ensureEventStream, closeEventStream, onEventStreamOpen, broadcastMutation } from './mutation'
 
 type Page = 'chat' | 'projects' | 'tasks' | 'skills' | 'tools' | 'agents' | 'team'
 
@@ -725,6 +731,10 @@ onMutation((evt) => {
     void loadSidebarTree()
   } else if (evt.type === 'workspace_renamed') {
     void loadSidebarTree()
+  } else if (evt.type === 'session_icon_changed' || evt.type === 'workspace_icon_changed') {
+    // 图标是展示字段且事件不带值（doc/50）：重拉树对齐；当事 tab 已在成功回调里本地改过，
+    // 这里再多拉一次是幂等的兜底（SSE 对所有 tab 一视同仁）。
+    void loadSidebarTree()
   } else if (evt.type === 'agent_tasks_changed' || evt.type === 'agent_orchestrations_changed') {
     // 全局左侧入口也消费任务事件（doc/72 §7.3）：只重拉聚合，不在事件里带状态。
     scheduleAttention()
@@ -843,8 +853,9 @@ async function loadTenants() {
 type SidebarGroup = { workspace: Workspace; sessions: SessionListItem[] }
 
 // A3 起模板渲染这棵树。loose（未归项目）不是真的 Workspace，用 key 区分，模板只认
-// name / isDefault / sessions。
-type TreeGroup = { key: string; name: string; isDefault: boolean; sessions: SessionListItem[] }
+// name / isDefault / icon / sessions。icon 是右键「更换图标」挑的 emoji（doc/50）；
+// loose 组没有真项目行，icon 恒空。
+type TreeGroup = { key: string; name: string; isDefault: boolean; icon: string; sessions: SessionListItem[] }
 
 const sidebarGroups = ref<SidebarGroup[]>([])
 const looseSessions = ref<SessionListItem[]>([])
@@ -859,10 +870,11 @@ const treeGroups = computed<TreeGroup[]>(() => {
     key: g.workspace.id,
     name: g.workspace.name,
     isDefault: !!g.workspace.isDefault,
+    icon: g.workspace.icon,
     sessions: g.sessions,
   }))
   if (looseSessions.value.length) {
-    groups.push({ key: 'loose', name: '未归项目', isDefault: false, sessions: looseSessions.value })
+    groups.push({ key: 'loose', name: '未归项目', isDefault: false, icon: '', sessions: looseSessions.value })
   }
   return groups
 })
@@ -916,6 +928,176 @@ function collapseAll() {
 function removeSessionFromTree(id: string) {
   for (const g of sidebarGroups.value) g.sessions = g.sessions.filter((s) => s.id !== id)
   looseSessions.value = looseSessions.value.filter((s) => s.id !== id)
+}
+
+// ── 侧栏右键菜单（doc/50）：项目行与对话行共用 TreeContextMenu，一个弹层两态 ──
+//
+// 菜单只管「对哪一行动作」，动作本身走既有端点：改图标 PATCH /icon、删除 DELETE（带
+// ConfirmDialog 确认，文案对齐项目页）。成功后本地先改（icon）/本地摘除（删除），再
+// broadcastMutation 让别的 tab 跟上；服务端也会发 SSE 事件，收到时重拉树兜底对齐。
+type TreeMenuTarget =
+  | { kind: 'workspace'; workspace: Workspace }
+  | { kind: 'session'; session: SessionListItem }
+
+const treeMenu = ref<{ x: number; y: number; target: TreeMenuTarget } | null>(null)
+const treeMenuBusy = ref(false)
+const treeMenuError = ref('')
+
+// loose（未归项目）不是真项目行，右键不弹菜单；会话行不受此限。
+function workspaceByKey(key: string): Workspace | undefined {
+  return sidebarGroups.value.find((g) => g.workspace.id === key)?.workspace
+}
+
+function openTreeProjectMenu(e: MouseEvent, g: TreeGroup) {
+  const ws = workspaceByKey(g.key)
+  if (!ws) return
+  treeMenuError.value = ''
+  treeMenu.value = { x: e.clientX, y: e.clientY, target: { kind: 'workspace', workspace: ws } }
+}
+
+function openTreeSessionMenu(e: MouseEvent, s: SessionListItem) {
+  treeMenuError.value = ''
+  treeMenu.value = { x: e.clientX, y: e.clientY, target: { kind: 'session', session: s } }
+}
+
+function closeTreeMenu() {
+  treeMenu.value = null
+  treeMenuError.value = ''
+}
+
+// 菜单标题行右侧的当前图标与「能不能删」：默认项目可装饰不可删（服务端 114005）。
+const treeMenuCurrentIcon = computed(() => {
+  const t = treeMenu.value?.target
+  if (!t) return ''
+  return t.kind === 'session' ? t.session.icon : t.workspace.icon
+})
+const treeMenuCanDelete = computed(() => {
+  const t = treeMenu.value?.target
+  if (!t) return false
+  return t.kind === 'session' || !t.workspace.isDefault
+})
+
+// icon 的键在组件上要随目标换而重挂（内部「菜单 ↔ 网格」态才复位）。
+const treeMenuKey = computed(() => {
+  const t = treeMenu.value?.target
+  if (!t) return ''
+  return t.kind === 'session' ? `s:${t.session.id}` : `w:${t.workspace.id}`
+})
+
+function applySessionIcon(id: string, icon: string) {
+  for (const g of sidebarGroups.value) {
+    const s = g.sessions.find((x) => x.id === id)
+    if (s) s.icon = icon
+  }
+  const loose = looseSessions.value.find((x) => x.id === id)
+  if (loose) loose.icon = icon
+}
+
+function applyWorkspaceIcon(id: string, icon: string) {
+  const g = sidebarGroups.value.find((x) => x.workspace.id === id)
+  if (g) g.workspace.icon = icon
+}
+
+async function onTreeMenuIcon(icon: string) {
+  const t = treeMenu.value?.target
+  if (!t || treeMenuBusy.value) return
+  treeMenuBusy.value = true
+  treeMenuError.value = ''
+  try {
+    if (t.kind === 'session') {
+      await patchSessionIcon(t.session.id, icon)
+      applySessionIcon(t.session.id, icon)
+      broadcastMutation({ type: 'session_icon_changed', id: t.session.id })
+    } else {
+      await patchWorkspaceIcon(t.workspace.id, icon)
+      applyWorkspaceIcon(t.workspace.id, icon)
+      broadcastMutation({ type: 'workspace_icon_changed', id: t.workspace.id })
+    }
+    closeTreeMenu()
+  } catch (e) {
+    treeMenuError.value = e instanceof ApiError ? e.message : '改图标失败'
+  } finally {
+    treeMenuBusy.value = false
+  }
+}
+
+// ── 侧栏删除：菜单「删除」项 → ConfirmDialog → 既有 DELETE 端点 ──
+//
+// 语义与项目页同一套：会话软删可找回、有活 run 服务端 409（文案留在弹窗里）；
+// 项目删除级联名单用侧栏树现成的会话清单（另一个 tab 刚建的可能不在名单里——
+// 服务端按真实行级联，名单只用于确认文案与本地收口）。
+type TreeDeleteTarget =
+  | { kind: 'workspace'; workspace: Workspace; sessionIds: string[] }
+  | { kind: 'session'; session: SessionListItem }
+
+const treeDelete = ref<TreeDeleteTarget | null>(null)
+const treeDeleteBusy = ref(false)
+const treeDeleteError = ref('')
+
+function askTreeDelete() {
+  const t = treeMenu.value?.target
+  if (!t) return
+  if (t.kind === 'workspace') {
+    const group = treeGroups.value.find((g) => g.key === t.workspace.id)
+    treeDelete.value = {
+      kind: 'workspace',
+      workspace: t.workspace,
+      sessionIds: (group?.sessions ?? []).map((s) => s.id),
+    }
+  } else {
+    treeDelete.value = { kind: 'session', session: t.session }
+  }
+  closeTreeMenu()
+}
+
+const treeDeleteTitle = computed(() =>
+  treeDelete.value?.kind === 'workspace' ? '删除项目？' : '删除这场对话？',
+)
+
+const treeDeleteBody = computed(() => {
+  const t = treeDelete.value
+  if (!t) return ''
+  if (t.kind === 'workspace') {
+    const n = t.sessionIds.length
+    const sessions = n
+      ? `项目里的 ${n} 场对话会一起删除（之后一段时间内还能找回，但会被自动清理）。`
+      : '项目里还没有对话。'
+    return `“${t.workspace.name}”会被删除。${sessions}项目目录里的文件会清掉。`
+  }
+  return `“${t.session.title || '未命名对话'}”的会话档案会被删除（之后一段时间内还能找回，但会被自动清理）；项目目录里的产出文件不受影响。`
+})
+
+async function confirmTreeDelete() {
+  const t = treeDelete.value
+  if (!t || treeDeleteBusy.value) return
+  treeDeleteBusy.value = true
+  treeDeleteError.value = ''
+  try {
+    if (t.kind === 'workspace') {
+      await deleteWorkspace(t.workspace.id)
+      treeDelete.value = null
+      broadcastMutation({ type: 'workspace_deleted', id: t.workspace.id })
+      // 连带收口（丢实例 / 落点退回默认）+ 重拉树：级联名单以服务端真实行为准。
+      onWorkspaceDeleted({ id: t.workspace.id, sessionIds: t.sessionIds })
+      void loadSidebarTree()
+    } else {
+      await deleteSession(t.session.id)
+      treeDelete.value = null
+      broadcastMutation({ type: 'session_deleted', id: t.session.id })
+      onSessionDeleted(t.session.id)
+    }
+  } catch (e) {
+    // 409 114007（正在运行）等文案原样留在弹窗里，窗不关。
+    treeDeleteError.value = e instanceof ApiError ? e.message : '删除失败'
+  } finally {
+    treeDeleteBusy.value = false
+  }
+}
+
+function cancelTreeDelete() {
+  if (treeDeleteBusy.value) return
+  treeDelete.value = null
+  treeDeleteError.value = ''
 }
 
 async function loadSidebarTree() {
@@ -2193,8 +2375,11 @@ async function loadOlderFromHint() {
               class="tree-project"
               :aria-expanded="!collapsed.has(g.key)"
               @click="toggleProject(g.key)"
+              @contextmenu.prevent="openTreeProjectMenu($event, g)"
             >
-              <svg v-if="!collapsed.has(g.key)" class="tree-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <!-- 设了图标就用它当行首（用户挑的标记比通用文件夹更有辨识度）；没设沿用文件夹。 -->
+              <span v-if="g.icon" class="tree-icon" aria-hidden="true">{{ g.icon }}</span>
+              <svg v-else-if="!collapsed.has(g.key)" class="tree-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
               </svg>
               <svg v-else class="tree-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2220,7 +2405,9 @@ async function loadOlderFromHint() {
                   :class="{ on: s.id === sessionId }"
                   :title="s.title || '未命名对话'"
                   @click="openRecentSession(s.id)"
+                  @contextmenu.prevent="openTreeSessionMenu($event, s)"
                 >
+                  <span v-if="s.icon" class="recent-icon" aria-hidden="true">{{ s.icon }}</span>
                   <span class="recent-title">{{ s.title || '未命名对话' }}</span>
                   <span v-if="runningIds.has(s.id)" class="recent-run" title="运行中">运行中</span>
                   <span class="recent-time">{{ fmtDateTime(s.createdAt) }}</span>
@@ -3004,6 +3191,33 @@ async function loadOlderFromHint() {
       />
       <button type="button" class="lightbox-close" aria-label="关闭" @click="lightbox = ''">×</button>
     </div>
+
+    <!-- 侧栏右键菜单（doc/50）：项目行与对话行共用；key 随目标换而重挂，内部「菜单 ↔ 网格」态复位。 -->
+    <TreeContextMenu
+      v-if="treeMenu"
+      :key="treeMenuKey"
+      :x="treeMenu.x"
+      :y="treeMenu.y"
+      :current-icon="treeMenuCurrentIcon"
+      :can-delete="treeMenuCanDelete"
+      :busy="treeMenuBusy"
+      :error="treeMenuError"
+      @change-icon="onTreeMenuIcon"
+      @remove="askTreeDelete"
+      @close="closeTreeMenu"
+    />
+
+    <!-- 侧栏删除确认：语义与项目页同一套（软删可找回；项目级联名单进确认文案）。 -->
+    <ConfirmDialog
+      v-if="treeDelete"
+      :title="treeDeleteTitle"
+      :body="treeDeleteBody"
+      :busy="treeDeleteBusy"
+      :error="treeDeleteError"
+      @confirm="confirmTreeDelete"
+      @cancel="cancelTreeDelete"
+    />
+
     <span class="sr-only" aria-live="polite">{{ copyFailedKey ? '复制失败' : copiedKey ? '已复制' : '' }}</span>
   </div>
 </template>
@@ -3506,6 +3720,15 @@ async function loadOlderFromHint() {
   height: 0.92rem;
   color: var(--accent);
 }
+/* 右键挑的 emoji 图标（doc/50）：与文件夹占同一格，有图标时顶掉它。 */
+.tree-icon {
+  flex: none;
+  width: 0.92rem;
+  height: 0.92rem;
+  font-size: 0.85rem;
+  line-height: 0.92rem;
+  text-align: center;
+}
 .tree-name {
   flex: 1;
   min-width: 0;
@@ -3574,6 +3797,12 @@ async function loadOlderFromHint() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 会话行右键挑的 emoji（doc/50）：没有时不占位（v-if），有才挤占标题宽度。 */
+.recent-icon {
+  flex: none;
+  font-size: 0.82rem;
+  line-height: 1;
 }
 .recent-time {
   flex: none;

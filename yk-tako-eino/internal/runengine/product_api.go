@@ -95,8 +95,10 @@ func (s *Server) createTenant(c *gin.Context) {
 }
 
 type workspaceBody struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Icon：用户挑的 emoji 标记（icons.go 白名单）；空串 = 没设图标，展示方不占位。
+	Icon       string    `json:"icon"`
 	CreatedAt  time.Time `json:"createdAt"`
 	Visibility string    `json:"visibility"`
 	Owner      bool      `json:"owner"`
@@ -294,6 +296,37 @@ func (s *Server) patchWorkspace(c *gin.Context) {
 	writeEnvelope(c, http.StatusOK, codeOK, "", workspaceData{Workspace: toWorkspaceBody(row, p.UserID)})
 }
 
+// patchWorkspaceIcon 改/清创建者自己项目的 emoji 标记（icons.go 白名单；空串 = 清除）。
+// 不是创建者，或这行不存在，都回 404，不透露别人有没有这个项目（与 patchWorkspace 同口径）。
+// 默认项目也允许改图标——「不可删」（114005）不约束装饰。成功发 workspace_icon_changed。
+func (s *Server) patchWorkspaceIcon(c *gin.Context) {
+	p, ok := s.requirePrincipal(c)
+	if !ok {
+		return
+	}
+	var req iconData
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		return
+	}
+	if !ValidIcon(req.Icon) {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
+		return
+	}
+	row, err := s.store.SetWorkspaceIcon(c.Request.Context(), p.TenantID, p.UserID, c.Param("id"), req.Icon)
+	if errors.Is(err, ErrWorkspaceNotFound) {
+		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		return
+	}
+	if err != nil {
+		log.Printf("PATCH /api/workspaces/%s/icon: %v", c.Param("id"), err)
+		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		return
+	}
+	s.publishEvent(c.Request.Context(), p.TenantID, eventWorkspaceIconChanged, row.ID)
+	writeEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: row.Icon})
+}
+
 // patchWorkspaceVisibility 已退役（2026-10-22，doc/42 形态收窄）：跨成员共享项目取消，
 // 项目可见性恒为 private，没有「改成 tenant」这件事了。
 //
@@ -413,7 +446,7 @@ const workspaceNameMax = 100
 
 func toWorkspaceBody(row Workspace, userID string) workspaceBody {
 	return workspaceBody{
-		ID: row.ID, Name: row.Name, CreatedAt: row.CreatedAt,
+		ID: row.ID, Name: row.Name, Icon: row.Icon, CreatedAt: row.CreatedAt,
 		Visibility: row.Visibility, Owner: row.UserID == userID,
 		IsDefault: row.IsDefault,
 	}

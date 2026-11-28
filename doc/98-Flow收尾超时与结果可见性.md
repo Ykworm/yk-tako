@@ -4,7 +4,7 @@
 > 日期：2026-11-28
 > 触发：活体 `fl_01M8GKSJECGEGK7RBVBQPNF2Y3` / `fex_d0559468ad7304f2c0b4819076be7ec8`
 > 前置：doc/92（执行与收尾）、doc/76（content / runtime 布局）、doc/32（media 出口）
-> 验收：`go test ./internal/flowhost ./internal/runengine` + `go vet` + `go build ./cmd/yktako` 全绿；单测覆盖 Wait 后 cleanup、getMedia `runtime/`、按 call Replay、非法 JSON + `final.raw.txt`、CallSpillRoot spill
+> 验收：`go test ./internal/flowhost ./internal/runengine` + `go vet` + `go build ./cmd/yktako` 全绿；单测覆盖 Wait 后 cleanup、getMedia `runtime/`、按 call Replay、非法 JSON + `final.raw.txt`、CallSpillRoot spill。契约用例 62 的媒体 runtime 步于 2026-11-28 按 §1 新行为更新（旧期望 404 114101 已过期；`expected.json` 与 19v6-04 同批改为 200 原字节，隔离引擎实打核对）。
 
 讨论稿落地后的真源。默认 `cleanupCtx` 已改成「`Wait()` 返回后再起超时」；下面各节与代码同批生效。
 

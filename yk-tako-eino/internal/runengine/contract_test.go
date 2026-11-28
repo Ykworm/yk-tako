@@ -410,20 +410,51 @@ func TestContractWorkspaceFilesBytes(t *testing.T) {
 	}
 }
 
-// TestContractWorkspaceBodyBytes 钉住项目对象的字段序（doc/48 C1）。
+// TestContractWorkspaceBodyBytes 钉住项目对象的字段序（doc/48 C1 + doc/50 右键菜单）。
 //
-// isDefault 加在**最后**（既有字段序不动）。默认项目不可删（服务端 114005）——
-// 页面靠这个字段把删除按钮藏起来，别让用户点一个必然失败的按钮。
-// 下面的字节不是手写的，是 2026-10-23 从活引擎实跑抄下来的。
+// isDefault 加在**最后**（既有字段序不动）；icon 跟在 name 后（2026-11-28 起，doc/50）。
+// 默认项目不可删（服务端 114005）——页面靠这个字段把删除按钮藏起来，
+// 别让用户点一个必然失败的按钮。icon 是侧栏右键挑的 emoji（icons.go 白名单），空串 = 没设。
 func TestContractWorkspaceBodyBytes(t *testing.T) {
 	got := mustJSON(t, workspaceBody{
 		ID: "ws_01M5J00E5X3AH3DVKX5QA0647Q", Name: "验收项目",
 		CreatedAt:  time.Date(2026, 10, 22, 14, 24, 0, 0, time.UTC),
 		Visibility: "private", Owner: true, IsDefault: false,
 	})
-	const want = `{"id":"ws_01M5J00E5X3AH3DVKX5QA0647Q","name":"验收项目","createdAt":"2026-10-22T14:24:00Z","visibility":"private","owner":true,"isDefault":false}`
+	const want = `{"id":"ws_01M5J00E5X3AH3DVKX5QA0647Q","name":"验收项目","icon":"","createdAt":"2026-10-22T14:24:00Z","visibility":"private","owner":true,"isDefault":false}`
 	if got != want {
 		t.Fatalf("项目对象字节序漂移：\n得到 %s\n期望 %s", got, want)
+	}
+}
+
+// TestContractSessionListRowAndIconBytes 钉住会话列表行与 icon 端点的请求/响应字节（doc/50 右键菜单）。
+//
+// 列表行在 title 后带 icon：空串 = 没设图标，**键仍在**（页面按「有没有值」决定渲染，
+// 不靠键在不在——与信封 data:null 的同一纪律）。icon 端点的请求体与成功响应体同形
+// {"icon":…}；详情响应 GET /api/sessions/{id} 不带 icon（用例 1/2 的 data_keys 钉死五键）。
+func TestContractSessionListRowAndIconBytes(t *testing.T) {
+	got := mustJSON(t, sessionListItem{
+		ID: "s_01", Title: "调研", Icon: "🎯", Visibility: "private", Owner: true,
+		CreatedAt: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC), WorkspaceID: nil,
+	})
+	const want = `{"id":"s_01","title":"调研","icon":"🎯","visibility":"private","owner":true,"createdAt":"2026-11-28T10:00:00Z","workspaceId":null}`
+	if got != want {
+		t.Fatalf("会话列表行字节 = %s\nwant %s", got, want)
+	}
+	// 没设图标：空串照写，不省键。
+	got = mustJSON(t, sessionListItem{
+		ID: "s_02", Title: "闲聊", Icon: "", Visibility: "private", Owner: true,
+		CreatedAt: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC),
+		WorkspaceID: func() *string { v := "ws_1"; return &v }(),
+	})
+	const wantNoIcon = `{"id":"s_02","title":"闲聊","icon":"","visibility":"private","owner":true,"createdAt":"2026-11-28T10:00:00Z","workspaceId":"ws_1"}`
+	if got != wantNoIcon {
+		t.Fatalf("无图标列表行字节 = %s\nwant %s", got, wantNoIcon)
+	}
+	got = mustJSON(t, iconData{Icon: "🎯"})
+	const wantIcon = `{"icon":"🎯"}`
+	if got != wantIcon {
+		t.Fatalf("icon 端点请求/响应字节 = %s\nwant %s", got, wantIcon)
 	}
 }
 

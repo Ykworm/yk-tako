@@ -86,6 +86,8 @@ export type PostRunsResponse = {
 export type Workspace = {
   id: string
   name: string
+  // 侧栏右键挑的 emoji 标记（服务端 icons.go 白名单）；空串 = 没设图标，渲染时不占位。
+  icon: string
   createdAt: string
   visibility: string
   owner: boolean
@@ -99,6 +101,8 @@ export type WorkspaceResponse = { workspace: Workspace }
 export type SessionListItem = {
   id: SessionID
   title: string
+  // 侧栏右键挑的 emoji 标记；空串 = 没设图标，键仍在（渲染按「有没有值」判断）。
+  icon: string
   visibility: string
   owner: boolean
   createdAt: string
@@ -327,6 +331,16 @@ export function deleteWorkspace(id: string): Promise<DeleteStatus> {
   return request<DeleteStatus>(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+// PATCH /api/workspaces/{id}/icon（doc/50 右键菜单）：icon 是服务端固定 emoji 白名单里的一个，
+// 空串 = 清除。非法值服务端回 400 111002；不是创建者或不存在一律 404（不透露存在性）。
+export function patchWorkspaceIcon(id: string, icon: string): Promise<{ icon: string }> {
+  return request<{ icon: string }>(`/api/workspaces/${encodeURIComponent(id)}/icon`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ icon }),
+  })
+}
+
 // GET /api/workspaces/{id}/files?path=：项目目录里的文件清单（doc/48 B1）。
 //
 // path 是**相对项目根**的路径（默认 "."）。服务端已经把内部目录（.media / .tako）
@@ -369,6 +383,17 @@ export function listSessions(workspaceId?: string): Promise<SessionListResponse>
 
 export function deleteSession(sessionId: SessionID): Promise<DeleteStatus> {
   return request<DeleteStatus>(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+}
+
+// PATCH /api/sessions/{id}/icon（doc/50 右键菜单）：icon 是服务端固定 emoji 白名单里的一个，
+// 空串 = 清除。只有 owner 能改：404 = 看不见（112001），403 = 看得见非本人（111204），
+// 400 111002 = 不在白名单。改图标不受「会话正在运行」限制——忙拒绝（114007）只属于删除。
+export function patchSessionIcon(sessionId: SessionID, icon: string): Promise<{ icon: string }> {
+  return request<{ icon: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/icon`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ icon }),
+  })
 }
 
 // 子代理档案（doc/39）：wire 目录不存在时是空数组。
