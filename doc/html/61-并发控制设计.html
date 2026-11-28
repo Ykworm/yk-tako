@@ -100,29 +100,29 @@
 <p><strong>保护对象</strong>：需要"读—改—写"原子性的场景，且操作在短事务内完成。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>场景</th>
 <th>锁什么</th>
 <th>解决什么问题</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>同会话并发 POST</td>
 <td><code>sessions</code> 行 <code>FOR UPDATE</code></td>
 <td>串行化抢闸，避免两个请求同时 INSERT</td>
 </tr>
-<tr class="even">
+<tr>
 <td>配额判断</td>
 <td><code>tenant_storage</code> 行 <code>FOR UPDATE</code></td>
 <td>两个并发上传不能都拿同一份目录大小通过（超发）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>租户并发上限</td>
 <td><code>pg_advisory_xact_lock</code> + 数活 run</td>
 <td>数与放行在同一笔事务、持同一把锁，不可能超发</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务队列</td>
 <td><code>FOR UPDATE SKIP LOCKED</code></td>
 <td>多副本各捡各的任务，不互相等</td>
@@ -134,39 +134,39 @@
 <h2 id="对比如果用应用层分布式锁">对比：如果用应用层分布式锁</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>维度</th>
 <th>tako 的方案</th>
 <th>应用层分布式锁（Redis SETNX）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>锁和数据的关系</td>
 <td>同一存储层（锁就是数据本身）</td>
 <td>跨存储（锁在 Redis，数据在 PG）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>原子性</td>
 <td>数据库事务保证</td>
 <td>加锁→写数据→解锁三步，无事务</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>进程崩溃</td>
 <td>租约过期自动放行</td>
 <td>锁等 TTL 过期（通常 30s）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>旧进程复活写脏数据</td>
 <td><code>lease_epoch</code> 让旧写自然失败</td>
 <td>需要 fencing token，应用层判断，容易漏</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>解锁遗漏</td>
 <td>无（终态 UPDATE 自动放闸）</td>
 <td>DEL 失败 → 死锁到 TTL</td>
 </tr>
-<tr class="even">
+<tr>
 <td>锁的 TTL</td>
 <td><code>lease_until</code> 列（和数据同一行）</td>
 <td>Redis key TTL（独立于数据）</td>

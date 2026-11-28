@@ -43,7 +43,7 @@
 <p>三种方式分别承担以下工作：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>方式</th>
 <th>下一步由谁决定</th>
 <th>中间结果在哪</th>
@@ -51,19 +51,19 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>/agent</code></td>
 <td>主模型逐轮决定</td>
 <td>主上下文及普通子代理上下文</td>
 <td>少量步骤、频繁追问与直接工作</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>/dag</code></td>
 <td>已声明的 JSON 节点与依赖</td>
 <td>现有持久 Task 结果</td>
 <td>已知依赖，保留同组修订与继任组</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>/flow</code></td>
 <td>JS 根据结果执行控制流</td>
 <td>JS 变量，持久结果和求值历史</td>
@@ -243,33 +243,33 @@ Go → runner: cancel {reason}</code></pre>
 <p>下表是新增设计，归属由宿主解析，FK 与查询包含 tenant/user/workspace 关系：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>表</th>
 <th>主要内容</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>flow_runs</td>
 <td>来源、当前 revision、执行/发布/交付状态、controlVersion、deadline、预算和驱动租约</td>
 </tr>
-<tr class="even">
+<tr>
 <td>flow_revisions</td>
 <td>脚本原字节、args、快照、构建摘要、基线、原因、reviewHash 和批准事实</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>flow_turns</td>
 <td>每轮 settlement、commands、控制输出、规范摘要和复用来源</td>
 </tr>
-<tr class="even">
+<tr>
 <td>flow_calls</td>
 <td>callSeq/key/inputHash、执行 session/run 绑定、状态、结果及 incident</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>flow_results</td>
 <td>调用或最终结果的不可变版本、原始终稿、校验值和文件引用</td>
 </tr>
-<tr class="even">
+<tr>
 <td>flow_waiters</td>
 <td>父 run/toolCallId、父 epoch、Flow、deadline、等待及容量预留状态</td>
 </tr>
@@ -319,41 +319,41 @@ DELETE /api/flows/:id                 稳定终态软归档</code></pre>
 <p>本轮已核代码路径均相对 <code>yk-tako-eino/internal/runengine/</code>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>现有代码</th>
 <th>当前事实与新增工作</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>agents.go 的 AgentSpec、subagentShell</td>
 <td>严格规格与内存委派已有；新增 runtime/名单及持久 Flow 壳</td>
 </tr>
-<tr class="even">
+<tr>
 <td>product_store.go 的默认/租户/有效规格</td>
 <td>显式字段转换；新字段必须贯穿保存、更新、seed、导入导出</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>agent_task_runner.go 的 assembleAgentTaskRun</td>
 <td>依赖 Task/组、重读规格、附 submit_task_result；只抽无 Task 状态含义的装配</td>
 </tr>
-<tr class="even">
+<tr>
 <td>agent_task_store.go 与 types.go</td>
 <td>Task 专用结果、固化和绑定；新增 Flow 结果验证和执行身份</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>journal.go 的 replayJournal、worker.go</td>
 <td>普通缺结果不重跑；新增父 FlowWait 和子模型恢复前的 incident 检查</td>
 </tr>
-<tr class="even">
+<tr>
 <td>agent_task_delivery.go</td>
 <td>非 bash 分支仍读取编排组；新增 Flow 来源解析、认领、输入和收尾</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>workspace_engine.go、workspace_provider.go</td>
 <td>接口依赖 AgentTask 和 links；提取文件操作核，保留 Task 适配，新增 Flow 及旧发布替换</td>
 </tr>
-<tr class="even">
+<tr>
 <td>sandbox.go、project_layout.go</td>
 <td>当前 bash 允许出站、content/runtime 已分离；新增专用沙箱、Flow 容器和清理</td>
 </tr>
@@ -366,65 +366,65 @@ DELETE /api/flows/:id                 稳定终态软归档</code></pre>
 <p>确定性夹具负责安排反序完成与崩溃窗口，真实模型负责证明动态业务和产物。两者报告分开，不能用模型偶然按序返回证明重放正确。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>用例</th>
 <th>机器必须观测的结果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>动态修复及命名委派</td>
 <td>首轮列表后才创建 N 个调用，至少两轮；后台可继续聊天，命名结果回原父工具</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Promise 与闭包</td>
 <td>强制 B 先到、触发 repairB；恢复时 A 已缓存仍重演 B，多 await mapper 请求与最终值一致</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>整轮崩溃</td>
 <td>输入已选、求值未返、事务提交前、提交后未 ack；未提交新工作不执行，已提交不重复</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子执行崩溃</td>
 <td>调用绑定未启动、准备现场、intent、文件已写未记结果、固化未入 PG、结果未交付，各有状态和证据</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>未知副作用</td>
 <td>程序在模型恢复前阻止，计数器不自动再增；补证据或放弃后才推进</td>
 </tr>
-<tr class="even">
+<tr>
 <td>父恢复及容量</td>
 <td>Flow 已建未写父结果时接回同 flowId；父 stop/deadline 传播，子位不足立即拒绝</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>双副本与旧代</td>
 <td>同调用一执行绑定；旧 driver 发命令、旧 run 提结果拒绝，健康子结果不因 driver 死亡丢失</td>
 </tr>
-<tr class="even">
+<tr>
 <td>失去数据库的旧进程</td>
 <td>旧 bash 仍活时不在同现场恢复新写者，不拿失租当停止证明</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>生命周期</td>
 <td>暂停不新领取、在途保存；迟到控制版本冲突；提前 return 失败清理；停止不自行复活</td>
 </tr>
-<tr class="even">
+<tr>
 <td>revision 与文件</td>
 <td>完整前缀复用，差异整轮停止待确认，新现场后缀；已发布 A→B 再改 C 不叠补丁</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>发布替换及崩溃</td>
 <td>新增/修改/删除/恢复均按 E/N 比较；第三种实际字节 blocked，逐路径 kill 后可收口</td>
 </tr>
-<tr class="even">
+<tr>
 <td>schema</td>
 <td>错类型、重复键、未知关键词、缺字段判失败；合法 value:null 与 helper 失败可区分</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>安全及资源</td>
 <td>构造器、动态求值、网络/文件/进程、协议伪造、无限循环/微任务、超内存、无沙箱均拒绝或有界终止</td>
 </tr>
-<tr class="even">
+<tr>
 <td>通知清理及 Vue</td>
 <td>来源忙不堵其他来源，attempt 防旧写，同步不双通知；引用不误清，桌面手机可操作并拿到真实文件</td>
 </tr>
@@ -439,44 +439,44 @@ DELETE /api/flows/:id                 稳定终态软归档</code></pre>
 <p>本轮共用同一需求和代码指针，并行得到 A、B、C 三份独立候选，无掉队。评选为需求覆盖、重放正确性、安全边界、实现复用、契约可施工、验收完整六项，每项 0–5；这些分数是审查判断，不是运行成绩。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>维度</th>
 <th>主审 A/B/C</th>
 <th>交叉评审 A/B/C</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>需求覆盖</td>
 <td>5 / 5 / 5</td>
 <td>5 / 5 / 4</td>
 </tr>
-<tr class="even">
+<tr>
 <td>重放正确性</td>
 <td>4 / 4 / 4</td>
 <td>4 / 4 / 4</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>安全边界</td>
 <td>4 / 4 / 4</td>
 <td>4 / 3 / 4</td>
 </tr>
-<tr class="even">
+<tr>
 <td>实现复用</td>
 <td>4 / 4 / 5</td>
 <td>4 / 4 / 4</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>契约可施工</td>
 <td>4 / 3 / 4</td>
 <td>3 / 2 / 3</td>
 </tr>
-<tr class="even">
+<tr>
 <td>验收完整</td>
 <td>5 / 5 / 5</td>
 <td>5 / 5 / 4</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>合计</td>
 <td>26 / 25 / 27</td>
 <td>25 / 23 / 23</td>

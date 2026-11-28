@@ -33,7 +33,7 @@
 <h2 id="三搬两留一消失2026-10-07-d1-落库">三搬两留一消失（2026-10-07 D1 落库）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>结构</th>
 <th>原形态（Redis 六键）</th>
 <th>现形态</th>
@@ -41,43 +41,43 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>session</code></td>
 <td><code>tk:session:{id}</code> STRING</td>
 <td><strong><code>sessions</code> 表</strong></td>
 <td>PG</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>model_history</code></td>
 <td><code>tk:mh:{session}</code> LIST</td>
 <td><strong><code>run_model_messages</code> 表</strong></td>
 <td>PG</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>runlog</code></td>
 <td><code>tk:runlog:{session}</code> LIST</td>
 <td><strong><code>runlog_entries</code> 表</strong></td>
 <td>PG</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runlive</code></td>
 <td><code>tk:runlive:{run}</code> LIST</td>
 <td><strong>留 Redis</strong></td>
 <td>Redis</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>draft</code></td>
 <td><code>tk:draft:{run}</code> STRING</td>
 <td><strong>已移除（doc/38）</strong></td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runepoch</code></td>
 <td>doc/30 起新增，不在当初六键里</td>
 <td><strong>留 Redis</strong> <code>tk:runepoch:{run}</code> STRING</td>
 <td>Redis</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>live</code>（闸）</td>
 <td><code>tk:live:{session}</code> STRING + 租约</td>
 <td><strong>消失</strong>——闸 = <code>runs</code> 表活行上的部分唯一索引</td>

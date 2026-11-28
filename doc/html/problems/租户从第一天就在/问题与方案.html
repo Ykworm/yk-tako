@@ -37,7 +37,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -45,13 +45,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 用户直挂资源，<code>team_id</code> 以后加</td>
 <td>个人版先跑起来</td>
 <td>起步快</td>
 <td>sessions / 文件根 / notes 全量加列并搬目录；查询双路径永久化</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B tenant 第一天就在，个人只是单成员 tenant</td>
 <td>所有表和查询从一开始就带 <code>tenant_id</code></td>
 <td>以后加团队只多一行 membership，资源不搬家</td>
@@ -63,34 +63,34 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>角色写进 JWT 还是每次查库？</td>
 <td>JWT 只带 <code>sub</code> / <code>tid</code>，角色每次从 <code>tenant_members</code> 解析</td>
 <td>降级/移除立即生效；同一 user 在 A 是 owner、B 是 member，单值 claim 根本表达不了。代价是每请求一次查询</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runs</code> / <code>messages</code> / <code>runlog</code> 要不要冗余 <code>tenant_id</code>？</td>
 <td>不加；<code>tenant_id</code> 只在 <code>sessions</code> 上，其余回查</td>
 <td>每表冗余会造多个事实源，某条写入路径漏填一次就出现「run 属于 A、session 属于 B」的串租户数据</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>归属校验只放 handler 吗？</td>
 <td>handler 之外，<strong>store 每个入口在同一笔事务里</strong>再回查 tenant/user/visibility</td>
 <td>内部调用方（worker、清扫器、子代理工具）会绕过 handler；只在 handler 查等于给新入口留裸奔口</td>
 </tr>
-<tr class="even">
+<tr>
 <td>没有归属模型的全局端点（media / memory / mcp）先放所有登录用户吗？</td>
 <td>不放；没有归属前只放 <code>system_admin</code>，随各条线做正后逐个开放</td>
 <td>「先加 auth 放所有人」等于把全局 media 根、全局 MCP 配置、别人记忆暴露给任意新注册用户。保守闸不是最终产品语义，是过渡</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>系统管理员是什么角色？</td>
 <td><code>users.is_system_admin</code> 与租户角色正交</td>
 <td>平台运维不该靠「混进某个租户当 owner」获得权限</td>

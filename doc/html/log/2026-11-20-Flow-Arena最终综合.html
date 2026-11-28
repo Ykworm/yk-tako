@@ -37,7 +37,7 @@
 <p>每项 0–5，是设计审查判断，不是运行成绩。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>维度</th>
 <th style="text-align: right;">85</th>
 <th style="text-align: right;">86-GPT</th>
@@ -46,49 +46,49 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>最新产品契约匹配</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">2</td>
 <td>85 原生是不可变脚本、无 revision/inputHash、执行历史与心跳；两份 86 仍以 revision 和自动资源终止为主</td>
 </tr>
-<tr class="even">
+<tr>
 <td>动态表达与宿主面</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">3</td>
 <td>三者都保留 JS 动态计划；85/GPT 使用现代 JS 与小宿主面，ds 的语法和 async 能力依赖未验证的纯 Go 引擎子集</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>并发与崩溃重放正确性</td>
 <td style="text-align: right;">4</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">2</td>
 <td>GPT 的整轮求值历史最完整；85 以 callSeq + deliverySeq 覆盖结果可见顺序；ds 只有调用序号，未解决 B 先交付导致后续分支变化</td>
 </tr>
-<tr class="even">
+<tr>
 <td>副作用、权限与多副本</td>
 <td style="text-align: right;">3</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">3</td>
 <td>GPT 对未知结果、容量、文件现场与发布最完整；85 原先只有一般中断纪律，需移植</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>维护成本与运行时风险</td>
 <td style="text-align: right;">4</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">3</td>
 <td>85 的 Node 是明确依赖但机制较直接；GPT 增加 QuickJS-WASM、整轮协议和六表；ds 去掉 Node 却引入未验证的 async/微任务驱动风险</td>
 </tr>
-<tr class="even">
+<tr>
 <td>交付与验收完整度</td>
 <td style="text-align: right;">4</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">4</td>
 <td>GPT 的故障矩阵最广；85 已有完整 API/页面/双副本/kill 线，移植后补足关键缺口；ds 另有引擎 PoC 前置风险</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>合计</td>
 <td style="text-align: right;">25</td>
 <td style="text-align: right;">24</td>
@@ -172,49 +172,49 @@
 <span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="op">PY</span></span></code></pre></div>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>故障/需求</th>
 <th>最终稿中的对应机制</th>
 <th>当前结论</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>B 先于 A，且结果间 Promise 轮次不同</td>
 <td>一轮一个 settlement，排空作业后整批提交；turnSeq 固定输入输出，恢复逐轮比较</td>
 <td>协议已写明；Node 排空能力待 §14.0 实测</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子 A 完成后其他父 run 抢位，后续 B 无槽</td>
 <td>保留位绑定整个同步 Flow，A 后回 held，B 复用；暂停/父中断继续持有</td>
 <td>生命周期已写明；DB 并发验收待施工</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工具 intent 已写、result 未知</td>
 <td>needs_review 阻止子模型先恢复；证据/放弃后再续跑</td>
 <td>设计已写明；运行待施工</td>
 </tr>
-<tr class="even">
+<tr>
 <td>合法 null 与失败</td>
 <td>显式 ok/value/error，严格 JSON/schema</td>
 <td>设计已写明；运行待施工</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>漏 await 或 Promise.race 输家未收拢</td>
 <td>failed/unjoined_calls</td>
 <td>设计已写明；运行待施工</td>
 </tr>
-<tr class="even">
+<tr>
 <td>纯 JS 死循环/无限微任务</td>
 <td>轮次不返回、历史停最后活动、心跳失联、用户停止、资源约束</td>
 <td>设计已写明；运行待施工</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>人工修改历史计划</td>
 <td>无在线编辑、无 revision/inputHash；同 Flow 追加未来工作</td>
 <td>文档检查可复核</td>
 </tr>
-<tr class="even">
+<tr>
 <td>多份施工真源</td>
 <td>85 唯一后续施工方案，86 两份仅记录</td>
 <td>文档检查可复核</td>

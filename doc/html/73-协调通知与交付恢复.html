@@ -88,39 +88,39 @@ A、B、C 都已成功，最终结果已保存
 <h2 id="4-持久对象与各自回答的问题">4. 持久对象与各自回答的问题</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>对象</th>
 <th>已有／新增</th>
 <th>回答什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>agent_notifications</code></td>
 <td>已有，补失败与当前认领信息</td>
 <td>哪件事要交给哪个来源 session、当前由哪场 run 处理、是否消费完成</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runs</code></td>
 <td>已有</td>
 <td>当前 run 是 running／complete／error／stopped，租约与 epoch 属于谁</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>run_journal</code></td>
 <td>已有</td>
 <td>崩溃前模型见过什么、哪些工具调用已有结果</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>run_tasks</code></td>
 <td>已有</td>
 <td>这场 run 的看板与未完成步骤；可恢复查看，但不作为执行权证明</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>agent_tasks.result</code></td>
 <td>已有</td>
 <td>最终摘要、产物路径与 <code>resultRevision</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>agent_notification_attempts</code></td>
 <td>新增</td>
 <td>同一通知先后由哪些 run 处理，保留每次人工恢复的历史</td>

@@ -103,57 +103,57 @@
 <h2 id="6-代码落点">6. 代码落点</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>事情</th>
 <th>落点</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>铸会话 id、落图、超帽 429、助手预检</td>
 <td><code>server.go</code> 的 <code>postRuns</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>占位 path、<code>parseSessionMediaPath</code></td>
 <td><code>media.go</code> 的 <code>ingestImagesAt</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>登录后的取图</td>
 <td><code>server.go</code> 的 <code>getMedia</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>模型读占位 path</td>
 <td><code>filetools.go</code> 的 <code>sessionRelativeMediaPath</code>，只包了 <code>read_media_file</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>会话目录和租户目录字节</td>
 <td><code>scope.go</code> 的 <code>sessionWorkspace</code>、<code>tenantStorageRoot</code>、<code>directoryBytes</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>这场 run 的 prompt</td>
 <td><code>worker.go</code> 的 <code>resolveRunInstruction</code>、<code>newRunAgent</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>MCP 仍读 <code>mcp.json</code></td>
 <td><code>worker.go</code> 里 <code>mcpToolHandler</code> 的 <code>defaultMcpConfPath</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>邀请过期</td>
 <td><code>product_api.go</code> 的 <code>registerByInvite</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>封存 secret</td>
 <td><code>secretseal.go</code>；<code>product_store.go</code> 的 <code>GetRuntimeConfig</code>、<code>PutRuntimeConfig</code>、<code>maskSecrets</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>沙箱探测</td>
 <td><code>sandbox.go</code> 的 <code>sandboxAvailable</code>、<code>startBash</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>子代理闸</td>
 <td><code>agents.go</code> 的 <code>delegationTool.InvokableRun</code>；<code>scope.go</code> 的 <code>trySubagentSlot</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>助手表</td>
 <td><code>product_store.go</code> 的 <code>TenantAgent</code>，表名 <code>tenant_agents</code></td>
 </tr>

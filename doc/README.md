@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-25（doc/90 仍待点头、未施工：当日拍板并复审——调用身份定为 `flow_agent_calls.id` 的 `fc_` ULID；Starlark 通过率实验必做但不作施工包一前置；显式继续只重跑未交付结果的调用，已交付结果原样回放；重跑在原 execution session 创建全新 run，逻辑行上限 64、每行最多 8 场 attempt；v1 的处理项、`needs_review`、同会话续接、resolve 端点退役，旧 v1 Flow 升级时直接清理、不保留不维护；审查收口补可执行 DDL、`flow_call_attempts`、`flow_confirm_actions` 原子确认、恢复取消入口、第二代预算继承与 `flow_interrupted` 待处理条目；恢复模型的自动纠错路径免确认；用户主动改方向按用户拍板改为「先 `ask_user` 对齐意图 → `flow_wait_revision_window` 等当前版安静 → 再生成脚本并由 `flow_submit_revision` 直接应用」，待应用版本、改方向确认卡与 `pause_after_replay` 机制随之删除，`flow_confirm` 只保留停止确认；同日再拍板「C 一定要等 B 完全完成」——调用完成定义为 run 终态 + 名下后台命令全终态，新增 run `waiting_jobs` 停靠与 `job_terminal` 唤醒（§4.5a），`flowFinishAllowed` 退化为兜底，Flow 面板新增后台命令区块与 stop 为硬完成线。未改变其他已落地能力状态）。
+> 最后核对：2026-11-28（[doc/95](95-Flow联网HITL与输出约束.md) **已落地**：联网三档 HITL、`response_format`／围栏剥离 2026-11-27 落地（活体 PASS=65、契约用例 99、业务码 `111006`／`120301`–`120303`）；接手拍修订——废「接手处理」代发、改「去会话处理」触发主 Agent 恢复轮——2026-11-28 落地：恢复轮活体 PASS=47／0（终审独立重跑同数）、浏览器终审 20 断言 0 红。[doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) **已落地并收口**：macOS 全量契约与活体通过；Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑。[doc/93](93-Flow通知中心-等待与终态的应用内通知.md) **已落地**：2026-11-27 前端终审与收口完成，通知活体 72 条 + 浏览器终审 53 条断言当日全绿（含实时角标、重开补拉、账号切换、223 条跨页、移动端 390px、viewer 权限；终审修复长列表面板不可达缺陷）。此前 2026-11-26 新增 [doc/96](96-理想记忆体系.md) / [doc/97](97-记忆能力Eval.md) **方案待点头、未施工**：能力优先 · 多载体 Memory Kernel · 能力驱动 Eval；编号不复用已删旧 doc/94。doc/85 v1 只留历史诊断；doc/89 已落地。其他已落地能力状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -29,14 +29,14 @@
 - 改登录、租户、会话归属：`doc/28`、`doc/34`、`doc/35`。
 - 改响应信封／业务码表：`doc/40`（规则在根 `AGENTS.md`，码表在 doc/40 §4）。
 - 改契约字节、要重跑验收：`doc/19-v6/19v6-04`（人读版）、`scripts/acceptance/`（机器真源与断言器）、`yk-tako-eino/internal/runengine/contract_test.go`（快闸）。
-- 改 Eval／验收口径：`doc/83-场景化Eval方案`（场景化 Eval 方案，原 doc/45 迁入并重写；第一版 = 阶段一·最小骨架，方案待点头、未施工）、`doc/56`（公开基准与配对协议，已部分落地）；思路参照在 `doc/83-场景化Eval方案/Anthropic思路稿`。
+- 改 Eval／验收口径：`doc/83-场景化Eval方案`（场景化 Eval 方案，原 doc/45 迁入并重写；README 待重新对齐、未施工）、`doc/56`（公开基准与配对协议，已部分落地）；**记忆能力 Eval** 以 `doc/97` 为准（能力 ID 真源 `doc/96`）；思路参照在 `doc/83-场景化Eval方案/Anthropic思路稿`。
 - 改团队前端（切换器／成员管理／邀请落地页）：`doc/36`。
 - 改界面可用性（markdown 渲染／会话历史入口／停止按钮／文件可达／破坏性操作与文案／**md 文件按 markdown 渲染显示**，doc/48 §10）：`doc/48`。
 - 改侧栏项目树（项目 → 对话二级、10 条上限、展示全部）：`doc/50`。
 - 改视觉（配色／字阶／间距／圆角／侧栏三段／手机抽屉／气泡）：`doc/51`。
 - 加技能、改技能目录／加载／依赖／管理面：`doc/52`。
 - 改删除与档案清理（连带删会话、单场删除、保留窗口）：`doc/37`。
-- 改记忆、召回：`doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）；`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；历史对话的 ES + Milvus 混合检索见 `doc/84`（已落地 2026-11-20）；想借鉴别家记忆设计（nanoMuse：防重／整理／变更账）：`doc/62`。
+- 改记忆、召回：现行实现 `doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）与 `doc/84`（对话原文 ES + Milvus，已落地）；**下一代能力与架构**见 `doc/96`（理想记忆体系，待点头），**能力驱动 Eval** 见 `doc/97`（待点头）。`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；nanoMuse 借鉴：`doc/62`。
 - 改崩溃续跑：`doc/30`。
 - 改 Redis 临时键（移除 draft）：`doc/38`。
 - 改流式端点：`doc/31`。
@@ -50,7 +50,11 @@
 - 改对话页的工具卡（哪些工具进气泡、摘要／失败／截断口径）：`doc/59`。
 - 改多会话并发（切走保留／实例上限／空对话项目落点／侧栏运行中）：`doc/60`。
 - 改持久 Task／多 Agent 编排：`doc/70`、`doc/72`、`doc/73`；并行任务的工作区隔离、结果交接与发布恢复：`doc/74`（已落地）。
-- 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：`doc/85`（方案待点头、未施工；第一版仅临时 `/flow`，现有可组合原语与旧决定见 `doc/82`）。
+- 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：现行方案 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md)（✅ 已落地并收口）；[doc/85](85-动态工作流Flow.md) 只用于 v1 产品入口、代码事实与既有验收状态，doc/90、doc/91 均已取代。
+- 改 Flow 通知中心（铃铛／角标／等待与终态通知）：[doc/93](93-Flow通知中心-等待与终态的应用内通知.md)（✅ 已落地，2026-11-27 收口：通知活体 72 条 + 浏览器终审 53 条断言全绿；doc/92 的通知层）。
+- 改 Flow 联网 HITL／子代理出站／`outputSchema` 围栏与 `response_format`／等待时「去会话处理」恢复轮：[doc/95](95-Flow联网HITL与输出约束.md)（✅ 已落地：联网 HITL 2026-11-27，活体 PASS=65、契约用例 99；接手拍修订——废「接手处理」代发、改恢复轮——2026-11-28 落地，恢复轮活体 PASS=47／0、浏览器终审 20 断言 0 红）。
+- 改 Flow call 收尾超时、结果路径预览、Replay 与业务失败谁盖谁、终稿对质：[doc/98](98-Flow收尾超时与结果可见性.md)（✅ 已落地，2026-11-28）。
+- 改 Flow 子代理与 Driver 的数据面／出生装配（黑板、窄凭据、控制通道、Driver 内 call 级模型代理；不做独立 proxy 服务）：并入 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 第 2 节第 14–19 条与第 3.4／第 5／第 8 节（原 doc/94 已删除）。
 - 改 Flow 结果的发布／交付文件引用：`doc/89`（已落地，2026-11-23；建立在 doc/85 v1 已施工的终态契约上）。
 - 改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：`doc/87`（方案待点头、未施工）。
 - 改后台命令（前台等待窗口／job 输出／停止／失联恢复）、`wait_task` 就地认领与路径账本：`doc/82`（已落地）。
@@ -66,7 +70,7 @@
 
 - **16** [能力复刻总规划](16-能力复刻总规划.md) 🔶
   - 落点：全仓；分篇见本表
-  - 产品能力总纲。**2026-10-23 已按 doc/35–49 重基线**：§0.1 现状快照、§2 表补 5b（子代理持久档案与 resume）/ 9b（团队协作前端）/ 12（项目目录）/ 13（删除与档案清理）、§2c 横切契约（响应信封 doc/40、临时键 doc/38）、§5.1 当前待做、§6 索引补齐 doc/23、24、35–49 与 v6 文档集；doc/48 与 doc/49 已落地并从欠账里划掉；**2026-10-27 增补 doc/52 技能方案（已点头；A1–A4、B1–B8、C1–C5、D1、E1、E2、F1–F3、G1 已落地 2026-10-28，24 拍收口）**。🔶＝总纲自身仍列着 ⬜ 未做能力（IM/cron、场景化 Eval；多 Agent 协作已落地）
+  - 产品能力总纲。**2026-10-23 已按 doc/35–49 重基线**；技能 doc/52 等已落地。🔶＝总纲仍列 ⬜（IM/cron、场景化 Eval、**理想记忆 doc/96 + 能力 Eval doc/97**；多 Agent 协作已落地）。2026-11-26 同批回填 doc/96／97 指针与欠账
 
 - **17** [后续计划：代码子代理与记忆](17-后续计划-代码子代理与记忆.md) 🔶
   - 落点：`internal/runengine/notes.go`、`bash.go`、`agents/`、`web/`
@@ -387,7 +391,7 @@
   - 只处理 `dialogue_chunks` 历史对话原文：`pg_search` 与 ES 是词法臂二选一，pgvector 与 Milvus 是向量臂二选一。PG 对话块与 outbox 两类目标任务同事务提交，Redpanda 按 run_id 分区，ES/Milvus 独立消费者组幂等写入；两路 Top-10 经 RRF 合并并按 tenant/user/workspace 过滤，前 3 段带来源会话、run、日期和原文片段注入。active 代码逻辑不改；Milvus 零命中时即使 ES 有候选也不注入，命中必须标“仅供参考”
   - 完成线：真实 embedding 与 ES/Milvus 跑通语义增益、项目内跨 session、消息重复/乱序、更新/删除、双副本、`kill -9` 补建和版本化重建；新增 PG `dialogue_index_jobs`（outbox）、Redpanda topic、活跃指针表、dev `query/status` 与 119xxx 错误码。无真实 embedding 或任一组活体未过，不得宣布完成。初始化只清对话数据（含 `memory_items`），账号、项目与硬指令配置保留；active 代码逻辑不变并重新起链，递增 `index_version` 忽略旧消息，不做旧对话 backfill
 
-- **85** [Dynamic Workflow（Flow）](85-动态工作流Flow.md) ⬜（v1 代码已施工 2026-11-23；验收未收口，保持 ⬜：浏览器手工验收 M1–M13 结论未回填、Linux 资源保护未在真机验证；2026-11-24 复跑 `go test ./internal/runengine` 通过。后续方案 [doc/90](90-动态工作流Flow-执行引擎与脚本版本.md) 待点头）
+- **85** [Dynamic Workflow（Flow）](85-动态工作流Flow.md) ⬜（v1 代码已施工 2026-11-23；验收未收口，保持 ⬜：浏览器手工验收 M1–M13 结论未回填、Linux 资源保护未在真机验证。现行执行与恢复方案已由 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 取代并落地；本文只留 v1 产品入口、代码事实与历史诊断，不再作为施工真源）
   - 落点：`internal/runengine/flow_{types,store,service,steps,api,tools,incident,box,schema}.go`、`internal/flowsup/supervisor.go`（监督进程）、`yk-tako-eino/flow-runner/`（Node 通信 runner + QuickJS-WASM）、`cmd/yktako/main.go`（隐藏模式与 `-flow-*` 旗标）、`web/src/{FlowView,FlowDock}.vue` 与 `flowApi.ts`、`scripts/acceptance/flow_*_live.sh`（commit `8994272`，修补 `2937bcf`、`9e7164d`；施工包尚未留档到 `doc/log/`，`tmp/85-动态工作流/` 待验收后按规矩搬迁）
   - 新增 `/agent`／`/flow` 两个显式入口（2026-11-22 删去 `/dag`），第一版只有临时 `/flow` 能创建 Flow。Flow 不是动态计划或多 Agent 的从无到有：现有 ReAct + Todo + 持久 Task + 可修订 DAG 已能完成同类目标；增量是把稳定、重复、大规模的协调交给程序，让中间结果留在脚本与执行记录中，并按求值 step 重放核对。一次 Flow 一份不可变 JavaScript，用循环、分支、await 和动态扇出决定下一步；JS 在 QuickJS-WASM 中执行，Node 只负责宿主通信与进程边界；Go 通过 stdio NDJSON 提供普通 subagent 宿主调用，PG 保存不可变脚本、求值 step（stepSeq + agent_output + 整批 agent_input）、调用结果和 append-only 执行历史。历史 prompt 不改，常规重规划在同一 Flow 内追加未来工作；不支持命名 Flow Agent、主 Agent 同步委派 Flow、任意 Node 模块、直接文件/shell/网络、Flow 嵌套、在线脚本编辑、inputHash 或 revision 复用。跨任务编排复用（命名 Workflow／命令、不同 args 多次实例化、共享／插件分发）第一版不做，下一期按真实需求另立方案
   - 完成线：同一不可变脚本按求值 step 重放并逐批比较、成功子代理零重跑、子代理持久执行、严格结果与未知副作用处理、双副本与旧代防写、暂停/停止/恢复、持久执行历史、心跳与用户停止、通知交付、真实页面、安全拒绝及全窗口 `kill -9` 验收。不按 JS 时间/步数自动判死，但进程资源、Agent 数和费用必须有界；Node/QuickJS-WASM 能启动、只有内存 AgentTool 或只有调用流水页面都不算完成；开工前须交施工包
@@ -405,7 +409,7 @@
   - Flow succeeded 后**引擎程序**把 `final_result` 发布成 `content/<YYYY-MM-DD>-<目标短标题>.md`：flowId 只进文件头元信息（路径里没有 ID）、同日同名加 `-2` 永不覆盖、正文优先取终值顶层 `report_md` 字段（脚本作者显式给人话报告的口子）否则 pretty JSON 兜底。交付 reply 由创建交付 run 时预置的 `file_ref` 帧保证可点（点开复用 doc/48 §10 md 预览，顶部可复制路径——首个「reply 里可点开的文件引用」，Task 产物／bash 输出后续复用同帧）；通知 2000 字节选保留，追加文件路径与「以文件为准」声明。`result_publish_status` 状态机 pending→publishing→published/blocked：CAS 抢占防双副本双写、crash 后 reconcile 幂等补发布、blocked 不自动重放只手动 republish。非目标：不改 256KiB 契约与 JS 只读模型，不做在线编辑／多文件导出／自选目录／存量补发
   - 完成线：活体四场（正常发布／kill -9 补发布／同名冲突 `-2`／blocked 重试）全绿 + 手工验收 M13（reply 点文件、预览渲染、顶部路径复制、详情页重试按钮、移动端 Dialog）+ 快闸（帧词表 +19v6-01 §2、flows API 新字段、republish 错误体）红 0；用户四点诉求（入口／md 存文件／迁移项目文件夹／点开+可复制路径）缺一即返工
 
-- **90** [Dynamic Workflow（Flow）：Starlark、Redpanda 调度、脚本多版本与 Flow 会话](90-动态工作流Flow-执行引擎与脚本版本.md) ⬜（方案待点头；2026-11-23 立项，2026-11-24 对照 v1 代码核验后修订，同日按用户拍板改用 Redpanda MQ；2026-11-25 拍板与复审修订见下；同日拍板子 run 后台命令收尾——`waiting_jobs` 停靠 + `job_terminal` 唤醒，§4.5a）
+- **90** [Dynamic Workflow（Flow）：Starlark、Redpanda 调度、脚本多版本与 Flow 会话](90-动态工作流Flow-执行引擎与脚本版本.md) **已被 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 整篇取代**（2026-11-25；从未施工。包括 §3 Starlark 与 §4.1 行协议在内的施工设计均不再现行；§3.5／§3.6 只留历史实验记录。以下各行是原方案要点，不作施工依据）
   - 落点：—（未施工。分两个施工包。施工包一换执行引擎与调度：`internal/runengine/flow_{service,store,types,tools,api}.go`、`worker.go`、`store.go`、`pgstore.go`（旧 Flow 迁移），新增 `flow_exec.go`（脚本宿主与开跑前检查）、`flow_mq.go`（Redpanda 生产消费）、`flow_outbox.go`（登记、立即投递与 relay）、`internal/flowsup/`、`cmd/yktako/main.go`、`web/src/{FlowView,FlowDock}.vue`、`flowApi.ts`、`scripts/acceptance/flow_*_live.sh`；施工包二做脚本多版本与 Flow 会话：新增 `flow_revision.go`、`flow_recovery.go`、`flow_control.go`，改 `flow_{api,store}.go`、`questions.go`、`session_access.go`、`pgstore.go`（`parent_session_id` 与 `repairing` 删除保护）、`agent_task_delivery.go` 与前端。详见该篇 §12）
   - 在 doc/85 v1 之上改四件事：① 脚本由 JavaScript + QuickJS-WASM 换成 Starlark，引擎自己的二进制起子进程执行，退役 Node、C 补丁与 emscripten 构建链；`start_flow` 做不执行代码的开跑前检查，拼错的脚本在创建 Flow 之前被拦住。② Flow 内部调度改用 PG outbox + Redpanda `tako.flow.work`，不用 Redis 作为 MQ：业务与 outbox 同事务，立即投递 + 5 秒 relay 补投，每副本独立消费组接收同一提示，PG 租约和代次裁决执行权，30 秒 PG 对账兜住消息丢失、MQ 宕机与保留期。③ 脚本改成只增不改的多版本：运行期出错把错误交给模型出新版，新版复用上一版的成功结果（普通调用认同序号，扇出组内按提示词逐项认）；用户可在 Flow 会话里说一句话改方向——模型先用 `ask_user` 对齐意图、再 `flow_wait_revision_window` 等当前版在途调用落定，最后才生成新脚本并由 `flow_submit_revision` 直接插入并应用。④ 每个 Flow 有自己的可对话会话（`sessions.kind = flow`、`parent_session_id`），不进侧栏；模型把用户的话翻译成 Flow 的现有操作，停止等不可逆操作仍由人确认。v1 的子代理执行、通知交付、结果发布的业务语义不动，未知副作用处理改为重跑（见 11-25 修订）；`map_agent` 逐项结果带调用身份，默认逐项容错，`strict=True` 时任一失败进入自动恢复；schema 失败不自动重试，恢复 run 在父会话由主 ReAct 选择修复路径，新建 Flow 继承已用预算与恢复次数
   - 11-24 核验：该篇 §9 的 v1 符号表逐个对过代码；改正初稿六处（`key` 全 Flow 唯一与示例矛盾、复用规则与例子矛盾、改方向在确认前就改了状态、暂停语义写错、预算归属写错、「唯一索引」表述不准）；记下 v1 的四处缺口随施工包一关掉（引擎不查调用预算与单条结果上限、行协议默认编码可把 256 KiB 结果放大到 1.5 MiB、`key` 强制全 Flow 唯一、`cancelled` 调用行没有回到排队的路径——其中两处是按代码推演、未实跑）；补一次 Starlark 实测（方言配置、静态检查原型、运行期错误原文、数值类型、行协议膨胀、胶水逻辑开销）；另补四项：终态通知的去重键要带版本号（v1 的键按 Flow 算，第二条会被静默丢弃）、引擎崩溃后中断的 Flow 进「待处理」聚合（v1 没有任何提醒；列为待确认的默认选择）、脚本宿主的内存上限／CPU 速率／每副本并发宿主数做成旗标并在 Linux 上核对容器内存（v1 写死或只按租户限，pod 不够大时会拖垮整个引擎进程；同为待确认的默认选择）、引擎与脚本宿主之间用 stdio 的依据与进程交互全图（§3.2；同为待确认的默认选择）
@@ -413,6 +417,41 @@
   - 11-25 拍板（该篇 §2.4 第 28–31 条）：调用身份只有一个——`callId/originCallId` 一律是 `flow_agent_calls.id`（`fc_` 前缀 ULID），不引入复合坐标；Starlark 通过率实验必做但不作施工包一前置；没收到终态结果的调用允许显式继续时重跑，v1 的处理项、处理卡、`needs_review`、resolve 端点与 error 续接机器退役，崩溃窗口改为 `outcome_unknown + interrupted + 待处理`；`outcome_abandoned` 不再产生，仅在回放表防御性保留该分支
   - 11-25 复审修订（第 32–38 条）：失败是否能重跑以 `result_delivered_at` 为界——已交付失败原样回放，未交付失败才清当前结果；新 driver 与对账不得在宿主核对前启动 `queued`。重跑在原 execution session 创建全新 run，不复制 journal、不走 `RunResume`，旧 attempt 与后台命令不丢归属；逻辑调用行最多 64、每行最多 8 场真实 run，`result_revision` 单调递增。新增 `flowFinishAllowed` 覆盖所有 attempt 的后台命令；旧 v1 Flow 升级时直接清理，不保留、不维护，调度排除 rev 0，`repairing` 纳入删除保护；`originCallId` 永远指最初真实执行行；补齐 MQ 与 outbox 清扫口径。审查收口再补：包一一次建齐全部 `flow_*` 结构并给出可执行 DDL；新增 `flow_call_attempts` 审计每场执行；确认卡钉死 `kind=flow_confirm` 与两种 Args；恢复新建 Flow 按“旧基数 + 旧 Flow 真实执行行数”继承预算；待应用版本遇 `outcome_unknown` 先恢复当前版；中断 Flow 的待处理条目带 `flowId` 与 `flow_interrupted`；清理后 rev0 详情 404。第二轮复审再补：确认动作在答案端点同一事务执行并持久完整脚本；待应用版本遇 `outcome_unknown` 用 `pause_after_replay/pauseBoundary` 自动到达 paused；`repairing` 且恢复 run 未创建时 `flow_stop` 为取消自动恢复；包二补会话/确认动作 DDL，包一补旧 Flow 清理 SQL、API 键序/cause 类型和前端待处理施工面。第三轮口径修订：自动恢复五条路径免确认，由恢复模型在改脚本/普通模式/新建 Flow/问用户/放弃中自行选择；用户主动改方向的对齐用普通 `ask_user` 完成（此前写的“确认卡用于对齐意图”随之作废）；旧 v1 Flow 不再只读保留，升级时清理。第四轮用户顺序修订（该篇 §2.4 第 41 条）：用户主动改方向改为「先 `ask_user` 对齐意图（不写脚本、不改 Flow）→ `flow_wait_revision_window` 等当前版无 `running/outcome_unknown` → 再生成脚本并由 `flow_submit_revision` 直接插入并应用」；据此删除待应用版本、改方向确认卡与 `pause_after_replay/pauseBoundary` 机制，`flow_confirm` 只保留停止确认，`flow_confirm_actions` 只存停止动作，API 不再出现 `pendingRevision`
   - 完成线：施工包一——确定性测试（开跑前检查表驱动、宿主函数、数值转换、整组受理与预算边界、行协议往返、事件幂等、outbox 原子性、MQ 消费与跨实例字段、回放准入与结果交付边界、多 attempt 与后台命令、存量迁移）+ 活体（`map_agent` 动态脚本、`kill -9` 零重跑、双副本、无 Node 机器、真实 Redpanda 快速路径与故障降级）+ 四条对抗用例；施工包二——自动恢复五路径免确认、用户主动改方向「先 `ask_user` 对齐、`flow_wait_revision_window` 等安静、再生成脚本直接应用」、扇出组逐项复用、版本切换崩溃窗口、Flow 会话、终态通知与 MQ 回归。真实模型写 Starlark 的通过率实验必做，但**不作施工包一前置或第一道门槛**。v1 的浏览器手工验收不再追加投入，M1、M2、M4–M10、M13 并入施工包一的走查清单
+
+- **91** [Dynamic Workflow（Flow）：独立引擎、子代理进程与失败处理组件](91-动态工作流Flow-独立引擎与失败处理.md) **已被 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 整篇取代**（2026-11-25；从未施工。独立失败处理组件、自动回放、`past()` 与相关表设计全部退出施工面；以下三行只保留原方案历史）
+  - 落点：—（未施工。分两个施工包。施工包一：新增 Flow 引擎包（暂定 `internal/flowengine/`）、`yktako` 子代理启动模式、`internal/flowsup/` 小改、四张表与旧 v1 Flow 清理，会话引擎里删除 Flow 的执行分支；施工包二：失败处理组件、修复 Agent 规格、`flow_resubmit` 与父会话只读工具。预计落点见该篇 §12）
+  - Flow 由独立引擎执行，每个子代理各起一个进程（Eino Agent），不再借会话引擎的 run／session；Flow 引擎只维护 `flow_runs`、`flow_executions`、`flow_agent_calls`、`flow_failures` 四张表，再跑一遍是新的「一次执行」，脚本没变时按位置自动回放，脚本变了由新脚本用 `past()` 显式取旧结果，不再有同版原地回放、脚本版本、attempt 与「已交付」分界；失败处理抽成独立组件——引擎交 `Failure`，组件回 `Rerun / Resubmit / Hold / GiveUp` 四种命令之一，策略表驱动，脚本出错交给修复 Agent；子代理的 bash 只前台运行（不登记后台任务），取代停靠与唤醒；结果由子代理进程写进调用行，driver 读行，不用 Redpanda MQ；独立 Flow 会话与暂停本期不做，改方向在父会话调 `flow_resubmit`
+  - 完成线：施工包一——含 `map_agent` 的脚本从创建跑到交付、`kill -9` 引擎后点继续成功调用零重跑、发版让位自动重跑、B 起长构建时 C 等待、停止后不复活、两副本只有一个 driver、无 Node 机器可用，确定性测试含进程契约（SIGTERM 后 10 秒内退出、重复落账写不进去、不产生后台任务行）；施工包二——策略表每行一条确定性测试、第 14 行越界自动修复且前 5 个调用零重跑、换第 3 个主题只有第 3 项和汇总真跑、`Hold` 后进「待处理」并在继续后恢复。开工前须交施工包
+
+- **92** [Dynamic Workflow（Flow）：项目进程、PG 面板与用户触发恢复](92-动态工作流Flow-项目进程与用户触发恢复.md) ✅（**2026-11-27 已落地并收口**；整篇取代 doc/91 与 doc/90 的施工设计。supervisor 单写清扫态、两级进程组、停止/放弃、发版有界排空、数据面黑板、Driver 内 call 级代理、调度循环 Claim、资源保护与观测均已实现；失败后交回父会话主 Agent——看板 Task 或 `recoveryOf` 新 Flow，取消引擎内 continue／恢复规划／Todo Driver。macOS 全量契约与活体通过；Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑。**2026-11-28**：第 8 节 `map_agent` 返回带 `callId`／`callSeq`／`value` 的结果对象；组内序号校验改为 `frame.seq+i`，修复先 agent 再 map_agent 误杀）
+  - 落点：`internal/runengine/flow_v2_*.go`、`internal/flowhost/`、`cmd/yktako/{main,flow_runtime}.go`、`internal/runengine/flow_{api,tools,store,types}.go`、`tasktools.go`、`workspace_publish.go`、`web/src/{FlowView,FlowDock,FlowNotifications}.vue`、`flowApi.ts`、`mutation.ts`、`scripts/acceptance/flow_*_live.sh`／`flow_v2_*`
+  - 核心：Starlark 同步脚本；开跑经 PG Claim（不用 MQ）；子代理独立进程连 PG 自写进度／业务终态／token 用量；Driver↔宿主保留控制通道；租户模型／MCP 密钥只在 Driver 侧解封，经 **Driver 内** call 级本机代理贴钥转发（不进子代理 env／黑板；不做独立 proxy 服务、不代聊）；整棵进程树在项目容器，Linux 两级 cgroup v2（调用／宿主／执行根各有 memory／pids／cpu 上限），macOS 进程组＋Driver RSS 软限；Driver 秒级读组写资源快照供面板；Flow bash 只前台。PG 管面板与状态，大结果落文件；`wait()`／进程组清空才完成或中断；`map_agent` 按输入顺序返回带调用身份的结果对象（正文在 `value`）
+  - 恢复：A/B 失败先收尾，后续零调用，`waiting_user`；**人回父会话**后主 Agent 决定看板 Task 或 `start_flow(recoveryOf)`（旧 Flow → `handed_off`）；无引擎内 continue／恢复规划／Todo Driver。停止清扫后可回会话，放弃终态；发版有界排空（停 Claim）；意外 Driver down 只补账等人。doc/93 后端销账已对齐（接手／abandon）
+  - 完成线：同篇第 10 节——含 Claim 互斥／满额留队／排空停领、黑板条件更新、窄凭据越权、禁读 secrets、environ 无租户 key、文件先于行、额度拒跑、cgroup 上限与资源快照、控制通道与 ABC／kill／排空／停止放弃／双副本活体；2026-11-27 全量验收通过，Linux 真机 cgroup 活体未跑
+
+- **93** [Flow 通知中心：等待与终态的应用内通知](93-Flow通知中心-等待与终态的应用内通知.md) ✅（**已落地**，2026-11-27 收口。只挂 `waiting_user`／`succeeded`；销账 = Task／`recoveryOf`／abandon；去会话不销；无 continue／`flow_failed`。验收：`flow_notifications_live.sh` 72 条 + 浏览器终审 `flow_notification_ui_live.sh` 53 条断言全绿——实时角标、重开补拉、账号／租户切换、223 条跨页游标、移动端 390px、viewer 无 dismiss 且 API 403；终审修复长列表面板底部不可达，改为面板压视口内、列表内部滚动）
+  - 落点：`internal/runengine/flow_v2_store.go`（通知存储与同事务挂钩）、`flow_api.go`（通知端点）、`flow_v2_runtime.go`（接手与放弃销账）、`web/src/FlowNotifications.vue`、`web/src/App.vue`、`web/src/flowApi.ts`、`web/src/mutation.ts`、`scripts/acceptance/flow_notifications_live.sh`、`scripts/acceptance/flow_notification_ui_live.sh`
+  - 核心：Flow 进入 `waiting_user`／`succeeded` 时，写状态的同一笔事务落一条用户可见通知（新表 `flow_notifications`，不复用内部投递队列 `agent_notifications`）；导航铃铛角标 + 通知列表 + SSE 实时亮，点击直达 Flow 面板；接手／abandon 受理事务机械销账。同一 Flow 反复失败只更新同一条等待通知（部分唯一索引防重）。只管 Flow，TaskAttention 五类照旧、两入口并存；只做应用内，不做浏览器推送／邮件；`stopped/handed_off` 不发通知
+  - 完成线：通知与状态同事务（中途失败两者都不出现）、反复失败不叠加、接手／abandon 销账、succeeded 通知与 chat 交付并存、dismiss 幂等与跨用户 404、启动对账同样落通知、浏览器角标实时与重开补上；2026-11-27 已跑 72 条断言通过，前端最终收口由另一 chat 确认
+
+- **95** [Flow 联网 HITL 与输出约束](95-Flow联网HITL与输出约束.md) ✅（**已落地**。composer 三档 `networkMode`；call 级出站审批；autonomous session 记忆落 `flow_net_approvals` 已决定行（PG，24h）；`outputSchema` 走 `response_format`＋围栏剥离——2026-11-27 落地，验收 `flow_net_hitl_live.sh` PASS=65、契约用例 99、快闸业务码 `111006`／`120301`–`120303`。等待时「去会话处理」触发主 Agent 恢复轮（§8）：废「接手处理」前端代发，种子只带指针不带方向——2026-11-28 落地，`flow_takeover_recovery_live.sh` PASS=47／0（终审独立重跑同数）、浏览器终审 20 断言 0 红）
+  - 落点：`internal/runengine/flow_net_{gate,api,outbound}.go`、`flow_v2_{proxy,agent,schema}.go`、`flow_tools.go`、`server.go`、`web/src/{chat,api,mutation,flowApi}.ts`、`App.vue`、`FlowView.vue`、`FlowNotifications.vue`、`scripts/acceptance/flow_net_hitl_live.sh`、`flow_v2_fake_model.py`
+  - 核心：`full` 直接放行；`autonomous` 查同 session 24h 已决定行，无则挂起；`ask_each` 每 call 首出网单独审；引擎旁路轮询 pending → Redis SSE；上游拒 `response_format` 时降档；校验前 `stripJSONFence`；接手复用 `recoveryOf`／abandon，不新开 REST
+  - 完成线：三档策略活体、session 记忆不重复弹卡、围栏 JSON call succeeded、response_format 真接口结论登记、接手／放弃 API、信封四码进 expected／contract_test；2026-11-27 隔离 8943 活体全绿
+
+- **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；编号不复用已删除的旧 doc/94 Flow 数据面稿）
+  - 落点：—（未施工。目标态 `memorykernel/` + 宿主适配；现行实现仍见 doc/65、doc/84）
+  - 核心：能力表 C/E/H/G/M/S 先于载体；三分法澄清（pipeline / markdown / 对话 ES+Milvus）；Memory Kernel + Belief/Episode/Surface/Media/Graph 多载体装配；tako 默认 profile 仍是 agent 横切，不改成知识库站
+  - 完成线：点头后另开施工包——先 P0（证据时间 C4 等）与 doc/97 金样，再 Kernel 抽离；本文本身不授权改代码
+
+- **97** [记忆能力 Eval（能力契约驱动）](97-记忆能力Eval.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；能力 ID 真源 doc/96）
+
+- **98** [Flow 收尾超时与结果可见性](98-Flow收尾超时与结果可见性.md) ✅（**已落地**，2026-11-28：cleanupCtx 在 Wait 之后再开、getMedia 可读 `runtime/`、按 call Replay 且勿盖业务失败、非法 JSON → `result_not_json` + `final.raw.txt`、spill→CallRoot、文件工具根→content）
+  - 落点：`flow_v2_driver.go`／`flow_v2_receipt.go`／`flow_v2_agent.go`／`server.go` `getMedia`／`project_layout.go` `runtimeOutputDir`／`scope.go` `CallSpillRoot`
+  - 核心：收尾时钟不吃 `Wait`；结果路径可预览；Replay 失败不盖 `agent_failed`；终稿非法 JSON 可对质；Flow 沙箱内 search/fetch 能落盘、`.` 可列 content
+  - 完成线：`go test ./internal/flowhost ./internal/runengine` + vet + build 全绿；单测覆盖各节
+
+
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

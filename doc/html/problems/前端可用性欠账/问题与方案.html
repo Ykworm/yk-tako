@@ -40,7 +40,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -48,25 +48,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 只补「后端有、前端无」的入口</td>
 <td>按 doc/44 三处逐个加页面</td>
 <td>范围小、目标明确</td>
 <td>走查中发现的交互缺陷（markdown 卡、停止无反馈、窄屏挤爆）留到下次</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 按现象清单全量修</td>
 <td>doc/48 的 17 条一次全上</td>
 <td>覆盖面大</td>
 <td>17 条里同一处代码/同一拍的被拆散，实施与验收都碎；观感与功能混在一批，返工</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 先归并、按「功能伤 → 观感伤」排序（选定）</td>
 <td>17 条现象归并成 14 项修复、4 个 loop；每项标严重度；doc/49 第二轮 12 项再按 P0/P1/P2 排</td>
 <td>同一处代码一次改完；破坏性操作与观感各自成 loop；每批都能独立验收</td>
 <td>归并本身要读代码、做判断；严重度排错会让「能用」被观感抢先</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 推倒重做前端</td>
 <td>换框架/重写页面</td>
 <td>干净</td>
@@ -96,29 +96,29 @@
 <p>2026-10-23 下午在真实浏览器里走四个页面 × 两种宽度（1015px / 1511px）：真发消息、真让模型调工具、真触发删除确认、真刷新验证恢复。17 条全部有当场证据。归并成 14 项，落到 4 个 loop：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>Loop</th>
 <th>管什么</th>
 <th>代表项</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 对话面</td>
 <td>markdown 渲染与 XSS、最近会话、停止反馈、子代理条、工作区名</td>
 <td>点「停止」后页面无任何变化；用户不知道 run 停在哪儿</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 产出可达</td>
 <td>新增 <code>GET /api/workspaces/:id/files</code>，让项目产出在页面上看得见</td>
 <td>后端写进项目目录，页面没有入口</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 破坏性操作与文案</td>
 <td>默认项目标记、密钥格子的删除语义、保存按钮归属、成员页文案</td>
 <td>「清空密钥格子 = 删除」没有说清；一张卡保存连带提交别卡</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 观感</td>
 <td>限宽、长文本、隐藏内部 id、窄屏</td>
 <td>宽屏内容贴左、内部 id 暴露给用户</td>
@@ -146,59 +146,59 @@
 <h2 id="6-同族小裁定">6. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>欠账的修复顺序</td>
 <td><strong>功能伤 → 观感伤</strong></td>
 <td>先修点不到/没法用；观感另立 loop（doc/51）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>一轮走查的现象怎么进单</td>
 <td><strong>先归并成项、再分 loop</strong></td>
 <td>同一处代码的几条现象合成一项，否则实施与验收都碎</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>破坏性操作的形式</td>
 <td><strong>独立确认弹窗</strong>，不复用两段式按钮</td>
 <td>删除不可逆，后果要完整写出来</td>
 </tr>
-<tr class="even">
+<tr>
 <td>服务端拒绝的文案</td>
 <td><strong>原样显示信封 <code>message</code></strong></td>
 <td>不自造；用户需要知道是「有活 run」还是「默认项目」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>项目删除后的当前会话</td>
 <td>前端先拉 <code>sessionIds</code>，删完按集合清理</td>
 <td>否则对话页可能停在一条已不存在的会话上</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子代理「继续」</td>
 <td><strong>向输入框追加指令</strong>，由父 agent 调工具</td>
 <td>不在页面起第二场 run；保持 doc/39 的裁定</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>助手名合法性</td>
 <td><strong>创建/改名时校验</strong>（<code>^[A-Za-z0-9_-]{1,64}$</code>）</td>
 <td>放到模型调用时校验，代价是全租户的下一场 run</td>
 </tr>
-<tr class="even">
+<tr>
 <td>项目列表加载</td>
 <td><strong>按需</strong>（展开项目才拉会话）</td>
 <td>首屏只打一次；项目多时不拖慢页面</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>「当前项目」存哪</td>
 <td><strong>浏览器（按租户）</strong>，服务端不存</td>
 <td>doc/35 的裁定；服务端不记「我在看哪个项目」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>侧栏翻页形态</td>
 <td><strong>列表内不放滚动条</strong>，用「展示更多」+10</td>
 <td>用户明确不要内部滚动条（全列全展开偏好）</td>
@@ -211,37 +211,37 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/src/ProjectsView.vue</code></td>
 <td>项目页（列表 / 展开会话 / 开新对话 / 改名 / 删除）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/src/ConfirmDialog.vue</code></td>
 <td>删除确认弹窗（遮罩、<code>Esc</code>、焦点）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/src/chat.ts:343</code></td>
 <td>新对话才带 <code>workspaceId</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/src/chat.ts:472-477</code></td>
 <td>发送那一刻定落点，事后切项目不覆盖</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/src/api.ts:356</code></td>
 <td><code>GET /api/sessions/:id/subagents</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/runengine/agents.go:66-77</code></td>
 <td><code>agentNamePattern</code> 与 <code>validAgentName</code>（P0 修法）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/runengine/product_store.go:42-44</code></td>
 <td><code>tenant_agent_name</code> 唯一索引（名字同时是标签与工具名）</td>
 </tr>

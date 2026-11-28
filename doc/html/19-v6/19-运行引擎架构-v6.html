@@ -48,77 +48,77 @@
 <p>全文反复出现的词，先在这里钉死：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>概念</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>session（会话）</strong></td>
 <td>服务端登记的资源。首条消息投递时含铸；未登记一律 404。没有跨 client 同步。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>message</strong></td>
 <td>一条对话消息，<code>role</code> 区分：用户投递的是 <code>user</code>，模型产出的是 <code>assistant</code>。<code>messageId</code> 仅 user 消息有、客户端生成、请求前就有，不参与排序。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>run</strong></td>
 <td>一次执行。本步：消费一条 user message、产出一条 assistant message。同一 session 同时最多一场（闸保证）。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>帧（frame）</strong></td>
 <td><code>runlive</code> 列表里的一项（一个 JSON），描述一场 run 的一个事件。十种：<code>start</code> / <code>delta</code> / <code>tool_call</code> / <code>tool_result</code> / <code>usage</code> / <code>resume</code> / <code>task</code> / <code>question</code> / <code>reasoning</code> / <code>terminal</code>；<strong>每帧带 <code>agent</code>（空 = root）与 <code>model</code>（生效 ref；空 = 非模型产物）</strong>。<strong>不是 SSE <code>data:</code>，是拉取响应里的数组元素</strong>。<code>usage</code>（doc/27）/ <code>resume</code>（doc/30）/ <code>task</code>（doc/41）/ <code>question</code>（doc/47）/ <code>reasoning</code>（19v6-01 §2，只实时不落库）是后加的几种，<code>kind</code> 清单会随机制增长——客户端按 kind 分派、未知 kind 忽略。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>agent / model</strong></td>
 <td>帧与 runlog 行的两个来源字段（恒在）：<code>agent</code> = 产出该帧/行的 agent 名，<strong>空 = root</strong>；<code>model</code> = 生效模型 ref（<code>厂商/模型</code>），<strong>空 = 非模型产物</strong>（<code>start</code>/<code>terminal</code>/<code>user</code> 行）。子代理委派时两者带非空值（T3；机制见 19v6-05 §4）。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>eventOffset</strong></td>
 <td><code>runlive</code> 的游标：<strong>run 内序号</strong>，<code>start</code>=1、每 delta +1、<code>terminal</code> 占末。拉 frames 用它（<code>GET /api/runs/{runId}/frames</code> = <code>LRANGE runlive:{runId} N N+W-1</code>）。定稿、runlive 过期后即失效，<strong>不是历史地址</strong>。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>runlogOffset</strong></td>
 <td><code>runlog</code> 的游标：<strong>session 内全局序号</strong>，跨 run 单调，每条定稿记录占一个，永久有效。<code>GET /api/sessions/{sessionId}</code> 返回它的高水位、<code>GET /api/sessions/{sessionId}/log</code> 拿它当游标。<strong>永久有效 ⇒ 双向合法</strong>：往前拨补新、往回拨翻旧。初始值取 <code>max(0, 高水位 - 窗口)</code>，<strong>不是 0</strong>。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>W（单批上限）</strong></td>
 <td>服务端对两个拉取端点的单批返回条数上限（dev 默认 200，可配）。被截断时 <code>nextOffset</code> = 本批末条 offset，客户端从它续拉即补齐——<strong>没有「一次拿全部」</strong>。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>runlive</strong></td>
 <td>Redis LIST，键 <code>runlive:{runId}</code>：一场 run 的<strong>生成过程帧序列</strong>。开跑建、每 delta 追加、定稿压 <code>terminal</code> 并设 TTL（到期自动清）。客户端经 <code>GET /api/runs/{runId}/frames</code> 轮询它看正在生成的回复。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>runlog</strong></td>
 <td>PG 表 <code>runlog_entries</code>（序号列 <code>seq</code>）：session 的<strong>定稿记录序列</strong>（<code>role</code>：<code>user</code>/<code>assistant</code> + 工具扩展行 <code>tool_call</code>/<code>tool_result</code>；每行带 <code>runId</code>+<code>role</code>+<code>agent</code>+<code>model</code>+<code>text</code>，扩展行带 <code>payload</code>），<strong><code>seq</code> 即 runlogOffset</strong>。<strong>永久，历史真源</strong>，经 <code>GET /api/sessions/{sessionId}/log</code> 有界读（<code>seq &gt; N ORDER BY seq LIMIT W</code>）。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>delta</strong></td>
 <td><code>kind:delta</code> 帧的 <code>text</code> 是增量片段（非累计全文）。客户端按 <code>eventOffset</code> 顺序<strong>追加</strong>进该 run 的气泡。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>run 结束</strong></td>
 <td>run 侧收尾：<code>running</code> → 终态 <code>status</code>（本步 <code>complete</code>/<code>error</code>；<code>stopped</code> 后续 loop）。压 <code>terminal</code> 帧、给 <code>runlive</code> 设 TTL、放闸、删 <code>runepoch</code>——<strong>无条件</strong>，不管结局如何闸必放。入口 <code>endRun(sessionId, runId, status)</code>。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>定稿</strong></td>
 <td>message 侧收尾：assistant 碎片 → 一条完整 message 记录（<code>runlog</code> 追加 <code>assistant</code> 全文记录）。<strong>只有 <code>status=complete</code> 那一次发生</strong>；此后该回复的权威内容以 <code>runlog</code> 为准。run 结束与定稿<strong>同一笔原子写</strong>——拆名不拆原子性，否则客户端能观察到「闸已放、历史还没那行」的窗口。<code>error</code> 结局不进历史（runlog 永远只有定稿记录），残缺输出不进历史。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>收口</strong></td>
 <td>客户端见 frames 的 <code>terminal</code>（或 <code>liveRunId</code> 变化 / frames 已 <code>gone</code>）→ 拉 log 拿那条 <code>assistant</code> 全文，按 <code>runId</code> <strong>替换</strong>用 delta 拼的半截气泡。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>闸</strong></td>
 <td><code>runs</code> 表上的 <code>one_live_run_per_session</code> 部分唯一索引（<code>UNIQUE (session_id) WHERE status='running'</code>）：插入活行成功 = 抢到 run；失败 = 409 <code>session_busy</code>。进程死亡由租约列 <code>lease_until</code> 判死（watchdog 续约；租约过期读侧即不算活）。</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>liveRunId</strong></td>
 <td><code>GET /api/sessions/{sessionId}</code> 返回的当前活 run id；<code>""</code> = 会话闲着（无 running run）。</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>reconcile（对账）</strong></td>
 <td>refresh / reconnect 共用的<strong>纯轮询</strong>流程：查 session → 拉 log 补历史 → 有活 run 则轮询 frames → 见 terminal 收口。无长连接、无挂流。</td>
 </tr>
@@ -129,64 +129,64 @@
 <h2 id="目录">目录</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>篇</th>
 <th>管什么</th>
 <th>谁在读</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>19v6-01-契约-四个API.md</code></td>
 <td>§0 范围 + 四个端点的请求/响应/错误字节</td>
 <td>写客户端的人、写验收的人</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>19v6-02-reconcile与双游标.md</code></td>
 <td>客户端纯轮询总流程；对齐游标 vs 翻页游标</td>
 <td>写客户端的人</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>19v6-03-存储形态与生命周期.md</code></td>
 <td>PG 四表 + Redis 两键（三搬两留一消失）、闸 = 部分唯一索引、生命周期、真源划分、多副本</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>19v6-04-验收-curl.md</code></td>
 <td>curl 手打用例 1–7（含委派 sub agent + 回传裁剪）+ 期望字节</td>
 <td>验收的人</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>19v6-05-tool-loop.md</code></td>
 <td>T 系列机制裁定：Eino ADK 底座、工具双投影、sub agent（AgentTool）、工具目录/tool_search（<strong>T4/T5 2026-10-20 指令开工、合批施工</strong>）、帧扩展（<strong>已随七修落 01</strong>）、§4 实施口径（<strong>T3 已落地</strong>）</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>19v6-06-deferred-tools与缓存机制.md</code></td>
 <td>T 系列附属：工具 deferred 加载与缓存机制（<strong>纯背景篇</strong>：client mode 已为终态底座，hosted mode 2026-10-21 裁定不接）</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>19v6-07-compact.md</code></td>
 <td>compact 机制裁定：触发形态 / 折叠算法 / 摘要调用规格（C2 施工面）/ 落库事务边界 / 前方登记</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>19v6-08-file-tools.md</code></td>
 <td>F 系列文件工具族：workspace 约束 / 11 工具契约表 / 装配登记（lint 转正）/ 与 fileOps 咬合</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>19v6-09-溢出修复层.md</code></td>
 <td>溢出修复层立项方案：两层检测（报错匹配 + 截断检测）/ 强制压缩只重试一次 / trim 落二期。一期 A1–A4 + 三期（预留重裁）2026-10-12 落地</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>19v6-10-mid-run-fold.md</code></td>
 <td>mid-run fold：触发面 / 没有第二写点 / 计数基数 / 三件套不变量闸门。2026-10-12 用户判定 A5 完成</td>
 <td>改 engine 的人</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>19v6-90-演进记录.md</code></td>
 <td>初版定位 + 一～二十修全文（当前形态为什么长这样；十四修 = 笔记层落地，真源 doc/17；十五修 = 三期预留重裁；十六修 = 同会话历史查找，真源 doc/21；十七修 = 笔记写入检查裁到隐形字符一档，真源 doc/17；十八修 = hidden 语义校正；十九修 = hidden 档删除、只留 direct/deferred；二十修 = T4/T5 合批、BM25 首版、mh 与激活集分家，真源 19v6-05 §5）</td>
 <td>考古的人</td>

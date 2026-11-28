@@ -58,29 +58,29 @@
 <h2 id="3-四个对象各自负责什么">3. 四个对象各自负责什么</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>对象</th>
 <th>真身与职责</th>
 <th>不负责什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>Task</strong></td>
 <td>一行持久工作记录：目标、输入、归属、执行者规格、模型选择、状态、最终结果</td>
 <td>不保存每次模型调用的完整上下文</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>Task 执行 run</strong></td>
 <td>复用现有 run 的执行机制：租约、执行代次、工具账本、模型输入和 trace</td>
 <td>不是 Task 的业务状态正本</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>子代理档案 wire</strong></td>
 <td>记录某次子代理执行过程，供诊断与完整档案 resume</td>
 <td>不等于可调度 Task</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong><code>run_tasks</code> 看板行</strong></td>
 <td>给模型和用户展示一轮工作的步骤与结果</td>
 <td>不触发执行，不承担调度</td>

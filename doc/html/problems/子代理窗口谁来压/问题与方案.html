@@ -37,7 +37,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -45,19 +45,19 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 不压</td>
 <td>沿用 19v6-10</td>
 <td>零改动，子代理跑完即弃</td>
 <td>多轮任务必死于窗口溢出</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 进程内折叠</td>
 <td>在子代理装配点挂 <code>agentFoldHandler</code>，只重写 <code>state.Messages</code></td>
 <td>交终稿前自行压短，父 run 保持 complete；主线程形状不变</td>
 <td>要复刻主链的「估/折/滤」；摘要套摘要；必须无状态</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 落进主 run 的 mh 再压</td>
 <td>复用主 run 的落库链</td>
 <td>坐标不丢、可审计</td>
@@ -69,39 +69,39 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>用主 run 同一条链还是给子代理单开窗口？</td>
 <td>复用主 run 同一条链：同一 counter、同一把 <code>compactLimit</code>、同一摘要器、同一份 fileEffects</td>
 <td>子代理窗口不能独立调；压测窗必须高于 root 全场用量。好处是零新旗标、行为不分叉</td>
 </tr>
-<tr class="even">
+<tr>
 <td>折叠产物落库吗？</td>
 <td>不落，明确接受「摘要套摘要」</td>
 <td>主线程形状不变、runlog 工具行不动；代价是下一次折叠把上次摘要当普通历史再摘一遍，只影响终稿措辞密度</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>handler 能持有每委派状态吗？</td>
 <td>不能：base 行、上一轮计数、上一次摘要都不许存字段</td>
 <td>eino ToolsNode 默认并行，同名委派共享同一个 handler 实例；字段必串。每次委派唯一属于自己的东西是 ADK 传进来的 <code>state</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>折叠失败或 provider 溢出，杀整场 run 还是降级？</td>
 <td>都转成错误文本当委派结果</td>
 <td>父 run 保持 complete，主线程还能继续；手动停止的 ctx 取消仍裸上抛（那是真的要停，转文本会骗模型继续干活）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>滤思考和 Usage 触发跟折叠同一拍吗？</td>
 <td>同一拍，三步一起做（估 → 折 → 滤），验收分主次</td>
 <td>只做折叠会留下「每枪重发思考 + 每轮全量 BPE 重数」两个已知病灶；A1 diff 超 80 行目标被明确接受</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子代理中间态要不要为崩溃恢复落盘？</td>
 <td>本拍不落；后来由 doc/39 只落「完整跑完」的档案供 resume</td>
 <td>分界线不是「文件 vs 数据库」，是「谁裁决多副本并发」</td>

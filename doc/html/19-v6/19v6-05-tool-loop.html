@@ -34,7 +34,7 @@
 <p>先看「观测 / 存储」侧三个词，三种形状 / 住处 / 消费者，勿混：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>词</th>
 <th>形状</th>
 <th>住处</th>
@@ -43,21 +43,21 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>Model message</strong></td>
 <td>OpenAI messages（role/content/tool_calls）</td>
 <td>主线程 → <code>run_model_messages</code> 表；子代理 → <strong>只在进程内</strong>（AgentTool runner state）</td>
 <td>worker 组装模型输入</td>
 <td>消息</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>runlive</strong></td>
 <td>帧（<code>kind</code> + <code>agent</code> + <code>model</code> + 负载）</td>
 <td>Redis <code>tk:runlive:{runId}</code> LIST（TTL 300s）</td>
 <td>frames API（客户端轮询）</td>
 <td>帧</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>runlog</strong></td>
 <td>活动行（<code>role</code>/<code>agent</code>/<code>model</code>/<code>text</code>/<code>payload</code>）</td>
 <td>PG <code>runlog_entries</code></td>
@@ -69,7 +69,7 @@
 <p>再看「模型选型 / 客户端」侧三个词（§4 开始大量用，先钉死定义）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>词</th>
 <th>形状（正向定义）</th>
 <th>住处</th>
@@ -78,21 +78,21 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>ref</strong></td>
 <td>字符串，格式 = <code>厂商ID / 模型ID</code>。唯一身份：带厂商命名空间，避免同名模型撞车。</td>
 <td>不单独存：从环境变量 <code>TAKO_MODEL</code> 读、或从子代理 md 的 <code>model:</code> 行读</td>
 <td><code>ResolveModel</code> 解析它、ModelRegistry 拿它当缓存 key、帧/行里的 <code>model</code> 字段存它</td>
 <td><code>deepseek/deepseek-v4-flash</code>、<code>anthropic/claude-sonnet-4</code>、<code>ollama/qwen2.5-coder:14b</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>ChatModel 实例</strong></td>
 <td>一个具体的 HTTP 客户端：里面装好了 baseURL、API Key、协议（openai/anthropic）、模型 ID。<strong>无状态，不记任何对话</strong>。</td>
 <td>进程内存（Go struct）</td>
 <td>ChatModelAgent / AgentTool 的 loop 用它发 LLM 请求</td>
 <td>主 worker 启动时 <code>config.Open()</code> 返回的那一个；子代理按 ref 新建的那些</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>ModelRegistry</strong></td>
 <td>一张进程内的<strong>懒加载缓存表</strong>：<code>map[ref]ChatModel实例</code>。懒加载 = 进程启动时是空的，<strong>第一次用到某个 ref 才解析并建客户端</strong>，之后同样的 ref 直接复用。</td>
 <td>进程内存（Go struct，带读写锁防并发重复建）</td>
@@ -130,7 +130,7 @@
 <li><p><strong>字段表（2026-10-09 裁）</strong>：<code>name</code>（单字段身份 = AgentTool 工具名 = runlog <code>agent</code> 值；文件名不参与语义； 撞名 → 拒该条 + 显式报错）/ <code>description</code>（必填，缺 → 拒该条报错）/ <code>tools</code>（2026-10-09 三态、 2026-10-16 加 <code>exclude_tools</code> 成四态，见下与 <code>doc/26</code> §3）/ <code>model</code>（写值分<strong>三种写法穷举</strong>，不漏不重，实现落 T3-1b，链路与例子见下）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>写法编号</th>
 <th>在 agents/*.md 里怎么写 <code>model:</code></th>
 <th>含义</th>
@@ -139,21 +139,21 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>写法一</td>
 <td><strong>根本不写</strong> <code>model:</code> 这一行</td>
 <td>隐式继承主 worker 的模型</td>
 <td>直接拿主 worker 启动时建好的那个 ChatModel 实例用，不查 ModelRegistry、不新建</td>
 <td>（不写这行）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>写法二</td>
 <td>写了且去前后空格后（大小写不敏感）<strong>正好等于</strong>三者之一：<code>default</code> / <code>inherit</code> / <code>继承</code></td>
 <td>显式声明「用主 worker 的模型」</td>
 <td>与写法一<strong>完全同义</strong>，拿同一个主实例，不进 ModelRegistry、不新建</td>
 <td><code>model: inherit</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>写法三</td>
 <td>除了写法一、写法二以外的<strong>任何字符串</strong>（排中律：不是前两种就一定是这种）</td>
 <td>明确指定要用哪个模型</td>
@@ -293,7 +293,7 @@
 <p>判断原则来自仓库级硬规则 <a href="https://github.com/Ykworm/yk-tako/blob/main/AGENTS.md">AGENTS.md</a>：「凡是要长期存在的状态，先问『多副本下它在哪』」——但不是所有东西都叫「长期状态」。四种东西对比一下：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>东西</th>
 <th>本质是什么</th>
 <th>需要跨副本一致吗？</th>
@@ -302,28 +302,28 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>会话「单 run 跑着」的闸</td>
 <td>互斥锁：两副本同时抢同一会话会出两份 run、写乱帧序</td>
 <td>✅ 必须全集群唯一</td>
 <td>PG <code>runs</code> 表部分唯一索引（插入失败本身就是 409）</td>
 <td>共享可变状态 = 必须放共享存储。进程内 <code>chan</code> 或 mutex 一上多副本就废</td>
 </tr>
-<tr class="even">
+<tr>
 <td>runlive 帧流</td>
 <td>生成中帧的实时队列：客户端不管打哪个副本的 frames API 都得看到同一批帧、同一顺序</td>
 <td>✅ 必须全集群同序</td>
 <td>Redis <code>tk:runlive:{runId}</code> LIST（TTL 300s）</td>
 <td>时序队列 = 必须放共享。各副本各写各的，客户端轮询就丢帧乱序了</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>runlog 历史行</td>
 <td>会话的定稿历史：用户关了浏览器再开，历史必须还在</td>
 <td>✅ 必须持久、不丢</td>
 <td>PG <code>runlog_entries</code> 表</td>
 <td>持久化数据 = 必须放共享。进程内存里一重启就没了</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>ChatModel 客户端实例</strong></td>
 <td>一个无状态的 HTTP 请求发件器：装着 URL + Key + 协议 + 模型 ID，<strong>不记任何对话</strong>，同样的 ref 建 100 个和建 1 个行为字节级一样</td>
 <td>❌ <strong>不需要一致</strong></td>
@@ -372,7 +372,7 @@
 <h2 id="6-表新增汇总">6. 表新增汇总</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>表</th>
 <th>新增</th>
 <th>落地拍</th>
@@ -380,25 +380,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>run_model_messages</code></td>
 <td><code>tool_calls</code> TEXT、<code>tool_call_id</code> TEXT</td>
 <td>T2 ✅</td>
 <td>OpenAI assistant/tool 形状；§8.2 已预告</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runlog_entries</code></td>
 <td><code>agent</code> TEXT（空=root）、<code>payload</code> TEXT（JSON）</td>
 <td>T2 ✅（两列，2026-10-08）/ T3（agent 非空）</td>
 <td>payload 单列 TEXT：结构化字段种类差异大、稀疏列展不开 tool_calls 数组；「零 JSONB」原裁针对消息表（§8.6 收口）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>runlog_entries</code></td>
 <td><code>model</code> TEXT（空 = 非模型产物）</td>
 <td>T3-2（2026-10-10 登记）</td>
 <td>与帧同义的生效 ref（<code>厂商/模型</code>）：<code>user</code> 行空 / root 行 = 主 ref / 子代理行 = 该规格生效 ref——md 改 <code>model</code> 的持久验证面（帧是 TTL 的实时视图，本列是永久真源）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>sessions</code> / <code>runs</code></td>
 <td>不动</td>
 <td>—</td>

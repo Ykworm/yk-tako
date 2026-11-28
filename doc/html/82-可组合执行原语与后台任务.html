@@ -90,7 +90,7 @@ mAgent 一开始只知道要调研，不知道最后会遇到什么
 <h2 id="3-四个层次分别回答什么">3. 四个层次分别回答什么</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>层次</th>
 <th>真身</th>
 <th>回答的问题</th>
@@ -98,25 +98,25 @@ mAgent 一开始只知道要调研，不知道最后会遇到什么
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>执行单元</td>
 <td>一次 bash、一次同步子代理、一件持久 Task</td>
 <td>谁真正做工作，结果在哪里</td>
 <td>调用方要不要现在等</td>
 </tr>
-<tr class="even">
+<tr>
 <td>等待方式</td>
 <td>同步返回、<code>bash_output(wait=true)</code>、<code>wait_task</code>、持久通知</td>
 <td>调用方现在离开，还是等到结果再继续</td>
 <td>是否跨重启保留工作</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>依赖关系</td>
 <td><code>agent_task_links</code> 的 parent → child 边</td>
 <td>child 是否必须等 parent 成功才能开始</td>
 <td>两件工作是否会写同一文件</td>
 </tr>
-<tr class="even">
+<tr>
 <td>编排表达</td>
 <td>当前模型工具调用、创建与修订 API</td>
 <td>怎样产生和修改执行单元及依赖</td>
@@ -205,34 +205,34 @@ mAgent 一开始只知道要调研，不知道最后会遇到什么
 <p>新增以下 JSON API，均使用 <code>code → message → data</code> 信封；写操作要求 member，读操作仍按项目与来源会话可见性校验：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>端点</th>
 <th>用途</th>
 <th>成功 data</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>GET /api/workspaces/:id/jobs?sessionId=…</code></td>
 <td>列当前项目后台命令；可选只看本会话</td>
 <td><code>{"jobs":[…]}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>GET /api/jobs/:id</code></td>
 <td>状态、退出码、时间、来源 Task／run、输出路径</td>
 <td>job 详情对象</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>GET /api/jobs/:id/output</code></td>
 <td>当前尾部输出与全文路径</td>
 <td>与 <code>bash_output</code> 同语义的 JSON</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST /api/jobs/:id/stop</code></td>
 <td>请求停止</td>
 <td><code>{"jobId":"bj_…","status":"stopping","stopRequested":true}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>GET /api/orchestrations/:id/journey</code></td>
 <td>一个目标实际走过的计划版本、节点结果、失败／取消、复用与交付尝试</td>
 <td>路径账本对象（§10.3）</td>

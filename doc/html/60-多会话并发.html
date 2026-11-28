@@ -78,41 +78,41 @@
 <h3 id="23-生命周期">2.3 生命周期</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>事件</th>
 <th>处置</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>切到已有会话</td>
 <td>只切 <code>activeChat</code>；不 increment 旧实例的 <code>pollToken</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>新对话（当前实例有 sid）</td>
 <td>旧实例留后台继续跑；新建空白实例。<strong>不弹确认框</strong>——它留在侧栏，点得回来</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>新对话（当前是空白实例且有草稿/附件）</td>
 <td>弹确认框「这段还没发出去，新开后会丢。」；确认后丢弃</td>
 </tr>
-<tr class="even">
+<tr>
 <td>新对话（空白且无草稿）</td>
 <td>直接丢弃，不弹</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>session_deleted</code></td>
 <td>按 id 找实例（不限于激活）：后台实例直接丢；正在看的保留实例、清成空白并显示死因横幅（<code>:931</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>workspace_deleted</code></td>
 <td>名单里的实例全丢；跨窗口事件只带项目 id，用「落点 = 该项目」认出本 tab 的会话，并把它们的落点退回默认项目（<code>:938</code>）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>切租户 / 退出</td>
 <td>全部 <code>dispose</code> 后重建一份干净实例（<code>:161</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>实例上限</td>
 <td>有 sid 的实例最多 <strong>8</strong> 个；超出时淘汰「有 sid、不在跑、没草稿/附件、最久未激活」的那个，切回时重建（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/chatpool.ts#L17">chatpool.ts:17</a>）</td>
 </tr>
@@ -166,61 +166,61 @@
 <h2 id="8-代码落点">8. 代码落点</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文件</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>web/src/App.vue:62</code></td>
 <td>管理器（<code>chatList</code> / <code>activeChat</code> / 同名 computed / <code>activate</code> / <code>openChat</code> / <code>startNewChat</code> / <code>resetAllChats</code> / <code>dropChat</code> / <code>enforceCap</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/App.vue:853</code></td>
 <td>确认框规则（有 sid 不弹；空白有草稿才弹）与 <code>startChatInProject</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/App.vue:897</code></td>
 <td>落点选择器数据与 <code>onPickLanding</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/App.vue:921</code></td>
 <td>删除/项目删除的生命周期收口</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/App.vue:1530</code></td>
 <td>侧栏项目行「＋」</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/App.vue:1565</code></td>
 <td>侧栏「运行中」徽标</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/App.vue:2068</code></td>
 <td>输入区落点选择器</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/chat.ts:334</code></td>
 <td><code>active</code> / <code>setActive</code> / 条件写 localStorage</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/chat.ts:832</code></td>
 <td><code>reconcile(id?)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/chat.ts:1080</code></td>
 <td><code>dispose()</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/chatpool.ts</code></td>
 <td><code>MAX_CHATS = 8</code> 与淘汰纯函数</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/test/chatpool.test.ts</code></td>
 <td>淘汰单测</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/e2e/multisession.spec.ts</code></td>
 <td>七条活体用例</td>
 </tr>

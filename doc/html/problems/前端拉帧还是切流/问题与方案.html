@@ -44,7 +44,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -52,25 +52,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 什么都不加</td>
 <td>消费方自己写轮询样板</td>
 <td>零改动</td>
 <td>每个集成方重写一遍；服务端知道也不说</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 加流并当唯一实时通道（2026-10-02 裁定的形态）</td>
 <td>stream 与 frames 两路状态源，客户端收流同时还要拉 frames 补漏</td>
 <td>实时</td>
 <td><strong>两路合并的复杂度真实存在</strong>——这正是 10-02 删掉流的理由</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 流拉并存，流只是第二种运输方式（选定，2026-10-18 用户拍）</td>
 <td>新增第五个端点；流交付的字节与 frames 逐字节同形状；断线恢复/新 tab/补历史/收口对账全部仍走拉</td>
 <td>集成方一次 GET 读到 terminal；四 API 零改动；纯增量</td>
 <td>多一个端点、多一条 tail 循环；线程/连接成本</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 加流并让前端切过去</td>
 <td>web 也改吃 SSE</td>
 <td>前端省轮询</td>
@@ -84,49 +84,49 @@
 <p><code>GET /api/runs/{runId}/stream</code>，<code>200 Content-Type: text/event-stream</code>。帧真源就是 runlive Redis LIST，流 handler 循环调 <code>ReadFrames</code>——与 frames 端点同一个存储原语。<strong>流上没有新帧形状</strong>：kind 集合与 frames 契约同一份，字段逐一相同。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>细节</th>
 <th>裁定</th>
 <th>为什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>id:</code> 行</td>
 <td>= 该帧的 <code>eventOffset</code></td>
 <td>重连带 <code>Last-Event-ID: N</code> 从 offset &gt; N 继续——同一个游标的第二种读法，不是新游标</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>event: gone</code></td>
 <td>连接建立时 runlive 键已不存在 → 推一条后关闭</td>
 <td>与 frames 的 200 <code>gone</code> 同语义，含「从未存在」与「TTL 过期」，故意不区分</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>terminal 帧</td>
 <td>推完服务端主动关连接</td>
 <td>run 结束 = 流的自然终点（complete/error/stopped 同）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>心跳</td>
 <td>每 15 秒一行 <code>: ping</code>（无 data）</td>
 <td>防 NAT/代理掐闲连接；10-02 删心跳是因为纯拉无连接可掐，流模式没有它会「无声断流」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>单批上限 W</td>
 <td><strong>不适用</strong></td>
 <td>W 是拉路「防超长回复撑爆单次响应」的概念，流逐条推、无批</td>
 </tr>
-<tr class="even">
+<tr>
 <td>未知 runId</td>
 <td>不回 404，200 + <code>gone</code></td>
 <td>同 frames</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>建流之后内部错误</td>
 <td>直接断流</td>
 <td>SSE 协议没有错误语义；消费方凭「断了且没 terminal」知道该重连</td>
 </tr>
-<tr class="even">
+<tr>
 <td>鉴权/压缩/重放</td>
 <td>照多租户的缝走，不在本拍</td>
 <td>—</td>
@@ -140,54 +140,54 @@
 <h2 id="5-同族小裁定">5. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>web 前端切不切流</td>
 <td><strong>不切</strong></td>
 <td>拉路已验收；流是优化不是需求。前端今天仍走 frames 轮询（<code>web/src/chat.ts</code> 无 SSE 消费）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>会话级流 / 多 run 聚合流 / 历史流</td>
 <td><strong>不做</strong></td>
 <td>历史回放走 log 端点，流只管「生成中」这一段</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>tail 间隔 / 心跳间隔</td>
 <td><strong>常数</strong>（150ms / 15s），不开旗标</td>
 <td>方案 §9 原留「旗标还是常数，施工拍定」→ 施工定为常数（<code>server.go:1083-1084</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>retry:</code> 行</td>
 <td>不加</td>
 <td>重连间隔由消费方自己控；待拍项里判「小项，可随契约拍定」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>event 名</td>
 <td>只有 <code>frame</code> / <code>gone</code> 两个</td>
 <td>够用</td>
 </tr>
-<tr class="even">
+<tr>
 <td>回压</td>
 <td>Write 阻塞 → tail 停摆，<strong>不丢帧</strong>；断开重连从 Last-Event-ID 补</td>
 <td>消费方读得慢不会把服务端拖垮</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>连接中途断</td>
 <td>服务端 ctx 取消即退出，无清理义务</td>
 <td>每连接零状态，所以没有「清理」这回事</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子代理帧</td>
 <td>原样推（带 <code>agent</code>/<code>model</code>）</td>
 <td>消费方自决渲染与否</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>流能不能用来收口</td>
 <td>能，但<strong>不是必须</strong>——收到 terminal 可以直接收口，也可以再拉一次 log 验一遍</td>
 <td>流不承诺可靠送达；收口对账以拉路为准</td>
@@ -200,29 +200,29 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/server.go:116</code></td>
 <td>路由注册 <code>GET /api/runs/:runId/stream</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/server.go:1083</code></td>
 <td><code>sseTailInterval = 150ms</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/server.go:1084</code></td>
 <td><code>sseHeartbeatInterval = 15s</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/server.go:1112</code></td>
 <td><code>Server.getRunStream</code>：建流 → 推存量 → 判终 → tail</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/server.go:1136</code></td>
 <td>心跳分支</td>
 </tr>

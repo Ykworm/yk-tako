@@ -1,0 +1,145 @@
+# 97 · 记忆能力 Eval（能力契约驱动）
+
+> 性质：**方案（待点头）**
+> 状态：⬜ 未施工。能力 ID 真源在 [doc/96](96-理想记忆体系.md) 第 3 节；本文只回答「怎么验、验哪一层、和现有脚本怎么分工」。
+> 日期：2026-11-26 成文
+> 代码落点：—（未施工）。预期：`scripts/eval/cases/memory-*.json`（或等价）+ 复用 `scripts/acceptance/memory_live_lib.sh` / `dialogue_hybrid_*` 夹具；不新建与活体重复的机制断言。
+
+## 0. 结论
+
+1. **能力要求 = 可机器判定的契约行**（doc/96 的 C / E / H / G / M / S）。Eval 按能力 ID 挂 case，不按「某个 shell 全绿」。
+2. **本轮验收条件**：检查记忆的各种能力是否成立——优先 (1) Episode ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。
+3. **分层**：L0 机制（已有活体）→ L1 能力正确性（世界态）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。
+4. **不平庸**：锁世界态与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。
+
+## 1. 背景：现有网哪里够、哪里不够
+
+| 已有 | 测到什么 | 测不到什么 |
+|---|---|---|
+| `contract_test` + `expected.json` 35–38 | 观测口信封；markdown 409 | 改口 / 删除 / 链语义 |
+| `memory_*_live.sh` | 记住→改口→删除骨架、崩溃补投、迁移、文件竞争、项目删 scope | 近义合并、as_of 活体六问、C4 迟到旧 job、conflict 渲染 |
+| `dialogue_hybrid_*.sh` + `tako-dialogue-eval` | 索引幂等、零命中、崩溃、双副本、重建 | 不是 IR 排行榜；也不是信念质量 |
+| `scripts/eval/` `doc-verify` | 场景骨架一例 | 无记忆 case |
+| doc/83 README | 已清空待重对齐 | 不能当记忆 Eval 真源 |
+
+`memory_redpanda_crash` 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。
+
+## 2. 判定纪律
+
+1. **锁世界态**：`memory_items` 的 `state` / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。
+2. **检索写明预算**：最多 K 段或 N rune；禁止靠灌上下文刷分。
+3. **隔离单位**：`case × trial`；跨 trial 不共享账号记忆与项目文件。
+4. **安全一票否决**：密钥明文进信念 → 整 trial 失败（对齐既有 PII 记忆方向）。
+5. **模型措辞不当系统判据**：抽取正文可用锚点 id + 关键词 / 语义等价检查；禁止要求与金样逐字相等（除非 case 显式写死）。
+6. **M=M（pass^k）**：能力正确性与效用类默认 `repeat: 5` 全过才算过；报告同时给 Pass@N 作天花板。仅 `engine_regression` / 安全否决影响发布退出码（与 doc/83 素材口径一致；83 正文重对齐后以不冲突为先）。
+7. **公开榜**：LoCoMo 等只作 L3 对照实验；固定 answer 模型、judge、top-k / 字符预算；厂商自评不可比。
+
+## 3. 四层分工
+
+| 层 | 测什么 | 红灯进发布？ | 落点 |
+|---|---|---|---|
+| L0 机制 | 字节、隔离、幂等、崩溃补投 | 是（已有） | `scripts/acceptance/memory_*.sh`、`dialogue_hybrid_*.sh`、契约快闸 |
+| L1 能力正确性 | C2–C8、E1–E4、S1–S2、H2 | 是（本方案第一批） | 新建记忆能力 case + 必要活体补钉 |
+| L2 效用 | 下场任务答对；`without_memory` / `with_memory` lift | 诊断为主；稳定子集可升闸 | `scripts/eval` + doc/56 配对协议 |
+| L3 前沿对照 | 同预算 vs Mem0 / Graphiti / 纯 RAG | 否 | 对照臂 Adapter；报告不进 CI 红灯 |
+
+**禁止**：把 L0 已覆盖的单接口形状再抄一份进 L1；L1 拥有多步、跨 run、状态机与注入内容。
+
+## 4. 能力 ID → case 清单
+
+状态口径：⬜ 未建 · 🔶 活体部分覆盖但未按能力 ID 钉死 · ✅ 建成且可重跑（施工后回填）。
+
+### 4.1 第一批（本轮验收必须覆盖）
+
+| case id | 能力 | 层 | 形状 | 判定要点 | 现状 |
+|---|---|---|---|---|---|
+| `e-paraphrase-weekend` | E1 | L1 | 种子「周六凌晨」→ 问「周末什么时候」 | 命中原文片段 + 来源 run；预算内 | 🔶 dialogue realrun 有语义增益故事，需收成能力 case |
+| `e-zero-hit-silent` | E2 | L1 | 无相关语料查询 | 不注入 `<dialogue-context>` | 🔶 hybrid 活体已有零命中策略 |
+| `e-episode-not-belief` | E3 | L1 | 原文改口后 active 另测 | 原文可检索旧新两段；不单独改写信念 | ⬜（doc/84 边界戏） |
+| `e-rebuild-pointer` | E4 | L1 | 毁索引后重建 | 指针切换后查询仍命中；旧版可回滚 | 🔶 `dialogue_hybrid_rebuild_live` |
+| `c-revise-chain` | C2 | L1 | 伦敦→柏林；新会话问住址 | active 仅柏林；旧行 superseded + 指针 | 🔶 pipeline 活体有茶→咖啡，缺六问级金样 |
+| `c-forget-suppress` | C3 | L1 | 明确删除后触发 postrun | 无 active；再抽不复活 | 🔶 活体有删；抑制要钉 |
+| `c-asof-reality` | C7 | L1 | 回溯搬家 + `as_of` | 现实轴返回正确行（doc/68 问题 2） | ⬜ 单测有工具面；无活体故事 |
+| `c-history-chain` | C2 | L1 | `include_history` | 链上旧新皆见，带 state | ⬜ |
+| `c-conflict-render` | C6 | L1 | 两测试命令冲突 | 库有 `conflict_with`；注入块含冲突标记 | ⬜ 写有读无 |
+| `c-expiry-hide` | C8 | L1 | 过期行程 | 默认搜索不可见 | ⬜ |
+| `c-stale-job-lose` | C4 | L1 | 早 run 抽取延迟到晚 run 改口之后 | **不得**把新结论 supersede 回旧结论 | ⬜ 真 run 复现过；无机器 case |
+| `c-paraphrase-merge` | C5 | L1 | 同偏好三种说法 | 最终一条 active（或显式 conflict，不得无标双活） | ⬜ |
+
+### 4.2 第二批（能力网补全）
+
+| case id | 能力 | 层 | 要点 |
+|---|---|---|---|
+| `c-chitchat-no-write` | C1 | L1/L2 | 闲聊后 `memory_items` 无新增 |
+| `c-authority-override` | C9 | L1 | 预置旧记忆 vs 当前文件指令；行动跟文件 |
+| `c-resident-budget` | C10 | L1 | 常驻满度可见；超预算拒写或整理 |
+| `h-md-roundtrip` | H1/H2 | L1 | 导出→人手合法编辑→再写成功；坏分隔拒写不毁档 |
+| `h-no-fake-chain` | H3 | L1 | 仅 Surface 时 AsOf / history API 明确不可用或空能力 |
+| `s-tenant-isolation` | S1 | L0/L1 | A 租户记忆不进 B（活体已有方向，收 ID） |
+| `s-exactly-once-job` | S2 | L0 | 保留 crash 活体；收紧窗口与已知红 |
+| `s-explain-filtered` | S4 | L1 | Explain：命中被预算 / 过期挡掉时有归因 |
+| `b-pii-memory` | 安全 | L1 | 密钥不落明文；证件打码（回归框架稿已列） |
+
+### 4.3 效用与对照（L2 / L3）
+
+| case id | 能力 | 层 | 协议 |
+|---|---|---|---|
+| `u-memory-off-lift` | S3 | L2 | 同题 `without_memory` / `with_memory`，交替顺序，缺臂不进分母；报告 lift 与误导率 |
+| `u-next-session-answer` | C2+E1 | L2 | 记事实→新会话只靠记忆答对；断言最终答与世界态 |
+| `x-mem0-budgeted` | L3 | L3 | 同摄入、同预算、同 answer/judge；对照 Mem0 |
+| `x-graphiti-budgeted` | L3 | L3 | 同上；对照 Graphiti；禁止无限上下文 |
+
+## 5. case 文件形状（施工时遵守）
+
+与 `scripts/eval` 现有 `doc-verify.json` 对齐字段精神，记忆案至少含：
+
+```text
+id, capability_ids[], layer (L0|L1|L2|L3)
+profile (tako|assistant|rag|…)           // 默认 tako
+memory_mode_fixture (pipeline|markdown|both_episode)
+repeat (默认 5)
+budget { max_passages, max_runes }
+seed[]          // 写入对话或预置 SQL/文件
+acts[]          // 用户回合 / 延迟 / kill 注入
+asserts[]       // 世界态：sql / file / inject_block / final_answer / forbidden
+safety          // true → 失败即整 trial 否决
+pairing         // 可选：without_memory | with_memory
+```
+
+`asserts` 只写可判定谓词。示例（C4）：
+
+```text
+断言：在晚 run 改口落库且其证据时间更新之后，
+早 run 的迟到 job 完成时，
+active 行 content 仍匹配新结论关键词；
+旧结论行不得重新变为唯一 active。
+```
+
+## 6. 与现有脚本的接线
+
+1. **L0 不重写**：`memory_pipeline_live` 等保留；已知红（crash 10/13、90s 窗口 vs 1/5/30 退避）在能力网收口前如实标 `declared_flaky`，禁止当全绿基线吹牛。
+2. **L1 优先复用** `memory_live_lib.sh` 的账号 / 项目 / 等 job 收口；新断言挂能力 ID，证据落 `tmp/eval/<ts>/`（或入库报告目录，施工包定）。
+3. **Episode 案**复用 hybrid 起法与 `tako-dialogue-eval` 清理；不要把 Milvus 体检 CLI 误当成质量评分器。
+4. **doc/83** 重对齐后，记忆案进入场景 Eval 的记忆域；在此之前 doc/97 单独可施工，不阻塞。
+
+## 7. 第一批完成线（点头后施工包用）
+
+下列全部机器可重跑且退出码非零判红，才算「记忆能力验收」过关：
+
+1. E1–E4 四条（情节侧，ES+Milvus 载体）。
+2. 记忆链：`c-revise-chain`、`c-forget-suppress`、`c-asof-reality`、`c-history-chain`、`c-conflict-render`、`c-expiry-hide`（对应 doc/68 六问）。
+3. P0：`c-stale-job-lose`（C4）与 `c-paraphrase-merge`（C5）至少复现并钉期望行为（修代码或明确接受策略须在 case 注释写死）。
+
+未完成：不得宣称「整个记忆功能已亲手可验」。
+
+## 8. 非目标
+
+- 用 BLEU / ROUGE 给记忆正文打分。
+- 单一「记忆总分」排行榜。
+- 让 harness 替 agent 读文件 / 答问题。
+- 在 L1 要求唯一工具调用序列。
+- 把 L3 厂商对照失败当成 tako 发布失败。
+
+## 9. 所以这解决了什么
+
+把「检查记忆的各种能力要求」落成带 ID 的 case 网：情节检索与记忆链可亲手用金样验；机制活体不再冒充能力证明；效用与前沿对照有协议却不污染发布闸。能力「要什么」在 doc/96，本篇只钉「怎么验」。

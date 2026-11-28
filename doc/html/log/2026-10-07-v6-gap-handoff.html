@@ -35,25 +35,25 @@
 <p><strong>v6 新仓 <code>yk-tako-eino/</code> 的全部 = 运行引擎 + 单会话聊天 UI + 模型配置层。</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>cmd/yktako/</code></td>
 <td>单入口；旗标 <code>-engine -batch-window -dev -redis -pg -lease-ttl -lease-renew</code>；启动双 fail fast（Redis / PG / 模型配置任一不可达不起进程）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/config/</code></td>
 <td><code>provider-catalog.json</code>（39 家厂商、openai/anthropic 两协议）+ <code>.env</code> 解析 + Eino ChatModel 装配；只支持 chat 一种模态</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/</code></td>
 <td>四个 API + dev reset + Store（跨 PG/Redis）+ Worker（真 LLM 流 + translator 归一层 + watchdog）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/</code></td>
 <td>Vue3 + TS 单会话聊天（~950 行）；U1–U6 + B1–B3 已验收</td>
 </tr>
@@ -91,39 +91,39 @@
 <p><strong>A. 需在 v6 重建</strong>（旧线达成过、代码已出仓、设计仍在 doc/）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>能力</th>
 <th>设计文档</th>
 <th>v6 接缝（已预留处）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>主循环 + 工具集（read/bash/edit/write 等）</td>
 <td>doc/05、08、09</td>
 <td><code>run_model_messages</code> 的 role 锚 OpenAI 标准（tool 行随 loop 进）；runlog 扩展行（tool_call/tool_result）已裁「进 runlog、种类由 role 取值承载」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>工具安全三件套 + 审批（放行/硬拒/暂停问人）</td>
 <td>doc/06</td>
 <td>「暂停问人」吃 <code>hitl_prompt</code>/<code>hitl_reply</code> 行；payload 列形状待立项时定（planning §8.6 ⑤）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>任务看板（Plan/Tasks/Actions）</td>
 <td>doc/01、02、07</td>
 <td>扩展行进 runlog 的裁定已覆盖；<strong>重建时用已裁名 <code>tasktracker</code></strong>（见 <code>doc/XX-taskboard-重命名-handoff.md</code>，改名当时未执行）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>上下文压缩</td>
 <td>doc/12、13</td>
 <td>落点已裁：<code>run_model_messages</code> 打 <code>compacted</code> 标记（原文保留）+ 每被压 run 一行 seq=0 摘要；触发者/摘要 role 未定</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>media_offload（图片落盘换占位符）</td>
 <td>doc/18</td>
 <td>—（旧线末期遗留五问记录在 <code>doc/log/2026-09-30-uncommitted-review-handoff.md</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Web 端旧能力（审批 / 停止 / 事件回放等）</td>
 <td>doc/10、11、15</td>
 <td>现 web 只有聊天 + 连接自愈（reconcile / 双游标 / 409 排队 / 僵尸 sid 自愈）</td>
@@ -184,37 +184,37 @@
 <h2 id="5-关键文档索引">5. 关键文档索引</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文档</th>
 <th>内容</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>doc/19-v6/19-运行引擎架构-v6.md</code> + <code>19v6-01..04/90</code></td>
 <td><strong>引擎真源</strong>：契约四 API / reconcile 与双游标 / 存储形态与生命周期 / 验收 / 演进记录</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tmp/19-v6/planning.md</code> + <code>todos.md</code></td>
 <td>执行台账（planning §8 = 落库施工规格；D1 实测记录在 todos 节末）；不进版本库</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>doc/16-能力复刻总规划.md</code></td>
 <td>能力总规划与梯队（状态列待按 v6 重标）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>doc/01–18</code></td>
 <td>旧线设计文档——重建时的设计来源；注意端点/协议措辞多为旧线口径，与 v6 冲突时以 v6 为准</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>doc/log/2026-09-30-uncommitted-review-handoff.md</code></td>
 <td>旧线末期未清问题（mediaoffload 五问等）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>doc/XX-taskboard-重命名-handoff.md</code></td>
 <td>taskboard→tasktracker 改名决策与影响面（改名未执行）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>本文件</td>
 <td>现状快照 + 差距分析 + 下一步候选</td>
 </tr>

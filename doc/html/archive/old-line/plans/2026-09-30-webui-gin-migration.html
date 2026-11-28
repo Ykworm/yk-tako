@@ -45,34 +45,34 @@
 <h2 id="file-structure">File Structure</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文件</th>
 <th>动作</th>
 <th>改什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/go.mod</code></td>
 <td>修改</td>
 <td>新增 <code>github.com/gin-gonic/gin</code> 直接依赖；<code>go mod tidy</code> 拉取 transitive</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server.go</code></td>
 <td>修改</td>
 <td><code>mux *http.ServeMux</code> → <code>engine *gin.Engine</code>；所有 <code>handleXxx</code> 从 <code>(w, r)</code> 改成 <code>(c *gin.Context)</code>；路由注册 <code>mux.HandleFunc</code> → <code>engine.GET/POST</code>；<code>ServeHTTP</code> 转调 <code>engine.ServeHTTP</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server_test.go</code></td>
 <td>不改（可选微调）</td>
 <td>测试用 <code>httptest.NewServer(srv)</code> 不变，因为 <code>*Server</code> 仍实现 <code>http.Handler</code>；若有个别断言 <code>http.ResponseWriter</code> 的内部细节才改，否则原样</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/cmd/yktako/main.go</code></td>
 <td>不改</td>
 <td><code>http.ListenAndServe(addr, srv)</code> 走 <code>Server.ServeHTTP</code>，无需变动</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/session.go</code>、<code>logdb.go</code></td>
 <td>不改</td>
 <td>不碰 HTTP 层之外的逻辑</td>
@@ -84,25 +84,25 @@
 <h2 id="任务与等价保证的对应">任务与等价保证的对应</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>本计划</th>
 <th>完成后用户/测试能看见的行为</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>任务 1</td>
 <td><code>go.mod</code> 含 gin 依赖；<code>go build ./...</code> 成功</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务 2</td>
 <td>所有 handler 已切到 <code>gin.Context</code>；<code>Server.mux</code> 不复存在，改叫 <code>engine</code>；路由全注册；<code>ServeHTTP</code> 转调 <code>engine.ServeHTTP</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>任务 3</td>
 <td><code>go test -race ./internal/webui</code> 全绿（现有 SSE / 409 / 审批 / 续传 等用例全部通过，行为等价）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务 4</td>
 <td><code>go test -race ./...</code> 全绿；<code>gofmt -l .</code> 无输出</td>
 </tr>
@@ -174,45 +174,45 @@
 <p>逐个 handler 的等价映射规则：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>标准库写法</th>
 <th>Gin 等价写法</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>w http.ResponseWriter, r *http.Request</code></td>
 <td><code>c *gin.Context</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>json.NewDecoder(r.Body).Decode(&amp;req)</code></td>
 <td><code>c.ShouldBindJSON(&amp;req)</code>（失败时 <code>c.JSON(http.StatusBadRequest, ...)</code> 即可；<strong>但</strong>为了完全等价旧消息文本，建议继续用 <code>json.NewDecoder(c.Request.Body).Decode(&amp;req)</code>，保持错误返回的文案完全一致）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>http.Error(w, msg, code)</code></td>
 <td><code>c.String(code, msg)</code>（<code>http.Error</code> 内部是 <code>w.WriteHeader(code)</code> + <code>fmt.Fprintln</code>，<code>c.String</code> 也会写 <code>text/plain</code>，语义一致；但要注意旧代码 <code>http.Error</code> 会在末尾多一个 <code>\n</code>，用 <code>c.String</code> 时手动补上？——<strong>更稳妥的等价写法</strong>：保留 <code>http.Error(c.Writer, msg, code)</code>，因为 <code>gin.ResponseWriter</code> 实现了 <code>http.ResponseWriter</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>r.URL.Query().Get("run")</code></td>
 <td><code>c.Query("run")</code>（或继续用 <code>c.Request.URL.Query().Get</code>，保持 100% 等价都行）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>w.Header().Set("Content-Type", "application/json")</code> + <code>json.NewEncoder(w).Encode(...)</code></td>
 <td><code>c.JSON(code, obj)</code>（但要注意<strong>错误处理的顺序</strong>：<code>http.Error</code> 之后不能再写 JSON；旧代码都满足这个顺序，所以用 <code>c.JSON</code> 不会有问题。为了 100% 等价，如果旧代码用的是 <code>w.Header().Set</code> + <code>Encode</code>，就继续用 <code>c.Writer</code> 这套，别换 <code>c.JSON</code>——避免 JSON 编码细节差异（字段顺序 <code>json.Encoder</code> 和 Gin 内部的都走 <code>encoding/json</code>，其实一致，但保守起见保留原样更安全）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>w.Header().Set(k, v)</code></td>
 <td><code>c.Writer.Header().Set(k, v)</code> 或 <code>c.Header(k, v)</code>，一样</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>flusher, ok := w.(http.Flusher)</code></td>
 <td><code>flusher, ok := c.Writer.(http.Flusher)</code>（<code>gin.ResponseWriter</code> 一定实现 <code>http.Flusher</code>，不过保留断言判断与旧代码一致，不要省略）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>r.Context()</code></td>
 <td><code>c.Request.Context()</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>r.Body</code>（读原始流）</td>
 <td><code>c.Request.Body</code></td>
 </tr>

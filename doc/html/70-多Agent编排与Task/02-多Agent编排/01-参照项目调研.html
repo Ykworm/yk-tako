@@ -41,7 +41,7 @@
 <h2 id="2-三个参照不是同一种东西">2. 三个参照不是同一种东西</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>参照</th>
 <th>核心形态</th>
 <th>已回答的问题</th>
@@ -49,25 +49,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>tako 当前</strong></td>
 <td>主 Agent 通过工具委派 coder／researcher；子代理有独立上下文、权限和 wire 档案</td>
 <td>主子代理隔离、执行、回传、完整档案 resume</td>
 <td>独立任务调度、依赖、跨代理汇合</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>Octop／harness-agent TeamManager</strong></td>
 <td>用户拥有多个具名 Agent；<code>agent_list</code> 发现同伴，<code>ask_agent</code> 同步或后台调用；后台结果经 inbox 回来</td>
 <td>Agent 发现、点对点调用、异步交接</td>
 <td>任务依赖图、统一调度器、完整结果仲裁</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>Comma 当前</strong></td>
 <td>Router 创建持久 Task；每 Task 一个 Worker；结果消息唤醒 Router</td>
 <td>持久委派、幂等创建、独立 Session、沉默监控、状态分权</td>
 <td>当前 Task Graph 已退役；没有 Hermes 式依赖推进</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>Hermes Kanban</strong></td>
 <td>具名 Agent 围绕持久看板工作；任务有受让人、依赖、状态和运行记录；调度器启动与回收 worker</td>
 <td>任务分配、依赖、并行、审查、故障回收、审计</td>
@@ -118,34 +118,34 @@
 <h2 id="6-对-tako-的最终摄取分工">6. 对 tako 的最终摄取分工</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>方向</th>
 <th>主要参照</th>
 <th>落到方案里的动作</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>持久委派</td>
 <td>Comma</td>
 <td>Task＋首条命令原子创建；独立执行 run；持久通知；幂等与中断边界</td>
 </tr>
-<tr class="even">
+<tr>
 <td>同伴发现与后台调用</td>
 <td>Octop</td>
 <td>只保留为后续可选入口，不进第一期</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>依赖与调度</td>
 <td>Hermes</td>
 <td><code>parents</code> 依赖边；ready 计算；原子领取；并发上限；失败与取消传播</td>
 </tr>
-<tr class="even">
+<tr>
 <td>结果汇合</td>
 <td>Hermes＋Comma</td>
 <td>结构化结果与文件路径进入下游 Task；协调 Agent 负责最终交付</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>质量验证</td>
 <td>tako 自身 doc/83-场景化Eval方案</td>
 <td>独立检查最终产物，不采信“Agent 说完成”</td>

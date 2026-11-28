@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>88 待决策：落地项目（外部机会） · tako 文档</title>
+<meta name="description" content="「Codex 节点包」按上下文推测是「Coze（扣子）节点包」的笔误，意思是不要交付跑在别人平台上的工作流编排，要能自己部署的源码。这一点待与对方确认，不作为已核实事实。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/88-待决策-落地项目.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="88 待决策：落地项目（外部机会） · tako 文档" />
+<meta property="og:description" content="「Codex 节点包」按上下文推测是「Coze（扣子）节点包」的笔误，意思是不要交付跑在别人平台上的工作流编排，要能自己部署的源码。这一点待与对方确认，不作为已核实事实。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/88-待决策-落地项目.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="88 待决策：落地项目（外部机会） · tako 文档" />
+<meta name="twitter:description" content="「Codex 节点包」按上下文推测是「Coze（扣子）节点包」的笔误，意思是不要交付跑在别人平台上的工作流编排，要能自己部署的源码。这一点待与对方确认，不作为已核实事实。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="88-待决策落地项目外部机会">88 待决策：落地项目（外部机会）</h1>
+<blockquote>
+<p>性质：非方案，机会记录 状态：⬜ 待决策（未接触对方、未报价、未施工） 日期：2026-11-23 代码落点：—（文档） 说明：本文件收集外部可接的落地项目机会，记录需求原文、拆解、待问清单与量级，供决定是否接单。与 tako 产品方案无关，不作施工真源，也不进 doc/16 能力表。</p>
+</blockquote>
+<h2 id="1-需求原文">1. 需求原文</h2>
+<blockquote>
+<p>找独立开发，定制一套TikTok女装AI素材流水线，需要做三维指纹查重（画面+文本+镜头时序）、ComfyUI批量出图、数据回流打分闭环，交付源码，不是Codex节点包，有做过同类项目的私聊</p>
+</blockquote>
+<p>「Codex 节点包」按上下文推测是「Coze（扣子）节点包」的笔误，意思是不要交付跑在别人平台上的工作流编排，要能自己部署的源码。这一点待与对方确认，不作为已核实事实。</p>
+<h2 id="2-对方实际要什么">2. 对方实际要什么</h2>
+<p>对方大概率是 TikTok 女装卖家或素材工作室。三个痛点对应一条闭环：</p>
+<ol type="1">
+<li>批量生成的素材彼此太像，或与已有素材太像，被平台判重复低质，流量起不来；</li>
+<li>出图靠人在 ComfyUI 里一张张点，产能上不去；</li>
+<li>素材发出去之后数据没有回流，下一批靠感觉。</li>
+</ol>
+<p>所以完整链路是：<strong>批量生成 → 出门前查重 → 发布 → 数据回流 → 打分 → 反哺生成参数</strong>，并且系统要能部署在对方自己的服务器上，源码交付。</p>
+<h2 id="3-三块拆解">3. 三块拆解</h2>
+<h3 id="31-comfyui-批量出图最便宜的一块约-12-周">3.1 ComfyUI 批量出图：最便宜的一块，约 1–2 周</h3>
+<p>要做的操作：用 ComfyUI 的 API 模式，把 workflow JSON 里的提示词、随机种子、姿势、服装参数化；外面套一层队列调度，负责提交、失败重试、结果落库；再配一个模板管理界面。女装特有的部分是三样——服装一致性（姿势控制 + 服装参考图）、模特一致性（固定脸，常用 InstantID 或脸 LoRA）、多模板（白底图 / 场景图 / 上身图）。</p>
+<p>真正的坑不在代码：</p>
+<ul>
+<li><strong>算力谁出</strong>必须提前谈。日产能几千张就需要 4090 或云 GPU，这笔钱是对方出还是打进报价；</li>
+<li><strong>抽卡率</strong>是持续运营成本。出一张能用的图平均要试几次，取决于模型和参数，调参不是一次交付能封顶的。</li>
+</ul>
+<h3 id="32-三维指纹查重最有含金量最容易扯皮的一块约-23-周">3.2 三维指纹查重：最有含金量、最容易扯皮的一块，约 2–3 周</h3>
+<p>操作上，每条素材出门前算三路指纹：</p>
+<ul>
+<li><strong>画面</strong>：抽帧后过图像向量模型（如 CLIP 类）或感知哈希（pHash），向量入库比相似度；</li>
+<li><strong>文本</strong>：文案走 simhash 或 embedding；</li>
+<li><strong>镜头时序</strong>：用 PySceneDetect 这类工具切镜头，比对镜头序列的时长与转场——混剪视频「换皮不换骨」，就是画面换了但时序没变。</li>
+</ul>
+<p>三路加权超过阈值，进人工复核队列。</p>
+<p><strong>必须先问清的歧义：查重的对照组是什么。</strong></p>
+<ul>
+<li>查自家历史素材库，防止自己批量生成的素材互相撞车——这是纯工程活，完全可做；</li>
+<li>「模拟平台判重」——平台算法是黑箱，只能做代理指标，<strong>不能承诺发出去必过查重</strong>。这条承诺边界要写进合同。</li>
+</ul>
+<p>阈值也不是拍脑袋写死的：需要对方拿一批历史素材标正负样本来调，这个成本要算进工期。</p>
+<h3 id="33-数据回流打分闭环最容易做成假闭环的一块约-23-周">3.3 数据回流打分闭环：最容易做成假闭环的一块，约 2–3 周</h3>
+<p>链路是：素材发布时带标识 → 数据回流 → 归因到具体素材 → 打分（完播、互动、转化的分位数）→ 反哺（高分素材的提示词、模板权重上调）。</p>
+<p>全链路最脆的一环是<strong>数据从哪来</strong>。TikTok 对个人开发者的 API 口子很窄，卖家后台的指标能不能到素材级、还是只能人工导 Excel——这个不问清楚，「闭环」最后会退化成「每周人肉导表 + 脚本算分」。半自动回流要提前说进方案，别让对方以为是全自动 API 拉数。</p>
+<p>归因也要先定：素材标识怎么带出去、怎么带回来。</p>
+<h2 id="4-接单前必须问的问题可直接发给对方">4. 接单前必须问的问题（可直接发给对方）</h2>
+<ol type="1">
+<li>查重对照组：查自己历史素材，还是要求「模拟平台判重」？</li>
+<li>素材形态：纯图，还是图 + TTS + 字幕拼成的视频？有没有真混剪？「镜头时序」意味着有视频——纯图和视频两种工作量差一倍。</li>
+<li>数据源：有没有 TikTok Shop 卖家后台？指标到素材级还是视频级？能不能接受半自动导出？</li>
+<li>算力：GPU 谁出？日产能要求多少张？</li>
+<li>部署：源码交付后服务器和运维归谁？要不要二开文档？</li>
+<li>验收线：查重「准」怎么判？闭环只验收「链路跑通 + 打分产出」，业务效果（GMV 提升）不能写进验收——没人能承诺这个。</li>
+</ol>
+<h2 id="5-量级与报价判断">5. 量级与报价判断</h2>
+<p>三块加联调、部署和文档，约 30–40 个全职工作日（6–9 周），按自己的日薪折算报价。行情上这类全链路源码交付通常五位数起步。明显低于这个量级的单子，最后多半在查重阈值和回流闭环上缩水——因为砍工时先砍的恰好是最花时间的这两块。</p>
+<h2 id="6-当前判断">6. 当前判断</h2>
+<ul>
+<li>ComfyUI 出图是便宜活，这个单子的价值和风险全在<strong>查重</strong>与<strong>回流闭环</strong>；</li>
+<li>回流闭环能不能做实，取决于对方的数据源和配合度，不取决于代码；</li>
+<li>建议在第 4 节前三个问题有答案之前不报价、不承诺工期；</li>
+<li>如果接，先做一个小阶段：拿对方一批样本验查重可行性 + 一个模板跑通批量出图，再谈全链路。</li>
+</ul>
+<h2 id="7-决策记录">7. 决策记录</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>日期</th>
+<th>事项</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-11-23</td>
+<td>记录机会</td>
+<td>待决策；尚未接触对方，信息仅来自转述的需求原文</td>
+</tr>
+</tbody>
+</table></div>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/88-%E5%BE%85%E5%86%B3%E7%AD%96-%E8%90%BD%E5%9C%B0%E9%A1%B9%E7%9B%AE.md"><code>doc/88-待决策-落地项目.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

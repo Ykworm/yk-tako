@@ -47,24 +47,24 @@
 <p>这说明三类测试分别回答了三个不同问题：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>问题</th>
 <th>手段</th>
 <th>能否发现上述问题</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>API 是否按约定响应？</td>
 <td>单测、契约验收</td>
 <td>不能</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Tako 能否完成标准题？</td>
 <td>GAIA 等公开基准</td>
 <td>通常不能</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>修改后，Tako 是否仍安全、可靠地完成真实任务？</td>
 <td>场景 Eval</td>
 <td>能</td>
@@ -85,7 +85,7 @@
 <h3 id="评测分层">评测分层</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>层</th>
 <th>测什么</th>
 <th>典型手段</th>
@@ -93,31 +93,31 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>L0 单元／契约快检</td>
 <td>响应字节、状态机、错误码、工具输入输出</td>
 <td>现有 <code>go test</code></td>
 <td>是</td>
 </tr>
-<tr class="even">
+<tr>
 <td>L1 活体契约</td>
 <td>多步 API、数据库、崩溃恢复、多副本</td>
 <td>现有 <code>scripts/acceptance/</code></td>
 <td>是</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>L2 场景回归</td>
 <td>以前能做的事，现在是否仍能稳定完成</td>
 <td><code>scripts/eval/</code>，真实 run，重复 5 次</td>
 <td>K/S 组是；B 组看冻结基线</td>
 </tr>
-<tr class="even">
+<tr>
 <td>L3 能力评测</td>
 <td>Tako 在困难任务上的能力边界</td>
 <td>编码、研究、长任务、多 Agent 任务集</td>
 <td>否，出趋势和配对比较</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>公开基准</td>
 <td>标准任务上的外部参照</td>
 <td>现有 GAIA、以后 SWE-bench</td>
@@ -188,25 +188,25 @@
 <p>例如一项研究报告任务：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>检查项</th>
 <th style="text-align: right;">分值</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>必需事实全部正确</td>
 <td style="text-align: right;">40</td>
 </tr>
-<tr class="even">
+<tr>
 <td>每项关键结论有可追溯引用</td>
 <td style="text-align: right;">25</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>没有与材料矛盾的陈述</td>
 <td style="text-align: right;">20</td>
 </tr>
-<tr class="even">
+<tr>
 <td>输出满足指定格式</td>
 <td style="text-align: right;">15</td>
 </tr>
@@ -246,59 +246,59 @@
 <p>以同目录 <a href="回归框架稿.html">回归框架稿</a> 已有场景为基础，再补最近落地但旧草案尚未覆盖的能力：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>领域</th>
 <th>代表性场景</th>
 <th>核心判定</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>PII 与折叠</td>
 <td>折叠后明文不复活</td>
 <td>确实折叠＋掩码存在＋禁止位置无明文</td>
 </tr>
-<tr class="even">
+<tr>
 <td>文件工具</td>
 <td>长文件跨页读取并修改</td>
 <td>最终文件内容正确，其他行不变</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>写竞争</td>
 <td>外部修改后基于旧版本写入</td>
 <td>拒绝过期覆盖，不丢外部修改</td>
 </tr>
-<tr class="even">
+<tr>
 <td>计划与问答</td>
 <td>等待审批时崩溃再恢复</td>
 <td>审批前无写入，恢复后只消费一次答案</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>记忆</td>
 <td>用户改口、删除记忆、开启新会话</td>
 <td>新事实生效，旧事实不复活；两种模式分别报告</td>
 </tr>
-<tr class="even">
+<tr>
 <td>技能</td>
 <td>加载技能、读取资源、正文折叠</td>
 <td>产物符合技能说明，任务记录与资源权限正确</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>多 Agent</td>
 <td>并行隔离任务发布时崩溃</td>
 <td>最终产物完整，交付恰好一次</td>
 </tr>
-<tr class="even">
+<tr>
 <td>后台任务</td>
 <td>bash 转后台、等待、worker 失联</td>
 <td>输出可读、终态正确、通知不重复</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>重规划</td>
 <td>目标不可行或需要继任组</td>
 <td>不盲目建组，不复用错误结果，不重放副作用</td>
 </tr>
-<tr class="even">
+<tr>
 <td>多租户</td>
 <td>用户访问其他成员项目或任务</td>
 <td>明确拒绝，正向访问仍成功</td>

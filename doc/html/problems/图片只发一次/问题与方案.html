@@ -38,7 +38,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -46,25 +46,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 挂在外层 handler</td>
 <td>在 worker 上包一层，进模型前改写整份消息</td>
 <td>位置显眼</td>
 <td>溢出守卫在外层折叠时看到的已经是图 part，计数和救援会算错</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 挂在 overflow guard <strong>里面</strong>（选定）</td>
 <td><code>mediaSendModel</code> 包住最内层模型调用，只改这一枪的副本</td>
 <td>守卫的折叠、计数、救援看到的仍是占位文本，语义不变</td>
 <td>需要在 worker 装配链上找一个精确的插入点</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 落库时就存图 part</td>
 <td>存的时候就是多模态</td>
 <td>发送侧零处理</td>
 <td>直接违反存储纪律；PG 行体永久膨胀，等于回到第一篇的病灶</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 每枪都重发历史全部图</td>
 <td>简单粗暴</td>
 <td>不会漏看</td>
@@ -77,34 +77,34 @@
 <h3 id="31-边界一发哪几张">3.1 边界一：发哪几张</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>消息</th>
 <th>还原吗</th>
 <th>为什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>最后一条 user 的占位</td>
 <td>还原，但<strong>只在第一枪</strong></td>
 <td>这一枪是「用户刚发的」。同一 run 后续枪再发就是重复背像素</td>
 </tr>
-<tr class="even">
+<tr>
 <td>历史 user 占位（最后一条 user 之前）</td>
 <td>不还原，改成元数据说明行</td>
 <td>保留 seq/name/path/mime/size/sha；写明本轮不再附像素，问当时的分析直接引用随后 assistant 的回复，明确要求重看时再调 <code>read_media_file</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>最后一条 user 之后、<code>ToolCallID</code> 未提交的 tool 回执</td>
 <td>还原成 tool 角色 image part，按 ToolCallID 只发一次</td>
 <td>模型刚读过这张图，正在用它思考</td>
 </tr>
-<tr class="even">
+<tr>
 <td>历史 tool 回执</td>
 <td>不还原</td>
 <td>上一场 run 的事，这一场没要求重看</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>BMP / SVG / PDF / 音视频</td>
 <td>一律不还原（<code>mime_not_restorable</code>）</td>
 <td>不是所有视觉提供商共同支持的格式，送错格式会让整枪调用报错</td>
@@ -134,7 +134,7 @@
 <p>用户把一张图发给目录里没标 <code>vision</code> 的模型，包壳若照旧读盘塞像素，provider 会拒收，整场 run 变 error。所以还原需要两把闸同时打开：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>闸</th>
 <th>回答什么</th>
 <th>缺省</th>
@@ -142,13 +142,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>TAKO_MEDIA_SEND</code> 环境变量</td>
 <td><strong>这次部署</strong>发不发图</td>
 <td>未设置 = 开，字面 <code>off</code> 才关</td>
 <td><code>NewWorker</code> 不把 <code>mediaRestoreHandler</code> 挂进 root 的模型链；模型看到的输入与占位逐字节相同，日志里没有 <code>media send</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>厂商目录 <code>vision</code> 字段</td>
 <td><strong>这个模型</strong>收不收图</td>
 <td>缺省 false</td>
@@ -169,39 +169,39 @@
 <h2 id="5-同族小裁定">5. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>attached marker 说什么</td>
 <td>「像素已随本条消息（或本条工具结果）直接发送……不要调用 <code>read_media_file</code> 或 bash 读取该文件」</td>
 <td>2026-10-20 活体：只说「已附上」时模型仍照占位句去读文件，拿到「字节不在对话里」的回执后反而否认自己刚看到的像素</td>
 </tr>
-<tr class="even">
+<tr>
 <td>包壳挂在哪</td>
 <td><strong>只挂 root worker</strong></td>
 <td>子代理自己的 handler 链不含它；子代理里的模型调用不还原。子代理折叠若与 root 共用长度估算，会给占位多算折叠压力，但像素不进子代理请求</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>没有 <code>foldBox</code> 的旁路调用</td>
 <td>不去重</td>
 <td>没有账本可记，保守多发</td>
 </tr>
-<tr class="even">
+<tr>
 <td>回执句尾是什么</td>
 <td>「媒体字节不会写入对话记录，请勿重复调用」</td>
 <td>落库的 tool_result 行、payload、帧逐字是这句占位；它不表示这一枪发送份里没有图</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>PDF 怎么读</td>
 <td>独立工具 <code>read_pdf_text</code>（A8），纯 Go <code>ledongthuc/pdf</code></td>
 <td>默认 3 页、最多 10 页、单次正文 16KB 上限；只抽文本层，扫描件返回「未检测到文本层」；不做 OCR</td>
 </tr>
-<tr class="even">
+<tr>
 <td>PDF 历史行怎么写</td>
 <td>「该 PDF 只在当时那条消息里出现；需要重读时调 <code>read_pdf_text</code>」</td>
 <td>不能说「不再附带像素」——PDF 本来就没有像素可附</td>
@@ -214,53 +214,53 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/media_send.go:31</code></td>
 <td><code>mediaLinePattern</code>：占位行解析（seq/name 可缺省）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/media_send.go:37</code></td>
 <td><code>restorableImageMIME</code>：png/jpeg/gif/webp 四格式白名单</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/media_send.go:41</code></td>
 <td><code>mediaAttachedUser</code> / <code>mediaAttachedTool</code> / <code>mediaHistorical</code> / <code>mediaHistoricalPDF</code> 四段文案</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/media_send.go:127</code></td>
 <td><code>mediaRestoreHandler.WrapModel</code>：装配点</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/media_send.go:155</code></td>
 <td><code>restore</code>：一枪的还原总流程</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/media_send.go:184</code></td>
 <td><code>restoreToolMedia</code>：工具回执 + 双闸</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/media_send.go:288</code></td>
 <td><code>restoreUserMedia</code>：user 图 + 第一枪闸</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/media_send.go:476</code></td>
 <td><code>toolNamesAfterLastUser</code>：ToolCallID → 工具名映射</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/media_send.go:561</code></td>
 <td><code>annotateMediaTokens</code>：只给未发送的图标价</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/media_tokens.go:133</code></td>
 <td><code>deepSeekImageTokens</code>：v41 计价</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/pdftool.go</code> / <code>pdftext.go</code></td>
 <td><code>read_pdf_text</code> 声明与抽字</td>
 </tr>

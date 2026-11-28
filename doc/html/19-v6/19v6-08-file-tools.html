@@ -66,7 +66,7 @@
 </ul>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>工具</th>
 <th>声明</th>
 <th>入参（JSON）</th>
@@ -75,84 +75,84 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>write_file</code></td>
 <td>write</td>
 <td><code>path</code>,<code>content</code></td>
 <td><code>已写入 &lt;path&gt;（&lt;n&gt; 字节）</code></td>
 <td>越界；<strong>没读过就写</strong>（覆盖已存在文件前必须先 <code>read_file</code>）；<strong>内容与读到的不一致</strong>（被 bash 或另一个 agent 改过）；<strong>读过但文件已没了</strong>（被删/被移走）；拿不到写锁（30s 内被占）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>read_text_file</code></td>
 <td>read</td>
 <td><code>path</code>,<code>offset?</code>(起始行，1-based，默认 1),<code>limit?</code>(本次最多读多少行，默认 2000、上限 2000)</td>
 <td>文件文本原文（纯文本直出）+ 空行 + 一行页脚（doc/58 §3.2 三态：还有更多 / 被 50KB 截断 / 读完了）</td>
 <td>不存在；是目录；<code>offset</code> 非正整数；<code>limit</code> 非正整数或 &gt;2000；<code>offset</code> 超出文件末尾</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>edit_file</code></td>
 <td>edit</td>
 <td><code>path</code>,<code>old_text</code>,<code>new_text</code>,<code>replace_all?</code>(默认 false)</td>
 <td><code>已编辑 &lt;path&gt;（替换 n 处）</code></td>
 <td>越界；<code>old_text</code> 找不到；多处出现且未置 <code>replace_all</code>；拿不到写锁</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>read_file</code></td>
 <td>read</td>
 <td>同 <code>read_text_file</code></td>
 <td>同 <code>read_text_file</code></td>
 <td>同</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>move_file</code></td>
 <td>edit</td>
 <td><code>path</code>(源),<code>destination</code></td>
 <td><code>已移动 &lt;path&gt; → &lt;destination&gt;</code></td>
 <td>越界（任一端）；目标已存在（不覆盖）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>create_directory</code></td>
 <td>write</td>
 <td><code>path</code></td>
 <td><code>已建目录 &lt;path&gt;</code>（已存在 = 幂等成功，返回「已存在」）</td>
 <td>越界</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>list_directory</code></td>
 <td>read</td>
 <td><code>path</code></td>
 <td>每行一个条目，目录以 <code>/</code> 结尾，按名排序，不含 <code>.</code>/<code>..</code>；空目录返回 <code>（空目录）</code></td>
 <td>越界；不是目录</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>directory_tree</code></td>
 <td>read</td>
 <td><code>path</code>,<code>depth?</code>(默认 3，上限 5)</td>
 <td>缩进树（两空格一级），目录以 <code>/</code> 结尾；超深处标 <code>…</code>；节点上限 500、超出标 <code>（已截断）</code></td>
 <td>越界；不是目录</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>get_file_info</code></td>
 <td>read</td>
 <td><code>path</code></td>
 <td>四行：<code>size: &lt;n&gt; 字节</code> / <code>modified: &lt;RFC3339&gt;</code> / <code>mode: &lt;-rw-r--r--&gt;</code> / <code>type: 文件|目录</code></td>
 <td>越界；不存在</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>search_files</code></td>
 <td>read</td>
 <td><code>path</code>(起始目录),<code>query</code>(固定子串),<code>file_glob?</code>(如 <code>*.go</code>)</td>
 <td>命中行 <code>relpath:行号:行内容</code>，上限 50 条、超出标 <code>（更多命中已省略）</code>；单文件 &gt;1MB 跳过</td>
 <td>越界；不是目录</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>read_media_file</code></td>
 <td>read</td>
 <td><code>path</code></td>
 <td>单行 <code>[media path=… mime=… size=…B sha=…；已按路径读取。媒体字节不会写入对话记录，请勿重复调用]</code>（doc/32 A2/A3-2）</td>
 <td>越界；不存在；&gt;5MB（提示太大）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>read_pdf_text</code></td>
 <td>read</td>
 <td><code>path</code>,<code>page_from?</code>,<code>page_to?</code></td>

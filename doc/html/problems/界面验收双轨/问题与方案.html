@@ -41,7 +41,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -49,25 +49,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 人眼走查（改版前的现状）</td>
 <td>打开四个页面、两种宽度看一遍，写「看着没问题」</td>
 <td>零成本；能发现明显丑/断</td>
 <td>不可重跑、不留回归网；只在有人愿意看时成立；「好看」无共同标尺</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 只补单测</td>
 <td><code>node --test</code> 覆盖逻辑函数</td>
 <td>快、无浏览器依赖</td>
 <td>测不到 DOM、布局、响应式、真实浏览器里的 XSS；病灶一/二都漏</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 双轨（选定）：<strong>能断言的写脚本，不能断言的先量基线+截图</strong></td>
 <td>行为层用 Playwright 驱动真浏览器；视觉层先跑基线量出数值、按判据断言，再留截图</td>
 <td>改动能重跑、回归能判红；观感也有一条可对质的线</td>
 <td>多一套 Node 工具链与 chromium 约 150MB；视觉判据要人先定义；截图有维护成本</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 直接用场景级 Eval 替换所有验收</td>
 <td>每个功能写成「准备/执行/断言」的场景</td>
 <td>最贴近真实用户</td>
@@ -86,24 +86,24 @@
 <p>配置的三个要点（<code>web/playwright.config.ts</code>）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>项</th>
 <th>取值</th>
 <th>为什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>驱动对象</td>
 <td><code>baseURL</code> 指向 Vite dev server（默认 5173），引擎由 Vite 代理</td>
 <td>这层只驱动浏览器；要断 HTTP 字节走 <code>scripts/acceptance/</code>，两层不互相冒充</td>
 </tr>
-<tr class="even">
+<tr>
 <td>是否自己起 Vite</td>
 <td>默认<strong>不起</strong>（复用 <code>./scripts/dev.sh</code>），<code>TAKO_E2E_START_VITE=1</code> 才自己拉</td>
 <td>开发时复用已起的前端，免得端口打架；CI 无前端时才自起</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>服务器地址</td>
 <td><code>TAKO_WEB_BASE</code> 可覆盖</td>
 <td>同 AGENTS.md「活体脚本要参数化，不许写死端口」</td>
@@ -142,7 +142,7 @@
 <h3 id="43-实测2026-10-24-u7-收口">4.3 实测（2026-10-24 U7 收口）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>档位</th>
 <th>横向溢出</th>
 <th>正文对比度</th>
@@ -152,7 +152,7 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1440×900</td>
 <td>0</td>
 <td>16.88:1</td>
@@ -160,7 +160,7 @@
 <td>4/8/14/16/50%</td>
 <td>28/32 · 30/34</td>
 </tr>
-<tr class="even">
+<tr>
 <td>1024×768</td>
 <td>0</td>
 <td>同上</td>
@@ -168,7 +168,7 @@
 <td>同上</td>
 <td>同上</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>700×900</td>
 <td>0</td>
 <td>同上</td>
@@ -176,7 +176,7 @@
 <td>同上</td>
 <td>同上</td>
 </tr>
-<tr class="even">
+<tr>
 <td>390×844</td>
 <td>0</td>
 <td>同上</td>
@@ -191,59 +191,59 @@
 <h2 id="5-同族小裁定">5. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>Playwright 用 Node 版还是 Python 版</td>
 <td><strong>Node 版 <code>@playwright/test</code></strong>，装 <code>web/</code> 下</td>
 <td>界面断言要驱动浏览器并共享 TS 配置；契约字节层仍用 python，两层各管一段</td>
 </tr>
-<tr class="even">
+<tr>
 <td>单测要不要引 jsdom</td>
 <td><strong>不引</strong></td>
 <td><code>renderMarkdown</code> 不碰 DOM；DOM 断言放 Playwright（真浏览器才是 DOMPurify 的运行环境）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>视觉验收放哪</td>
 <td><strong>脚本进 <code>tmp/</code>，只把判据与数值写进 doc</strong></td>
 <td>与「台账不入库」一致；判据要能被下一轮照着重跑</td>
 </tr>
-<tr class="even">
+<tr>
 <td>截图/视频进不进库</td>
 <td><strong>不进</strong>（失败时的 trace/screenshot 也不进）</td>
 <td>体积大、且截图像素随字体/DPI 漂移，不是稳定真源</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>新端点的验收顺序</td>
 <td><strong>先 curl 字节（快闸+活体），再补界面断言</strong></td>
 <td>浏览器看到的形状不是契约；反过来会漏字节</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Playwright 会不会污染开发库</td>
 <td><strong>会，断言自己收尾删掉</strong></td>
 <td>doc/48 第 9 条踩过：测试发的消息在开发库留下会话</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>一次验收覆盖多少档视口</td>
 <td><strong>四档</strong>（1440/1024/700/390）</td>
 <td>只测桌面会漏抽屉；只测手机看不出侧栏重叠</td>
 </tr>
-<tr class="even">
+<tr>
 <td>对比度阈值</td>
 <td>正文 <strong>7:1</strong>、次要 <strong>4.5:1</strong></td>
 <td>比 WCAG AA（4.5/3）严；实测 16.88 / 4.51，边界很薄（次要文字只高 0.01）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>动画/过渡的验收</td>
 <td><strong>不断言</strong></td>
 <td>属观感且不稳；必要的信息只以「关闭后回到关闭态」这类终态断言</td>
 </tr>
-<tr class="even">
+<tr>
 <td>两屏未实测怎么办</td>
 <td><strong>如实登记，不假装覆盖</strong></td>
 <td>doc/51 未量 <code>PendingInvites</code> / <code>PlanDoc</code>；沿用 AGENTS.md <code>declared_not_asserted</code> 的精神</td>
@@ -256,45 +256,45 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/playwright.config.ts:10</code></td>
 <td><code>TAKO_E2E_START_VITE</code> 开关（默认不起 Vite）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/playwright.config.ts:21</code></td>
 <td><code>baseURL</code> = <code>TAKO_WEB_BASE ?? http://127.0.0.1:5173</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/playwright.config.ts:23</code></td>
 <td><code>trace: 'retain-on-failure'</code> / 截图只在失败时留</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/playwright.config.ts:34</code></td>
 <td>自起 Vite 时 <code>reuseExistingServer: true</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/package.json:10</code></td>
 <td><code>npm test</code> = <code>node --experimental-strip-types --test test/*.test.ts</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/package.json:11</code></td>
 <td><code>npm run test:e2e</code> = <code>playwright test</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/e2e/ui.spec.ts</code></td>
 <td>保存不冲掉别卡编辑、抽屉、窄屏</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/web/e2e/markdown.spec.ts</code></td>
 <td>浏览器内 XSS 断言（<code>&lt;script&gt;</code> 不执行）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/web/test/reactive-trap.test.ts</code></td>
 <td>Vue 3 raw object 陷阱的回归网（含对照形态）</td>
 </tr>

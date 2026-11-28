@@ -45,79 +45,79 @@
 <h2 id="file-structure">File Structure</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文件</th>
 <th>动作</th>
 <th>职责</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/adkrun/event.go</code></td>
 <td>修改</td>
 <td><code>ToolCall{Name,Args}</code> 替换 <code>ToolNames</code>；<code>eventFrom</code> 保留原始参数字符串</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/adkrun/event_test.go</code></td>
 <td>修改</td>
 <td>参数断言</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/cmd/yktako/sink.go</code></td>
 <td>修改</td>
 <td>终端打印前 <code>repl.Clip(args, 120)</code>；无参数时仍只打名字</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/cmd/yktako/sink_test.go</code></td>
 <td>修改</td>
 <td>格式锁定：无参数的旧句子保持，有参数与超长另加用例</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/logdb.go</code></td>
 <td>新建</td>
 <td>打开库、建表、启动对账、<code>BeginRun</code> / <code>Append</code> / <code>Finish</code> / <code>ReadAfter</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/logdb_test.go</code></td>
 <td>新建</td>
 <td>seq、并发 run、<code>from</code> 边界、终局事务、对账</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/sse.go</code></td>
 <td>修改</td>
 <td>信封带 <code>run</code> / <code>seq</code> / <code>ts</code> / <code>toolCalls</code>；映射只填呈现字段，序号留给落盘</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/session.go</code></td>
 <td>修改</td>
 <td><code>active</code> 换成 <code>liveRun</code>；先落盘再送通道；终局与历史规则按设计稿 D7</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server.go</code></td>
 <td>修改</td>
 <td><code>New</code> 打开库并对账；T2 轮询与 <code>stream</code>；T3 <code>stop</code> 与 <code>GET /api/session</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server_test.go</code></td>
 <td>修改</td>
 <td>序列含 <code>start</code> / 终局；参数断言；续传、断线、停止、409</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/static/index.html</code></td>
 <td>修改</td>
 <td><code>toolCalls</code> 展示并折叠参数；T2 记 <code>lastSeq</code>；T3 停止改 POST</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/cmd/yktako/main.go</code></td>
 <td>修改</td>
 <td><code>-web-db</code>，默认 <code>yktako-webui.db</code>；只在 <code>-web</code> 时打开</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>.gitignore</code></td>
 <td>修改</td>
 <td>忽略 <code>yktako-webui.db</code> 及其 <code>-wal</code> / <code>-shm</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>doc/10</code>、<code>doc/11</code>、<code>doc/05</code>、两份 README</td>
 <td>修改</td>
 <td>任务 5，设计稿第 10 节</td>
@@ -129,34 +129,34 @@
 <h2 id="任务与设计稿的对应">任务与设计稿的对应</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>本计划</th>
 <th>设计稿</th>
 <th>做完时用户能看见的行为</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>任务 1</td>
 <td>T1 契约 + 落盘</td>
 <td>刷新仍会取消这一轮，但库里已有 <code>start</code>、过程与一条 <code>error</code> 终局；<code>tool_call</code> 带原始参数</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务 2</td>
 <td>T2 按游标读</td>
 <td>断线后用最后一帧的 seq 重连，行不重不漏；run 仍可能已被断线取消</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>任务 3</td>
 <td>T3 连接解耦</td>
 <td>断线不取消 run；停止按钮 POST；第二标签页用 <code>GET /api/session</code> 跟上</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务 4</td>
 <td>T4 验收里尚未被前三任务盖住的缺口</td>
 <td>机器验收 8 条有归宿</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>任务 5</td>
 <td>T5 文档</td>
 <td>《10》《11》《05》与 README 跟新语义一致</td>
@@ -303,41 +303,41 @@
 </ul>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>设计稿第 8 节</th>
 <th>测试</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1 seq / from / 终局事务 / 对账</td>
 <td><code>TestLogDBSeqMatchesPayload</code>、<code>TestLogDBReadAfterBounds</code>、<code>TestLogDBFinishOnce</code>、<code>TestLogDBReconcileFailed</code>、<code>TestLogDBConcurrentRuns</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>2 断线不杀 run</td>
 <td><code>TestDisconnectDoesNotCancelRun</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3 续传不重不漏</td>
 <td>同上，<code>from</code> 为最后一帧</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4 重启对账</td>
 <td><code>TestLogDBReconcileFailed</code>（关库再开由 <code>Reconcile</code> 覆盖；不拉起第二个进程）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5 双读者</td>
 <td><code>TestTwoReaders</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>6 stop</td>
 <td><code>TestStopOneTerminal</code>；REPL 不引用 <code>webui</code>，<code>go test ./cmd/yktako</code> 不打开库</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7 409</td>
 <td><code>TestChatConflict409</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>8 契约与 start 先于模型</td>
 <td><code>TestChatSSESequence</code>、<code>TestStartPersistedBeforeModel</code>、<code>TestREPLSinkFormat</code></td>
 </tr>

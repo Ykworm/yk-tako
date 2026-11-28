@@ -58,33 +58,33 @@
 <h2 id="2-已对齐裁决实现时当不变量">2. 已对齐裁决（实现时当不变量）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>项</th>
 <th>裁决</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>滤思考</td>
 <td>场内下一 Turn 发出前清空 <code>ReasoningContent</code>（默认要做）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>schema</td>
 <td><strong>不计入</strong>触发（WeKnora 战例仍有效；不翻案）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>Usage</td>
 <td><strong>可选</strong>：有则用基线+delta；无则全量 <code>countInput</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>上下文长度看哪</td>
 <td>看 <strong><code>PromptTokens</code>（输入侧）</strong>，<strong>不要</strong>把 <code>CompletionTokens</code> 当「当前上下文」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>思考落库</td>
 <td>默认 <strong>不进</strong> <code>run_model_messages</code>；展示若将来要做，只进 <code>runlog_entries</code>，另开存储面</td>
 </tr>
-<tr class="even">
+<tr>
 <td>账单落库</td>
 <td>本拍 <strong>不写 Usage 列</strong>；跨场从 mh 读回没有 <code>ResponseMeta</code></td>
 </tr>
@@ -147,69 +147,69 @@ next_input = PromptTokens
 <h3 id="51-计数与转换现状核实">5.1 计数与转换（现状核实）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>符号</th>
 <th>文件:约行</th>
 <th>现状</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>countInput</code></td>
 <td><code>compact.go:249</code></td>
 <td><code>system + Text + json.Marshal(ToolCalls)</code>；<strong>不数</strong> ReasoningContent / schema</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>foldInput</code></td>
 <td><code>compact.go:388</code></td>
 <td>超限折叠主循环；本拍签名可不动</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>convertState</code></td>
 <td><code>midfold.go:141</code></td>
 <td>state → mh；首条必须 system</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>newRowFromMessage</code></td>
 <td><code>midfold.go:174</code></td>
 <td>只取 <code>m.Content</code> + Role/ToolCalls；<strong>丢</strong> ReasoningContent / ResponseMeta</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>toSchemaMessages</code></td>
 <td><code>midfold.go:191</code></td>
 <td><code>AssistantMessage(Text, ToolCalls)</code> 等；<strong>不带回</strong> ReasoningContent / Usage</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>midfoldHandler.BeforeModelRewriteState</code></td>
 <td><code>midfold.go:275</code></td>
 <td>现：<code>convertState</code> → <strong>全量</strong> <code>countInput</code> → 超限 <code>foldInput</code> → 重写 state</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>midfoldHandler.AfterAgent</code></td>
 <td><code>midfold.go:313</code></td>
 <td>折后 state → mh 投影进 foldBox</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>prepareInput</code></td>
 <td><code>worker.go:612</code></td>
 <td>Run fold：全量 <code>countInput</code>；产物 <code>toSchemaMessages</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>drain</code></td>
 <td><code>worker.go:523</code></td>
 <td>流排干 <code>ConcatMessages</code>；思考在 chunk 的 ReasoningContent，<strong>不进 delta 帧</strong></td>
 </tr>
-<tr class="even">
+<tr>
 <td>turn 写入</td>
 <td><code>worker.go:413</code></td>
 <td><code>TurnEntry{Text: merged.Content, ToolCalls: ...}</code>——<strong>无</strong> ReasoningContent</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>EndRun</td>
 <td><code>worker.go</code> defer → <code>store.EndRun</code></td>
 <td>mh/runlog 只有正文侧</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Handlers 顺序</td>
 <td><code>worker.go:197-211</code></td>
 <td>agentSpec → noteSnapshot → <strong>midfold</strong> → agentLog → overflowGuard</td>

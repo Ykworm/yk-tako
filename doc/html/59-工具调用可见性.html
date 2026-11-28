@@ -50,19 +50,19 @@
 <p>工具调用有两个来源，字段同形，前端收敛成一个 <code>ToolEvent</code>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>来源</th>
 <th>什么时候读</th>
 <th>一条记录长什么样</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>帧</td>
 <td>run 活着时每 400ms 轮询 <code>GET /api/runs/:runId/frames</code></td>
 <td><code>{"kind":"tool_call","name":"web_fetch","args":"{\"url\":\"…\"}","toolCallId":"call_00_…","agent":""}</code>；回执行是 <code>kind:"tool_result"</code>，把 <code>args</code> 换成 <code>output</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>runlog 行</td>
 <td>打开历史会话 / 翻页 <code>GET /api/sessions/:id/log</code></td>
 <td><code>{"role":"tool_call","agent":"","payload":"{\"name\":\"bash\",\"args\":\"{\\\"command\\\":\\\"ls\\\"}\",\"toolCallId\":\"call_00_…\"}"}</code>；回执行 <code>role:"tool_result"</code>、payload 里是 <code>output</code></td>
@@ -77,37 +77,37 @@
 <p><code>web/src/App.vue</code> 的 <code>toolCardLabel</code>（<code>:276</code>）把一次调用压成一行：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>工具</th>
 <th>摘要</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>web_search</code></td>
 <td><code>搜索：&lt;query&gt;</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web_fetch</code></td>
 <td><code>抓取：&lt;url&gt;</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>read_file</code></td>
 <td><code>读取：&lt;path&gt;</code>（分页读时带「（从第 N 行）」）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>bash</code></td>
 <td><code>执行：&lt;命令首行&gt;</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>write_file</code> / <code>edit_file</code></td>
 <td><code>写文件：&lt;path&gt;</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>use_skill</code> / <code>read_skill</code> / <code>read_skill_file</code></td>
 <td>沿用 doc/52 C5 的中文措辞（<code>使用技能：…</code> 等）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>其余</td>
 <td><code>&lt;工具名&gt;：&lt;参数 JSON 前 90 字&gt;</code></td>
 </tr>

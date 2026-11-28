@@ -54,29 +54,29 @@
 <p>参数：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>参数</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>query</code></td>
 <td>要找的词。空格分开。<code>around_seq</code> 大于 0 时忽略</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>around_seq</code></td>
 <td>上一次结果里的 <code>seq</code>。大于 0 时改看这一行的相邻行</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>limit</code></td>
 <td>命中条数。不传是 5，最大 10。只在按词查找时用</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>window</code></td>
 <td><code>around_seq</code> 左右各取几行。不传是 2，最大 5</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>roles</code></td>
 <td>逗号分隔。不传是 <code>user,assistant,tool_result</code>。只在按词查找时用</td>
 </tr>

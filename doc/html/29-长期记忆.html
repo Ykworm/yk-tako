@@ -68,34 +68,34 @@
 <h3 id="12-为什么现有几层接不住">1.2 为什么现有几层接不住</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>层</th>
 <th>现有机制</th>
 <th>接不住的那一半</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>笔记</td>
 <td><code>memory</code> 工具 + <code>notes</code> 表 + 每场系统提示快照（doc/17 §7）</td>
 <td>只收用户<strong>显式要求</strong>记住的短规矩；上限 2200+1375 字；不检索</td>
 </tr>
-<tr class="even">
+<tr>
 <td>会话检索</td>
 <td><code>search_history</code> 按词查本会话 <code>runlog_entries</code>（doc/21）</td>
 <td>只搜本会话；命中数无排名；跨会话搜全量原文会又慢又噪</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>轨迹/历史</td>
 <td><code>runlog_entries</code> + <code>GET /api/sessions/:id/log</code></td>
 <td>只是「可读」，没有「可回忆」：新会话不会自动去读旧会话的行</td>
 </tr>
-<tr class="even">
+<tr>
 <td>线一（本篇）</td>
 <td>—</td>
 <td>补「可回忆」里的<strong>结论</strong>半边：跨会话事实的提炼与按需取用</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>线二（本篇）</td>
 <td>—</td>
 <td>补「可回忆」里的<strong>现场</strong>半边：跨会话原文的按词面检索与排名</td>
@@ -106,44 +106,44 @@
 <p>两份语料都从 <code>runlog_entries</code> 加工，但形态、预算、召回路完全不同，<strong>混在一张表一个召回 函数里必互相拖累</strong>（WeKnora 也是这么分的：蒸馏记忆与聊天历史检索两套独立，见 §10）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th>线一 · 蒸馏记忆</th>
 <th>线二 · 对话原文</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>一行是什么</td>
 <td>一条 ≤200 rune 的短句（fact/preference/decision/episode）</td>
 <td>一场 run 的 Q/A 原文块（passage，≤4000 rune）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>谁写</td>
 <td>抽取<strong>模型</strong>归纳（调 LLM，慢）</td>
 <td><strong>机械拼接</strong>（不调 LLM，毫秒级）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>什么时候写</td>
 <td>run complete，outbox 登记</td>
 <td>run complete，未索引反查（每 2s）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>存哪</td>
 <td>PG <code>memory_items</code> + <code>memory_jobs</code></td>
 <td>PG <code>dialogue_chunks</code>（pg_search 索引）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>召回路</td>
 <td>ILIKE 词法（我们 bigram 切词 + 命中数）</td>
 <td>pg_search <code>@@@</code>（lindera 分词 + 扩展内 BM25）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>回答什么问题</td>
 <td>「上次拍过什么板、环境是什么」（结论）</td>
 <td>「当时具体怎么说的」（现场）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>预算</td>
 <td>≤5 条 × 600 rune 共上限</td>
 <td>≤3 条 × 300 rune，另设上限</td>
@@ -191,25 +191,25 @@ memory_items 不参与重建——它是 PG 正本的一部分（抽取产物）
 <h3 id="41-触发点run-终态--outbox为什么这条用-outbox线二不用">4.1 触发点：run 终态 + outbox（为什么这条用 outbox，线二不用）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选触发点</th>
 <th>为什么不选</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>每轮对话后</td>
 <td>一条用户消息往往只是「继续」；每轮抽一次 token 成本 × 轮数，同一事实反复写</td>
 </tr>
-<tr class="even">
+<tr>
 <td>会话结束</td>
 <td>tako 没有「关会话」信号：session 可以长期存在，用户只是不再发消息</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>压缩前</td>
 <td><code>runlog_entries</code> 不可变、一行不丢；抽取不依赖压缩前的抢救</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>run 终态（本文）</strong></td>
 <td>run 是唯一有明确边界的单位：一次用户请求 + 完整处理结果；原料恰好在这时全部定稿</td>
 </tr>
@@ -222,34 +222,34 @@ memory_items 不参与重建——它是 PG 正本的一部分（抽取产物）
 <p>按 <code>run_id</code> 读 <code>runlog_entries</code>（seq 升序），拼成文本：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>role</th>
 <th>进去的形态</th>
 <th>边界</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>user</code></td>
 <td>「用户：原文」</td>
 <td>全留</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>assistant</code>（root）</td>
 <td>「助手：终稿」</td>
 <td>全留</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>assistant</code>（子代理）</td>
 <td>「子代理(researcher)：终稿」</td>
 <td>每条截 1000 rune</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tool_call</code></td>
 <td>「工具调用：name(args)」</td>
 <td>args 截 200 rune</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tool_result</code></td>
 <td>「工具结果：输出」</td>
 <td>每条截 500 rune</td>
@@ -270,29 +270,29 @@ memory_items 不参与重建——它是 PG 正本的一部分（抽取产物）
 <p><strong>kind 词表（四值，固定写死；不是配置）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>kind</th>
 <th>含义</th>
 <th>例子</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>fact</code></td>
 <td>项目 / 环境事实</td>
 <td>dev PG 端口 5433；构建要 Go 1.27</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>preference</code></td>
 <td>用户工作偏好（从行为推断，不是显式规矩）</td>
 <td>喜欢先给结论再展开；改文件前先读</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>decision</code></td>
 <td>做过的选择与理由</td>
 <td>选 Go + Gin，理由是单二进制部署</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>episode</code></td>
 <td>每场 run 的一句话摘要（由 <code>episode</code> 字段生成为一条 item）</td>
 <td>「用户要求把构建脚本修好，最终改了 Makefile 并跑通」</td>
@@ -549,29 +549,29 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 <p><strong>环境变量</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>变量</th>
 <th>默认</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>TAKO_MEMORY_EXTRACT</code></td>
 <td><code>on</code></td>
 <td><code>off</code> = 不登记抽取任务（线一召回照旧读已有记忆）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>TAKO_MEMORY_RECALL</code></td>
 <td><code>on</code></td>
 <td><code>off</code> = 线一不召回（对照验收用）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>TAKO_MEMORY_MODEL</code></td>
 <td>空 = 用 <code>TAKO_MODEL</code></td>
 <td>抽取模型 ref；坏 ref 只落 job 重试，不影响启动与 run</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>TAKO_RAG</code></td>
 <td><code>on</code></td>
 <td><code>off</code> = 线二不索引 + 不召回不注入（护栏 4「可关」，退回原一期行为）</td>
@@ -603,7 +603,7 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 <p>依据 doc/16 §1 借鉴纪律（抄问题本质不抄历史包袱），实读源码后的逐项判定：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>对待</th>
 <th>对象</th>
 <th>证据</th>
@@ -611,43 +611,43 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>抄</td>
 <td>一份原料两条加工线（蒸馏记忆 vs 聊天历史检索分开建、分开召回）</td>
 <td><code>message.go:374</code> vs <code>memory/extract.go</code>，<code>memory/vector.go:54-59</code></td>
 <td>线一/线二分库分召回（§2、§3）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>抄</td>
 <td>聊天历史不切块，1 passage = 1 chunk</td>
 <td><code>knowledge_process.go:165-180</code></td>
 <td>一个 run 一块（§5.1）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>抄</td>
 <td>重扫/重试幂等（它用先删后插实现）</td>
 <td><code>knowledge_process.go:335-355</code></td>
 <td>两线写入姿势（§4.5、§5.3）；线二改用单条 upsert，竞争安全的理由见 §5.3</td>
 </tr>
-<tr class="even">
+<tr>
 <td>抄</td>
 <td>注入信封的「资料不是指令」注记（它在记忆侧有，知识检索侧没有——按记忆侧的标准做）</td>
 <td><code>internal/types/memory.go:942-970</code> vs <code>config/prompt_templates/context_template.yaml:21-29</code></td>
 <td>§6.4 系统注记</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>抄</td>
 <td>注入预算纪律（常驻 900 字符 + 场景 ≤5 条/600 字符，防检索系统吃上下文）</td>
 <td><code>memory/service.go:110-249</code></td>
 <td>§2 预算表、§6.4 上限</td>
 </tr>
-<tr class="even">
+<tr>
 <td>不抄</td>
 <td>十驱动向量库抽象层</td>
 <td><code>internal/application/repository/retriever/</code></td>
 <td>锁死 PG 单库；检索用 pg_search 单扩展</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>不抄</td>
 <td>fire-and-forget 索引，失败仅 Warn，丢了没人知道</td>
 <td><code>qa.go:1686-1689</code>、<code>message.go:449-451</code></td>
@@ -742,7 +742,7 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 <p><strong>A 系列 · 线一（记忆抽取 + 词法召回）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>做什么</th>
 <th>怎么验收（第一行是打跑着的东西）</th>
@@ -750,25 +750,25 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>A1</strong> 契约</td>
 <td>两张表迁移 + items/jobs 只读端点（返回空）</td>
 <td><code>curl localhost:8090/api/memory/items</code> → <code>{"items":[]}</code>；<code>.../jobs</code> → <code>{"jobs":[]}</code></td>
 <td>端点形状对不对</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>A2</strong> 触发</td>
 <td><code>EndRun</code> 同事务插 job + 常驻 claim 循环 + 写一条<strong>固定文本</strong> episode（脚手架）</td>
 <td>跑一场 run → 等 2s → <code>items?kind=episode</code> 有一条；<code>jobs?runId=</code> status=done</td>
 <td>outbox、claim、幂等、重试链路通不通</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>A3</strong> 抽取</td>
 <td>接 <code>TAKO_MEMORY_MODEL</code> + 提示词 + JSON 校验 + items 写入 + 去重（<strong>同拍删除 A2 脚手架</strong>）</td>
 <td>跑一场含 5433 的对话 → <code>items?kind=fact</code> 出现该行；重放假 job → 不翻倍</td>
 <td>抽得对不对、坏输出会不会炸 job</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>A4</strong> 召回</td>
 <td>bigram/英文词切词 + 查询 + <code>&lt;memory-context&gt;</code> 注入 + 日志</td>
 <td><code>recall?q=dev 数据库 端口</code> 的 block 含 5433；新会话同问 → 回复含 5433</td>
@@ -779,7 +779,7 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 <p><strong>B 系列 · 线二（对话索引 + pg_search 召回）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>做什么</th>
 <th>怎么验收（第一行是打跑着的东西）</th>
@@ -787,25 +787,25 @@ memory extract fail &lt;jobId&gt; attempt=N: &lt;err&gt;</code></pre></li>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>B1</strong> 环境+契约</td>
 <td>§8 环境动作（preload + 重启 5433 + CREATE EXTENSION）；<code>dialogue_chunks</code> 迁移（含手写 pg_search 索引，语法照 <code>run-tests.sql</code>）；<code>GET /api/memory/dialogue</code> 空表端点</td>
 <td><code>curl localhost:8090/api/memory/dialogue</code> → <code>{"chunks":[]}</code>；<code>SELECT extname FROM pg_extension</code> 见 pg_search</td>
 <td>扩展真在 dev 实例里、表与索引落库对不对</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>B2</strong> 写入</td>
 <td>常驻扫描 goroutine（未索引反查）+ 拼 passage + 单条 upsert</td>
 <td>跑一场含 5433 的 run → <code>dialogue?runId=</code> 有行、passage 含该词；DELETE 行等扫描 → 恢复且不翻倍</td>
 <td>扫描、幂等、崩溃自愈通不通</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>B3</strong> 召回+注入</td>
 <td><code>@@@</code> 查询 + <code>paradedb.score</code> 排序 + <code>&lt;dialogue-context&gt;</code> 上限/注记/转义 + recall 端点扩展</td>
 <td>B 组词面两问命中、结果按 score 降序（BM25 有长度归一，不押具体名次）；换说法只发「周末」一词 → <code>dialogueHits=0</code>（对照 <code>周六</code> 命中）；新会话问端口答出 5433（工作区为空，只能来自注入）；<code>q</code> 含 <code>:</code> <code>*</code> <code>"</code> 不报 500（match 非 parse）</td>
 <td>排名质量、注入位置、放弃能力是否如契约</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>B4</strong> 重建+回归</td>
 <td>rebuild 命令 + D 组负路径全跑 + 三个开关 off 全量回归</td>
 <td>清空 → rebuild → 行数一致；off 下行为与无记忆功能逐字节相同</td>

@@ -38,7 +38,7 @@
 <p><strong>mh 行长什么样</strong>：一次带工具调用的 run 落库后共 4 行——</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>seq</th>
 <th>role</th>
 <th>text</th>
@@ -47,28 +47,28 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>user</td>
 <td>用户消息</td>
 <td>NULL</td>
 <td>NULL</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>assistant</td>
 <td>本轮正文（可空）</td>
 <td>模型原生 JSON：<code>[{"id":"call_abc",…,"function":{…}}]</code></td>
 <td>NULL</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>tool</td>
 <td>工具结果全文</td>
 <td>NULL</td>
 <td><code>call_abc</code>（字面对上上一行某条 id）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>assistant</td>
 <td>终稿正文</td>
@@ -114,7 +114,7 @@
 <h2 id="3-裁定一览">§3 裁定一览</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>决策点</th>
 <th>裁定</th>
@@ -122,49 +122,49 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>D1</td>
 <td>触发面</td>
 <td>自写 middleware 挂 <code>BeforeModelRewriteState</code>；<strong>每轮全量重数</strong>，超线才折</td>
 <td>成本被窗口钉死（≤1s vs 模型调用数秒起）；零漂、单代码路径</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D2</td>
 <td>落库</td>
 <td><strong>没有第二写点</strong>：只改内存 state；PG 写点仍是 EndRun 一处（staged 列表：只写最后一份摘要 + DropRunIDs 并集翻转）；mh 写入源改为折后 state；runlog 照写全量 turn</td>
 <td>闸串行化 + 无人中途读 mh ⇒ 中途落库无消费者；零写入家族原样保住</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D3</td>
 <td>计数</td>
 <td>基数 = text + tool_calls JSON（Run fold 与 mid-run <strong>统一</strong>）；工具 schema 不计（登记）</td>
 <td>现口径对工具参数全盲，工具环时代先瞎在这</td>
 </tr>
-<tr class="even">
+<tr>
 <td>三件套①</td>
 <td>下刀粒度</td>
 <td>老 run 整 run 下刀（路线 A）；当前 run 内 user 行钉死 + 按「交换单位」后缀保留</td>
 <td>最小引入消息粒度——B 是被本篇用例逼出的最小形</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>三件套②</td>
 <td>role 回扩</td>
 <td>保留的第一个交换单位不允许以 tool 行开头；候选切点回退到发起它的 assistant(tc) 行</td>
 <td>provider 铁律，违反 = 下一次调用 400</td>
 </tr>
-<tr class="even">
+<tr>
 <td>三件套③</td>
 <td>在途豁免</td>
 <td>后缀保留天然罩住最新在途交换；保留一条断言防将来改保留策略</td>
 <td>drop 只发生在前缀，最新交换永远在被保留的后缀里</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>挂点</td>
 <td>摘要挂哪</td>
 <td>规则不变 = 被折段时序最后的 run；槽被占则<strong>同槽换代</strong>（UPSERT）</td>
 <td>「同 run 活摘要 + 可见原文」在 mid-run 后是正常态；撞槽的物理含义是换代、不是换 run（§5/§10）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>失败出口</td>
 <td>mid-run 压不进</td>
 <td>errStillOver = 干净 A：run error、零写入</td>
@@ -226,59 +226,59 @@
 <p><strong>差异（逐项对照）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>维度</th>
 <th>Run fold（run 起手前）</th>
 <th>mid-run fold（run 中途）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>触发点</td>
 <td>prepareInput，每 run 一次</td>
 <td><code>BeforeModelRewriteState</code>，每轮模型调用前一次</td>
 </tr>
-<tr class="even">
+<tr>
 <td>原料</td>
 <td>mh 可见行（全在库里）</td>
 <td>ADK 内存 state（当前 run 轮次未落库；「历史/当前 run」标签由 run 级容器携带，见下「worker 侧记账与传递机制」）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>可压对象</td>
 <td>已完成的老 run（下刀时当前 run 只有 user 一行，本来就压不到它）</td>
 <td>老 run + <strong>当前 run 的早段轮次</strong>——这才是本篇要的那部分</td>
 </tr>
-<tr class="even">
+<tr>
 <td>下刀粒度</td>
 <td>整 run（run 边界 = 工具往返完整单位，「不拆配对」免费）</td>
 <td>老 run 整 run + 当前 run 内「交换单位」（消息粒度，三件套守门）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>keep 形态</td>
 <td>最近 n 个完整 run（n 从 20 降档）</td>
 <td>先 n 个老 run；仍超则当前 run「user 行钉死 + 交换单位后缀」（后缀预算 limit/3，user 行算进这份预算）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>当前 run 行</td>
 <td>原样跟尾、永不进 keep/drop</td>
 <td>user 行钉死；早段轮次可进 drop；被折轮次<strong>永不落库</strong></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>挂点</td>
 <td>被折段时序最后的老 run（槽恒空，UPSERT ≡ INSERT）</td>
 <td>规则不变 = 时序最后的 run；槽被占 = 同槽换代（§5）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>staged 形态</td>
 <td>单个（prepareInput 最多一次）</td>
 <td>列表（Run fold + 若干次 mid-run fold；只落最后一份摘要 + DropRunIDs 并集翻转）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>EndRun 的 mh 写入源</td>
 <td>turn（折老 run 不动当前 run，turn ≡ state）</td>
 <td>折后 state（折了当前 run 轮次，turn ≠ state；runlog 仍写全量 turn，展示不塌）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>卡死形态</td>
 <td>起手前塞不下 → 干净 A，重投继续卡直到人工/换窗</td>
 <td>中途塞不下 → 干净 A，重投可能重演；逃生归 19v6-09 / trimToolResults</td>

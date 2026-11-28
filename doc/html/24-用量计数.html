@@ -74,25 +74,25 @@
 <p>账单是厂商对<strong>上一次请求</strong>的回执，在收到响应时出现，不是发送瞬间就有。eino 放在 <code>schema.ResponseMeta.Usage</code>。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>字段（eino 名）</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>PromptTokens</code></td>
 <td>这次<strong>输入</strong>：system、历史、tool 消息、tool_calls、schema，以及若未滤时重发的思考</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>CompletionTokens</code></td>
 <td>这次<strong>输出</strong>：正文、本轮思考、模型给出的 tool_calls</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>TotalTokens</code></td>
 <td>二者之和（若厂商给了）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>ReasoningTokens</code>（若有）</td>
 <td>输出里思考的子集，已含在 <code>CompletionTokens</code> 里</td>
 </tr>

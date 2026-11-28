@@ -68,34 +68,34 @@ tenants/&lt;tenantId&gt;/tools/</code></pre>
 <h2 id="3-两个目录概念必须分开">3. 两个目录概念必须分开</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>概念</th>
 <th>操作定义</th>
 <th>谁使用</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>项目内容根 <code>content/</code></td>
 <td>文件工具、普通聊天和用户文件列表所看到的项目根</td>
 <td>用户与普通文件操作</td>
 </tr>
-<tr class="even">
+<tr>
 <td>项目资源容器</td>
 <td>内容根与 runtime 的共同父目录；删除项目时的磁盘边界</td>
 <td>引擎、迁移与删除</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>运行资源根 <code>runtime/</code></td>
 <td>保存异步工作区、结果、临时文件、媒体与项目记忆</td>
 <td>Provider、Worker、清理器</td>
 </tr>
-<tr class="even">
+<tr>
 <td>会话目录</td>
 <td>保存子代理 wire 等会话自有档案</td>
 <td>现有会话生命周期</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>租户资源根</td>
 <td>保存租户共享技能、工具与用户记忆</td>
 <td>租户级能力，不归单个项目</td>
@@ -251,57 +251,57 @@ projectRuntimeDir(root, tenantId, workspaceId)</code></pre>
 <h2 id="11-代码落点与施工纪律">11. 代码落点与施工纪律</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>实际修改点</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>project_layout.go</code></td>
 <td><code>projectContainerDir</code>／<code>projectContentDir</code>／<code>projectRuntimeDir</code>／<code>ensureProjectLayout</code>；容器非空而无 <code>layout.json</code> 回旧布局错误，HTTP 层统一 117116</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>scope.go</code> / <code>worker.go</code></td>
 <td>项目绑定会话的 <code>runWorkspace</code> 同时给出 content 根与 runtime 根；<code>WorkspaceRef.RuntimeRoot</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>media.go</code> / <code>media_send.go</code></td>
 <td>媒体物理落点移 runtime，逻辑授权与读取不变；<code>workspaces/&lt;wid&gt;/&lt;path&gt;</code> 映射 content</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>bashspill.go</code> / <code>webfetch.go</code> / <code>websearch.go</code></td>
 <td>内部输出落 runtime/记录区，不再写 <code>content/.tako</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>memory_markdown.go</code> / <code>memory_migrate.go</code></td>
 <td>项目 <code>MEMORY.md</code> 移 <code>runtime/memory/</code>，锁与归属不变</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>workspace_{provider,engine,git,directory,result,publish,view}.go</code></td>
 <td>编排组目录从项目容器推导（<code>runtime/orchestrations/&lt;id&gt;</code>）；shared 也走发布链；Provider 只消费路径函数</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>filetools.go</code> / <code>product_api.go</code></td>
 <td>文件清单与媒体只暴露 content；删除整容器，响应带 `cleanup=done</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>pgstore.go</code> / <code>store.go</code></td>
 <td>删除事务写 <code>project_cleanups.pending</code>，提交后删容器；调度器补偿回写 done</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>archive_sweep.go</code> / <code>tempsweep.go</code></td>
 <td>清扫按新容器与恢复边界执行</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>cmd/yktako/main.go</code></td>
 <td>离线 <code>-migrate-project-layout</code>：复制 → 校验 → 原子切换，可重复执行</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/</code></td>
 <td>项目文件区只显示 content；删除后按 <code>cleanup</code> 提示“磁盘清理稍后完成”；Task 详情标共享／隔离工作区</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>scripts/acceptance/</code></td>
 <td><code>project_layout_live.sh</code>（36 条）、<code>project_layout_migration_live.sh</code>（51 条），以及既有目录／Git／发布／崩溃／记忆活体按新路径回归</td>
 </tr>

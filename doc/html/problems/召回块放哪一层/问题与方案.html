@@ -45,7 +45,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -53,25 +53,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 贴在 state 上（旧现状）</td>
 <td>召回后 <code>Content += block</code></td>
 <td>改动一行</td>
 <td>不进 history、不计预算、折叠与救援后蒸发（§1）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 切两半后把块拼进「本轮输入」，整段进 base 再折（2026-10-22 拍，定案）</td>
 <td>mh 全序 → <code>history</code> + <code>currentInput</code>；块拼在 <code>currentInput</code>；<code>base = history ++ [currentInput带块]</code></td>
 <td>块是「本轮输入」的一部分；自动计预算；折叠后不丢</td>
 <td>要动读侧装配；mh 的本轮 user 行也要带块（救援路径重读 mh）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 块作为独立 system 消息</td>
 <td>与 system 并列</td>
 <td>语义清楚</td>
 <td>system 是整段赋值（<code>notes.go:731</code>），折叠不认它；块会跨轮常驻，无法随历史消化</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 不做自动召回，改成 <code>search_memory</code> 工具</td>
 <td>模型按需查</td>
 <td>不占常态预算</td>
@@ -83,44 +83,44 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>读侧怎么分历史与本轮输入？</td>
 <td>按 <strong>run</strong> 切：本轮 run 的行都归 <code>currentInput</code>（此刻只有 seq=1），其余归 <code>history</code></td>
 <td>按 seq 切会把将来的多行误判；切完再拼回末位，<code>nextRunSeq</code> 坐标天然稳</td>
 </tr>
-<tr class="even">
+<tr>
 <td>块计不计折叠预算？</td>
 <td>计——块并进 base 后 <code>countInput</code> 自然数得到</td>
 <td>自测要诚实，否则模型会继续喊 compact</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>块每行带时间吗？</td>
 <td>带 <code>created time</code></td>
 <td>召回数据有创建时间，模型可据此判断哪条结论更新（冲突时有用）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>mh 的本轮 user 行带不带块？</td>
 <td>带（召回后立即 update，不等第一枪成功）</td>
 <td>救援路径重读 mh；第一枪就被 provider 拒时「成功后 update」还没发生</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>块跨轮累积吗？</td>
 <td>不管，交给折叠链</td>
 <td>上一轮的块随历史进入下一轮，是否保留由模型/折叠判断</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST</code> 的四件事？</td>
 <td>同生共死不动：闸的事务、页面立即回显、续跑拿得到本轮 user 行</td>
 <td>块进 mh 不能破坏这四件</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>续跑也召回吗？</td>
 <td>切分同样做，但<strong>不召回</strong>（维持 doc/29 现状）</td>
 <td>续跑是同一轮输入的恢复，不该在恢复时换参考数据</td>

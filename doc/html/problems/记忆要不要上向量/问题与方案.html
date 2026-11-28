@@ -36,7 +36,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -44,49 +44,49 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>召回用什么检索</td>
 <td>A pgvector 语义召回</td>
 <td>换说法也能命中（「周末」→「周六」）</td>
 <td>embedding provider、外部调用故障面、RRF 融合、HNSW 调参；tako 是工作伙伴不是知识库，语义噪声会挤掉精确事实</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B ILIKE 词法（线一，定案）</td>
 <td>零扩展、零外部依赖、可预测</td>
 <td>只认字面；短句记忆量小，词法够用</td>
 </tr>
-<tr class="odd">
+<tr>
 <td></td>
 <td>C PG 内核 <code>tsvector</code> + Go 侧 BM25（第三稿）</td>
 <td>不装扩展</td>
 <td>要自研 bigram 预处理、生成列 + GIN、重排；中文分词与 BM25 都要自己维护</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>D pg_search 扩展（线二，定案）</td>
 <td>Lindera 分词 + 扩展内 BM25，一条 <code>@@@</code> 查询</td>
 <td>部署矩阵多一个扩展；dev 实例要 preload + 重启</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>一份还是两份索引</td>
 <td>A 一张表一个召回函数</td>
 <td>实现少</td>
 <td>蒸馏记忆与原文的形态、预算、召回路完全不同，混在一起必互相拖累</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 一份原料两条加工线（定案）</td>
 <td>各用各的检索栈：记忆 ILIKE、原文 pg_search</td>
 <td>两条写链、两个召回口，但只在一个注入点汇合</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>要不要 <code>search_memory</code> 工具</td>
 <td>A 给模型一把工具</td>
 <td>模型可按需查</td>
 <td>自动召回已覆盖主场景；工具要模型自觉调用，弱模型不可靠</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 只做自动召回（定案）</td>
 <td>不依赖模型自觉</td>
@@ -98,49 +98,49 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>原文怎么切块？</td>
 <td>一个 run 一块 passage（≤4000 rune），不切</td>
 <td>WeKnora 同款；切块会切碎上下文，排名也更难解释</td>
 </tr>
-<tr class="even">
+<tr>
 <td>工具行进不进索引？</td>
 <td>两条线都不进</td>
 <td>工具输出大、噪、多是网页/文件原文；需要精确找时本会话有 <code>search_history</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>子代理终稿进不进？</td>
 <td>两条线都进（各截 1000 rune）</td>
 <td>tako 的大活常整体委派，root 终稿可能只有一句；不收，委派型 run 的记忆是空壳</td>
 </tr>
-<tr class="even">
+<tr>
 <td>抽取什么时候触发？</td>
 <td>run complete，<code>EndRun</code> 同事务写 <code>memory_jobs</code>（outbox）</td>
 <td>同事务保证「run 定稿 ⇒ 待抽任务一定存在」；不塞进 EndRun 同步做，主流程不欠记忆任何东西</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>索引什么时候触发？</td>
 <td>常驻循环每 2s 反查未索引 run</td>
 <td>本地毫秒级写入，幂等重扫比 outbox 更少件达到同等可靠性</td>
 </tr>
-<tr class="even">
+<tr>
 <td>失败怎么办？</td>
 <td>抽取 job 重试三次后 failed；索引重扫覆盖同一行</td>
 <td>run 早已 complete，记忆失败不拖垮主流程</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>语义召回的「换说法」怎么办？</td>
 <td>明确放弃，写进契约并验收固化</td>
 <td>「库里有『周六』、问『周末』命中 0」是接受的限制，不是 bug；将来若要捡回，pg_search 自带混合检索，门比当初宽</td>
 </tr>
-<tr class="even">
+<tr>
 <td>记忆合并/淘汰？</td>
 <td>一期不做；写入只增不改，召回同 topic 取最新</td>
 <td>二期加 <code>status</code>/<code>superseded_by</code> 再议</td>

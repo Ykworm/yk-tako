@@ -42,29 +42,29 @@
 <h2 id="2-技术选型终版">2. 技术选型（终版）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>维度</th>
 <th>选型</th>
 <th>说明</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>语言</td>
 <td><strong>Go 1.25+</strong></td>
 <td>单二进制、部署轻；与 Eino / WeKnora 生态同语言</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Agent 内核</td>
 <td><strong><a href="https://github.com/cloudwego/eino">Eino</a></strong>（字节 CloudWeGo，主线用 v0.9.21）</td>
 <td>Chain/Graph/Workflow 编排 + ADK（ChatModelAgent / middleware / prebuilt）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>功能参照物</td>
 <td><strong>Octop</strong>（腾讯开源，本机 <code>ref-agent/Octop</code>）</td>
 <td>只回答"要什么"：功能规格、行为对照、卡住时的参考答案</td>
 </tr>
-<tr class="even">
+<tr>
 <td>架构 / 类库参考</td>
 <td><strong>WeKnora</strong>（腾讯开源，本机 <code>ref-agent/WeKnora</code>）</td>
 <td>Eino 没有的类库（记忆、RAG、MCP、IM、沙箱等）照它的 Go 实现来</td>
@@ -98,39 +98,39 @@
 <h3 id="31-候选与演进">3.1 候选与演进</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>名字</th>
 <th>寓意</th>
 <th>结果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>Einora</td>
 <td>Eino × WeKnora 合体，致敬两个技术血缘</td>
 <td>❌ 随全栈 TS 路线作废（后被 Eino 复活，仍弃用）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>OctoGo / Goctop</td>
 <td>Octop（Octopus）章鱼词根</td>
 <td>❌ 随路线反转作废</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>DoWork / Doworker</td>
 <td>"干活的人"，呼应数字员工</td>
 <td>❌ 落选</td>
 </tr>
-<tr class="even">
+<tr>
 <td>搭子 / DaZi</td>
 <td>中文"工作搭子"</td>
 <td>❌ 传播性好但偏口语</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>Pito</td>
 <td>pi × octopus 合成</td>
 <td>❌ 故事性强，最终惜败</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>Tako</strong></td>
 <td>日语"章鱼"——八腕并行=多工具/子代理，2/3 神经元在腕上=智能分布在中间件层</td>
 <td>✅ <strong>定案</strong></td>
@@ -150,39 +150,39 @@ doc/            定案与实现记录；2026-09-26 起是新系列（旧 01–06
 <p>主线里已经有的能力与位置：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>能力</th>
 <th>落点</th>
 <th>状态</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>裸 ReAct 主循环</td>
 <td><code>cmd/yktako</code>（<code>ChatModelAgent</code>，MaxIterations 20）</td>
 <td>✅ 入口收敛完成（Task 6/7，见《02》）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务看板（Plan / Tasks / Actions 三层分离）</td>
 <td><code>internal/taskboard</code></td>
 <td>✅ 四工具 + Store 正本 + 集成测试（Task 1-5，见《07》）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工具安全三件套</td>
 <td><code>internal/guard</code></td>
 <td>✅（命令守卫 / 文件守卫 / PII，见《06》）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>工具（时间、计算、bash、文件读写）</td>
 <td><code>internal/tools</code></td>
 <td>✅</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>厂商目录接模型</td>
 <td><code>internal/config/provider-catalog.json</code></td>
 <td>✅</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Runner 驱动、审批回路、内存 checkpoint</td>
 <td><code>internal/adkrun</code></td>
 <td>✅</td>
@@ -201,25 +201,25 @@ doc/            定案与实现记录；2026-09-26 起是新系列（旧 01–06
 <h2 id="6-参考资产位置">6. 参考资产位置</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>资产</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>Octop 源码（功能参照物）</td>
 <td><code>/Users/yuweikang/dev/ykcode/ref-agent/Octop</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>WeKnora 源码（Go 类库参考）</td>
 <td><code>/Users/yuweikang/dev/ykcode/ref-agent/WeKnora</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>harness-* 包源码（Octop 的 Agent 芯，含 wheel 归档）</td>
 <td><code>/Users/yuweikang/dev/ykcode/harness-pkg/</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>本系列文档</td>
 <td><code>/Users/yuweikang/dev/ykcode/learn/yk-tako/doc/</code></td>
 </tr>

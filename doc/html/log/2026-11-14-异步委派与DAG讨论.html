@@ -44,7 +44,7 @@
 <h2 id="2-tako-当前的四种对象">2. tako 当前的四种对象</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>对象</th>
 <th>谁在执行</th>
 <th>调用方是否等最终结果</th>
@@ -52,25 +52,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>run_tasks</code> 任务看板</td>
 <td>当前 run 的同一个执行者</td>
 <td>不涉及委派</td>
 <td>一场 run 一块看板；记录「我自己接下来分几步做」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>普通子代理</td>
 <td>一次委派的独立子代理实例</td>
 <td><strong>等</strong></td>
 <td>独立上下文与档案不等于异步；父调用拿到最终字符串后才继续</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>delegate_task</code> 创建的持久 Task</td>
 <td>独立执行者、独立 execution session/run</td>
 <td><strong>不等</strong></td>
 <td>立即返回任务号；结果以持久通知回来源会话，并有调度与恢复链</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>create_orchestration</code> 创建的 DAG</td>
 <td>多个独立执行者</td>
 <td><strong>不等整组现场完成</strong></td>

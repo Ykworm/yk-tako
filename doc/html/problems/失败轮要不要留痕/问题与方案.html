@@ -39,7 +39,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -47,19 +47,19 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 全不留（现状）</td>
 <td>error/stopped 一行不写</td>
 <td>语义简单：有 assistant 行 ≈ 成功</td>
 <td>戏一、戏二、戏三全部发生</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 全留</td>
 <td>失败轮一律写 mh + runlog</td>
 <td>不丢任何东西</td>
 <td>「失败且无产出」也写 → 库里多出一堆空 assistant 行；页面刷新后每个失败都显示一个空气泡</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C 区分「失败无产出」与「失败有产出」（选定）</td>
 <td>判据：<code>len(turn) &gt; 0</code> 即算有产出</td>
 <td>该留的留、该干净的干净；一行代码就能判</td>
@@ -71,39 +71,39 @@
 <p>改后落什么：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>终态</th>
 <th>turn</th>
 <th>改后落什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>complete</td>
 <td>有</td>
 <td>mh + runlog（现状不动）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>error</td>
 <td>空</td>
 <td>只有 user 行（与改造前一致）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>error</td>
 <td>非空</td>
 <td>mh + runlog（<strong>新增</strong>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>stopped</td>
 <td>空</td>
 <td>只有 user 行</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>stopped</td>
 <td>非空</td>
 <td>mh + runlog（<strong>新增</strong>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>闸失（已被接管）</td>
 <td>任意</td>
 <td>零写入（接管者负责）</td>
@@ -113,59 +113,59 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>stopped 与 error 是否同待遇</td>
 <td><strong>同待遇</strong></td>
 <td>两者同构（用户主动停 = 这一轮做了一半）；分开处理只多一个特例。stopped 天然多是无产出——流被掐断时 turn 里没有 assistant 条目，规则自动落成「一行不写」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>失败轮的半截 assistant 行要不要进 mh</td>
 <td><strong>要</strong></td>
 <td>不落 → 模型下一枪看到一条没人回答的 user 消息，接不上</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>mh 里 tool_calls 没有配对结果怎么办</td>
 <td><code>balanceToolResults</code> 补一条合成结果行（「没拿到结果」），<strong>不编造结果</strong></td>
 <td>OpenAI 协议要求 tool_calls 后紧跟对应结果，否则下一枪被拒。配平规则复用 <code>replayJournal</code> 已在做的事</td>
 </tr>
-<tr class="even">
+<tr>
 <td>记忆抽取线要不要放开到失败轮</td>
 <td><strong>不放开</strong></td>
 <td>记忆要可信的完整事实；失败轮虽落 runlog，但<strong>不登记抽取任务</strong>（outbox 仍只在 complete 分支）。<code>failtrace_test.go</code> 有断言钉住</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>闸失分支</td>
 <td><strong>仍零写入</strong></td>
 <td>接管者负责；旧进程的每次写都自然失败（doc/30 §7）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>账本删除时机</td>
 <td><strong>不变</strong>（终态照旧删）</td>
 <td>账本的职责是续跑；续跑完了就没用了，内容已转进 mh / runlog</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>complete 分支</td>
 <td><strong>一行不改</strong></td>
 <td>用既有回归 + 契约矩阵重放兜底</td>
 </tr>
-<tr class="even">
+<tr>
 <td>用量记账</td>
 <td>三个终态都记</td>
 <td>2026-10-22 从「只在 complete 记」改成三终态都记——失败那轮也花了 token</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>前端收口</td>
 <td><code>error</code> / <code>stopped</code> 也拉 log 渲染</td>
 <td>气泡以 log 为准，状态保留 error/stopped</td>
 </tr>
-<tr class="even">
+<tr>
 <td>runlog 语义变化</td>
 <td>「有 assistant 行」不再 ≈「run 成功」</td>
 <td>凡是拿它当成功判据的地方都要复查：前端已改；记忆线靠「不放开」这条不变量挡住</td>
@@ -178,49 +178,49 @@
 <p><strong>代码符号</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>位置</th>
 <th>是什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/store.go:397</code></td>
 <td><code>Store.EndRun</code>：三个终态共用一笔事务</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/store.go:453</code></td>
 <td><code>writeMHRows</code>：mh 写入的唯一闭包（complete / error / stopped 共用）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/store.go:492</code></td>
 <td><code>writeTurnRows(rootAlways bool)</code>：runlog 写入的唯一闭包</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/store.go:631</code></td>
 <td>stopped 分支：写 mh + runlog（<code>turn</code> 为空则自然零行）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/store.go:755</code></td>
 <td>error 分支：同上</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/store.go:717</code></td>
 <td>线一 outbox 登记（只在 complete 分支 → 失败轮不进记忆）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/worker.go:550</code></td>
 <td>失败终态的 mhRows 由 turn 派生</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>internal/runengine/worker.go:944</code></td>
 <td><code>balanceToolResults</code>：给缺结果的调用补合成行</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>internal/runengine/failtrace_test.go</code></td>
 <td>失败留痕的四条断言</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>web/src/chat.ts:682</code></td>
 <td><code>closeOut</code>：error/stopped 也 <code>drainLog</code></td>
 </tr>

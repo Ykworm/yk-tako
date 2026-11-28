@@ -118,39 +118,39 @@
 <p>技能正文里常写「先读 <code>references/fields.md</code>」「运行 <code>python3 scripts/build.py</code>」。执行者要碰到这些文件，看起来用 bash <code>cat</code> 最省事，但 bash 与 <code>read_skill_file</code> 是两类东西：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th>bash</th>
 <th><code>read_skill_file</code></th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>动作</td>
 <td><strong>执行任意命令</strong>（cat / python / rm / 重定向写盘）</td>
 <td><strong>只读一个文件</strong>（无执行、无写入、无 shell 语法）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>范围</td>
 <td>沙箱 profile 现算：项目根可读写 + 系统路径可读（<code>sandbox.go:60-73</code>）</td>
 <td>路径先拼到<strong>该技能根</strong>下，<code>EvalSymlinks</code> 后检查不越界 → 读不到隔壁技能、读不到宿主机任意文件</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>谁的工具</td>
 <td><strong>manager 也有</strong>（<code>worker.go:217</code> 把 bash 装进基础池），普通子代理也继承</td>
 <td>只进 manager 的池；普通子代理不给（§2.8）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>边界性质</td>
 <td>运行时算出来的（root 从 ctx 取，<code>sandbox.go:140</code>），不是工具的承诺</td>
 <td><strong>工具契约里的代码</strong>，不依赖沙箱、不依赖谁在调</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>返回</td>
 <td>一段文本，模型自己解析、自己判断截断</td>
 <td>结构化 JSON：<code>{name, path, content, bytes}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>超限</td>
 <td>无专门上限（模型自己看着办；输出另有 32KB/流 上限且明说截断）</td>
 <td>单文件超 16,384 token 或 64KB 报 <code>116115</code>，<strong>不截断</strong>——截断的正文会让执行者拿着半截步骤干活</td>
@@ -192,29 +192,29 @@
 <p>读正文不经过目录：<strong>三个技能工具都在调用那一刻按名字查最新行</strong>（名字在租户视界内唯一，一条 <code>SELECT ... WHERE name=? AND valid AND (scope='system' OR tenant_id=?)</code>；再扣 <code>skill_disables</code>），拿 <code>path</code> 再打开文件，读到什么返回什么。因此：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>运行中发生</th>
 <th>本次 run 的目录</th>
 <th>调用 <code>read_skill</code> / <code>use_skill</code> / <code>read_skill_file</code></th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>删技能</td>
 <td>还列着</td>
 <td><code>116001</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>禁用</td>
 <td>还列着</td>
 <td><code>116107</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>新建（含对话里提议、<strong>人确认后</strong>装上的，§6.6）</td>
 <td>不出现</td>
 <td><strong>当场可读</strong></td>
 </tr>
-<tr class="even">
+<tr>
 <td>改正文</td>
 <td>描述还是旧的</td>
 <td>正文是新的</td>
@@ -232,24 +232,24 @@
 <p>compact 丢掉旧 run 的行、在 <code>seq=0</code> 写一条摘要行，被丢的行标 <code>compacted=true</code> 但<strong>原件仍留在表里</strong>。摘要模型输入里工具结果会截到 2000 runes（<code>compact.go:188</code>、<code>:783</code>），但这只影响「喂给摘要模型的副本」，不改存储行；裁剪（trim）同理是<strong>写时复制</strong>——「留档原文（frames / mh 原文行 / 容器 base）永不被 trim 改写」（<code>compact.go:636-637</code>）。所以三层要分清：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>层</th>
 <th>是什么</th>
 <th>技能正文在那儿的状态</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>存储层</strong>（PG <code>run_model_messages</code>）</td>
 <td>模型下一次实际看到的输入（§2.6）</td>
 <td><strong>模型看到什么就存什么</strong>：D33 之前是全文，被折或被主动 marker 之后就是 marker／摘要。<strong>逐字原文不在这层</strong>——它在盘上（文件是正文），发射时的完整输出在 runlog 的 <code>payload.output</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>摘要模型输入层</strong>（<code>renderFold</code> 的产物）</td>
 <td>喂给摘要 LLM 的那段文本</td>
 <td>tool 结果截到 2000 runes（<code>compact.go:783</code>）——只影响这份副本</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>发送候选层</strong>（<code>assembled</code>）</td>
 <td>这一轮真正发给模型的消息列表</td>
 <td>trim 可能把 tool 结果换成 marker／头尾夹（<code>compact.go:638-682</code>），但<strong>不改存储</strong></td>
@@ -278,7 +278,7 @@
 <h3 id="26-三个存储面">2.6 三个存储面</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>面</th>
 <th>是什么</th>
 <th>技能相关字段</th>
@@ -286,19 +286,19 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>帧</strong>（Redis runlive）</td>
 <td>流式给页面的增量</td>
 <td><code>kind=tool_call/tool_result</code>、<code>name</code>、<code>args</code>、<code>output</code></td>
 <td>没有 <code>toolCallId</code>，没有时间戳；同名并行调用无法配对</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>runlog</strong>（PG <code>runlog_entries</code>）</td>
 <td>审计与历史；<code>tool</code>/<code>assistant</code>/<code>usage</code> 行在 EndRun 一次写入（<strong>user 行例外</strong>：在 <code>AcquireRun</code> 的事务里就写了，<code>store.go:275-278</code>）</td>
 <td><code>role=tool_call/tool_result</code>，<code>payload={name,args}</code>／<code>{name,output}</code></td>
 <td>payload 没有 <code>tool_call_id</code>；<code>created_at</code> 是 EndRun 时间，不是事件时间</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>mh</strong>（PG <code>run_model_messages</code>）</td>
 <td>模型下一次实际看到的输入</td>
 <td>tool 行有 <code>tool_call_id</code></td>
@@ -319,7 +319,7 @@
 <p><strong>正文不是要长期留住的东西</strong>（2026-10-28 拍，D33）：照着正文建出看板任务之后，正文就换成 marker（<strong>不是</strong>「步骤搬去了看板」——任务与正文步骤不对应，§2.5）。用户事后追问「第 3 步为什么那么做」时，manager 重调一次 <code>read_skill</code>（一条 tool 行）比重新委派轻得多；真要逐字原文，那是低概率事件，需要时直接 grep 文件即可——<strong>不为此把正文钉在上下文里</strong>。「读和用不被切开」仍然是翻案的理由，「manager 手里一直有正文」不是。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>角色</th>
 <th>看目录</th>
 <th>能读正文</th>
@@ -328,14 +328,14 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>manager（根助手 / 主代理）</strong></td>
 <td>是</td>
 <td>是（<code>read_skill</code> / <code>use_skill</code>）</td>
 <td>是（<code>read_skill_file</code>）</td>
 <td>看目录选技能 → 读正文 → <strong>自己按正文建看板任务</strong>（程序不代建，D32） → 自己执行 → 重的部分派给普通子代理</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>普通子代理</strong>（coder、researcher 等）</td>
 <td>否</td>
 <td>否</td>
@@ -370,7 +370,7 @@
 <p><strong>块里不写看板任务号</strong>（2026-10-28 拍，取「选项乙」）：把「技能 → 任务号范围」的映射塞进 compact，会让折叠热路径多一次 DB 查询；而这件事本来就该由看板回答——<code>run_tasks</code> 加 <code>skill_name</code> 列、<code>TaskList</code> 返回带 <code>skillName</code> 字段，manager 一调就知道哪几条任务属于哪个技能。<strong>compact 不碰 DB。</strong></p>
 <h3 id="210-正文在上下文里的形态skill-标记">2.10 正文在上下文里的形态：<code>&lt;skill&gt;</code> 标记</h3>
 <p><code>read_skill</code>／<code>use_skill</code> <strong>成功时返回 XML 原文</strong>（失败才走 JSON 信封，D15 只规定失败是结构化 JSON）：</p>
-<div class="sourceCode" id="cb5"><pre class="sourceCode xml"><code class="sourceCode xml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">skill</span><span class="ot"> name=</span><span class="st">&quot;doctor-registration&quot;</span><span class="ot"> source=</span><span class="st">&quot;tenant&quot;</span><span class="ot"> bytes=</span><span class="st">&quot;4213&quot;</span><span class="ot"> requires=</span><span class="st">&quot;python3&quot;</span><span class="ot"> missing=</span><span class="st">&quot;&quot;</span>&gt;</span>
+<div class="sourceCode" id="cb5"><pre class="sourceCode xml"><code class="sourceCode xml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">skill</span> <span class="ot">name=</span><span class="st">&quot;doctor-registration&quot;</span> <span class="ot">source=</span><span class="st">&quot;tenant&quot;</span> <span class="ot">bytes=</span><span class="st">&quot;4213&quot;</span> <span class="ot">requires=</span><span class="st">&quot;python3&quot;</span> <span class="ot">missing=</span><span class="st">&quot;&quot;</span>&gt;</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a># 医生登记</span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>先读 references/fields.md，再按下面的步骤写入……</span>
@@ -388,7 +388,7 @@
 <h2 id="3-拍板表">3. 拍板表</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>编号</th>
 <th>决策</th>
 <th>取值</th>
@@ -396,235 +396,235 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>D1</td>
 <td>包形态</td>
 <td>目录 <code>name/SKILL.md</code> 或平铺 <code>name.md</code>；只扫一层</td>
 <td>与 Agent Skills 事实标准一致；资源留在技能目录里</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D2</td>
 <td>安装校验</td>
 <td><code>name</code>、<code>description</code> 必填；<code>description</code> ≤ <strong>1024 字符</strong>（rune）；超长/缺失直接拒装</td>
 <td>Pi 的硬上限是 1024（<code>skills.ts</code> 的 <code>MAX_DESCRIPTION_LENGTH</code>）；DSH 的 500 只是目录展示截断，Kimi 的 250/240 也只是列表截断——按最大的 1024 做安装校验，目录展示全文</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D3</td>
 <td>目录展示</td>
 <td>描述<strong>不截断</strong>；只做 XML 转义与空白折叠</td>
 <td>截断会静默丢信息：模型不知道被切了什么，作者也不知道</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D4</td>
 <td>目录生成</td>
 <td>run 装配时从 <code>skill_rows</code> 读一次、拼成目录（派生视图，不缓存字符串）；运行中安装/禁用/删除不改变本次 run 的目录；resume 重算；<strong>读正文按调用时刻查行、再打开文件，不看目录快照</strong></td>
 <td>目录查询是一条 SELECT，装配不扫盘；盘上的变化经写入口或 <code>rescan</code> 进表（§4.7）；目录不是调用白名单</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D5</td>
 <td>读法</td>
 <td>整篇读 <code>SKILL.md</code> 正文，由 <strong>manager</strong> 读并执行（2026-10-28 翻案，见 D19）；不做索引解析、不批量读、不派「只读回正文、摘要给 manager」的中间层</td>
 <td>正文必须进<strong>执行者</strong>的上下文；只读给 manager 听的那一跳既费 token 又不产生执行</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D6</td>
 <td>存储</td>
 <td><strong>建 <code>skill_rows</code> 存目录</strong>（名字/描述/路径/依赖/可用性）；<strong>建 <code>skill_disables</code> 存租户级禁用</strong>（<code>tenant_id</code> + <code>name</code> 做主键）；正文与资源仍是卷上的文件</td>
 <td>系统技能与团队技能都在共享 PVC 上，全集群只有一份，不存在镜像版本错位；目录与禁用都进表后 run 装配不扫盘，只两条 SELECT；代价是每处写盘都要配一次写行，外加一个 <code>rescan</code> 兜底（§4.7）。禁用为什么不挂在 <code>skill_rows</code> 上、也不塞进租户 <code>config</code>：见 §4.7 表后的两段</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D7</td>
 <td>同名</td>
 <td><strong>不允许跨层同名；名字在「一个租户的视界」内唯一</strong>（2026-10-28 第十三轮按租户收窄——第二轮写的「全局唯一」在多租户下是 bug）：视界 = 系统层 + 本租户的行（含本租户的项目层行）。安装（<strong>含对话里 <code>skill_install</code> 的解析期</strong>——不等人点完才报冲突）、<code>rescan</code> 撞到<strong>视界内</strong>已有的同名技能 → 安装回 <code>116106</code>、<code>rescan</code> 写 <code>valid=false</code> + <code>reason</code>。<strong>别的租户装同名不冲突</strong>。想改出厂技能的做法是<strong>换个名字装</strong>（如 <code>pdf-v2</code>），再把系统那个 <code>pdf</code> 禁用</td>
 <td>三层覆盖会让 <code>GET/PATCH/DELETE /api/skills/:name</code> 指不到确定的一行（现有路由没有 <code>:name</code> 先例），还会让「删掉上层」静默暴露下层——管理员禁用并删掉团队层的 <code>pdf</code>，系统层的 <code>pdf</code> 就冒出来生效，而他的本意是「这个技能别用」。名字在视界内唯一后这两件事都不存在，闸落在数据库唯一索引上（<code>(tenant_id, name) WHERE valid</code>，§4.3、§4.7）；只有「系统行 vs 某租户行」这一对跨桶索引表达不了，由写入口与 <code>rescan</code> 在 D27 的锁下显式比（§4.7「为什么按租户收窄」）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D8</td>
 <td>真身位置</td>
 <td>系统 <code>&lt;workspace&gt;/system-skills/</code>（PVC，部署时从仓库 <code>skills/</code> 同步）；团队 <code>&lt;workspace&gt;/tenants/&lt;tid&gt;/skills/</code>；项目 <code>&lt;项目&gt;/.tako/skills/</code>（v1 可后置）</td>
 <td>系统技能放共享卷才全集群一份；项目删除会 <code>RemoveAll</code> 项目目录，真身放租户根才活得比项目久</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D9</td>
 <td>删除语义</td>
 <td>删项目 → 项目技能随目录消失；删会话 → 不影响技能；团队技能随租户</td>
 <td>与 doc/37 的级联一致；不额外造「技能引用计数」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D10</td>
 <td>原子更新</td>
 <td>staging 写满 → 旧目录移 trash → 新目录 rename 到位；trash 延迟清理；不原地覆盖</td>
 <td>避免读到新旧混合；NFS 上只依赖 rename 原子性，不用 flock</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D11</td>
 <td>依赖</td>
 <td>可选 <code>requires: [可执行名]</code>；安装时 <code>LookPath</code>（按 D39 过滤后的 <code>PATH</code>）；缺失写进响应与 UI；不自动安装（缺的由人上传或运维同步，见 D36）</td>
 <td>声明与检查都是数据，安装期不需要在引擎主机执行任何东西</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D12</td>
 <td>成本控制</td>
 <td>作用域（只作用于 manager）+ 禁用<strong>都做</strong>；BM25 搜索<strong>不做</strong>（2026-10-28 拍，见 D28）</td>
 <td>目录全文展示的代价必须靠「减少条目」而不是「截字」来控；两把闸之外没有第三把 → <strong>目录体积是已知天花板</strong>，涨到撑不住时无解（§2.7、§9-33）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D13</td>
 <td>生命周期</td>
 <td>一次性整篇读，没有「钉住／释放」；fold/compact 后需要就重读</td>
 <td>正文不是资源句柄；重读只多一条 tool 行</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D14</td>
 <td>观测</td>
 <td>帧与 runlog 补 <code>toolCallId</code>；技能加载事件从 runlog 的 <code>name="read_skill"</code> / <code>name="use_skill"</code> / <code>name="read_skill_file"</code> 行派生（<code>agent=""</code>，即 manager 侧；2026-10-28 翻案后不再有 <code>agent="skill"</code> 的行）；不做因果归因</td>
 <td>并行工具调用必须能配对；「后面的工具是哪个技能导致的」程序判断不了</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D15</td>
 <td>失败面</td>
 <td>技能工具失败 = 正常 tool result，结构化 JSON <code>{code,message,data}</code>；管理 API 用 HTTP 信封；SSE 帧不进信封</td>
 <td>与 doc/40 一致；模型能读到失败原因并改道</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D16</td>
 <td>Linux 沙箱</td>
 <td><strong>2026-11-03 已落地</strong>：Debian 12 用 bwrap（与 seatbelt 同口径，出站开、入站关）；probe 失败仍 fail closed，裸 bash 不放开</td>
 <td>不假装已隔离（<code>bash.go</code>／<code>mcp.go</code> 同口径）；活体脚本 <code>scripts/acceptance/linux_sandbox.sh</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D17</td>
 <td>存储假设</td>
 <td>workspace 挂共享 PVC（RWX，NFS 一类语义）；没有 MinIO；flock/rename 语义后续实测</td>
 <td>用户 2026-10-27 明确的前提：系统技能在 PVC 上</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D18</td>
 <td>管理面</td>
 <td>必须有管理 API + UI（列表／安装／更新／删除／禁用／依赖状态）</td>
 <td>不能只靠手工往目录里拷文件；团队要能看见装了什么</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D19</td>
 <td>角色模型</td>
 <td><strong>manager（根助手 / 主代理）自己读正文、自己执行</strong>；普通子代理<strong>不读也不执行</strong>技能；<strong>取消内置 <code>skill agent</code></strong>（2026-10-28 翻案，§2.8）</td>
 <td>技能是<strong>知识</strong>不是一类特殊任务：知识留在能用它的上下文里，读和用不被切开，也省掉一次委派与回传裁剪。<strong>追问细节靠重调 <code>read_skill</code>，不靠钉住正文</strong>（D33 之后正文在看板任务出现时即换成 marker）。代价：正文进主上下文（用 D26 的上限、D33 的主动 marker 兜住；任务由 manager 自己建，D32 不代建）、重活要 manager 自己派给普通子代理（§2.8 边界二）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D20</td>
 <td>增加技能的入口</td>
 <td>两个：管理 API（上传包、来源串或 <code>npx skills add</code> 命令串，人工触发，<strong>同一请求里就写盘</strong>）、对话里 manager 的 <code>skill_install</code>（<strong>只提议不写盘</strong>：解析 → 落 <code>run_questions(kind=install)</code> 行 → 挂起等人确认 → 由确认端点在人工点击后执行安装，§6.6）。删除/禁用/覆盖更新<strong>只有管理 API</strong>，不给模型工具；<code>skill_install</code> 只建新名字，撞名在解析期就回 <code>116106</code></td>
 <td>新建是加法，管理页随时可删；删除会毁团队资产，提示注入不该能触发。<strong>模型能判断「用户想装」，但不能握写盘的手</strong>——它整天读 PDF／网页／技能正文，分不清「我要装」是自己想的还是刚读到的；写盘只由人的一次点击触发（D24）。工具复用安装的校验与 staging→rename，不另写一套写盘</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D21</td>
 <td>安装来源</td>
 <td>三种输入归一：multipart 上传包；来源串（<code>owner/repo</code>、<code>owner/repo@skill</code>、<code>owner/repo#ref</code>、GitHub/GitLab URL、<code>.zip</code>/<code>.tar.gz</code> URL）；<code>npx skills add …</code> 命令串（原样粘贴）。三者走同一个 resolver、同一套校验与原子安装</td>
 <td>用户手里拿到的就是命令串；逼他先翻译成 zip 是白加的转录成本，也是普通成员装不上技能的直接原因</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D22</td>
 <td>命令怎么处理</td>
 <td><strong>当字符串解析</strong>，不当命令执行：不启 <code>npx</code>／<code>npm</code> 子进程、不跑包内 <code>postinstall</code>／<code>scripts/</code>；只认 <code>add</code> 子命令；带 shell 元字符、未知子命令、SSH 来源、私网地址、服务端本地路径一律拒</td>
 <td>解析只是数据，执行才是权限面。一开子进程，<code>postinstall</code> 就能在引擎主机跑任意代码，还绕过文件围栏与沙箱</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D23</td>
 <td>仓库里的技能怎么取</td>
 <td>来源是仓库时，只装 resolver 找到的<strong>技能目录</strong>（含 <code>SKILL.md</code> 的目录），不把整仓塞进技能根；仓里多于一个且没指定 <code>--skill</code>／<code>--all</code> 时回 <code>116108</code> + 候选清单</td>
 <td>整仓入根会让扫描把 README、CI、测试当资源，同名覆盖也不可预测</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D24</td>
 <td>对话内安装 = HITL（<strong>原「逐字校验」作废</strong>，2026-10-28 第八轮）</td>
 <td>模型只能<strong>提议</strong>。<code>skill_install({command?|source?, skills?, all?, preview?})</code> 四拍与 <code>ask_user</code> 同构：① resolver 抓取+校验，<strong>只落 <code>.staging/&lt;rand&gt;/</code></strong>，不碰技能根、不写 <code>skill_rows</code> → ② 落 <code>run_questions</code> 一行（<code>kind=install</code>；<code>question</code> 一行人话，<code>args</code> 存 resolver 的结构化输出：来源、候选全表、选中集、<code>staging</code>、<code>warnings</code>（「本会话出现过」由前端比 user 气泡，只作提示））并发帧 → ③ 前端<strong>只按 <code>args</code> 里的结构化字段</strong>渲染确认卡（<strong>未选中的候选也要列出来</strong>），人点「安装」/「取消」→ 打到现有答案端点 → ④ <code>kind=install</code> 分支由<strong>程序</strong>执行安装（D27 锁 → rename → 写行 → <code>skills_changed</code>），结果作为 tool_result 回同一轮。点「安装」要 <code>owner</code>/<code>admin</code>；取消是<strong>正常结果</strong>（「用户取消了安装」），不是错误码</td>
 <td>原逐字校验两头都漏：用户把 PDF／邮件正文贴进对话框时那串字就在他的 user 消息里（放行），模型给的是解析后的来源而用户原话是命令串（误拒）。「谁授权」只有一个真答案——<strong>人的一次点击</strong>，且这次点击必须看见程序解析出来的事实（repo、ref、文件数、字节、依赖、选中/未选中），不是模型写的文案；确认按钮以<strong>帧</strong>为准，模型正文里的假按钮不算。<strong>写盘不能是模型第二次调工具</strong>：那模型仍握着写权限，只是先说了句话。边界：HITL 解决「谁授权」，不解决「包是否安全」——恶意包被管理员点了照样装进去，靠详情页可见 + 禁用/删除兜（§12 不做扫描）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D25</td>
 <td>bash 沙箱白名单</td>
 <td><strong>按角色注入，但方向反过来</strong>（2026-10-28 翻案，§4.4）：<strong>根 run 的 ctx 里挂一个 run 内可变的只读盒子</strong>——里面是<strong>本场 run <code>use_skill</code> 成功过的技能根</strong>，不是整个技能根（粒度 2026-10-28 第十二轮拍定，§9-34）；装配普通子代理时<strong>显式去掉</strong>。<strong>工具根不在这个盒子里</strong>（第十四轮）：它按租户常开、所有角色都能用（D36）</td>
 <td>manager 本来就能读正文（<code>read_skill</code>／<code>use_skill</code>），所以给它 bash 放行它自己声明执行的技能<strong>不新增内容泄漏</strong>，补上的是「能跑技能自带 <code>scripts/*.py</code>」这条执行能力；而<strong>隔壁技能</strong>必须看不见——放行整个根会让 <code>cat</code> 绕开留痕（D31）／任务归属（D32）／禁用闸（<code>116107</code>）三条（§4.4「复审发现」）；普通子代理继承的是 manager 的 ctx，去掉是必需的一步。<strong>工具根为什么不一起收窄</strong>：二进制里没有指令，<code>cat</code> 它得不到任何技能正文，上面三条理由一条都不成立；把它按技能收窄，还会让普通子代理连 <code>ffmpeg</code> 都跑不了——重活派不下去（§7「缺一个工具怎么补」）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D26</td>
 <td>正文上限</td>
 <td><strong>正文 ≤ 16,384 token（cl100k）且 ≤ 64KB 字节</strong>，取更严的（中文场景生效的通常是 token 那条）；安装期与读取期（<code>read_skill</code>／<code>use_skill</code>）用<strong>同一判据同一函数</strong>；超了报 <code>116116</code>。<strong>资源文件（<code>read_skill_file</code>）走同一条判据</strong>，超了报 <code>116115</code>（第十三轮，§9-31）</td>
 <td>正文是整篇进上下文的；trim 预算硬上限 32,768 token（<code>compact.go:601</code>、<code>:610-619</code>），超它的正文在长 run 裁剪时被换成 marker 或「头 1/4 + 尾 3/4 夹」，<strong>折叠对模型是静默的</strong>，而且会挤掉其它工具结果的还原额度（§2.3、§2.5 第 4 条）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D27</td>
 <td>写操作并发</td>
 <td><strong>库级分布式锁，按「改哪块地方」分两级</strong>（2026-10-28 第十一轮改；旧口径「整个技能面一把锁、包住全流程」作废，用户授权由我裁定）：①普通写（安装／更新／删除／租户 <code>rescan</code>）= <strong>全局共享锁 + 本租户独占锁</strong>（<code>pg_advisory_lock_shared</code> / <code>pg_advisory_lock</code>，绑在同一条连接上）；②只有系统管理员的<strong>全量</strong> <code>rescan</code> 取<strong>全局独占锁</strong>。<strong>锁内只做</strong>「rename 搬目录 + 写行」（<code>rescan</code> 另含本地扫盘）；<strong>锁外做</strong>网络抓取、解压、校验、上传落 <code>.staging/&lt;rand&gt;/</code>。锁放数据库、不放进程内；写操作只有<strong>一个</strong> API 入口</td>
 <td>按租户分是因为两个租户装技能不碰同一个目录、同一批行——全局排队只是白等，而且一个慢仓库会把所有租户堵死。全局独占只留给全量重扫：租户级重扫已按归属过滤（§4.7），只有它删得到别租户的行。共享／独占两级而不是两把互不相干的锁：租户写取全局 shared、全量重扫取全局 exclusive，才能既让租户间并行、又让全量重扫等到所有人做完。锁外做 IO：staging 是随机目录，写它不冲突；包进锁里等于下载慢就全站排队。代价：锁键一把变两把、必须拿住同一条连接（连接池换连接会漏锁），见 §10.1-22</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D28</td>
 <td>技能搜索</td>
 <td><strong>不做</strong> <code>skill_search</code>（2026-10-28 拍）</td>
 <td>目录总是全文注入时，搜索没有可省的地方——manager 看得见全部，搜不出新东西；真要省 token 得改成「不注入目录、只给工具」，那是另一种设计与另一种风险。代价：目录体积只有作用域 + 禁用两把闸可控，是<strong>已知天花板</strong>（§2.7）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D29</td>
 <td>执行模型</td>
 <td><strong>manager 自己读正文、自己执行</strong>；并照着正文建看板任务（<code>run_tasks</code>，拆几刀由它定，不与正文步骤编号对应）；正文要求的重活按任务派给普通子代理；<strong>取消内置 <code>skill agent</code></strong>（2026-10-28 翻案，§2.8）</td>
 <td>技能是知识不是任务：知识留主上下文，读与用不被切开；省掉一次委派、50KB 回传裁剪、以及「不能问人／不能委派」两条边界。<strong>追问细节重调 <code>read_skill</code> 即可</strong>——正文不承担任何长期承诺（D33 会在看板任务出现后把它换成 marker）。代价：正文进主上下文（用 D26 上限 + D33 主动 marker 兜住；任务由 manager 自己建，D32）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D30</td>
 <td>正文形态与去留</td>
 <td>正文以 <strong><code>&lt;skill name=… source=… bytes=…&gt;…&lt;/skill&gt;</code></strong> 进消息历史（<code>use_skill</code> 的标签另带 <code>requires</code>／<code>missing</code>，D38）（成功走 XML 原文、<strong>失败走 JSON 信封</strong>）；正文里的 <code>&lt;</code> <code>&amp;</code> 转义；<strong>两条路都认这个块、整块替换成指向看板的记录</strong>——① 每枪重写：看板出现该技能的任务后的第一枪就换（D33）；② fold／trim：被折或被裁时换，不走「头 1/4 + 尾 3/4 夹」、也不把半个正文送进摘要</td>
 <td>夹子是<strong>静默</strong>的（模型看不出被切过、不会想到重读），而且一条超大结果会挤掉这场 run 里其它工具结果的还原额度（§2.5 第 4 条）。fold 那路更糟：被折的正文只以头 2000 runes 送进摘要（<code>compact.go:188</code>、<code>:783</code>），摘要里出现半段正文比一条明写「已折叠」的 marker 更误导。整篇转义顺带买到一件事——正文里不可能出现真的 <code>&lt;/skill&gt;</code>，所以<strong>按内容标记认块是安全的</strong>，不会被「正文里写了 <code>&lt;skill&gt;</code> 示例」的技能误触发（落点见 §10.1）。<strong>代价</strong>：替换发生在 <code>state.Messages</code> 上，<code>AfterAgent</code> 存进 mh 的就是替换后的形态（§2.5 存储层一行）——所以对话卡片展示的是模型看到的，不是回盘原文（§6.4）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D31</td>
 <td>折后留痕</td>
 <td><strong>程序侧钉块</strong>：从被折行的 assistant 行 <code>tool_calls</code> 里提取 <code>read_skill</code>／<code>use_skill</code> 调用与技能名（<strong>不解析正文</strong>），拼成技能块<strong>钉在摘要末尾</strong>（与 fileOps 块并排，同继承机制、同三档收口）；<strong>块里不写看板任务号</strong></td>
 <td>摘要模型是 LLM，技能名这种细节<strong>可能不写进摘要</strong>；程序块给的是确定性。任务号交给看板回答（<code>run_tasks.skill_name</code> + <code>TaskList</code> 返回带 <code>skillName</code>）→ <strong>compact 不碰 DB</strong>（选项乙，§2.9）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D32</td>
 <td>读与用分开</td>
 <td><strong>两个正文工具</strong>：<code>read_skill({name})</code> 只读正文、<strong>零副作用</strong>；<code>use_skill({name})</code> 正文相同，并声明「本 run 按它办事」——把该技能记进 run 内的执行态。<strong>程序不自动建任何看板任务</strong>（2026-10-28 第七轮翻案，旧口径「<code>load_skill</code> 成功就建一条兜底任务」作废）；看板上只有 manager <strong>自己</strong>调 <code>TaskCreate</code> 建的行；<code>run_tasks</code> <strong>加 <code>skill_name</code> 列</strong>，程序在 <code>TaskCreate</code> 时按「本 run 最近一次 <code>use_skill</code>」盖戳；任务按 run 写入（行带自己的 <code>run_id</code>），但<strong>按会话可读上一场</strong>（D34）</td>
 <td>「读一下说明书」不是一件工作：自动建任务会让「用户问这个技能是干什么的」在看板上留一条永远没人收尾的行，下一场还被 D34 当成未完成的活拎给模型（2026-10-28 第七轮用户指出的鬼任务）。差别的<strong>代码侧可见</strong>：工具名就在 assistant 行 <code>ToolCalls</code> 里，程序不用猜意图。任务住在 PG 表里、compact 不动它 → 同一场 run 内正文可折、任务不折（§2.5 第 2 条）；「用了哪个技能」的痕迹交给 runlog 的 tool 行（D14）与 D31 的钉块，不需要一条假任务来承载</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D33</td>
 <td>正文什么时候走</td>
 <td><strong>每枪重写</strong>（<code>BeforeModelRewriteState</code>，与滤思考同一处）：某条 <code>read_skill</code>／<code>use_skill</code> 的 <strong>tool 结果之后</strong>（行序更晚的 assistant 行）出现了 <code>TaskCreate</code> 调用 → 下一枪把该技能的 <code>&lt;skill&gt;</code> 块换成 <code>&lt;skill name=… folded="true" reload="read_skill" tasks="见看板"/&gt;</code>。判据只看 assistant 行 <code>ToolCalls</code> 里的工具名（<code>compact.go:765</code>）</td>
 <td>常态成本不能靠罕见的 trim 档来收：正文读进来就是一条 tool 行，之后<strong>每一枪原样重发</strong>，一份 16k token 正文 / 一份满额资源（6–9 万 token）会一直重付到折叠为止。「已经按正文建过任务」是唯一确定性的「用完了」信号（<strong>不是</strong>「步骤都搬到看板上了」——任务与正文步骤不保证一一对应），且不需要新表新列。压缩关闭（<code>-compact-window=0</code>）时同样执行——它不是压缩档。代价三条：① mh 存的是 marker 不是原文（§2.5 存储层）；② 只读过、没建任务的技能不触发，留到 fold 档才换（D30 ②）；③ 判据<strong>不区分任务是用哪个技能建的</strong>（<code>skill_name</code> 只记在任务行上，不在 <code>TaskCreate</code> 的参数里），所以一场 run 里先后读了两个技能、只给第一个建任务时，第二个的正文也会一起被标记——需要细节时重读一次即可（marker 不阻止重读）；同理，一条<strong>根本与正文无关</strong>的 <code>TaskCreate</code> 也会触发换 marker，代价同样只是多一次重读</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D34</td>
 <td>跨 run 的续做</td>
 <td><strong>看板是会话内跨 run 的续做正本</strong>：<code>TaskList</code> 除当前 run 的看板，再带一段「上一场」——本会话里最近一个（排除当前 run）<strong>有任务</strong>的 run，只列<strong>未完成</strong>行、每行带 <code>description</code>；全完成时只给一行提示。写操作回执（<code>taskReceipt</code>）<strong>不带</strong>这一段。<code>description</code> 语义同步升级为「这一步具体做什么；下一场靠它续上」</td>
 <td>用户续做时说的是页面上的「第 3 步」（= <code>task_no</code>），而正文只回答「怎么做」。没有这条读口，新 run 里上一场的计划完全看不见（<code>ListTasks WHERE run_id = ?</code>），只能靠摘要里的模糊记叙。三条代价：① <code>description</code> 要靠模型写细，是<strong>自觉</strong>不是闸（模型没写细时兜底是重读正文）；② 多一条按 <code>(tenant_id, session_id)</code> 的查询（索引现成，<code>tasktools.go:32-35</code>）；③ 只进显式 <code>TaskList</code>、不进回执——否则每写一条任务就把上一场的说明重付一遍</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D35</td>
 <td>执行权的恢复条件（2026-10-28 第十二轮，用户裁定）</td>
 <td><strong>盒子每场 run 从空开始，恢复看板不看历史</strong>：run 装配时（盒子建好之后、第一枪之前）查一次「这场要接着办的事里，哪些技能已经建过任务」——<strong>续跑</strong>查当前 <code>run_id</code>，<strong>新 run</strong> 查 D34 选出的那个「上一场」run（<code>SELECT DISTINCT skill_name FROM run_tasks WHERE tenant_id=? AND session_id=? AND run_id=? AND skill_name &lt;&gt; '' AND status &lt;&gt; 'deleted'</code>，走现成索引 <code>run_tasks_scope</code> = <code>(tenant_id, session_id)</code>，<code>tasktools.go:32-35</code>）；命中哪个技能，就把<strong>它的根</strong>直接补进盒子（工具根不用补——它按租户常开，D36），manager 不必再调 <code>use_skill</code>——「已经生成 todos 就继续跑」。<strong>没命中就不补</strong>，要执行就得调 <code>use_skill</code> 重新加载正文并声明执行——「还没 todos 就重新加载」。补之前<strong>逐项重判当前状态</strong>：行仍 valid、<code>skill_disables</code> 里没有它、技能根仍在盘上；任一不成立就跳过这一条（不报错、不中止 run）。恢复<strong>只补执行权，不补正文</strong>（要细节仍 <code>read_skill</code>，D34）</td>
 <td>盒子是 run 内状态，装配一次就从零开始，不补则「续跑／隔一场接着做」当场断在执行这一步——看板上明明有第 3 步，<code>python3 scripts/x.py</code> 却 <code>Operation not permitted</code>。判据只能用看板，不能用「上一场用过」：<code>TaskCreate</code> 盖过 <code>skill_name</code> 正是「确实按它办过事」的确定性证据（与 D33 同一个信号），而「上一场用过」是历史结论，不是本 run 的声明。没建过任务就恢复，等于把执行权发给一场手里还没有正文的 run——它只会瞎跑。三条边界：① 恢复在装配时做一次，run 中途新建其它技能的任务<strong>不会</strong>回头补盒子（本 run 里用了就走过 <code>use_skill</code>，盒子那时已经长了）；② 盒子只增不减，run 中途被禁用不缩（下一次装配重新判）；③ 跨 run 恢复挑的那个 run 就是 D34 的「上一场」，两处读同一块看板——不会出现「<code>TaskList</code> 显示第 3 步、执行权却没补」的错位</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D36</td>
 <td>缺依赖的补装通道（2026-10-28 第十四轮，用户指示「在方案里面解决」）</td>
 <td><strong>租户工具根开一个上传写面</strong>：<code>POST /api/tools</code>（multipart <code>name</code> + <code>file</code>，<code>owner</code>/<code>admin</code>）把<strong>一个可执行文件</strong>落到 <code>&lt;tenant&gt;/tools/&lt;name&gt;/bin/&lt;name&gt;</code>（0755）；<code>GET /api/tools</code> 扫盘列出、<code>DELETE /api/tools/:name</code> 移入 <code>.trash</code>。校验只做<strong>文件级</strong>：名字 <code>^[a-z0-9][a-z0-9-]{0,63}$</code>、保留名（<code>bash</code>/<code>sh</code>/<code>env</code>）拒、非空、单文件 ≤128MB、占租户存储额度（<code>ReserveStorage</code>）；<strong>不执行、不探测格式与架构</strong>（与 D22 同一条线：装的时候没有围栏，跑的是引擎进程的权限）。原子性复用 D10（staging → <code>.trash</code> → rename，覆盖＝更新），锁复用 D27 的「全局共享 + 本租户独占」；<strong>不进表、不 <code>rescan</code></strong>（盘就是真源）。同时把工具根从技能盒子里拿出来：<code>&lt;tenant&gt;/tools</code> <strong>按租户常开</strong>（各 <code>&lt;name&gt;/bin</code> 前置进 <code>PATH</code>、整棵只读进 profile），**所有角色（含普通子代理）**都能用；<code>requires</code> 从此只服务安装期检查与 UI 提示</td>
 <td>三条：①§1-3 原本只做了一半——检查告诉你缺什么，却没有任何补的办法，普通团队只能等运维；②二进制里没有指令，<code>cat</code> 它得不到技能正文，所以 D25 收窄的三条理由（D31 留痕／D32 归属／<code>116107</code> 禁用）<strong>一条都不成立</strong>，常开反而少掉「按技能解析工具根」这个分支，也让派给子代理的重活（批量跑 <code>ffmpeg</code>）跑得动；③装的时候不能验证它能不能跑，所以只做文件级校验——<code>command not found</code>／<code>Exec format error</code>／<code>Bad CPU type</code> 由 run 里的 bash 原样报出（与 D11「不假装成功」同口径）。边界：这是<strong>租户往自己机器上放的东西</strong>，不是市场；恶意二进制与技能脚本同一档（沙箱内、能改本项目、无网络）。<strong>F1 已落 2026-10-28</strong>：三个端点、五步落盘、额度与角色闸；<strong>F2 已落 2026-10-28</strong>：工具根常开——整棵只读进 profile、每个 <code>&lt;name&gt;/bin</code> 前置进 <code>PATH</code>（与宿主 <code>PATH</code> 共用同一条 <code>sandboxReadRoots</code> 过滤），普通子代理同样可用</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D37</td>
 <td>网络出口（2026-10-28 第十五轮，用户指示「记得补上 agent 可以访问网络」，原文写作 magent）</td>
 <td><strong>bash 围栏放开出站网络</strong>：<code>sandboxProfile</code> 加 <code>(allow network-outbound)</code>，<strong>不开入站</strong>（<code>network-inbound</code>）；实测若 DNS 仍被拒，再补 <code>(allow system-socket)</code>。这条 profile 同时是 manager bash、子代理 bash、技能脚本、<strong>租户 MCP</strong>（<code>sandboxWrap</code>）的围栏，所以四者一起生效；<strong>不按角色分</strong>——技能脚本跑的就是 agent 的 bash，同一个围栏没法只给 agent 不给脚本</td>
 <td>技能正文里的 <code>curl</code>／下载数据集／调外部 API 是常见步骤，断网等于把这些技能判死；顺带补上租户 MCP 也连不上网这个既有缺口。<strong>代价</strong>：围栏不再阻止「下载并执行」——二进制可以被 curl 到<strong>项目根</strong>再跑（项目根本来就可读写）；挡得住的仍是系统目录与 <code>&lt;tenant&gt;/tools</code>（只读，<code>.staging</code>／<code>.trash</code> 也在其内），所以下载物<strong>进不了工具根</strong>、不会变成全租户可用的工具；「自动装依赖」仍不做（D11）。Linux 无沙箱时 bash 仍 fail closed，这条只在有沙箱的机器上成立</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D38</td>
 <td>技能要的工具没装，几时知道（2026-10-28 第十五轮，用户问「skill 如果执行到某个工具无法执行因为根本没安装，怎么办」）</td>
 <td><strong><code>use_skill</code> 成功结果里现查一次 <code>requires</code></strong>：<code>&lt;skill name=… source=… bytes=… requires="python3 ffmpeg" missing="ffmpeg"&gt;…&lt;/skill&gt;</code>（没声明 <code>requires</code> 就不写这两个属性）；<code>missing</code> 用 <code>LookPath</code> 现算、<strong>不缓存、不阻断正文返回</strong>。模型看到 <code>missing</code>，在执行依赖它的命令前停下、说明「缺 X，请管理员在工具区上传（D36）或运维同步」；<strong>不自行安装、不反复重试</strong>；真跑到 <code>command not found</code> 就照原样报给用户（D11 不假装成功）。<code>read_skill</code> 不加这两个属性（保持零副作用、纯正文）</td>
 <td>缺依赖今天要等 bash 跑那一枪才暴露，token 已经烧了；<code>LookPath</code> 是纯读、成本可忽略，正好放在「声明执行」这一刻。<strong>D39 之后 <code>LookPath</code> 与 bash 用同一条过滤后的 <code>PATH</code></strong>，所以不会出现「说找到、跑起来 not found」的错位；仍然判不出的只剩「读得到但跑不起来」（架构不符、缺动态库、解释器自己的 stdlib 在 HOME 下）——那类错误只能由 bash 原样给出，正文要写清（§7）。不阻断是因为正文可能只用不需要它的那部分（§9-13 同一条线）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D39</td>
 <td>子进程 <code>PATH</code> 只留围栏读得到的目录（2026-10-28 第十六轮，用户裁定「报错当然越准确越好」）</td>
 <td><strong>按围栏的只读根过滤 <code>PATH</code></strong>：把 <code>sandboxProfile</code> 里写死的那组根抽成共用的 <code>sandboxReadRoots</code>（<code>/usr</code> <code>/bin</code> <code>/sbin</code> <code>/opt</code> <code>/System</code> <code>/Library</code> <code>/dev</code> <code>/private/var</code> + 项目根 + <code>&lt;tenant&gt;/tools</code>），<code>profile</code> 与 <code>PATH</code> 都从它读；继承来的每一段先 <code>EvalSymlinks</code>（<code>/bin</code> → <code>/usr/bin</code>），落在某个根之下才保留，否则丢弃；保序、去重，再在最前面拼 <code>&lt;tenant&gt;/tools/*/bin</code>（D36）。<strong>同一份过滤后的 <code>PATH</code> 也用于 <code>requires</code> 的 <code>LookPath</code></strong>（D11 安装期、D38 的 <code>use_skill</code>），否则「说找到」与「跑起来 not found」会打架</td>
@@ -688,34 +688,34 @@
 <p>D25 的第一版口径是准读<strong>技能根</strong>——根是整个目录（<code>&lt;workspace&gt;/tenants/&lt;tid&gt;/skills/</code>、<code>&lt;workspace&gt;/system-skills/</code>），不是「manager 已经加载的那个技能」。按那个口径，manager 的 bash 可以 <code>ls</code> 技能根、<code>cat</code> 任何技能的 <code>SKILL.md</code>（第十二轮已收窄成「本场用过的那些」，下面是当时的对照）。逐条核过之后，<strong>真正绕得掉的是三条，不是五条</strong>（2026-10-28 第二次核对 <code>bash.go</code> 之后修正：上一稿写「一次绕过五条」把 D26 写重了），这也是收窄的理由：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>保护</th>
 <th><code>cat</code> 能不能绕</th>
 <th>依据</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>正文上限（D26）</td>
 <td><strong>基本不能</strong></td>
 <td>bash 自己的 stdout 上限是 32KB（<code>bash.go:23</code> 的 <code>bashOutputCap</code>），比正文的 64KB 上限更严；而且超了会写一句「超 32 KB 已截断，把需要的内容写进文件再读」（<code>bash.go:55-60</code>）——<strong>不是静默的</strong>，与 trim 那种夹子不同</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>&lt;skill&gt;</code> 包裹 + trim 整块替换（D30）</td>
 <td>能，但暴露面小</td>
 <td><code>cat</code> 的结果是普通 tool 行，trim 不认它、会给头尾夹；不过一条最多约 1 万 token，真到挤占时先被换掉的是更老的结果</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>折后 skill-ops 留痕（D31）</td>
 <td><strong>能</strong></td>
 <td>钉块的来源是 assistant 行里 <code>read_skill</code>／<code>use_skill</code> 调用的参数，<code>bash</code> 这个名字进不了那段提取</td>
 </tr>
-<tr class="even">
+<tr>
 <td>任务归属盖戳（D32）</td>
 <td><strong>能</strong></td>
 <td>没走 <code>use_skill</code>，<code>TaskCreate</code> 时就没有技能名可盖，任务在库里不带 <code>skill_name</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>禁用闸（<code>116107</code>）</td>
 <td><strong>能</strong></td>
 <td>闸查在 <code>read_skill</code>／<code>use_skill</code> 里，<code>cat</code> 不经过它——被禁用的技能不进目录，但文件还躺在根下</td>
@@ -727,34 +727,34 @@
 <p>两个选项：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th>放行整个技能根（第一版口径，已不取）</th>
 <th>只放行「本场 run <code>use_skill</code> 成功过的技能根」（<strong>已拍，D25 + D35</strong>）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>能跑技能自带脚本</td>
 <td>能</td>
 <td>能（正文让跑的就是它自己那一份）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>能 <code>cat</code> 隔壁技能正文</td>
 <td>能（绕开留痕／任务归属／禁用闸）</td>
 <td>不能</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>禁用闸</td>
 <td>可绕（文件还在根下）</td>
 <td>生效（禁用报 <code>116107</code>，进不了白名单）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>实现</td>
 <td>ctx 里一个静态清单</td>
 <td>ctx 里一个 <strong>run 内可变的盒子</strong>，<code>use_skill</code> 成功时 append、装配时按看板补（D35）；先例是仓库里已有的 <code>foldBox</code>（定义 <code>midfold.go:57</code>，消费 <code>guard.go:105</code>、<code>media_send.go:188</code>），而「沙箱根从 ctx 取」也已是既有形态（<code>activeRoot</code>，<code>scope.go:75</code>；<code>startBash</code> 每次写一个新的 <code>tako-sb-*.sb</code>，<code>sandbox.go:135</code>，所以盒子在两次调用之间长大是生效的）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>代价</td>
 <td>D31/D32 对 manager 形同建议</td>
 <td>白名单随 run 增长；<strong>续跑／跨 run 要靠看板补回，多一次装配期查询</strong>（D35）；<code>read_skill_file</code> 不受影响（它不走 bash）</td>
@@ -766,29 +766,29 @@
 <h3 id="45-删除与清扫">4.5 删除与清扫</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>动作</th>
 <th>代码路径</th>
 <th>技能后果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>删项目</td>
 <td><code>product_api.go:315</code> 删项目目录，<code>:324</code> 逐个删会话目录</td>
 <td>项目技能随目录消失、对应行一并删；团队/系统技能不受影响。<strong>同一事务里</strong>删掉这些名字在<strong>本租户</strong> <code>skill_disables</code> 里的行（<code>tenant_id = ? AND name = ?</code>，理由见下）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>删会话</td>
 <td>只删会话的 <code>.tako</code>／<code>.media</code></td>
 <td>不影响任何技能</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>删团队技能</td>
 <td>管理 API：目录移入 <code>.trash/&lt;name&gt;-&lt;ts&gt;</code>、删 <code>skill_rows</code> 行（按 <code>tenant_id + name</code>）、<strong>同一事务里删掉该名字在本租户 <code>skill_disables</code> 里的行</strong></td>
 <td>下一次 run 起手不再出现；正在跑的 run 的目录仍列着它，读时返回「找不到」；事件见 §8.2-9</td>
 </tr>
-<tr class="even">
+<tr>
 <td>删租户</td>
 <td>不在本期</td>
 <td>—</td>
@@ -821,7 +821,7 @@
 <p><strong>三份东西各管一件事：</strong></p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>存什么</th>
 <th>落在哪</th>
 <th>谁写</th>
@@ -829,19 +829,19 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>正文与资源（字节）</td>
 <td>PVC 上的技能目录</td>
 <td>安装、部署</td>
 <td><code>read_skill</code>／<code>use_skill</code>（正文）、<code>read_skill_file</code>（资源）；文件工具只做 workspace 里的活</td>
 </tr>
-<tr class="even">
+<tr>
 <td>目录（名字、描述、路径、依赖、可用性）</td>
 <td>PG 表 <code>skill_rows</code></td>
 <td>安装/更新/删除、<code>rescan</code>（部署同步系统技能后调用）</td>
 <td>run 装配、列表</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>这个租户用不用</td>
 <td>PG 表 <code>skill_disables</code>（<code>tenant_id</code> + <code>name</code>）</td>
 <td>管理 API</td>
@@ -858,49 +858,49 @@
 <p><code>skill_rows</code> 一行一个技能：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>列</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>scope</code></td>
 <td><code>system</code> / <code>tenant</code>（项目层开了再加 <code>project</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tenant_id</code></td>
 <td>团队行为租户 id；系统行写空串（不用 NULL——同一个「没有」只留一种表示，查询不用在 <code>= ''</code> 和 <code>IS NULL</code> 之间分叉）。<strong>这一列同时是唯一键的桶</strong>：系统行自成一桶（空串），每个租户一桶（它的项目层行也在本桶）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>project_id</code></td>
 <td>项目行为项目 id；其余空串</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>name</code></td>
 <td>生效名，与目录名一致</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>path</code></td>
 <td><strong>入口文件</strong>的绝对路径：目录形态是 <code>&lt;name&gt;/SKILL.md</code>，平铺形态是 <code>&lt;name&gt;.md</code>（PVC 上的路径，各副本一致）。资源读取的根由它推导：目录形态取所在目录，平铺形态就是该文件、没有资源</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>description</code></td>
 <td>作者写的描述，<strong>全文</strong>（安装时校验 ≤1024 rune）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>requires</code></td>
 <td>声明的可执行名列表（JSON）；只存声明，不存检查结果</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>bytes</code></td>
 <td>技能目录里普通文件之和（安装或 <code>rescan</code> 时 <code>WalkDir</code> 算）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>valid</code> / <code>reason</code></td>
 <td>是否通过校验；不通过时记原因（坏 frontmatter、软链越界、同桶重名）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>updated_at</code> / <code>updated_by</code></td>
 <td>展示与审计</td>
 </tr>
@@ -948,7 +948,7 @@
 <p>把每一步拆成四问：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>步</th>
 <th>做什么</th>
 <th>输入从哪来</th>
@@ -957,84 +957,84 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1 安装</td>
 <td>校验 frontmatter/包安全，落团队技能目录并写行</td>
 <td>上传包、来源串或 <code>npx skills add</code> 命令（解析后同一条路径）</td>
 <td>PVC 上的目录 + <code>skill_rows</code>；<code>GET /api/skills</code> 可查</td>
 <td>只能手工拷文件：普通成员装不上，坏包在 run 时才炸，目录里也看不见</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2 起 run</td>
 <td>认证、选项目、建 run 行</td>
 <td><code>POST /api/runs</code></td>
 <td>worker 装配</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3 读表/渲染</td>
 <td>读 <code>skill_rows</code>（system + 本租户）与 <code>skill_disables</code>（本租户）、扣禁用、按 manager 作用域过滤、拼 XML</td>
 <td>PG 两条 SELECT + manager 规格</td>
 <td>内存里的目录字符串</td>
 <td>没有目录，manager 不知道有技能</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4 注入</td>
 <td>每次模型调用把 <code>sys + "\n\n" + 目录 + "\n\n" + snap</code> 赋给 manager 的 <code>Messages[0]</code></td>
 <td>第 3 步的字符串</td>
 <td>manager 的模型请求</td>
 <td>目录只生成不使用，等于没做</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5 选择</td>
 <td>manager 读目录，决定用哪个技能、以及是「办事」还是「看看」</td>
 <td>模型判断</td>
 <td><code>tool_call</code> 帧 + TurnEntry（<code>name="use_skill"</code> 或 <code>"read_skill"</code>、<code>agent=""</code>）</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6 读取</td>
 <td><code>use_skill</code>／<code>read_skill</code> 整篇读正文；需要资源时调 <code>read_skill_file({name, path})</code>。三次都按<strong>调用时刻</strong>查行：正文开行里的入口文件，资源在技能根内解析</td>
 <td>技能名（+ 相对路径）+ <code>skill_rows</code> + 磁盘</td>
 <td><code>tool_result</code> 帧 + TurnEntry（<code>agent=""</code>）+ mh 的 tool 行（正文原样，<code>&lt;skill&gt;</code> 包裹）</td>
 <td>只给名字不给正文，执行者只能猜；只给正文不给资源入口，附件就得到处拼路径</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7 展开</td>
 <td>manager 按正文把步骤拆成看板任务（<code>TaskCreate</code>，程序此时按本 run 最近一次 <code>use_skill</code> 盖 <code>skill_name</code>）；<strong>下一枪</strong>正文整块换成 marker（D33，判据是这之后有没有 <code>TaskCreate</code>）</td>
 <td>第 6 步的正文 + 本 run 的 <code>ToolCalls</code></td>
 <td><code>run_tasks</code> 行；mh 里那条 tool 行变成 marker</td>
 <td>步骤只活在上下文里，一压缩就丢，manager 不知道做到哪；正文不走则每枪重付一份全文</td>
 </tr>
-<tr class="even">
+<tr>
 <td>8 执行</td>
 <td>manager 照任务做事；重活按任务派给普通子代理</td>
 <td>正文 + 任务</td>
 <td>工作结果</td>
 <td>读了不执行，等于只做摘要</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>9 落库</td>
 <td>EndRun 写 mh 与 runlog（带 agent）</td>
 <td>TurnEntry</td>
 <td>PG</td>
 <td>下一页/下一次调用看不到结果</td>
 </tr>
-<tr class="even">
+<tr>
 <td>10 续用</td>
 <td>下一次模型调用从 mh 重建输入</td>
 <td>mh</td>
 <td>模型请求</td>
 <td>结果只活在内存，第二枪就丢</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>11 折叠</td>
 <td>根 compact 标旧行；mid-run fold 折近期行</td>
 <td>旧行</td>
 <td>摘要行（末尾钉技能记录块）</td>
 <td>正文明细被折掉</td>
 </tr>
-<tr class="even">
+<tr>
 <td>12 重读</td>
 <td>manager 重调一次 <code>read_skill({name})</code></td>
 <td>目录里的名字</td>
@@ -1067,74 +1067,74 @@
 <p>全部走 <code>{code,message,data}</code> 信封（doc/40）；SSE 帧不进信封。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>方法/路径</th>
 <th>作用</th>
 <th>成功体 <code>data</code></th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>GET /api/skills</code></td>
 <td>读 <code>skill_rows</code> 列出生效技能 + invalid 行</td>
 <td><code>{skills:[…], invalid:[…]}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>GET /api/skills/:name</code></td>
 <td>单条详情（frontmatter、来源、路径、字节数、依赖、正文预览）</td>
 <td><code>{skill:{…}, body:"…"}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>POST /api/skills/preview</code></td>
 <td><strong>只解析不写盘</strong>：<code>{source}</code> 或 <code>{command}</code> → 候选技能清单（§6.5）</td>
 <td>`{source:{…}, skills:[{name,description,bytes,files,requires}], selected:[…], ambiguous:true</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST /api/skills/install</code></td>
 <td>安装：multipart 包，或 JSON <code>{source}</code>／<code>{command}</code>，可带 <code>skills:["a"]</code>／<code>all:true</code></td>
 <td><code>{installed:[{name, dependencies:[{name,found,path?}], warnings:[…]}], warnings:[…]}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>POST /api/skills/:name/update</code></td>
 <td>覆盖更新（multipart 或 JSON 同上）</td>
 <td>同上</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>PATCH /api/skills/:name</code></td>
 <td><code>{enabled:false}</code> 禁用／恢复（写 <code>skill_disables</code> 一行／删一行，不碰 <code>skill_rows</code>，§9-1；<code>owner</code>/<code>admin</code>，viewer 403 <code>111203</code>）</td>
 <td><code>{skill:{…}}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>DELETE /api/skills/:name</code></td>
 <td>删除团队技能（<strong>同一事务</strong>里按 <code>tenant_id + name</code> 删 <code>skill_rows</code> 行、并删该名字在本租户 <code>skill_disables</code> 里的行，§4.5）</td>
 <td><code>{status:"deleted"}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>GET /api/skills/:name/check</code></td>
 <td>在当前副本重查依赖</td>
 <td><code>{dependencies:[{name,found,path?}], checkedOn:"host"}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>GET /api/tools</code></td>
 <td>扫盘列出本租户工具根（<strong>不进表</strong>；跳过 <code>.</code> 开头的目录）</td>
 <td><code>{tools:[{name, exe, path, bytes, updatedAt}]}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST /api/tools</code></td>
 <td>上传<strong>一个可执行文件</strong>：multipart <code>name</code> + <code>file</code>；同名＝覆盖更新（staging → <code>.trash</code> → rename）</td>
 <td><code>{tool:{name, exe, path, bytes, updatedAt}}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>DELETE /api/tools/:name</code></td>
 <td>工具目录移入 <code>&lt;tenant&gt;/tools/.trash/&lt;name&gt;-&lt;ts&gt;</code></td>
 <td><code>{status:"deleted"}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST /api/skills/rescan</code></td>
 <td><strong>以盘为准</strong>重扫：系统管理员扫三处根、比对全部行；租户 <code>owner</code>/<code>admin</code> 只扫本租户根与项目根、只比对本租户的行。管理页的「重扫/导入」（§4.7、§9-35）</td>
 <td><code>{added:[…], updated:[…], removed:[…], invalid:[…], roots:[{path, scope, exists, count, error}]}</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>GET /api/runs/:id/skills</code></td>
 <td>这场 run 加载过哪些技能、读了哪些文件（从 runlog 的 <code>read_skill</code>／<code>use_skill</code>／<code>read_skill_file</code> 行派生，见 §8）</td>
 <td><code>{runId, loads:[…]}</code></td>
@@ -1162,104 +1162,104 @@
 <p><code>116</code> 段目前空闲：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>码</th>
 <th>HTTP</th>
 <th>含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>116001</code></td>
 <td>404</td>
 <td>找不到这个技能</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116101</code></td>
 <td>400</td>
 <td>技能名/markdown 结构不合法</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116102</code></td>
 <td>400</td>
 <td>缺 <code>description</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116103</code></td>
 <td>400</td>
 <td><code>description</code> 超过 1024 字符</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116104</code></td>
 <td>400</td>
 <td>frontmatter 解析失败</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116105</code></td>
 <td>400</td>
 <td>安装包不合法（zip 穿越/软链/超限/坏 frontmatter）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116106</code></td>
 <td>409</td>
 <td>同名冲突（<strong>本租户视界内</strong>已有同名：本租户装过，或撞了出厂技能；<strong>别的租户用同名不算</strong>，§4.3）或目标是系统技能（只读）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116107</code></td>
 <td>409</td>
 <td>技能已禁用（<code>read_skill</code>／<code>use_skill</code> 调用时）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116108</code></td>
 <td>400</td>
 <td>来源里有多个技能，必须选（<code>skills</code> 或 <code>all</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116109</code></td>
 <td>400</td>
 <td>来源／命令不支持（未知子命令、shell 元字符、SSH、私网地址、服务端本地路径、私有仓库）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116110</code></td>
 <td>400</td>
 <td>拉取来源失败（网络、上游 4xx/5xx、超时）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116111</code></td>
 <td>400</td>
 <td>包里没找到技能（没有含 <code>SKILL.md</code> 的目录）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116113</code></td>
 <td>413</td>
 <td>安装包超限（下载字节、解压总量、文件数、层级）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116114</code></td>
 <td>404</td>
 <td>这个路径在 <code>read_skill_file</code> 里读不到（入口文件请用 <code>read_skill</code>／<code>use_skill</code>；含路径越界、平铺形态没有资源目录）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116115</code></td>
 <td>413</td>
 <td>资源文件超过单次读取上限（16,384 token 或 64KB，与正文同一条判据，不截断）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116116</code></td>
 <td>413</td>
 <td>正文超过上下文预算（超 16,384 token 或 64KB 字节；整篇进上下文会超 trim 预算，详见 §2.3）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116117</code></td>
 <td>400</td>
 <td>工具上传参数不合法（名字不合规则、预留名 <code>bash</code>/<code>sh</code>/<code>env</code>、空文件）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>116118</code></td>
 <td>413</td>
 <td>工具文件超限（单文件 &gt;128MB）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>116119</code></td>
 <td>404</td>
 <td>找不到这个工具</td>
@@ -1297,24 +1297,24 @@
 <p>三种输入走同一个入口、同一条安装路径：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>输入</th>
 <th>请求体</th>
 <th>谁产生</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>上传包</td>
 <td><code>multipart</code>：<code>file=*.zip</code> / <code>*.tar.gz</code></td>
 <td>技能页「上传」、curl</td>
 </tr>
-<tr class="even">
+<tr>
 <td>来源串</td>
 <td><code>{"source":"owner/repo@skill#ref"}</code></td>
 <td>技能页输入框、curl</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>命令串</td>
 <td><code>{"command":"npx skills add …"}</code></td>
 <td>从 README 复制、对话</td>
@@ -1325,49 +1325,49 @@
 <p><strong>命令语法（v1 白名单）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>片段</th>
 <th>认什么</th>
 <th>映射到</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>npx skills add</code> / <code>skills add</code></td>
 <td>唯一前缀</td>
 <td>其他子命令（<code>list</code> <code>find</code> <code>remove</code>/<code>rm</code> <code>update</code> <code>check</code> <code>init</code> <code>use</code>，以及裸 <code>npx skills</code>）→ <code>116109</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>第一个非 flag 参数</td>
 <td><code>owner/repo</code>、<code>owner/repo@skill</code>、<code>owner/repo#ref</code>、<code>https://github.com/…</code>（含 <code>/tree/&lt;ref&gt;/&lt;subpath&gt;</code>）、<code>https://gitlab.com/…</code>、<code>https://…/x.zip|.tar.gz|.tgz</code></td>
 <td>resolver 的 <code>source</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>--skill &lt;名&gt;</code> / <code>-s &lt;名&gt;</code>（可重复；值可含 <code>*</code>）</td>
 <td>选技能</td>
 <td><code>skills[]</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>--all</code></td>
 <td>全装</td>
 <td><code>all:true</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>--list</code></td>
 <td>只预览</td>
 <td><code>preview:true</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>--ref &lt;ref&gt;</code></td>
 <td>分支/标签/提交</td>
 <td><code>ref</code>（与 <code>#ref</code> 同义，两处都给以 flag 为准）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>-g</code> <code>--global</code> <code>-p</code> <code>--project</code> <code>--copy</code> <code>-y</code> <code>--yes</code></td>
 <td>社区 CLI 的作用域/安装方式/交互开关</td>
 <td>接受并忽略，进 <code>warnings</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>-a &lt;agent&gt;</code> <code>--agent &lt;agent&gt;</code> <code>--all-agents</code></td>
 <td>目标 agent 目录</td>
 <td>接受并忽略（tako 只有一个落点：租户技能根）</td>
@@ -1385,24 +1385,24 @@
 <p><strong>抓取</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>来源</th>
 <th>抓取地址</th>
 <th>备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>GitHub</td>
 <td><code>https://codeload.github.com/&lt;owner&gt;/&lt;repo&gt;/tar.gz/&lt;ref|HEAD&gt;</code></td>
 <td><code>HEAD</code> 走默认分支，不调 API、不吃 rate limit；直连 codeload 是因为 <code>github.com/…/archive/…</code> 只是 302（字节本来就由 codeload 提供），少一跳也少一个可能打不开的域名；<code>/tree/&lt;ref&gt;/&lt;subpath&gt;</code> 只在该子目录里找技能</td>
 </tr>
-<tr class="even">
+<tr>
 <td>GitLab</td>
 <td><code>https://gitlab.com/api/v4/projects/&lt;urlencoded&gt;</code> 取 <code>default_branch</code>，归档 <code>https://gitlab.com/&lt;path&gt;/-/archive/&lt;ref&gt;/&lt;repo&gt;-&lt;ref&gt;.tar.gz</code></td>
 <td>公开项目即可，不带 token</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>直链</td>
 <td>原样 GET，必须 <code>.zip</code> / <code>.tar.gz</code> / <code>.tgz</code></td>
 <td>不跟随到非 http(s)</td>
@@ -1453,7 +1453,7 @@
 <p><strong><code>LookPath</code> 通过 ≠ 沙箱里跑得起来</strong>（2026-10-28 补，用户问「Python3 会不会本身就因为权限问题无法执行」）。依赖检查只证明「这台机器上有个叫 <code>python3</code> 的东西」，真正执行时命令跑在 seatbelt 里，围栏只放行「项目根（可读写）+ <code>/usr</code> <code>/bin</code> <code>/sbin</code> <code>/opt</code> <code>/System</code> <code>/Library</code> <code>/dev</code> <code>/private/var</code>（只读）+ 技能根（只读，D25）」，<code>(deny default)</code> 打底（<code>sandbox.go:60-73</code>）。第十六轮起（D39）<code>LookPath</code> 用的就是<strong>过滤后的</strong> <code>PATH</code>，所以「围栏外被找到」这一格已经不会发生；剩下的是「找得到、读得到，但跑不起来」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>装在哪</th>
 <th><code>LookPath</code></th>
 <th>沙箱里执行</th>
@@ -1461,25 +1461,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>/usr/bin/python3</code>（系统 / Xcode 命令行工具）</td>
 <td>找到</td>
 <td>能跑</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>/opt/homebrew/bin/python3</code>、<code>/usr/local/bin/python3</code></td>
 <td>找到</td>
 <td>能跑</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>~/.pyenv/shims/python3</code>、<code>~/miniconda3/bin/python3</code>、asdf 一类</td>
 <td><strong>不找到</strong>（D39 起围栏外目录已从 <code>PATH</code> 剔除）</td>
 <td>跑不起来</td>
 <td><code>command not found</code>；若正文用绝对路径点名调用，则是 <code>Operation not permitted</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>脚本自身（<code>scripts/build.py</code>）</td>
 <td>—</td>
 <td>需要 D25</td>
@@ -1503,34 +1503,34 @@
 <p><code>POST /api/tools</code>（multipart：<code>name</code> + <code>file</code>）——<code>owner</code>/<code>admin</code> 上传<strong>一个可执行文件</strong>，落到 <code>&lt;tenant&gt;/tools/&lt;name&gt;/bin/&lt;name&gt;</code>，权限 0755。五步：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>步</th>
 <th>做什么</th>
 <th>不做会怎样</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1 收</td>
 <td>gin 的 <code>MaxBytesReader</code> 卡住请求体；名字按 <code>^[a-z0-9][a-z0-9-]{0,63}$</code> 校验；<code>bash</code>／<code>sh</code>／<code>env</code> 三个名字拒；空文件拒</td>
 <td>不卡体积，一个大文件能顶爆 PVC；不拒预留名，租户误传一个 <code>bash</code> 会让这个租户所有脚本都用上它</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2 占额度</td>
 <td><code>ReserveStorage</code> 按字节先占住，失败回 429 <code>codeQuota</code></td>
 <td>先写后算，超额的字节已经在卷上了</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3 落 staging</td>
 <td>写到 <code>&lt;tenant&gt;/tools/.staging/&lt;rand&gt;/bin/&lt;name&gt;</code>，<code>chmod 0755</code></td>
 <td>直接写目标目录 = 某场 run 可能 exec 到写了一半的文件</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4 换目录</td>
 <td>锁内：同名旧目录 → <code>.trash/&lt;name&gt;-&lt;ts&gt;/</code>，再把 staging rename 到位</td>
 <td>原地覆盖会让正在跑的 run 读到新旧混合</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5 报</td>
 <td>回 <code>{tool:{name, exe, path, bytes, updatedAt}}</code>，发一个 <code>tools_changed</code>（与 <code>skills_changed</code> 同一条 <code>publishEvent</code>，字节同形 <code>{seq,type,id,at}</code>、<code>id</code> = 工具名，不带 action——理由见 §8.2-9）</td>
 <td>多标签页的工具列表不同步</td>
@@ -1557,29 +1557,29 @@
 <h3 id="81-今天的事实">8.1 今天的事实</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>面</th>
 <th>技能调用长什么样</th>
 <th>缺口</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>帧（manager 侧）</td>
 <td>读正文：<code>{kind:"tool_call", agent:"", name:"read_skill"}</code> 或 <code>name:"use_skill"</code>（两者 <code>args</code> 都是 <code>{"name":"x"}</code>）；读资源：<code>{kind:"tool_call", agent:"", name:"read_skill_file", args:"{\"name\":\"x\",\"path\":\"references/a.md\"}"}</code>；结果同名为 <code>tool_result</code>（<code>worker.go:821</code>、<code>:734</code>）</td>
 <td>没有 <code>toolCallId</code>；并行同名调用只能靠到达顺序猜</td>
 </tr>
-<tr class="even">
+<tr>
 <td>runlog</td>
 <td><code>role=tool_call</code>，payload <code>{name,args}</code>；<code>role=tool_result</code>，payload <code>{name,output}</code>（<code>store.go:418</code>、<code>:403</code>）；行上有 <code>agent</code> 列</td>
 <td>payload 没有 <code>tool_call_id</code>；<code>created_at</code> 是 EndRun 的 <code>now()</code>，不是调用发生时刻</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>mh</td>
 <td>tool 行有 <code>tool_call_id</code>（<code>types.go:70</code>）；正文整篇存在 tool 行的 <code>Text</code> 里</td>
 <td>内部面，不对 UI/API 暴露，不能当审计面</td>
 </tr>
-<tr class="even">
+<tr>
 <td>页面</td>
 <td>按名字/顺序把 call 与 result 拼起来</td>
 <td>同名并行会错配</td>
@@ -1592,7 +1592,7 @@
 <li><p><strong><code>toolCallId</code> 贯穿</strong>：<code>Frame</code> 加 <code>toolCallId,omitempty</code>；runlog 的 tool payload 加 <code>toolCallId</code>。帧 kind 词表不变（<code>contract_test.go:162</code> 不用改），但帧字节与 runlog payload 变了 → 同批更新 <code>19v6-01</code>、<code>19v6-04</code>、<code>expected.json</code>。</p></li>
 <li><p><strong>读工具的返回形态</strong>（成功走 XML 原文、失败走 JSON 信封，见 §2.10）：</p>
 <p>成功（<code>read_skill</code>／<code>use_skill</code>，两者返回体逐字节相同）：</p>
-<div class="sourceCode" id="cb10"><pre class="sourceCode xml"><code class="sourceCode xml"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">skill</span><span class="ot"> name=</span><span class="st">&quot;doctor-registration&quot;</span><span class="ot"> source=</span><span class="st">&quot;tenant&quot;</span><span class="ot"> bytes=</span><span class="st">&quot;4213&quot;</span>&gt;</span>
+<div class="sourceCode" id="cb10"><pre class="sourceCode xml"><code class="sourceCode xml"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">skill</span> <span class="ot">name=</span><span class="st">&quot;doctor-registration&quot;</span> <span class="ot">source=</span><span class="st">&quot;tenant&quot;</span> <span class="ot">bytes=</span><span class="st">&quot;4213&quot;</span>&gt;</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a># 医生登记</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>……</span>
 <span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">skill</span>&gt;</span></code></pre></div>
@@ -1618,7 +1618,7 @@
 <p>这些不影响方案骨架，但施工前必须逐条拍；每条给默认建议。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>问题</th>
 <th>建议默认</th>
@@ -1626,241 +1626,241 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>禁用状态放哪</td>
 <td><strong>已拍 2026-10-28：单独建 <code>skill_disables</code> 表</strong>——两列 <code>(tenant_id, name)</code> 做主键，重复禁用撞主键即无事（闸就是主键）。两条更省事的路都被否掉：挂 <code>skill_rows.disabled</code> 会让「一个租户禁用出厂技能」变成「全租户都禁用」（出厂行全集群共享）；塞进租户 <code>config</code> 那段 JSON 会被读（<code>json.Unmarshal</code> 进四字段结构体）和写（整列覆盖）两道闸<strong>静默吞掉</strong>。完整理由见 §4.7 表后两段</td>
 <td>删技能时同一事务 <code>DELETE WHERE tenant_id = ? AND name = ?</code>（§4.5）；不需要「按来源禁用」——名字在租户视界内唯一，按 <code>(tenant_id, name)</code> 存正好</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>作用域只挂在 manager</td>
 <td><strong>已拍并落地 2026-10-28（E1）</strong>：<code>skills:</code> / <code>exclude_skills:</code> 只认 manager（tenant agent 的 md；JSON 面 <code>skillPolicy</code>），与 <code>tools:</code>/<code>exclude_tools:</code> 同形，同写拒载；普通子代理写 allow／exclude 在入口 400 <code>111002</code>（md 导入与 JSON 同判），显式 <code>inherit</code> 放行（GET 回读带它）</td>
 <td><code>skills: []</code> =「一个都不要」（指针非 nil 区分「没写」）——已按此落地，活体验证目录为空</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>项目技能 v1 做不做</td>
 <td>先不做；团队层够用，等有真实「项目专属流程」再开</td>
 <td>做的话，项目里只允许软链还是也允许真文件。<strong>（2026-10-28 备忘：开启那拍必须把 <code>.tako/skills</code> 从 <code>read_file</code> 的可读范围剔掉</strong>——<code>read_file</code> 的围栏根就是项目目录，<code>.tako</code> 只在文件<strong>列表</strong>里被隐藏（<code>product_api.go:159</code>、<code>:222</code>），挡不住读；不剔掉的话「普通子代理技能盲」当场破功**）**</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>技能名规则</td>
 <td><code>^[a-z0-9][a-z0-9-]{0,63}$</code>，必须与目录/文件名一致，大小写敏感</td>
 <td>是否允许下划线与点；是否做 Unicode 归一化</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td>搜索触发</td>
 <td><strong>已拍 2026-10-28：不做搜索模式</strong>（D28）——目录恒为全量注入，没有「切模式」这回事</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td>搜索索引范围</td>
 <td><strong>已拍 2026-10-28：随搜索一起不做</strong>（D28）——没有索引，只有全量目录</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7</td>
 <td>工具名与参数</td>
 <td><strong>manager 池里三个技能工具</strong>：<code>read_skill({name})</code> 只读正文、<code>use_skill({name})</code> 读正文并声明执行、<code>read_skill_file({name, path})</code> 读资源；三个参数集都全必填，没有可选字段（<strong>不设 <code>mode</code> 参数</strong>）；<strong>不再有 <code>skill</code> 委派工具</strong>（2026-10-28 翻案，角色取消）</td>
 <td><strong>已拍 2026-10-28</strong>（D29/D19，D32）：工作对象拆成三个工具，不用「<code>path</code> 写没写」「<code>mode</code> 填什么」区分——模式由<strong>工具名</strong>承载，它是 assistant 行 <code>ToolCalls</code> 里的结构事实（理由见 §2.3）；委派工具整体取消，所以不需要 per-spec 参数</td>
 </tr>
-<tr class="even">
+<tr>
 <td>8</td>
 <td>帧里是否加 <code>skill</code> 对象</td>
 <td>不加；技能工具结果 JSON 的 <code>data.name</code> 已足够，UI 解析</td>
 <td>若 UI 不想解析工具输出，再加结构化字段</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>9</td>
 <td>系统技能更新</td>
 <td>部署时同步到 PVC，再 <code>rescan</code>（系统管理员）；不监听文件、不在启动时扫描</td>
 <td>是否要文件监听（会绕开 <code>rescan</code> 这个审计面）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>10</td>
 <td>安装包大小/文件数上限</td>
 <td>单包 ≤ 10MB、≤ 200 个文件、≤ 5 层目录；<code>SKILL.md</code> 正文 ≤ <strong>16,384 token（cl100k）且 ≤ 64KB 字节</strong>，取更严的（超了<strong>拒装</strong>，报 <code>116116</code>，不截断）</td>
 <td><strong>已拍 2026-10-28</strong>（D26）：正文上限不是文件大小问题，是 <strong>trim 预算</strong>问题——预算硬上限 32,768 token（<code>compact.go:601</code>），超它的正文在长 run 裁剪时被换成 marker 或缺中段的夹子，<strong>折叠对模型静默</strong>（不会想到重读），还会挤掉其它工具结果的还原额度（§2.3、§2.5 第 4 条）。字节那条只防 zip bomb</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>11</td>
 <td>坏技能怎么办</td>
 <td>写 <code>valid=false</code> + <code>reason</code> 的行，不进目录；不阻断 run</td>
 <td>管理页要不要显示「本次 run 少了哪些」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>12</td>
 <td>描述里的换行/Markdown</td>
 <td>折叠为单空格进 XML，不做 Markdown 渲染</td>
 <td>是否允许描述里写 <code>&lt;</code> 等字符（转义后安全）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>13</td>
 <td>技能正文的信任级别</td>
 <td>视为管理员授权的指令，不是用户输入；安装权限收紧</td>
 <td>是否需要在正文注入前做 PII/密钥扫描（v1 不做）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>14</td>
 <td>Linux 沙箱</td>
 <td>单独 loop：bwrap + 容器内验收；完成前 bash/MCP 继续 fail closed</td>
 <td>沙箱 profile 的技能只读白名单、网络出口策略</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>15</td>
 <td>管理 API 的 multipart 限制</td>
 <td>Gin 默认 + 显式 <code>MaxBytesReader</code>；技能包错误走 <code>116105</code>，工具上传走 <code>116118</code>（D36）</td>
 <td>与反向代理的上限对齐</td>
 </tr>
-<tr class="even">
+<tr>
 <td>16</td>
 <td>「找技能」要不要真是一个 LLM 子代理</td>
 <td><strong>已拍 2026-10-28：不存在「找技能」这个角色</strong>——<code>skill_search</code> 整个不做（D28），manager 只能从目录里挑技能</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>17</td>
 <td>manager 能不能自己读正文</td>
 <td><strong>已拍 2026-10-28：能，而且这是翻案</strong>（D19/D29）——manager 自己 <code>use_skill</code> 读正文并声明执行、自己执行、照着正文建看板任务（拆几刀由它定，D32），<strong>任务一建好正文就换成 marker（D33）</strong>，压缩时任务不折；只想看看内容用 <code>read_skill</code>，看板一行不多</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>18</td>
 <td>技能执行要不要独立角色</td>
 <td><strong>已拍 2026-10-28：不要</strong>（D29）——取消内置 <code>skill agent</code>，没有「能不能再委派」这个问题；技能是知识不是任务，知识留在主上下文</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>19</td>
 <td>技能执行角色的模型与工具池</td>
 <td><strong>已拍 2026-10-28：该角色不存在</strong>（D29）——由 manager 承担，用它自己的池（基座池 + 三个技能工具）；普通子代理的池里剔除这三个名字（§2.8 第 2 条）</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>20</td>
 <td>需要用户输入的技能怎么跑</td>
 <td><strong>已拍 2026-10-28：manager 直接问</strong>（D29）——它本来就是根助手，<code>ask_user</code> 在池里，追问帧就在父 run 帧面（doc/47 §165）；不需要为技能另设例外</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>21</td>
 <td>命令认哪些子命令</td>
 <td>v1 只认 <code>add</code>；<code>list/find/remove/update/check/init/use</code> 一律 <code>116109</code></td>
 <td>是否把 <code>remove</code>/<code>update</code> 映射到 DELETE／覆盖安装（会多出两个写入口，默认不开）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>22</td>
 <td>私有仓库</td>
 <td>不做；只公开源（GitHub/GitLab/直链），要私有就先本地打包上传</td>
 <td>是否支持租户级 token——等于把凭据放进引擎主机与出口请求</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>23</td>
 <td>仓库里怎么找技能</td>
 <td>只认「目录里有 <code>SKILL.md</code>」（任意深度）；平铺 <code>.md</code> 只在单包上传里认</td>
 <td>是否也优先扫 <code>.claude/skills/**</code>、<code>.agents/skills/**</code> 这类约定目录（快，但只覆盖一部分仓）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>24</td>
 <td>「整条消息=命令」的拦截点</td>
 <td>worker 装配前分流（不调模型、无 <code>usage</code>）</td>
 <td>是否改成前端发送前识别——规则要复制到前端，且 curl 打不到，默认不做</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>25</td>
 <td>仓库归档的下载上限</td>
 <td>下载 ≤50MB、解压总量 ≤200MB、条目 ≤20000；单技能仍按本表第 10 条</td>
 <td>数值待定；防的是大仓拖垮副本，不是防 zip bomb（那是第 10 条）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>26</td>
 <td>安装审计</td>
 <td>v1 不建审计表：管理 API 走现有访问日志；<strong>对话内安装看 <code>run_questions</code> 那行</strong>（<code>args</code> 是程序解析出的事实、<code>answer</code> 是程序写回的安装结果、<code>decision</code> 是人的批准/取消、<code>answered_at</code> 是时间、<code>tool_call_id</code> 对回 journal），再配 <code>skill_rows.updated_at/updated_by</code></td>
 <td>是否需要「谁在什么时候装了哪个版本」的可查表（会引入技能版本概念）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>27</td>
 <td><code>skill_rows</code> 表名与列</td>
 <td>按 §4.7；唯一键 <strong><code>(tenant_id, name) WHERE valid</code></strong>（部分唯一索引：同一个桶内生效名字唯一，同名 invalid 行可以并存；系统行落在空串桶里。2026-10-28 第十三轮从 <code>(name) WHERE valid</code> 按租户收窄，§4.3、D7、§4.7）；「系统行 vs 某租户行」跨桶，索引管不到，由写入口与 <code>rescan</code> 显式比</td>
 <td>列名与 doc/40 的码表同批落</td>
 </tr>
-<tr class="even">
+<tr>
 <td>28</td>
 <td>孤儿目录认领</td>
 <td>安装遇「目录在、无行」→ 认领补行，不返回 <code>116106</code></td>
 <td>认领时若内容和安装包不一致，是否以安装包为准覆盖</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>29</td>
 <td>系统技能怎么同步到 PVC</td>
 <td>部署流程（CI / Job / 运维脚本）写 <code>system-skills/</code>，来源是仓库或发布产物，不能是运行中的 Pod 镜像；应用只读。<strong>同步完成后用系统管理员账号调一次 <code>rescan</code></strong>，失败则发布重试或回滚</td>
 <td>用 Job、CI 步骤还是 <code>kubectl cp</code>；<code>rescan</code> 放在 Job 里还是 CI 的发布后钩子</td>
 </tr>
-<tr class="even">
+<tr>
 <td>30</td>
 <td>PVC 访问模式</td>
 <td><strong>远期部署前提，不阻塞现在</strong>：本地 / 测试环境单机就是本地目录；上多副本时要求 RWX、挂载点一致</td>
 <td>若只能 RWO，先换存储，技能表的事往后放</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>31</td>
 <td>技能资源读取上限</td>
 <td><strong>单文件与正文同一条判据：≤16,384 token（cl100k）且 ≤64KB，超了报 <code>116115</code>、不截断</strong>——同一把计数器、同一个判定函数（2026-10-28 第十三轮拍；用户口径「附件也收到 1 万字左右，要写大表就拆成几份」）</td>
 <td>原 256KB 的两条后果都成立：①一条大资源会<strong>把这场 run 里其它工具结果的还原额度全挤掉</strong>（trim 从最新往回还原，<code>compact.go:638-682</code>）；②夹子是<strong>静默</strong>的。拍「对齐正文」之后：单条资源最多吃掉 trim 预算（32,768）的一半，挤占被限死；上限同时成为<strong>作者规则</strong>——大表拆成几份 <code>references/</code>。<strong>「资源也走整块替换」不单独做</strong>：D30 只保护 <code>read_skill</code>／<code>use_skill</code> 的正文，资源在 16k 以内、被裁时夹子给「头 1/4 + 尾 3/4」，损失有界。<strong>「分块读」不做</strong>：<code>read_skill_file</code> 保持「一次一个文件、参数只有 name+path」；真遇到超上限的大文件，manager 对自己那份技能根有 bash 只读，可用 <code>sed -n '1,400p'</code> 分段取——bash 输出有自己的 32KB/流 上限且<strong>明说</strong>截断，不为少数情况给工具加参数。另：<strong>安装期不扫资源大小</strong>（大资源可能从不被读，正文才是每场必进上下文的）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>32</td>
 <td>目录里是否保留 <code>location</code></td>
 <td>保留（展示与追溯），<strong>读取入口不按它</strong>——正文靠 <code>read_skill</code>／<code>use_skill({name})</code>、资源靠 <code>read_skill_file({name, path})</code>，都按<strong>名字</strong>定位（§2.2、§2.3）。⚠️ D25 之后 manager 的 bash 准读<strong>本场用过的</strong>技能根（§9-34），所以它对自己那份技能<strong>用得上</strong>这个路径（<code>cat</code> 得到）；隔壁技能与其它角色都够不到</td>
 <td>去掉则目录只剩 name+description，断掉 UI 上「装在哪」的追溯</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>33</td>
 <td>目录体积撑不住时怎么办</td>
 <td><strong>v1 无解——这是已知天花板，不是不做</strong>（D28 的代价）：只剩作用域 + 禁用两把闸；技能数上百时，每个技能一行描述进每一次模型调用</td>
 <td>将来要不要第三把闸（换发现接口／分层目录／按需生成目录）——本期不排期，等真的撑不住再说</td>
 </tr>
-<tr class="even">
+<tr>
 <td>34</td>
 <td>bash 放行的粒度：整个技能根，还是「本场 run 已加载的那个技能根」</td>
 <td><strong>已拍 2026-10-28（第十二轮，D25 + D35）：只放行本场 <code>use_skill</code> 成功过的技能根</strong>（<strong>工具根不在这个收窄里</strong>——按租户常开，第十四轮 D36）——ctx 里挂一个 run 内可变的盒子（<code>foldBox</code> 同款，<code>midfold.go:57</code>），<code>use_skill</code> 成功时 append；续跑与跨 run 由 D35 按看板补回（有任务就补、没任务就要求重新 <code>use_skill</code>）。禁用的技能报 <code>116107</code>、进不了盒子，禁用闸因此仍然是结构性的；盒子每场从空开始，装配普通子代理时整个去掉（§4.4 第 5 步）。第一版「放行整个技能根」作废——它让 <code>cat</code> 绕开折后留痕（D31）、任务归属（D32）、<strong>禁用闸</strong>三条（正文上限 D26 基本被 bash 自己的 32KB 输出上限兜住，更严且会明说截断；<code>&lt;skill&gt;</code> 整块替换 D30 享受不到但暴露面小）</td>
 <td>对照表见 §4.4「复审发现」；性质是<strong>审计与策略洞</strong>，不是安全洞。代价：白名单随 run 增长；恢复多一次装配期查询（D35）；<code>read_skill_file</code> 不受影响（它不走 bash）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>35</td>
 <td><code>rescan</code> 遇到「盘看起来是空的」怎么办</td>
 <td><strong>已拍 2026-10-28（第六轮）</strong>：<strong>不做 <code>force</code></strong>——它两头都不成立。人点重扫被拒时不知道盘为什么空（只能瞎点确定）；部署流程同步完出厂技能是<strong>自动</strong>调它的，那里没有一双手能点确定，撞上这个拒绝就卡死发布（§9-29 的「失败重试或回滚」需要它是真失败，不是要人签字）。改成两条结构性口径：①<strong>系统技能根读失败 → 中止整次重扫，什么都不改</strong>（<code>os.ReadDir</code> 返错是唯一可靠的「我没看到盘」信号）；租户根与项目根不存在则是正常状态（这个归属下还没装技能），视同空、不中止，安装入口本来就会建目录；②<strong>系统技能根读出 0 条 → 不删系统层任何行</strong>，只把条数写进 <code>roots[]</code>。理由：出厂技能由发布同步保证非空，所以「读出来 0 条」只能是盘坏了或挂错了，不能当成「系统技能都没了」。租户根 0 条是<strong>正常</strong>的（新租户就是空的），照常按盘删行，不特判。③「租户重扫删掉系统技能行」这个隐患由<strong>比对范围按归属过滤</strong>从根上排除（§4.7）：租户级重扫只比对 <code>scope='tenant' AND tenant_id=$1</code> 的行，系统行不参与</td>
 <td>不需要 force、不需要新端点、不需要确认弹窗。判断权交给人，前提是信息也在人手上——<code>roots[]</code> 让运维一眼看到「系统技能根：0 条」（§6.1）。代价：系统技能根真被清空时，表里的行要等盘修好后再扫一次才回得来——但那时 <code>read_skill</code>／<code>use_skill</code> 本来就全在报「找不到」，根因会先喊出来</td>
 </tr>
-<tr class="even">
+<tr>
 <td>36</td>
 <td>跨 run 续做时「第 3 步」怎么定位</td>
 <td><strong>已拍 2026-10-28（D34）</strong>：看板是会话内的续做正本——<code>TaskList</code> 带「上一场」未完成行及说明（<code>description</code> 升级为「这一步具体做什么」），写回执与 task 帧都不带；用户说的「第 N 步」= 看板的 <code>#N</code>，正文只回答「怎么做」（重读 <code>read_skill</code>）</td>
 <td>—（已拍）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>37</td>
 <td>缺依赖时谁来补</td>
 <td><strong>已拍 2026-10-28（第十四轮，D36；用户指示「我觉得在方案里面解决这个」）</strong>：给租户开一个<strong>工具上传口</strong>——<code>POST /api/tools</code> 传单个可执行文件 → <code>&lt;tenant&gt;/tools/&lt;name&gt;/bin/&lt;name&gt;</code>，只有 <code>owner</code>/<code>admin</code> 能传；只做<strong>文件级校验</strong>（名字／预留名 <code>bash</code>/<code>sh</code>/<code>env</code>／非空／≤128MB／租户额度），<strong>不执行不探测</strong>；staging → <code>.trash</code> → rename，共用 D27 那对锁。同时把两条边界分开：<strong>工具根按租户常开</strong>（所有角色可读、各前缀 <code>bin</code> 前置进 <code>PATH</code>），<strong>技能根仍按 D35 按证据收窄</strong>；<code>requires</code> 只服务安装期检查与 UI 提示</td>
 <td>后置（方案内阶段）：多文件前缀（解释器整包）上传——启动条件是有真实的「必须多文件落的工具」要装；现在没有这种实例。工具也没有版本历史与回滚（§12）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>38</td>
 <td>bash 围栏能不能出网（技能脚本要装依赖、调 API）</td>
 <td><strong>已拍 2026-10-28（第十五轮，D37；用户指示「记得补上 agent 可以访问网络」）</strong>：<strong>放开出站</strong>（<code>sandboxProfile</code> 加 <code>(allow network-outbound)</code>），不开入站；同一条 profile 管 manager bash、子代理 bash、技能脚本与租户 MCP，四者一起生效。代价明写：围栏不再阻止「下载并执行」，但下载物只能落项目根，系统目录与 <code>&lt;tenant&gt;/tools</code> 仍只读，工具根不会因此长出工具；自动装依赖仍不做（D11）。Linux 无沙箱仍 fail closed</td>
 <td></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>39</td>
 <td>技能要的工具根本没装，什么时候知道、谁来补</td>
 <td><strong>已拍 2026-10-28（第十五轮，D38；用户问「skill 如果执行到某个工具无法执行因为根本没安装，怎么办」）</strong>：<code>use_skill</code> 成功结果里现查 <code>requires</code>，标签带 <code>requires="…"</code> <code>missing="…"</code>（不缓存、不阻断）；模型见 <code>missing</code> 就停下说明「请管理员上传或运维同步」，不自行安装、不重试；<code>read_skill</code> 不带这两个属性；真跑到 <code>command not found</code>／<code>Operation not permitted</code> 由 bash 原样报出（D11、§7）</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr>
 <td>40</td>
 <td>围栏外的工具为什么报 EPERM 而不是「没装」</td>
 <td><strong>已拍 2026-10-28（第十六轮，D39；用户裁定「报错当然越准确越好」）</strong>：子进程 <code>PATH</code> 按 <code>sandboxReadRoots</code> 过滤——继承来的每一段 <code>EvalSymlinks</code> 后只保留落在 <code>/usr</code> <code>/bin</code> <code>/sbin</code> <code>/opt</code> <code>/System</code> <code>/Library</code> <code>/dev</code> <code>/private/var</code>、项目根、<code>&lt;tenant&gt;/tools</code> 之下的，其余丢掉；工具根 <code>bin</code> 仍前置；<code>requires</code> 的 <code>LookPath</code> 用同一条 <code>PATH</code>。于是 <code>~/.pyenv/shims</code> 那类报 <code>command not found</code>（不是 <code>Operation not permitted</code>），模型才会想到「没装，请管理员上传」；绝对路径点名的仍 EPERM。过滤表与 profile 共用一份，不做两份</td>
@@ -1873,7 +1873,7 @@
 <p>真正开工会先写 <code>tmp/52-技能/planning.md</code> + <code>todos.md</code> 交审。下面是依赖顺序，<strong>第一个 action 必须能被 curl 打到</strong>。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>做什么</th>
 <th>为什么在这个位置</th>
@@ -1881,61 +1881,61 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A</td>
 <td>存储骨架：建 <code>skill_rows</code> + <code>rescan</code> + <code>GET /api/skills</code>（含一个示例系统技能；验收时把它放进 <code>&lt;workspace&gt;/system-skills/</code> 后调 <code>rescan</code>，这是测试夹具，不是运行时步骤）</td>
 <td>先证明盘上的目录能进表、能从表读出来；后面每一拍都靠它</td>
 <td><code>curl -X POST /api/skills/rescan</code> 再 <code>curl /api/skills</code> 看字节</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B</td>
 <td>角色闭环：目录只注入 manager + <strong>manager 自己的三个技能工具</strong>（<code>read_skill</code>／<code>use_skill</code>／<code>read_skill_file</code>）+ 普通子代理剔除技能工具 + <strong>bash 沙箱白名单按角色注入</strong>（D25：根 run 挂一个 run 内可变的只读盒子、<code>use_skill</code> 成功时 append，装配子代理时整个去掉；粒度按 §9-34 只放本场用过的）+ <code>toolCallId</code></td>
 <td>技能真正被用起来的最小闭环，同时把「普通子代理技能盲」这道结构闸落下来；<code>toolCallId</code> 与帧字节同批改</td>
 <td><code>curl</code> 起 run，拉帧看 manager 的 <code>use_skill</code> 调用与 <code>&lt;skill&gt;</code> 包裹的正文；另起一个普通子代理，确认它没有技能工具、且它那条 <code>cat &lt;技能根&gt;/SKILL.md</code> 的 bash 被沙箱拒绝（Operation not permitted）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>B2</td>
 <td>任务归属与折叠留痕：<code>run_tasks</code> 加 <code>skill_name</code> 列 + <code>TaskCreate</code> 时按本 run 最近一次 <code>use_skill</code> 盖戳 + <code>TaskList</code> 返回带 <code>skillName</code>（D32，<strong>程序不代建任务</strong>）；<strong><code>TaskList</code> 的会话续做读</strong>（D34：带「上一场」未完成行及 <code>description</code>、回执与 task 帧不带、<code>description</code> 的 jsonschema 文案升级）+ <strong>执行权恢复</strong>（D35：装配时按 <code>run_tasks.skill_name</code> 把已有任务的技能根补回 bash 盒子——依赖本拍的 <code>skill_name</code> 列，所以跟 B2 走、不跟 B）；技能记录块管线（提取／继承／渲染／钉块）+ <code>&lt;skill&gt;</code> 包裹 + trim 整块替换（D30、D31）</td>
 <td>正文是说明书、任务是替身——这一步不落，正文不敢进主上下文（压缩时正文副本会丢，步骤只能回盘重读）；D34 让这个替身<strong>跨 run 可读</strong>（用户续做时说的是看板的 <code>#N</code>），记录块则是「折了也知道用过它」的兜底（与「程序代建任务」不是一回事：那一条已作废，§3-D32）</td>
 <td><code>curl</code> 起一场 run 让 manager 用技能做件事 → 拉帧看 <code>kind=task</code> 帧里带技能来源；再发一条消息起新 run，看 <code>TaskList</code> 输出里有「上一场」段（§11.2）；再逼出一次 compact → 摘要末尾出现 <code>&lt;!-- tako:skill-ops v1 --&gt;</code> 块且块里有技能名</td>
 </tr>
-<tr class="even">
+<tr>
 <td>C</td>
 <td>写路径：安装／更新／删除 API + 校验（含正文 token 判据 D26）+ 写行 + <strong>库级分布式锁</strong>（D27：全局共享 + 租户独占，全量重扫全局独占）+ 技能页 UI（先只认 multipart 上传）</td>
 <td>人得能装；校验错误要在 API 上可验，不靠 UI 猜；写行是「装配不扫盘」的前提；锁必须和第一个写路径同拍上，晚一拍就有一拍是裸奔的</td>
 <td><code>curl -F</code> 上传坏包看 <code>11610x</code>，装好后 <code>curl /api/skills</code> 看新行；两个 <code>curl</code> 并发装同一个技能，看一个 409、一个成功（库锁串行）；换第二个租户的账号并发装，看两边都立刻成功（不该排队，§11.3）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C2</td>
 <td>来源解析：<code>preview</code>、<code>install</code> 吃 <code>{source}</code>／<code>{command}</code>；仓库候选识别与选择；抓取安全边界（SSRF／zip slip／上限）</td>
 <td>用户手里的入口是来源串与命令串；先有解析与预览，下一拍的对话拦截才有东西可调</td>
 <td><code>curl -d '{"command":"npx skills add &lt;repo&gt; --list"}' /api/skills/preview</code> 看候选；<code>curl -d '{"command":"npx skills remove x"}'</code> 看 <code>116109</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>C3</td>
 <td>对话入口：整条消息=命令的装配期分流 + <code>skill_install</code> <strong>提议并挂起</strong>（<code>run_questions.kind=install</code>）+ 确认端点里由<strong>程序</strong>执行安装（D24）</td>
 <td>模型不能握写盘的手；粘贴即装的可靠路径不在模型里；人的点击是唯一的授权动作</td>
 <td>① 起 run 发一整条 <code>npx skills add &lt;repo&gt; --skill x</code>，看 assistant 回复与「无 <code>usage</code> 帧」；② 再起一场让模型调 <code>skill_install</code> → 帧面出现 pending 的 <code>kind=question</code>（<code>name=skill_install</code>），且<strong>技能根没有被写</strong>；③ <code>curl</code> 用 viewer 账号答 approve → <code>111203</code>；④ 用 admin 答 approve → <code>curl /api/skills</code> 出现新行、<code>skill_rows</code> 有新行、<code>skills_changed</code> 已发、tool_result 是安装结果；⑤ 同流程答 cancel → 没有新行、tool_result 是「用户取消了安装」；⑥ 提议后手工删掉 <code>staging</code> 再 approve → tool_result 是「安装已过期」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D</td>
 <td>依赖声明与 <code>LookPath</code></td>
 <td>装完知道能不能跑；与 C 的响应形状一起定</td>
 <td><code>curl</code> 装带 <code>requires</code> 的包看 <code>dependencies</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>E</td>
 <td>作用域（只 manager）+ 禁用 + <code>skills_changed</code> 事件</td>
 <td>控制目录体积的第一、二把闸；事件避免多标签页不一致</td>
 <td><code>curl PATCH</code> + 拉目录/列表</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>F</td>
 <td>工具写面：<code>GET</code>／<code>POST</code>／<code>DELETE /api/tools</code> + staging／<code>.trash</code> + 额度预留 + <strong>工具根常开</strong>（profile 只读 + <code>PATH</code> 前置，D36；F1／F2／F3 已落 2026-10-28）</td>
 <td>依赖 B 的沙箱落点与 C 的 staging／锁形状；排在 D／E 之后——先有「检查告诉你缺什么」，才轮到「自己补得上」，也不与目录/禁用那条闸抢同一批文件</td>
 <td><code>curl -F name=hello -F file=@./hello /api/tools</code> → <code>GET /api/tools</code> 有条目、盘上 0755；再起 run 让 manager 跑 <code>hello</code>，看输出</td>
 </tr>
-<tr class="even">
+<tr>
 <td>G</td>
 <td>收口：trash 清扫 + 行/盘对账（<code>rescan</code> 在锁内跑）+ 文档/契约收口（G1 已落 2026-10-28）</td>
 <td>最后补耐久性；此时已有真实读写路径可测</td>

@@ -38,29 +38,29 @@
 <p>先核对事实，不凭感觉。当前版本（工作区未提交状态，入口 <code>cmd/yktako/main.go</code>） 有四个<strong>结构性缺口</strong>，不是「加个前端就能连」：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>缺口</th>
 <th>现状</th>
 <th>位置</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>无 HTTP 层</td>
 <td><code>internal/</code> 下没有任何 server 包，唯一 I/O 是 REPL 的 stdin/stdout</td>
 <td><code>cmd/yktako/main.go</code> 全文</td>
 </tr>
-<tr class="even">
+<tr>
 <td>无流式</td>
 <td><code>EnableStreaming: false</code>，整轮跑完才一次性拿到结果</td>
 <td><code>main.go:77</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>会话在进程内存</td>
 <td><code>history</code> 是 main 的局部变量，重启即丢；checkpoint 只在 interrupt 时用</td>
 <td><code>main.go:85</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>审批阻塞在 stdin</td>
 <td>审批回调 = <code>console.ReadLine("批准执行？[y/N]")</code>，同步阻塞</td>
 <td><code>main.go:109-128</code></td>
@@ -74,24 +74,24 @@
 <h3 id="21-方案清单">2.1 方案清单</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>方案</th>
 <th>内容</th>
 <th>一句话评价</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>A. 最小 Web UI 先行</strong></td>
 <td>事件 sink 重构 → HTTP + SSE 单页 UI + HITL 审批结构，之后回 #4</td>
 <td>选它</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B. 按原路线先做 #4 上下文管理</td>
 <td>UI 缓后，纪律成本最低</td>
 <td>放弃，理由见 2.2</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C. 直接上 Wails 桌面壳</td>
 <td>WeKnora <code>cmd/desktop</code> 同款（Go 单二进制 + webview）</td>
 <td>放弃时机，理由见 2.3</td>
@@ -138,49 +138,49 @@
 <p>按 <code>consume</code>（<code>turn.go:117-159</code>；分类在 <code>event.go:52</code> 的 <code>eventFrom</code>）现有的事件分类推导， 第一期事件类型：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>事件</th>
 <th>载荷</th>
 <th>来源</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>start</code></td>
 <td>run、seq、用户消息文本</td>
 <td>Web 在调用模型之前写入事件库。不在 <code>adkrun.Event</code> 上</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>message</code></td>
 <td>文本、agent 名（子代理带前缀）、role</td>
 <td><code>MessageOutput</code> 完整消息</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tool_call</code></td>
 <td><code>toolCalls: [{name, args}]</code>，args 是模型给出的原始参数字符串</td>
 <td><code>msg.ToolCalls</code>（<code>event.go</code> 的 <code>eventFrom</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tool_result</code></td>
 <td>工具名 + 内容（截断归消费方）</td>
 <td><code>Role=Tool</code> 消息</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>board</code></td>
 <td>看板回执原文</td>
 <td><code>taskboard.IsBoardTool</code> 命中</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>approval</code></td>
 <td>id、tool、args、message</td>
 <td>Web 的 ask，落盘后才挂起。不经 adkrun sink</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>approval_result</code></td>
 <td>id、decision</td>
 <td>ask 收到决定后、继续执行前落盘</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>complete</code> / <code>error</code> / <code>stop</code></td>
 <td>终局。一场 run 只有一条</td>
 <td>run 退出路径与档案 <code>is_completed</code> 同一事务</td>
@@ -231,29 +231,29 @@
 <h2 id="8-风险与反例主动找的">8. 风险与反例（主动找的）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>风险</th>
 <th>检验</th>
 <th>处置</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>UI 范围膨胀成 WeKnora 全家桶</td>
 <td>§5 范围冻结是硬约束，每加一个功能先对照 §5</td>
 <td>超出冻结范围的需求记到后续篇，不进本期</td>
 </tr>
-<tr class="even">
+<tr>
 <td>#4 顺延导致长任务先翻车</td>
 <td>反例成立的前提是「UI 下任务显著变长」——第一期用户量为零，任务长度分布不变</td>
 <td>可接受；#4 入场条件（长任务出现）不受影响</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>sink 重构牵动面大、回归风险</td>
 <td>§6 第 2 关单独验收，不动语义只搬输出</td>
 <td>搬完跑全量测试，输出格式锁住</td>
 </tr>
-<tr class="even">
+<tr>
 <td>审批跨 goroutine 竞态</td>
 <td>通道是唯一传递路径，无共享可变状态</td>
 <td><code>-race</code> 是合入门槛</td>

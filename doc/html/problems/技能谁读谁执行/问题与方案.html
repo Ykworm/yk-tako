@@ -38,7 +38,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -46,61 +46,61 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>谁读正文、谁执行</td>
 <td>A 内置 <code>skill agent</code> 读并执行（原设计）</td>
 <td>manager 上下文干净</td>
 <td>读与用被切开；多一次委派 + 50KB 回传裁剪；中间角色不能问人、不能再委派</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B manager 自己读、自己执行（2026-10-28 翻案，定案）</td>
 <td>知识留在能用它的上下文；追问只需重读一条 tool 行</td>
 <td>正文进主上下文，必须靠上限与主动 marker 兜住</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>正文怎么读</td>
 <td>A 解析成步骤、只给索引</td>
 <td>省 token</td>
 <td>步骤与正文不保证对应，执行时仍要原文；解析器是新的一层可腐化真源</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 整篇读（定案）</td>
 <td>无中间表示</td>
 <td>正文大小必须设上限（见下）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>正文读完后留不留</td>
 <td>A 钉在上下文里</td>
 <td>随时可查</td>
 <td>每枪重付；16k token 正文会把别的工具结果挤成 marker</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 建出看板任务后换成 marker（D33，定案）</td>
 <td>常态成本有界</td>
 <td>追问要重调一次 <code>read_skill</code>；判据只看 <code>TaskCreate</code> 工具名，可能误触发（多一次重读即可）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>要不要 <code>skill_search</code></td>
 <td>A 做（程序侧 BM25）</td>
 <td>技能上百时省 token</td>
 <td>目录本来就全文注入，搜索搜不出新东西；只有「不注入目录」才需要它，那是另一种设计与风险</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 不做（D28，定案）</td>
 <td>少一个可腐化面</td>
 <td>目录体积只剩作用域 + 禁用两把闸 → <strong>已知天花板</strong></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>谁有权装技能</td>
 <td>A 模型直接调安装工具写盘</td>
 <td>对话里一句话装好</td>
 <td>模型整天读 PDF/网页/技能正文，分不清「我要装」是自己想的还是刚读到的；写盘权限必须留在人手里</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 模型只提议、人点确认，写盘由确认端点执行（D24，定案）</td>
 <td>授权真身 = 人的一次点击</td>
@@ -112,74 +112,74 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>正文与目录存哪？</td>
 <td>正文/资源是卷上的文件；目录（名字/描述/路径/依赖/可用性）进 <code>skill_rows</code>；租户禁用进 <code>skill_disables</code></td>
 <td>文件是正文、表是目录；禁用不能挂共享系统行（会一租户禁用、全租户生效）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>名字冲突怎么办？</td>
 <td>不做三层覆盖；名字在<strong>租户视界内</strong>唯一，DB 部分唯一索引 <code>(tenant_id, name) WHERE valid</code></td>
 <td>三层覆盖会让 <code>GET /api/skills/:name</code> 指不到确定一行；「删上层露出下层」是静默事故</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>目录什么时候重算？</td>
 <td>run 装配时读一次 <code>skill_rows</code>，拼进 <code>sys</code>；运行中不换菜单；resume 重算</td>
 <td>写盘不走入口 → 下次 run 也不知道，兜底是管理页 <code>rescan</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>目录是不是调用白名单？</td>
 <td>不是；能不能读由调用那一刻查行 + 禁用名单决定</td>
 <td>否则会有人拿目录做鉴权；省 token 的闸不靠模型守规矩</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>read_skill</code> 与 <code>use_skill</code> 差在哪？</td>
 <td><code>read_skill</code> 纯读、零副作用；<code>use_skill</code> 另外声明「本 run 按它办事」，把技能根放进 bash 只读盒子</td>
 <td>只读一眼不该获得执行权；程序不自动建任务（会留下没人收尾的鬼任务）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>正文里的 <code>&lt;</code> <code>&amp;</code> 要转义吗？</td>
 <td>要，以 <code>&lt;skill name=… source=… bytes=…&gt;…&lt;/skill&gt;</code> 进历史</td>
 <td>转义后正文里不可能出现真的 <code>&lt;/skill&gt;</code>，按内容标记认块才安全；代价是模型抄代码时要自己还原</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>fold/trim 碰到正文怎么办？</td>
 <td>两条路都认 <code>&lt;skill&gt;</code> 块，<strong>整块替换</strong>成 <code>folded="true" reload="read_skill"</code>，不走近头尾夹、不进摘要</td>
 <td>夹子是静默的；一个超大结果还会挤掉其它工具结果的还原额度</td>
 </tr>
-<tr class="even">
+<tr>
 <td>折掉后怎么知道「用过它」？</td>
 <td>程序从被折 assistant 行的 <code>tool_calls</code> 提取技能名，钉在摘要末尾（与 fileOps 块并排）</td>
 <td>摘要模型是 LLM，细节可能漏；程序块给确定性、可继承</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>跨 run 怎么续做？</td>
 <td><code>TaskList</code> 除当前 run 外带「上一场」未完成行（含 <code>description</code>）；看板是续做正本</td>
 <td><code>description</code> 要模型写细，是自觉不是闸；兜底是重读正文</td>
 </tr>
-<tr class="even">
+<tr>
 <td>跨 run 怎么恢复执行权？</td>
 <td>装配时按看板里已有的 <code>skill_name</code> 把技能根补回盒子；没建过任务就要求重新 <code>use_skill</code></td>
 <td>判定用「有没有建过任务」这个确定性信号，不用「上一场用过」这种历史</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>子代理能读技能吗？</td>
 <td>不能：无目录、无技能工具、bash 看不到技能根（装配普通子代理时显式去掉 ctx 里的盒子）</td>
 <td>子代理继承父 ctx，不去掉这道边界当场破功</td>
 </tr>
-<tr class="even">
+<tr>
 <td>缺依赖什么时候知道？</td>
 <td><code>use_skill</code> 成功结果里现查 <code>requires</code> 的 <code>LookPath</code>，写 <code>missing="…"</code>，不阻断正文</td>
 <td>不自动安装（装的时候没有围栏、跑的是引擎进程权限）；缺的由人上传或运维同步</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>子进程 <code>PATH</code>？</td>
 <td>按围栏只读根过滤，只留围栏内目录；<code>LookPath</code> 用同一份过滤后的 <code>PATH</code></td>
 <td>否则「说找到、跑起来 not found」会打架；HOME 下的工具从「找到但跑不了」变成「找不到」——它本来也跑不了</td>

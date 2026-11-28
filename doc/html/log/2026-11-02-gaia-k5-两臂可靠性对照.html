@@ -55,29 +55,29 @@
 <p>于是加了归类，判据只用三样东西：本轮判决、基线、trace 证据。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>结论</th>
 <th>什么时候给</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>incomplete</code></td>
 <td>有任一轮没跑完（超时/报错）——先说没跑完，别急着归因</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>engine_regression</code></td>
 <td>基线过、本轮挂，且 trace 里工具有「错误：」回执或 trace 串号——要查引擎</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>model_below_baseline</code></td>
 <td>基线过、本轮挂，trace 正常（工具没报错、span 齐全）——模型这次没做对</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>model_baseline</code></td>
 <td>基线本来就挂，本轮也挂——模型就这水平，不拦门禁</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>unasserted</code></td>
 <td>没基线或缺 trace——证据不够，不下结论</td>
 </tr>
@@ -127,7 +127,7 @@
 <p>口径：GAIA L1 25 题纯文本切片（<code>slice_hash</code> 前缀 <code>ee7e3305</code>）、<code>deepseek-flash</code>、每题 300s 上限、B 口径（题面 + 尾句）、每题每臂 5 次、串行。引擎是同一台隔离实例（8953），125 个 tako run 的根 span traceId 从引擎日志对上了 125/125。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>臂</th>
 <th>Pass@5</th>
 <th>pass^5</th>
@@ -141,7 +141,7 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>tako</td>
 <td><strong>24 / 25</strong></td>
 <td><strong>20 / 25</strong></td>
@@ -153,7 +153,7 @@
 <td>1.6954</td>
 <td>1.6954</td>
 </tr>
-<tr class="even">
+<tr>
 <td>dsh</td>
 <td><strong>23 / 25</strong></td>
 <td><strong>14 / 25</strong></td>
@@ -170,7 +170,7 @@
 <p>配对（25 题）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>口径</th>
 <th>都过</th>
 <th>只 tako 过</th>
@@ -179,14 +179,14 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>Pass@5</td>
 <td>23</td>
 <td>1</td>
 <td>0</td>
 <td>1</td>
 </tr>
-<tr class="even">
+<tr>
 <td>pass^5</td>
 <td>13</td>
 <td>7</td>
@@ -203,7 +203,7 @@
 <p>归因（基线 = 本轮自身，所以没有「更差」的红）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>臂</th>
 <th>incomplete</th>
 <th>model_baseline</th>
@@ -211,13 +211,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>tako</td>
 <td>1</td>
 <td>4</td>
 <td>20</td>
 </tr>
-<tr class="even">
+<tr>
 <td>dsh</td>
 <td>8</td>
 <td>3</td>
@@ -228,7 +228,7 @@
 <p>两臂的单轮规模对比（同一批题、同一模型）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th>平均模型调用/题</th>
 <th>单轮最多</th>
@@ -236,13 +236,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>tako</td>
 <td>4.8</td>
 <td>27（步数闸 50，未触顶）</td>
 <td>10.8M</td>
 </tr>
-<tr class="even">
+<tr>
 <td>dsh</td>
 <td>11.8</td>
 <td>43</td>

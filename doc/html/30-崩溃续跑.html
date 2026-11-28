@@ -71,24 +71,24 @@ GET  /api/sessions/{id}/log          拉已定稿历史（?runlogOffset=N）</co
 <p>一个 run 由三部分组成：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>组成</th>
 <th>存在哪</th>
 <th>死后怎样</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>runs</code> 一行：状态 + 租约 + 闸</td>
 <td>PG</td>
 <td>行还在，<code>status='running'</code>，<code>lease_until</code> 过期</td>
 </tr>
-<tr class="even">
+<tr>
 <td>执行体：goroutine、<code>turn</code>、<code>foldBox</code></td>
 <td>进程内存</td>
 <td>随进程消失</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>实时流与令牌：<code>tk:runlive:&lt;run&gt;</code> 帧列表、<code>tk:runepoch:&lt;run&gt;</code> 写口令牌</td>
 <td>Redis</td>
 <td>租约到期后 30s 左右蒸发</td>
@@ -107,49 +107,49 @@ GET  /api/sessions/{id}/log          拉已定稿历史（?runlogOffset=N）</co
 <h3 id="31-写盘时机表今天的代码">3.1 写盘时机表（今天的代码）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>数据</th>
 <th>什么时候写</th>
 <th>崩溃在写之前会怎样</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>sessions</code> 行</td>
 <td>POST 事务内</td>
 <td>没有会话；POST 回滚</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runs</code> 行（闸 + 租约）</td>
 <td>POST 事务内</td>
 <td>没有 run；POST 回滚</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>run_model_messages</code> 的 user 行（seq=1）</td>
 <td>POST 事务内</td>
 <td>没有这轮输入</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runlog_entries</code> 的 user 行</td>
 <td>POST 事务内</td>
 <td>页面看不到这句话</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>run_model_messages</code> 的 assistant/tool 行</td>
 <td><strong>只在 <code>EndRun</code> complete</strong></td>
 <td>本轮工具历史全丢</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>runlog_entries</code> 的 assistant/tool 行</td>
 <td><strong>只在 <code>EndRun</code> complete</strong>（stopped 例外：只写已配对工具行）</td>
 <td>页面没有回复，工具动作也没有</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tk:runlive</code> / <code>tk:runepoch</code></td>
 <td>帧生成中边流边写 / 令牌随续约刷 TTL，租约到期蒸发</td>
 <td>半截流丢；令牌失配即拒写</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>turn</code>（本轮消息全序）</td>
 <td>只在内存，defer 交给 <code>EndRun</code></td>
 <td>全丢</td>
@@ -222,7 +222,7 @@ GET  /api/sessions/{id}/log          拉已定稿历史（?runlogOffset=N）</co
 <h3 id="61-它不是什么先划清三张表">6.1 它不是什么（先划清三张表）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>表</th>
 <th>回答的问题</th>
 <th>生命周期</th>
@@ -230,19 +230,19 @@ GET  /api/sessions/{id}/log          拉已定稿历史（?runlogOffset=N）</co
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>run_journal</code>（新）</td>
 <td><strong>这一轮 run 的模型到现在为止见过什么</strong>（含在途工具调用）</td>
 <td>run 终止/放弃/停止时删</td>
 <td>只有续跑</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>run_model_messages</code></td>
 <td><strong>下一轮 run 的模型应该看到什么</strong>（已定稿、可压）</td>
 <td>永久（compacted 行留审计）</td>
 <td><code>prepareInput</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>runlog_entries</code></td>
 <td><strong>用户看到的历史</strong>（定稿行，append-only）</td>
 <td>永久</td>
@@ -300,44 +300,44 @@ seq 5  tool_result call_B</code></pre>
 <p>把「模型说完一枪 → 工具执行 → 结果回注」拆成时间片，账本对每个窗口的形状：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>崩溃发生在</th>
 <th>账本里有什么</th>
 <th>续跑时怎么解释</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>模型流还没排干</td>
 <td>上一枪的完整记录</td>
 <td>半截流丢弃，从上一枪之后继续</td>
 </tr>
-<tr class="even">
+<tr>
 <td>流排干、assistant 行还没写</td>
 <td>上一枪记录（可能已有本枪的 tool_call intent，见 §6.2 的乱序）</td>
 <td>本枪 assistant 正文丢弃；若已有 intent，按孤儿调用处理（§9.1）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>assistant 行写了、工具还没开始</td>
 <td>assistant 行（带 tool_calls）</td>
 <td>给每个 call 合成「已中断」结果</td>
 </tr>
-<tr class="even">
+<tr>
 <td>工具执行中</td>
 <td>intent 行，没有 result</td>
 <td>合成「已中断」结果；<strong>不重跑</strong></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工具返回、result 行还没写</td>
 <td>intent 行，没有 result</td>
 <td>同上。副作用可能已发生，但结果不可知</td>
 </tr>
-<tr class="even">
+<tr>
 <td>result 行写了、worker 还没收进 turn</td>
 <td>intent + result</td>
 <td>按 result 重放，继续</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>最后一枪 assistant 没有 tool_calls、还没 EndRun</td>
 <td>完整终稿行</td>
 <td>直接定稿，不再调模型（§8.4）</td>
@@ -362,34 +362,34 @@ seq 5  tool_result call_B</code></pre>
 <p>账本不是永久历史，以下五个点必须删：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>触发</th>
 <th>删除范围</th>
 <th>代码位置</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>EndRun</code> 成功落终态（complete/error/stopped 的 stopped fallback）</td>
 <td>本 run 全部行</td>
 <td><code>EndRun</code> 的成功事务内</td>
 </tr>
-<tr class="even">
+<tr>
 <td>新 POST 清扫死行</td>
 <td>被清扫成 error 的每个 run</td>
 <td><code>AcquireRun</code> 的清扫 SQL（§11.2）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>手动停止 <code>StopRun</code></td>
 <td>本 run</td>
 <td><code>StopRun</code> 的更新事务内</td>
 </tr>
-<tr class="even">
+<tr>
 <td>自动巡检发现续跑次数耗尽</td>
 <td>被翻 error 的 run</td>
 <td>A6 的 sweep</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>dev <code>Reset</code></td>
 <td>全表</td>
 <td><code>Reset</code> 的 TRUNCATE 加第六张表</td>
@@ -417,29 +417,29 @@ seq 5  tool_result call_B</code></pre>
 </ul>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>写点</th>
 <th>新增条件</th>
 <th>0 行的含义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>RenewLease</code></td>
 <td><code>AND lease_epoch = ?</code></td>
 <td>已被接管 / 已放闸 → watchdog cancel 本场 run</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>EndRun</code> 的守卫 UPDATE</td>
 <td><code>AND lease_epoch = ?</code></td>
 <td>已被接管 / 已放闸 → <code>errGateLost</code>，零写入</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>StopRun</code></td>
 <td><strong>不加</strong>（用户停止对任何 running 行都有效）</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td>账本 <code>tool_call</code> / <code>tool_result</code> / <code>assistant</code> 插入</td>
 <td>先 <code>SELECT 1 FROM runs ... AND lease_epoch=? FOR SHARE</code></td>
 <td>行不存在/令牌过期 → <code>errJournalStale</code>，工具不执行或 run 退出</td>
@@ -476,7 +476,7 @@ seq 5  tool_result call_B</code></pre>
 <p>对外状态（<code>GET /api/runs/{id}</code> 的 <code>status</code>）是<strong>派生</strong>的，不新增存储值：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th><code>runs.status</code></th>
 <th>租约</th>
 <th>派生 status</th>
@@ -484,31 +484,31 @@ seq 5  tool_result call_B</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>running</code></td>
 <td><code>lease_until &gt; now()</code></td>
 <td><code>running</code></td>
 <td>有活执行者</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>running</code></td>
 <td>过期 / NULL</td>
 <td><code>interrupted</code></td>
 <td>崩溃或被分区，可尝试接管</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>complete</code></td>
 <td>NULL</td>
 <td><code>complete</code></td>
 <td>正常定稿</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>error</code></td>
 <td>NULL</td>
 <td><code>error</code></td>
 <td>失败/被清扫/续跑耗尽</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>stopped</code></td>
 <td>NULL</td>
 <td><code>stopped</code></td>
@@ -619,29 +619,29 @@ seq 5  tool_result call_B</code></pre>
 <h3 id="94-turn--mh--runlog-的三路落点">9.4 <code>turn</code> / mh / runlog 的三路落点</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>产物</th>
 <th>来源</th>
 <th>落点</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>续跑前的 assistant/tool</td>
 <td><code>replay.Turn</code></td>
 <td>和正常 <code>turn</code> 一起交给 <code>EndRun</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>续跑后的新消息</td>
 <td>agent 事件循环照旧 append 到 <code>turn</code></td>
 <td>同上</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>mh 行</td>
 <td>complete 时 <code>box.finalRows()</code>（正常）或 <code>mhRowsFromTurn</code>（直接定稿/兜底）</td>
 <td><code>run_model_messages</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>runlog 工具行 + 终稿</td>
 <td><code>EndRun</code> complete 的既有分支</td>
 <td><code>runlog_entries</code></td>
@@ -735,34 +735,34 @@ seq 5  tool_result call_B</code></pre>
 <h3 id="114-旧进程-vs-新进程">11.4 旧进程 vs 新进程</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>旧进程的动作</th>
 <th>被什么挡住</th>
 <th>结果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>AppendFrame</code></td>
 <td>Redis epoch 键不匹配</td>
 <td>返回 0，写口拒收退出（<code>accepted=false</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>RenewLease</code></td>
 <td>PG <code>lease_epoch</code> 不匹配</td>
 <td>0 行 → watchdog cancel 自己</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工具 intent/result 插入</td>
 <td><code>FOR SHARE</code> + epoch 不匹配</td>
 <td><code>errJournalStale</code>；intent 时工具不执行</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>EndRun</code></td>
 <td>PG 守卫 epoch 不匹配</td>
 <td><code>errGateLost</code>，零写入</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>runCancels.Delete</code></td>
 <td>epoch 匹配检查</td>
 <td>不会删掉新 worker 的条目</td>
@@ -930,54 +930,54 @@ seq 5  tool_result call_B</code></pre>
 <p>2026-10-18 验收纪律：活体只跑成功路径，失败分支交给单测。下表的每一行对应一个测试名， 不在验收现场制造失败。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>场景</th>
 <th>期望</th>
 <th>覆盖</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>租约未过期就 resume</td>
 <td>409 <code>run_alive</code>，run 继续跑</td>
 <td><code>TestClaimResumeErrors</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>对 complete/stopped/error 的 run resume</td>
 <td>409 <code>not_resumable</code></td>
 <td><code>TestClaimResumeErrors</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>续跑次数用尽</td>
 <td>409 <code>resume_exhausted</code>；自动巡检把它翻 error</td>
 <td><code>TestClaimResumeErrors</code> / <code>TestSupervisorExhaustedSweeps</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>未知 runId</td>
 <td>404 <code>run_not_found</code></td>
 <td><code>TestClaimResumeErrors</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>崩溃后直接发新 POST</td>
 <td>旧 run 被清扫成 error，账本删除，不能再 resume</td>
 <td><code>TestAcquireSweepsDeadRun</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>两个 resume 并发</td>
 <td>一个 202，一个 409 <code>run_alive</code></td>
 <td><code>TestClaimResumeConcurrent</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>stop 与 resume 并发</td>
 <td>最终 stopped；不会留下 running 行</td>
 <td><code>TestStopWinsOverResume</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>Redis 种子失败</td>
 <td>500；run 仍是 interrupted（租约补偿为过期）；可再次 resume</td>
 <td><code>TestResumeSeedFailureCompensates</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>MCP / 委派工具漏出账本，或子代理内部误记账</td>
 <td>链尾包装覆盖全部 root 工具；子代理 ctx 透传</td>
 <td><code>TestJournalWrapHandlerCoversRunPool</code></td>
@@ -1015,49 +1015,49 @@ seq 5  tool_result call_B</code></pre>
 <h2 id="16-文档回填清单">16. 文档回填清单</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文档</th>
 <th>改什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>doc/16:50、:156</td>
 <td>#7c 从 ⬜ 翻 🚧/✅（验收后），指向本篇</td>
 </tr>
-<tr class="even">
+<tr>
 <td>doc/19-v6 索引</td>
 <td>存储真源表加 <code>run_journal</code> / <code>runs.lease_epoch</code> / <code>tk:runepoch</code>；API 表加 run 状态与 resume；恢复语义指向本篇</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>doc/30（本篇）</td>
 <td>施工状态、A1–A7 实录、残留风险按验收结果更新</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>redisstore.go:24</code></td>
 <td>删掉「SSE」旧注释（A1）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>doc/27</td>
 <td>无需改；续跑的直接定稿分支沿用「最后一枪账单」规则，行为在 A5 验收里覆盖</td>
 </tr>
-<tr class="even">
+<tr>
 <td>doc/17 §6</td>
 <td>无需改；子代理仍不参与 root 账本，边界在本篇 §6.5 说明</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>doc/33 §4.2 / §6</td>
 <td>MCP 工具与一手工具同经链尾 <code>journalWrapHandler</code> 记账，接口不变；崩溃时按普通工具中断处理（§6.3）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>doc/32</td>
 <td>无需改；媒体在对话里只有占位文本，账本按 <code>text</code> 原样记录（§6.2）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>web/src/api.ts</code>、<code>chat.ts</code>、<code>App.vue</code></td>
 <td>A8 的施工面（§13 A8）：协议层 + interrupted 识别 + resume 帧 + 「继续这一轮」按钮</td>
 </tr>
-<tr class="even">
+<tr>
 <td>doc/19-v6 <code>19v6-04</code></td>
 <td>~~<strong>待补</strong>：该篇的期望字节仍停在 doc/28 之前（session 少了 <code>lastRunStatus</code>/<code>lastRunId</code>、</td>
 </tr>
@@ -1129,7 +1129,7 @@ C10  FinishReason=&quot;stop&quot;
 <h3 id="193-每个-chunk-被谁消费">19.3 每个 chunk 被谁消费</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>模型输出</th>
 <th>worker 动作</th>
 <th>runlive 新增</th>
@@ -1137,61 +1137,61 @@ C10  FinishReason=&quot;stop&quot;
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>C1</td>
 <td>Translator 返回 <code>ok=false</code></td>
 <td>无</td>
 <td>无</td>
 </tr>
-<tr class="even">
+<tr>
 <td>C2</td>
 <td><code>AppendDelta</code></td>
 <td>第 2 帧 <code>delta "我先看"</code></td>
 <td><code>+= "我先看"</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C3</td>
 <td><code>AppendDelta</code></td>
 <td>第 3 帧 <code>delta "一下目录。\n\n"</code></td>
 <td><code>+= "一下目录。\n\n"</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>C4–C6</td>
 <td>流中只累积 <code>merged.ToolCalls</code>，不发帧</td>
 <td>无</td>
 <td>无</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C7（排干后）</td>
 <td>① <code>writeJournalAssistant</code> ② 发 usage 帧 ③ 逐条发 tool_call 帧</td>
 <td>第 4 帧 <code>usage</code>、第 5 帧 <code>tool_call</code></td>
 <td>无</td>
 </tr>
-<tr class="even">
+<tr>
 <td>root 工具执行</td>
 <td>包装层写 journal intent / result；ADK 产非流式 tool 事件 → 发 tool_result 帧</td>
 <td>第 6 帧 <code>tool_result</code></td>
 <td>无</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C8</td>
 <td><code>AppendDelta</code></td>
 <td>第 7 帧 <code>delta</code></td>
 <td><code>+= "目录里有 3 个文件："</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>C9</td>
 <td><code>AppendDelta</code></td>
 <td>第 8 帧 <code>delta</code></td>
 <td><code>+= "a.txt、b.txt、c.txt。"</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C10（排干后）</td>
 <td>① <code>writeJournalAssistant</code>（无 tool_calls）② 发 usage 帧</td>
 <td>第 9 帧 <code>usage</code></td>
 <td>无</td>
 </tr>
-<tr class="even">
+<tr>
 <td>EndRun</td>
 <td>读 draft 定稿；压 terminal</td>
 <td>第 10 帧 <code>terminal</code></td>

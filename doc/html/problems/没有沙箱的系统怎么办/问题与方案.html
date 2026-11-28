@@ -36,7 +36,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -44,25 +44,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 放开裸 bash</td>
 <td><code>requireSandbox=false</code> 直接跑</td>
 <td>PDF 场景当天可用</td>
 <td>工作区在 <code>tmp/workspace/tenants/&lt;tid&gt;/…</code>，引擎 <code>.env</code> 就在上一级：<code>cat ../.env</code> 就能拿 key 再发出去，还能读别的租户、<code>rm -rf</code> 全工作区。<code>bashEnvWhitelist</code> 只挡环境变量，挡不住磁盘文件</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B bubblewrap 后端</td>
 <td>Linux 上加 bwrap：挂载表 + 命名空间，与 macOS 语义对齐</td>
 <td>真隔离；Debian 官方源有；codex 也内置 bwrap</td>
 <td>要维护两套后端；<code>npx</code> 式依赖下载路径会撞围栏（MCP 同理）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>C Landlock</td>
 <td>用内核 Landlock 做文件隔离</td>
 <td>不依赖安装 bwrap</td>
 <td>Debian 12 内核 6.1 只有 ABI v2，只管文件；作为 bwrap 不可用时的后置方案</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D 容器</td>
 <td>每个 bash 进容器</td>
 <td>隔离最强</td>
@@ -74,54 +74,54 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>probe 怎么做？</td>
 <td>不只 <code>LookPath</code>：真跑一次最小沙箱，stdout 含探针串才算 ok</td>
 <td>区分「binary 不在 / userns 被禁 / seccomp 挡住」三种失败</td>
 </tr>
-<tr class="even">
+<tr>
 <td>probe 不过怎么办？</td>
 <td>继续拒绝（fail closed），错误文案改成可行动的一句话（提到装 bubblewrap）</td>
 <td>不提供「裸 bash」开关、不把 bwrap 设 setuid</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>bwrap 挂载表？</td>
 <td><strong>逐个卸命名空间</strong>（user/pid/ipc/uts/cgroup，<strong>不卸 net</strong>）、<code>--die-with-parent</code>、<code>--new-session</code>、<code>--proc /proc</code>、<code>--dev /dev</code>、<code>--tmpfs /tmp</code>；<code>/usr</code> 只读、<code>/etc</code> 只白名单文件；<strong>只 bind 会话根可写</strong></td>
 <td>绝不 <code>--ro-bind / /</code>——那会把 <code>.env</code>、home、别的租户全部只读暴露；不 bind <code>$HOME</code>。不用 <code>--unshare-all</code>：它含 net，会把 D37 的出站网络一起断掉</td>
 </tr>
-<tr class="even">
+<tr>
 <td>会话根之外能看见什么？</td>
 <td>系统目录只读；看不到引擎目录、其他租户目录、用户 home</td>
 <td>父目录不 bind，兄弟租户天然不可见</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>后端怎么可见？</td>
 <td>启动日志一行 <code>bash sandbox: seatbelt / bwrap / none（bash 工具将拒绝执行）</code>；dev 端点 <code>sandboxed</code> 与实际后端一致</td>
 <td>配错在启动日志里就暴露，不等客户第一次调工具</td>
 </tr>
-<tr class="even">
+<tr>
 <td>超时/杀进程语义变吗？</td>
 <td>不变：外层 <code>exec.CommandContext</code> 杀 bwrap，<code>--die-with-parent</code> 带走沙箱</td>
 <td>与现有 bash 收尾惯例一致</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>沙箱内有网吗？</td>
 <td><strong>2026-10-28 翻案：出站开、入站不开</strong>（<code>doc/52</code> D37）；bwrap 因此不卸 net namespace</td>
 <td>技能正文里的 <code>curl</code>、下载数据集、调外部 API 是常见步骤；断网等于把技能判死。代价：bwrap 进程能在宿主网卡上 bind 端口（macOS 侧是「入站禁」），这是两套后端唯一的已知语义差</td>
 </tr>
-<tr class="even">
+<tr>
 <td>技能脚本的权限？</td>
 <td>继承围栏：项目根可读写、系统路径只读、出站开</td>
 <td>准确含义是「第三方代码能以改整个项目、能出网的权限跑，但写不到围栏外」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>Linux 上 MCP 呢？</td>
 <td>与 bash 同口径：走同一个后端（bwrap），根 = 该租户目录；probe 失败 → 拒绝启动租户 MCP</td>
 <td>不假装已隔离</td>

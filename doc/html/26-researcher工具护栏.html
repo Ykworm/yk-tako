@@ -59,21 +59,21 @@ bash 动整机）→ 工具行落 runlog → 终稿回传主线程（51200 字�
 <p><strong>子代理的工具面</strong>由 <code>agents.go</code> 的 <code>resolveToolPool</code>（:463）定，它读规格 frontmatter 的 <code>tools:</code> 行。 今天只有三种字节形状（<code>doc/17</code> §3.1 原文明列，代码至今如此）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>frontmatter 的字节</th>
 <th>子代理拿到什么</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>不写 <code>tools:</code> 行（字段是指针，不写 = nil）</td>
 <td>父池快照的整份拷贝。父池加什么它就有什么</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tools: []</code></td>
 <td>一把都没有</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tools: [名字, …]</code></td>
 <td>按名字从父池快照里挑子集。有一个名字父池里没有 ⇒ <strong>整条规格拒载</strong>（日志一行，这场 run 照跑，主代理这场没有这个委派工具）</td>
 </tr>
@@ -95,39 +95,39 @@ bash 动整机）→ 工具行落 runlog → 终稿回传主线程（51200 字�
 <p><strong>拍定的形状</strong>（2026-10-16 用户拍 C）：frontmatter 加一个字段 <code>exclude_tools</code>，语义是 「继承父池，减去列出的名字」。它与 <code>tools:</code> 的关系拍死为<strong>二选一</strong>，四态表如下（这张表是操作定义的 <strong>唯一真源</strong>，<code>doc/17</code> §3.1 的三态表<strong>不替换也不复制</strong>——那一节整体性质是「作废、保留原文备查」， 只在原句旁指回这里；同一机制不留两处真源）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>frontmatter 的字节</th>
 <th>子代理拿到什么</th>
 <th>出错时</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>两行都不写</td>
 <td>父池快照的整份拷贝（今天的第一态，不变）</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>tools: []</code></td>
 <td>一把都没有（今天的第二态，不变）</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tools: [名字, …]</code></td>
 <td>按名从父池快照挑子集（今天的第三态，不变）</td>
 <td>有一个名字父池里没有 ⇒ 整条规格拒载</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong><code>exclude_tools: [名字, …]</code></strong>（新）</td>
 <td>父池快照减去列出的名字，<strong>其余按父池顺序原样带出</strong></td>
 <td>有一个名字父池里没有 ⇒ 整条规格拒载</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>exclude_tools: []</code></td>
 <td>等同两行都不写（整份继承）。显式写空列表 = 「已表态、零排除」</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>两行都写</strong></td>
 <td>不装配</td>
 <td>⇒ 整条规格拒载，日志写明二选一</td>
@@ -143,29 +143,29 @@ bash 动整机）→ 工具行落 runlog → 终稿回传主线程（51200 字�
 <p><strong>为什么是 C 而不是 B（白名单）</strong>——2026-10-16 用户拍 C，未附理由；把两边的账摊在这里备查：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th>B 白名单（我原先推荐）</th>
 <th><strong>C <code>exclude_tools</code>（拍定）</strong></th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>规格文件里看得见什么</td>
 <td>实际名单本身（逐名写全）</td>
 <td>只看得见例外（排除项）；实际名单要算</td>
 </tr>
-<tr class="even">
+<tr>
 <td>父池加一把新工具</td>
 <td>不到达 researcher，要手工补一行；忘了 = 少能力（<strong>响</strong>：终稿说做不了、日志可比）</td>
 <td>自动到达 researcher；忘了排除 = 多能力（<strong>哑</strong>：没人报警）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>排除名/名单名写错</td>
 <td>拒载（响）</td>
 <td>拒载（响）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Go 改动</td>
 <td>0</td>
 <td>frontmatter 四字段 → 五字段、<code>KnownFields(true)</code> 放行新名、<code>resolveToolPool</code> 三态 → 四态、拒载两条新分支</td>

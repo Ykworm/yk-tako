@@ -34,7 +34,7 @@
 <p>客户端要跑通的最小循环只有一件事：<strong>投一条消息，轮询看着回复一点点生成、定稿</strong>。 支撑它需要且仅需要四个 API：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>API</th>
 <th>干什么</th>
@@ -42,25 +42,25 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td><code>POST /api/runs</code></td>
 <td>创建一场 run（= 投递消息启动执行；含首条消息懒创建会话）</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td><code>GET /api/sessions/{sessionId}</code></td>
 <td>状态查询：有没有活 run + runlog 高水位</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td><code>GET /api/runs/{runId}/frames</code></td>
 <td>拉某场 run 的<strong>生成中帧</strong></td>
 <td><code>eventOffset</code>（run 内）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td><code>GET /api/sessions/{sessionId}/log</code></td>
 <td>拉 <strong>定稿历史</strong>记录</td>

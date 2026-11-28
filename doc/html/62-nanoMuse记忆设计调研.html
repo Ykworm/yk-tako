@@ -97,7 +97,7 @@
 <h3 id="71-值得借鉴按可直接落地的程度排">7.1 值得借鉴（按可直接落地的程度排）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>借鉴点</th>
 <th>tako 落点（预期）</th>
@@ -105,37 +105,37 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>变更日志 + 可撤销（§6）</td>
 <td>doc/29 记忆线；<code>memory_items</code> 增镜像表，管理面加"记忆变更"页</td>
 <td>中</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>remember 防重复三件套：replaces 继承 created_at / Jaccard ≥0.8 rewrite / 写后相似项提示（§3.2）</td>
 <td>doc/29 提炼管线尾部加去重；replaces 语义可给自动提炼用（新事实覆盖旧事实时继承年龄）</td>
 <td>低</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>tidy：模型提议 + <code>_no_new_words</code> 护栏 + 不动 user 写的 + 单轮 ≤20% 预算 + 结果推给用户（§5）</td>
 <td>doc/29 新起一拍"记忆整理"，调度可挂现有 worker</td>
 <td>中</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>IDF 关键词召回 + 最近补齐，作 embedding 降级路径（§4.2）</td>
 <td>doc/29 <code>recall.go</code>；CJK bigram + 整词混合分词 Go 实现无现成库，约百行</td>
 <td>低</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td>首轮 opening note（§4.1）</td>
 <td>doc/29 召回块注入文案</td>
 <td>极低</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td>召回永不挡轮（§4.1）</td>
 <td>已有同类容错则跳过，验收时确认</td>

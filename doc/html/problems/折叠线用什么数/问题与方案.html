@@ -41,7 +41,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>问题</th>
 <th>候选</th>
 <th>好处</th>
@@ -49,61 +49,61 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>下一枪还发不发思考？</td>
 <td>A 原样重发</td>
 <td>部分厂商要求带回</td>
 <td>自测漏数、白花钱、窗口早满</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 交给模型前清空 <code>ReasoningContent</code>（定案）</td>
 <td>自测与真实请求在「思考」上对齐；跨场形状一致</td>
 <td>若厂商因缺 reasoning 返回 400，走 error，不补假思考、不单独重试</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>有账单时用哪条公式？</td>
 <td>A <code>TotalTokens + 新行</code></td>
 <td>简单</td>
 <td>completion 侧含思考，偏保守早折</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B <code>CompletionTokens − 思考 + 新行</code></td>
 <td>不含思考</td>
 <td>缺 Prompt 侧历史</td>
 </tr>
-<tr class="odd">
+<tr>
 <td></td>
 <td>C <code>PromptTokens + 可见 completion + 新行</code>（定案）</td>
 <td>描述真实下一份输入</td>
 <td>依赖账单，需要 <code>reasoning_est</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>无账单时？</td>
 <td>D 全量 BPE（定案）</td>
 <td>准确</td>
 <td>每轮重数贵</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工具 schema 计不计？</td>
 <td>A 计入</td>
 <td>表面完整</td>
 <td>声明折叠拆不掉；目录一大就「压完仍超限」，折叠反复空转</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 不计入（定案）</td>
 <td>只数可折叠的部分</td>
 <td>极端目录下低估，靠 limit 预留与溢出层兜底</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>第一呼能不能用上一场末尾账单？</td>
 <td>A 用</td>
 <td>省一次 BPE</td>
 <td>旧账单量的是上一场发出去的长输入；跨场 Run fold 后可见行已变短，会误判超限、一开场再折一次</td>
 </tr>
-<tr class="even">
+<tr>
 <td></td>
 <td>B 全量 <code>countInput</code>（定案）</td>
 <td>准确</td>
@@ -115,29 +115,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>滤思考与折叠同一拍吗？</td>
 <td>同拍；先把 <code>reasoning_est</code> 算好再清字段</td>
 <td>滤完字段就空了，后算拿不到</td>
 </tr>
-<tr class="even">
+<tr>
 <td>子代理也接这套吗？</td>
 <td>接，复用主 run 同一条链</td>
 <td>子代理是多轮长结果重灾区；<code>doc/24:140</code> 原「不给子代理新挂折叠」已翻案</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>锚点之后的新行怎么算？</td>
 <td>可见输出只算一次，锚点之后的新行才进 delta</td>
 <td>防止同一段 completion 被重复计入</td>
 </tr>
-<tr class="even">
+<tr>
 <td>工具 schema 的变化要不要触发重折？</td>
 <td>不触发；靠溢出层暴露极端情况</td>
 <td>与「不计 schema」同一条纪律</td>

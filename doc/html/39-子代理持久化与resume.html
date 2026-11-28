@@ -66,7 +66,7 @@
 <h2 id="4-待拍决策与推荐">4. 待拍决策与推荐</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>决策点</th>
 <th>推荐</th>
@@ -74,67 +74,67 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>S-a</td>
 <td>档案存哪</td>
 <td><strong>纯 wire 文件，无 PG 表</strong></td>
 <td>约定即索引：目录布局定位文件、metadata 定身份、terminal 行定过期——查询/权限/清扫都从文件推导（§5）。少一张表、少一类清扫、少一层一致性缝。要认的损失：跨会话 SQL 聚合审计没了，真有需求时从 metadata 反向同步出表</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S-b</td>
 <td>resume 的入口</td>
 <td><strong>模型侧工具 <code>resume_subagent</code></strong>，两种寻址：<code>{id}</code> 或 <code>{agent}</code>（默认该规格最近一次完整档案）</td>
 <td>模型不必记 ULID——回传文本带实例 id，模型的记忆就是对话内容；不带 id 就按规格名 glob 取 created_at 最新。<strong>只列/只认有 terminal 行的档案</strong>（v4）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S-c</td>
 <td>resume 的可见范围</td>
 <td><strong>先限同会话</strong></td>
 <td>文件挂在会话目录下，SessionAccess 拦会话即拦文件；跨会话等有真实需求再开</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S-d</td>
 <td>wire 的行格式</td>
 <td><strong>消息粒度 JSONL</strong>：metadata 首行、schema.Message JSON 消息行、terminal 尾行</td>
 <td>消息是 resume 的最小充分单元；eino 原生序列化形态，反序列化直接可用</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S-e</td>
 <td>resume 产出放哪</td>
 <td><strong>新实例</strong>：新 wire，<code>resumed_from</code> 写进新 metadata</td>
 <td>档案只追加成链：原现场不可变，新跑的可追溯</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S-f</td>
 <td>运行环境跟谁</td>
 <td><strong>跟随发起 resume 的当前 run</strong>：作业根用当前 run 的（文件天然可见），模型/工具池按当前租户 profile 重新装配</td>
 <td>档案只带「知识和上下文」，不带「目录/模型绑定」——租户换过模型时 resume 用新配置，不绕过 doc/34 装配预检</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S-g</td>
 <td>窗口与清扫</td>
 <td><strong>继承 doc/37：<code>-archive-ttl</code> 同一个数；清扫器第三类 = 只删文件</strong>，两个分支：① 有 terminal 且 <code>finished_at + ttl &lt; now</code> → 删（正常过期）；② <strong>无 terminal 且 <code>created_at + ttl &lt; now</code> → 删（死透的半成品孤儿）</strong></td>
 <td>terminal 行自带 finished_at，过期现场算；分支二让崩死的半成品也有出口——正在跑的（created_at 新）自然豁免，无需 lease 区分死活（v4 的关键简化）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S-h</td>
 <td>档案过期/缺失/损坏/不完整</td>
 <td><strong>拒绝，错误文本回给模型</strong>（「已过期 / 找不到 / 损坏」）；<strong>无 terminal 行 = 「该实例未完成/已中断，请重新委派」</strong></td>
 <td>对齐 doc/25 错误形状（工具失败不打断父 run）与 doc/30 语义（不自动重跑中断的调用）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S-i</td>
 <td>崩溃在半途的实例（<strong>v4 反转</strong>）</td>
 <td><strong>不重接</strong>。半成品 wire 保留到清扫（可诊断死在哪），resume 一律拒绝；想继续 = 重新委派或 resume 别的完整档案</td>
 <td>半截现场的工具副作用已部分发生，续跑要处理幂等，比干净重跑更不可靠；与 doc/30「放弃半截、client 重发」语义对齐；省掉 running lease / 尾轮重试一整层复杂度</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S-j</td>
 <td>写入时机与性能</td>
 <td><strong>每轮模型往返后追加</strong>（子代理 middleware 链，与折叠同链相邻）；写失败仅记日志、不影响跑</td>
 <td>追加 O(1)、摊销成本；档案是增强不是正确性依赖。并发同名委派各写各的文件，无写冲突</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S-k</td>
 <td>实例 id 的生成</td>
 <td><strong>sa_ + ULID</strong>，创建 wire 时铸</td>
@@ -145,32 +145,32 @@
 <h2 id="5-约定本方案的真身全部在这">5. 约定（本方案的"真身"，全部在这）</h2>
 <p><strong>目录布局</strong>：<code>&lt;workspace&gt;/tenants/&lt;tid&gt;/sessions/&lt;sid&gt;/.tako/subagents/&lt;sa_id&gt;.jsonl</code>。挂载项目的会话也统一放<strong>会话目录</strong>（不在项目目录）——删会话（doc/37 D3 的 <code>.tako/</code> 级联清）天然回收。</p>
 <p><strong>wire 文件（JSONL）</strong>：</p>
-<pre class="jsonl"><code>{&quot;type&quot;:&quot;metadata&quot;,&quot;sa_id&quot;:&quot;sa_…&quot;,&quot;agent_name&quot;:&quot;researcher&quot;,&quot;model_ref&quot;:&quot;deepseek/…&quot;,&quot;run_id&quot;:&quot;r_…&quot;,&quot;resumed_from&quot;:&quot;sa_…或空&quot;,&quot;protocol&quot;:1,&quot;created_at&quot;:&quot;…&quot;}
-{&quot;type&quot;:&quot;message&quot;,&quot;msg&quot;:{ …assistant，含 tool_calls… }}
-{&quot;type&quot;:&quot;message&quot;,&quot;msg&quot;:{ …tool 结果… }}
-{&quot;type&quot;:&quot;terminal&quot;,&quot;status&quot;:&quot;complete&quot;,&quot;result&quot;:&quot;…回传终稿…&quot;,&quot;finished_at&quot;:&quot;…&quot;}</code></pre>
+<div class="sourceCode" id="cb1"><pre class="sourceCode jsonl"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;metadata&quot;</span><span class="fu">,</span><span class="dt">&quot;sa_id&quot;</span><span class="fu">:</span><span class="st">&quot;sa_…&quot;</span><span class="fu">,</span><span class="dt">&quot;agent_name&quot;</span><span class="fu">:</span><span class="st">&quot;researcher&quot;</span><span class="fu">,</span><span class="dt">&quot;model_ref&quot;</span><span class="fu">:</span><span class="st">&quot;deepseek/…&quot;</span><span class="fu">,</span><span class="dt">&quot;run_id&quot;</span><span class="fu">:</span><span class="st">&quot;r_…&quot;</span><span class="fu">,</span><span class="dt">&quot;resumed_from&quot;</span><span class="fu">:</span><span class="st">&quot;sa_…或空&quot;</span><span class="fu">,</span><span class="dt">&quot;protocol&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;created_at&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">}</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;message&quot;</span><span class="fu">,</span><span class="dt">&quot;msg&quot;</span><span class="fu">:{</span> <span class="er">…assistant，含</span> <span class="er">tool_calls…</span> <span class="fu">}}</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;message&quot;</span><span class="fu">,</span><span class="dt">&quot;msg&quot;</span><span class="fu">:{</span> <span class="er">…tool</span> <span class="er">结果…</span> <span class="fu">}}</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;terminal&quot;</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;complete&quot;</span><span class="fu">,</span><span class="dt">&quot;result&quot;</span><span class="fu">:</span><span class="st">&quot;…回传终稿…&quot;</span><span class="fu">,</span><span class="dt">&quot;finished_at&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">}</span></span></code></pre></div>
 <p><strong>四个消费方各怎么动作</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>消费方</th>
 <th>动作</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>委派工具</td>
 <td>铸 <code>sa_id</code> → MkdirAll + 写 metadata 行；每轮追加消息行；<strong>终态（含失败）追加 terminal 行（status=complete/error 均可被 resume——error 档案 resume 时模型自己会看到上轮怎么死的）</strong>；回传文本带「本次委派实例：sa_…」。<strong>中断（无终态）不留 terminal</strong>——文件保持半成品，交清扫分支二</td>
 </tr>
-<tr class="even">
+<tr>
 <td>resume 工具</td>
 <td><code>{id}</code> 拼路径 / <code>{agent}</code> glob 取该规格最新 <strong>terminal 行</strong>的实例 → 校验：terminal 存在？<code>finished_at + ttl</code> 未过期？消息行逐条可解析（丢最后一条半截解析失败的行——读完整性处置，不为重接）→ 反序列化 → <code>GenModelInput</code> 注入</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>清扫器</td>
 <td>glob 各租户 <code>sessions/*/.tako/subagents/*.jsonl</code> → 读末行：有 terminal 且过窗 → 删；无 terminal 且 <code>created_at</code> 过窗 → 删（孤儿）；其余跳过</td>
 </tr>
-<tr class="even">
+<tr>
 <td>查询端点</td>
 <td><code>GET /api/sessions/:id/subagents</code> → glob + 读 metadata/末行组装 JSON（标注 <code>complete</code> / <code>interrupted</code>），权限同 SessionAccess</td>
 </tr>
@@ -185,24 +185,24 @@
 <h2 id="7-分拍点头后拆进-tmp-台账">7. 分拍（点头后拆进 tmp 台账）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>做什么</th>
 <th>验收形态</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>S1</td>
 <td>wire 写入（铸实例、metadata、每轮 append、terminal 行、回传带 id）+ <code>GET /api/sessions/:id/subagents</code>（glob 组装，标 complete/interrupted，权限同 SessionAccess）</td>
 <td>curl：固定行为规格委派一场（先例 doc/34 SPEC-OK 手法）→ 查端点字段齐；盘上 wire 三行齐；<code>tail -f</code> 可见追加；<strong>原链路不变</strong>（折叠、runlog 照常）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>S2</td>
 <td><code>resume_subagent</code> 工具（§5 两种寻址、只认 terminal 行、过期/缺失/损坏/未完成四拒绝分支、<code>GenModelInput</code> 注入、新实例 <code>resumed_from</code> 成链）</td>
 <td>curl：会话内按 <code>{agent}</code> resume（固定行为规格）→ 新实例行为可预期、metadata 链正确；<strong>手工截掉 terminal 行造半成品 → resume 回「未完成/已中断」</strong>；跨会话/过期/缺失各打一遍</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>S3</td>
 <td>清扫挂接（第三类：glob + 末行判断两分支——过窗 terminal / 过窗无 terminal 孤儿，只删文件）+ 单测全量</td>
 <td>curl：dev 探针（doc/37 D4 的 <code>clean-sweep</code>）→ terminal.finished_at 改 8 天前 → 文件没了；<strong>无 terminal 的文件 created_at 改 8 天前 → 也没了</strong>；新跑的（两种都新）不动；<code>go test</code> + <code>go vet</code> 绿</td>

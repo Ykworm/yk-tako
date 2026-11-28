@@ -58,25 +58,25 @@
 <p><strong>入口校验</strong>（全部发生在任何 HTTP 之前，Go error 由 <code>wrapToolErrors</code> 包成「错误：…」）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>情况</th>
 <th>结果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>url</code> 空白</td>
 <td><code>url 是空的</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>协议不是 http/https</td>
 <td><code>url 必须是 http(s) 链接</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>带用户名/密码（<code>https://u:p@host</code>）</td>
 <td><code>url 不能带用户名密码</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>长度超过 8192 字符</td>
 <td><code>url 超过 8192 字符</code></td>
 </tr>
@@ -112,29 +112,29 @@ content-type: application/json
 <p><code>worker.go</code> 父池：<code>web_search</code> 之后、任务看板四把之前 append。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>调用方</th>
 <th>结果</th>
 <th>理由</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>主代理</td>
 <td>拿到</td>
 <td>一句事实不必委派</td>
 </tr>
-<tr class="even">
+<tr>
 <td>researcher</td>
 <td>自动拿到</td>
 <td>走 <code>exclude_tools</code> 排除路，排除项只有 bash</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>coder</td>
 <td>拿不到</td>
 <td>它的 <code>tools:</code> 白名单没写；它是代码子代理，查资料不在边界内</td>
 </tr>
-<tr class="even">
+<tr>
 <td>技能/其他子代理</td>
 <td>不涉及</td>
 <td>本篇不加新规格</td>

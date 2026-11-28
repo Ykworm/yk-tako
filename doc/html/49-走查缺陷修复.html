@@ -49,24 +49,24 @@ match pattern. Expected a string that matches the pattern &#39;^[a-zA-Z0-9_-]+$&
 <p><strong>怎么修</strong>：一个规则 <code>^[A-Za-z0-9_-]{1,64}$</code>，三处都拦：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>入口</th>
 <th>今天</th>
 <th>改后</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>POST/PUT /api/tenants/:id/agents</code></td>
 <td>只 trim + 非空</td>
 <td>400 <code>111002</code>「助手名字只能用字母、数字、下划线、连字符（1–64 个字符）」</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>POST /api/tenants/:id/agents/import</code></td>
 <td>只查重名</td>
 <td>同一句话 400，整批不落库</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>工作区 <code>.md</code> 规格（<code>parseAgentSpec</code>）</td>
 <td>只查 frontmatter 形状</td>
 <td>这条拒载并打日志；其余规格照载，run 不受影响</td>
@@ -109,25 +109,25 @@ match pattern. Expected a string that matches the pattern &#39;^[a-zA-Z0-9_-]+$&
 <h2 id="8-p2四个小口径">8. P2：四个小口径</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>现象</th>
 <th>改法</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>邀请落地页账号不匹配时，括号里印的是<strong>邀请目标</strong>邮箱</td>
 <td>改印当前登录账号（<code>myEmail</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>剪贴板被拒时「复制」完全无反馈</td>
 <td>按钮显示「复制失败」1.4 秒 + <code>aria-live</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>密钥行名字留空会被静默丢弃，但横幅说「已保存」</td>
 <td>保存前校验，横幅「密钥名不能为空」，不发请求</td>
 </tr>
-<tr class="even">
+<tr>
 <td>灯箱只能点背景关、小图不放大</td>
 <td>加「关闭」按钮；点图片在适应窗口/原始大小间切换</td>
 </tr>
@@ -167,57 +167,57 @@ match pattern. Expected a string that matches the pattern &#39;^[a-zA-Z0-9_-]+$&
 <p>代码落点：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>项</th>
 <th>改动</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td><code>agents.go</code> 名字规则 + <code>parseAgentSpec</code> 拒载 + <code>BeforeAgent</code> 跳过坏行；<code>product_api.go</code> 的建/改/导入三入口共用同一句提示；<code>agents_test.go</code> 覆盖空格名、合法名、64/65 字符边界</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td><code>chat.ts</code> <code>reconcile()</code>：<code>lastRunStatus ∈ {stopped,error}</code> 且日志里没有对应 assistant 行时补一条占位气泡</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td><code>App.vue</code>：<code>pendingAsks</code> 只认 <code>streaming/offline</code> 气泡；输入区与面板各有一个停止入口</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td><code>App.vue</code> <code>onMutation</code>：<code>session_deleted</code> 时把该会话从最近列表摘掉</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td><code>Configure.vue</code>：新建时撞内置/已有名字先弹提示，不发空 override</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td><code>product_api.go</code> 导入的自定义行 <code>Visibility: private</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7</td>
 <td>前端不再给 <code>message</code> 加 HTTP 状态码前缀；<code>auth.ts</code> 增加 <code>authExpired</code>，登录页显示「登录已过期，请重新登录」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>8</td>
 <td>邀请页印<strong>当前账号</strong>邮箱；复制失败按钮显示「复制失败」；密钥空名行前端拦截；灯箱见第 4 问</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>9</td>
 <td><code>workspaceNameFrom</code> 按 rune 限 100 字（400 <code>111002</code>）；项目页两个输入框 <code>maxlength=100</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>10</td>
 <td><code>markdown.ts</code> 自定义 <code>url</code> tokenizer：在首个中文标点处截断，再剥尾部 ASCII 标点；<code>markdown.test.ts</code> 三条断言</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>11</td>
 <td><code>ProjectsView.vue</code>：文案改「新对话进入」；已在默认项目时隐藏「回到默认项目」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>12</td>
 <td><code>server.go</code> 换 <code>gin.New()</code> + <code>LoggerWithFormatter</code>，<code>access_token=…</code> 打成 <code>***</code>；<code>accesslog_test.go</code> 守三种形态</td>
 </tr>

@@ -46,54 +46,54 @@
 <h2 id="file-structure">File Structure</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>文件</th>
 <th>动作</th>
 <th>职责</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/sse.go</code></td>
 <td>新建</td>
 <td>SSE 线格式：<code>sseEvent</code>/<code>sseApproval</code> 载荷、<code>sseEventFromAdkrun</code> 映射、<code>writeSSE</code> 写帧</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/session.go</code></td>
 <td>新建</td>
 <td>会话：专属 agent/runner、history、单轮并发闸、审批挂起表、<code>runTurn</code>（sink/ask 接法）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server.go</code></td>
 <td>新建</td>
 <td><code>Server</code>/<code>Config</code>/路由、会话表、<code>handleChat</code>（409 先于 header）、<code>handleApproval</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/page.go</code></td>
 <td>新建</td>
 <td><code>//go:embed static/index.html</code> + <code>handleIndex</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/internal/webui/static/index.html</code></td>
 <td>新建</td>
 <td>单页：聊天流 + 审批卡片 + 看板面板（原生 JS，无构建链）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/internal/webui/server_test.go</code></td>
 <td>新建</td>
 <td>假模型/假 interrupt middleware（走真实 ChatModelAgent 图）+ SSE 解析 + 4 个端到端测试</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>yk-tako-eino/cmd/yktako/main.go</code></td>
 <td>修改</td>
 <td>抽 <code>newAgent</code> 工厂（每会话一套看板）；加 <code>-web</code> 开关进 Web 模式</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>yk-tako-eino/README.md</code>、根 <code>README.md</code></td>
 <td>修改</td>
 <td>目录与用法补 Web 入口（Task 6）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>doc/01</code>、<code>doc/05</code>、<code>doc/06</code>、<code>doc/10</code>、<code>doc/11</code></td>
 <td>修改</td>
 <td>落点/缺口/路线表/台账同步（Task 6）</td>

@@ -54,7 +54,7 @@
 <h3 id="13-病灶清单各归各层">1.3 病灶清单（各归各层）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>病灶</th>
 <th>层</th>
@@ -62,43 +62,43 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>改口无指针：旧事实没有 update/delete 入口</td>
 <td>召回</td>
 <td>戏一</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>重复删不掉：去重靠精确字符串，换个说法就是新的一行</td>
 <td>召回</td>
 <td>戏一的温床</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>过期没人管：「下周去京都」三周后仍当有效事实召回</td>
 <td>召回</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>人没有入口：看到错的只能绕对话让模型改，模型还常定位失败</td>
 <td>两层</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td>定位靠全文逐字相等：模型复述差一个字节就零命中，同文两条就多行命中</td>
 <td>常驻</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td>预算只进不出：上限满了唯一出路是让模型在对话里挑一条删</td>
 <td>常驻</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7</td>
 <td>删了会复活：删除动作对另一层不可见</td>
 <td>表内两层</td>
@@ -110,7 +110,7 @@
 <p>本节是摄取清单：每个项目列三样——<strong>摄取了什么、落在哪、没摄取什么</strong>。2026-11-07 起逐家核过源码与文档（URL 附后）；ChatGPT Memory 与 Claude（memory tool / Claude Code）不是开源项目，只作产品侧旁证放在最后。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>开源项目</th>
 <th>摄取的设计点</th>
 <th>落点</th>
@@ -118,43 +118,43 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><strong>Letta / MemGPT</strong>（<code>docs.letta.com/guides/agents/memory</code>）</td>
 <td>常驻 + 召回两条读契约（core/archival）；对话中主动写 + sleeptime 事后整理的双线</td>
 <td>§0 两条读契约；§4 两条写入线</td>
 <td><code>core_memory_replace</code> <strong>原地改正文</strong>——没有变更痕迹，对质时说不清「这句是谁在什么时候改的」，正是 §3 不变量 1 要防的反面教材；core/archival 分两个<strong>库</strong>——那是异构原因（archival 向量检索库、core 受限块），本引擎两层同构（同是 PG 行、同一套 BM25、同一套状态机），单表 + <code>layer</code> 列分流</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>mem0</strong>（<code>docs.mem0.ai/core-concepts/memory-operations</code>）</td>
 <td>LLM 判决（ADD/UPDATE/DELETE/NONE）收窄使用；显式归属键（user/run/agent/org/project 五种）</td>
 <td>§8 第 6 步判决——收窄成：不允许 DELETE（不变量 2）、UPDATE = 插新行 + superseded_by 指针（不变量 1）；§6.2 <code>scope</code> 两值</td>
 <td>DELETE；run/agent/org/project 四级键——我们 user/workspace 两层（团队规范走租户级系统提示词配置、不进记忆表，二十四稿）；四级是 mem0 服务多租户 SaaS 的形状</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>Zep / Graphiti</strong>（<code>help.getzep.com/graphiti</code>）</td>
 <td>supersede 失效链（valid/invalid 双时间轴的轻量版）；as-of 查询语义（valid time vs transaction time）</td>
 <td>§3 不变量 1 + <code>superseded_by</code> 指针；§7.4 <code>search_memory</code> 的 <code>as_of</code> 时点回放与 <code>include_history</code> 历史链</td>
 <td>完整 bitemporal <strong>存储</strong>——服务多源事实对账，我们没有这个需求；Graphiti 四个时间戳落我们的五个已有/新增列（对照表 §7.4）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>LangMem</strong>（<code>langchain-ai.github.io/langmem</code>）</td>
 <td>hot-path 主动写 + background 后台整合的双线；注入 + 工具的双路召回；namespace 归属元组</td>
 <td>§4 两条写入线；§0 / §7.2 自动注入 + §7.4 主动工具的双路召回；§6.2 归属必须是显式键的思路</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>nanoMuse</strong>（源码阅读，<a href="../62-nanoMuse记忆设计调研.html">doc/62</a>）</td>
 <td>tidy（整理）的触发参数（域内 ≥12、新增 ≥8 或 7 天、单轮 ≤150、删除 ≤20%）；<code>_no_new_words</code> 词集校验（其源码引 issue #270「无法判断的校验不许放行」）</td>
 <td>§10.2 整理；§8 第 7 步 merge 的引入新词拒绝</td>
 <td>—</td>
 </tr>
-<tr class="even">
+<tr>
 <td><strong>Hermes</strong>（ref-agent，harness 系）</td>
 <td>常驻笔记的默认预算（agent 2200 / user 1375 rune——现行 <code>notes.go:40</code> 的出处）；隐形字符的<strong>两端策略</strong>（工具结果清单留原文、系统提示快照打占位）</td>
 <td>§5.4 常驻预算（八稿并为一档 2200）；§5.1 的占位分支</td>
 <td>句式神词表——2026-10-15 经真码探针逐条实测裁除（纯中文写法零命中、换锚词可绕），只留与语言无关的隐形字符清单；<code>notes.go</code> 注释有完整记录</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><strong>Rakazo</strong>（<code>github.com/elie222/rakazo</code>，2026-11-08 源码核对）</td>
 <td>满度写进 prompt：bot 记忆文档（<code>MEMORY.md</code>，4KB 上限）标题渲染「N of 4096 bytes」，模型每场看得见多满、满前自整；写满拒收时回执带现有条目清单教模型合并（<code>memory-tools.ts</code> 的 editMemory）</td>
 <td>§5.4 满度进快照（二十五稿）；§5.1 拒写回执带清单（既有同构）</td>
@@ -183,49 +183,49 @@
 <p>记忆有两个入口，分工由读取契约倒推：要「每一场都遵守」的进常驻层，要「某些场可能用得上」的进召回层。<strong>判定标准与条目形状只有一份</strong>（§4.1 / §6.4），写入机制是两个——在场（master 直写或派抽取代理，用户在场）与场外（run 定稿后），两种触发时点合不了；但<strong>场外与在场的「派工→抽取」自二十稿起合并为同一个抽取代理</strong>（一份 prompt、两个切入点，§14.4）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th></th>
 <th><strong>在场记录</strong></th>
 <th><strong>事后抽取</strong></th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>谁写</td>
 <td><strong>统一抽取代理</strong>的 inrun 切入点（二十稿合并）：master 判定值得记 → 登记 <code>memory_jobs</code>（kind='inrun'），worker 领活后派抽取代理 run</td>
 <td>同一抽取代理的 postrun 切入点：run 定稿 outbox 登记（kind='postrun'），兜底、每场必达</td>
 </tr>
-<tr class="even">
+<tr>
 <td>直写例外</td>
 <td>用户明说「记住这个」→ master 直接调 <code>memory</code> 工具（同步）：当场确认 + 预算劝话（用户在场，代理替代不了这两件）</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>写哪层</td>
 <td>两层都可；常驻写入同样过预算校验，超了回执给 master 转达</td>
 <td><code>layer='recall'</code>（召回，无预算）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>什么时候</td>
 <td>run 进行中；master 只插一行 job（一次 INSERT）即继续 focus 自己的任务（fire-and-forget，十三稿）</td>
 <td>run 定稿后异步，排在本 session 全部 inrun 之后（分区 FIFO，十六稿⑦）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>模型参与</td>
 <td>同一抽取代理 run：读输入 → search_memory 查重 → 判 → writeMemory（模型走 <code>AgentProfile.ModelRef</code>，可挂便宜模型）；直写 = 主模型顺手</td>
 <td>同一抽取代理 run；输入换成整场 runlog 压平 + ③ 全量视野（全量常驻 ∪ 可见域全量召回行，二十六稿）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>quote</code> 凭据</td>
 <td>真实——master 把那句话连同完整 user input 一起交给代理</td>
 <td>引得到就填，引不到留空（待拍 1）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>定位凭据</td>
 <td>id（§5.1）</td>
 <td>判决的 <code>target_id</code>（代理流程第 3 步）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>写入失败的语义</td>
 <td>直写：拒写回执（劝话给 master 读）；inrun：结果落 runlog，fire-and-forget 不实时打断（十三稿拍定）；代理中途崩 → job 重试 + 幂等收敛</td>
 <td>代理保守收场（none/failed JSON）→ job 记 failed+退避重试（1/5/30 分钟），用户不在场；中途崩留部分行，由下一场 postrun 收拢（二十稿⑤）</td>
@@ -274,69 +274,69 @@
 <p><strong>新增</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>列</th>
 <th>类型</th>
 <th>含义与读者</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>layer</code></td>
 <td>text not null</td>
 <td><code>resident | recall</code>。哪条读契约管这行；全部查询经视图分流（护栏①）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>scope</code></td>
 <td>text not null</td>
 <td><code>user | workspace</code>。归属轴，可见范围由它算（§6.2）；团队级规范不进本表——走租户设置的「团队规范」系统提示词配置（二十四稿）；<code>group</code> 为预留值（熟人组实体落地时启用，§6.2 预留段，二十五稿）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>state</code></td>
 <td>text not null default 'active'</td>
 <td><code>active | superseded | archived | removed</code>。只有 active 参与召回与快照</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>superseded_by</code></td>
 <td>text null</td>
 <td>指向替代它的新行；历史链靠它往回看</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>removed_at</code></td>
 <td>timestamptz null</td>
 <td>用户删除时间；「删了又活」的抑制窗口靠它（§8 第 4 步）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>conflict_with</code></td>
 <td>text null</td>
 <td>指向矛盾的另一行；召回成对渲染并标 <code>[冲突]</code>（仅召回层使用）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>expires_at</code></td>
 <td>timestamptz null</td>
 <td>有明确时效的事实由抽取当场写；空 = 不过期</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>valid_from</code></td>
 <td>timestamptz null</td>
 <td>现实期起点（九稿）：回溯型事实（「其实我一月份就搬了」）由抽取明说才填；空 = 以 <code>created_at</code> 近似（说话即知道，不知道更早的现实起点）。<code>as_of</code> 现实回放的起点（§7.4）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>pinned</code></td>
 <td>boolean not null default false</td>
 <td>用户钉住：不过期、不被整理淘汰、排序优先。<strong>不等于改 layer</strong>——pin 偷偷进常驻层，2200 的预算问题原样回来（§10.4）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>source</code></td>
 <td>text not null default 'extracted'</td>
 <td><code>extracted | model | admin | user</code>：谁写的——场外抽取 / 场内工具 / 管理面 / 用户亲手改写。<code>user</code> 行程序不碰（不变量 3）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>updated_at</code></td>
 <td>timestamptz not null</td>
 <td>状态变更时间</td>
 </tr>
-<tr class="even">
+<tr>
 <td><del><code>embedding</code></del></td>
 <td><del>vector null</del></td>
 <td><strong>已撤（二十六稿）</strong>——随 §7.3 向量臂一起撤：可见域全量视野消掉了它服务的盲区（跨 session 换说法钓不上来），向量臂失去存在理由</td>
@@ -369,19 +369,19 @@
 <h3 id="62-scope-两值归属轴两层共用">6.2 <code>scope</code> 两值：归属轴（两层共用）</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>值</th>
 <th>谁能看见</th>
 <th>抽取例句</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>user</code></td>
 <td>只有这个用户（跨工作空间跟人走）</td>
 <td>「我喜欢用表格整理输出」「回复别用 emoji」</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>workspace</code></td>
 <td>这个工作空间的所有成员。<strong>产品语言里这就是「项目」</strong>——前端 Projects 页列的每个工作区就是一个项目，一个用户可以有多个</td>
 <td>「deck 放在 <code>output/deck.html</code>」「这个项目的测试命令是 make test」</td>
@@ -415,54 +415,54 @@
 <p>表比输出多出来的列没有一个该由抽取模型写——每一列的归属与理由：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>列</th>
 <th>谁写</th>
 <th>为什么不让模型写</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>scope</code> <code>content</code> <code>quote</code> <code>expires_at</code> <code>valid_from</code></td>
 <td><strong>模型</strong>（两条线唯一的输出面）</td>
 <td>语义内容，只有模型能判</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>id</code></td>
 <td>程序（<code>mem_&lt;ULID&gt;</code>）</td>
 <td>模型编 id 会撞防重放索引、污染 <code>superseded_by</code> 指针链</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>tenant_id</code> <code>user_id</code> <code>workspace</code></td>
 <td>程序（来源 run / 请求上下文）</td>
 <td>归属事实以程序为准；让模型自述再逐条校验，等于白写（不变量 4/6）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>layer</code></td>
 <td>程序（写入通道决定）</td>
 <td>护栏②：必见层的预算失败语义（「先删再记」）需要用户在场，后台任务无权准入</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>state</code> <code>superseded_by</code> <code>removed_at</code> <code>conflict_with</code></td>
 <td>程序（状态机与判决裁决）</td>
 <td>审计链只信程序动作（不变量 1/2/3）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>source</code></td>
 <td>程序（通道标记）</td>
 <td>「用户动过的行程序不碰」靠它判定（不变量 3）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>source_run_id</code> <code>source_session_id</code> <code>source_seq</code></td>
 <td>程序（run 上下文）</td>
 <td>证据指针是对质入口，必须真实</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>created_at</code> <code>updated_at</code></td>
 <td>程序（<code>now()</code>）</td>
 <td>—</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>pinned</code></td>
 <td>只准用户翻（管理面）</td>
 <td>模型与程序都不碰</td>
@@ -517,29 +517,29 @@
 <p><strong>时间语义</strong>——Graphiti 四时间戳落进我们的列：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>Graphiti</th>
 <th>本方案</th>
 <th>列</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>created_at（系统何时知道）</td>
 <td>认知期开始</td>
 <td><code>created_at</code>（已有）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>expired_at（系统何时得知失效）</td>
 <td>认知期结束</td>
 <td>状态翻转时刻（行离开 active 时刷的 <code>updated_at</code>，推导列）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>valid_from（现实中何时开始为真）</td>
 <td>现实期开始</td>
 <td><strong><code>valid_from</code>（§6.1，可空）</strong>；空 = 以 <code>created_at</code> 近似（说话即知道，不知道更早的现实起点）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>invalid_at（现实中何时停止为真）</td>
 <td>现实期结束</td>
 <td><code>expires_at</code>（声明的未来失效）∪ supersede 链（改口：后继行的现实起点就是本行的现实终点）</td>
@@ -599,29 +599,29 @@
 <p>失败面按「坏在哪一步」分开：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>坏在哪</th>
 <th>落库动作</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>抽取 JSON 整体不可解析</td>
 <td>无条目、一行不写；job 退避重试（1/5/30 分钟），重试时把上一次的解析错误原文附进提示词，让模型知道上一版烂在哪；3 次 <code>failed</code> 收场。<strong>整体烂 = 永远不落库</strong>——「挑出好的部分」的前提是解析成功，解析都没成功就没有部分可言；单条丢弃只发生在解析成功之后</td>
 </tr>
-<tr class="even">
+<tr>
 <td>单条字段非法（含 scope 出词表）</td>
 <td>丢那一条，其余照写</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>判决调用超时 / JSON 坏 / 返回空</td>
 <td>条目照写为 active、不设指针（等价 coexist；<code>covered_by_resident</code> 与候选动作一并放弃，重复照写由整理收——§10.2 整理候选已含全部 active 常驻行，跨层残留有人扫）；<strong>不写任何「待判决」状态</strong>——表里没有这个列</td>
 </tr>
-<tr class="even">
+<tr>
 <td>判决结果非法（编 id / 动 user·pinned 行 / merge 引入新词）</td>
 <td>同上，降级 coexist</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>抑制 / 粗筛查询超时</td>
 <td>照写（质量优化，不是正确性要求），计数由整理事后收</td>
 </tr>
@@ -654,7 +654,7 @@
 <h3 id="101-四条-remove-规则">10.1 四条 remove 规则</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>规则</th>
 <th>触发</th>
@@ -663,28 +663,28 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>用户删除</td>
 <td>用户经管理面 <code>DELETE</code>（两层同款）</td>
 <td><code>state='removed'</code> + <code>removed_at</code></td>
 <td>立即消失；§8 第 4 步与 §9.2 抑制更早证据</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>过期</td>
 <td><code>expires_at &lt;= now()</code></td>
 <td>读侧立即不返回；宽限 30 天后 <code>archived</code></td>
 <td>快照与召回不再包含</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>整理淘汰</td>
 <td>整理任务的 drop 提案过裁决</td>
 <td><code>archived</code>（不是 removed——它是程序动作，可恢复）</td>
 <td>不再召回；<code>source='user'</code> 与 <code>pinned</code> 豁免</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>项目连带删清</td>
 <td>删工作空间（doc/37 D-l，§10.5）</td>
@@ -703,44 +703,44 @@
 <p>端点：个人 <code>/api/memories</code>（认证）、团队 <code>/api/tenants/:id/memories</code>（admin）；<code>?layer=resident|recall</code> 过滤，前端常驻 / 召回两个 tab。新端点响应走 <code>{code,message,data}</code> 信封（doc/40）。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>动作</th>
 <th>常驻层（resident tab）</th>
 <th>召回层（recall tab）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>POST</td>
 <td>插 active 行（<code>source='admin'</code>、无 run 证据、<strong>带预算校验</strong>——超了回业务码 + 当前已用行数）</td>
 <td>插 active 行（<code>source='admin'</code>，无预算）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>PATCH content</td>
 <td>插新行（<code>source='user'</code>）+ 旧行 superseded——与不变量 1 一致，Letta 式原地改正文否决</td>
 <td>同左</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>PATCH pinned</td>
 <td>—（常驻行不存在「钉」：必见本身就是最高优先）</td>
 <td>翻转。不过期、不被整理淘汰、排序优先；<strong>不改 layer</strong>——pin 偷偷进常驻，2200 的预算问题原样回来</td>
 </tr>
-<tr class="even">
+<tr>
 <td>PATCH expires_at</td>
 <td>设 / 清</td>
 <td>设 / 清</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>PATCH state</td>
 <td><code>archived</code> ↔︎ <code>active</code></td>
 <td><code>archived</code> ↔︎ <code>active</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>PATCH 冲突裁决</td>
 <td>—</td>
 <td>选赢家：输家 superseded + 指针，两侧 <code>conflict_with</code> 清空</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>DELETE</td>
 <td><code>state='removed'</code>（留痕）</td>
 <td><code>state='removed'</code>（留痕）</td>
@@ -766,64 +766,64 @@
 <p>每阶段结束都能 curl 打到目标端点；现有端点的既有字节在 P0–P2 只加字段。</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>阶段</th>
 <th>做什么</th>
 <th>验收（第一行是打一个跑着的东西）</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>P0</td>
 <td>合一打底：<code>memory_items</code> 加列（<code>layer/scope/state/superseded_by/removed_at/conflict_with/expires_at/pinned/updated_at</code>，<code>source</code> 扩四值词表）；建 <code>resident_notes</code>/<code>recall_items</code> 视图；<code>notes</code> 数据迁入（<code>layer='resident'</code>、<code>source='model'</code>）后删 <code>notes</code> 表与 <code>-dev</code> 旧端点；读侧快照改打 <code>resident_notes</code>、active+未过期、单一预算 2200；个人 <code>/api/memories</code> GET/POST/PATCH/DELETE（常驻 POST 带预算校验）</td>
 <td><code>curl /api/memories?layer=resident</code> → 迁入的笔记行带原 id；<code>curl -X PATCH /api/memories/&lt;id&gt; -d '{"content":"新句子"}'</code> → 旧行 superseded、新行 active；<code>curl -X DELETE /api/memories/&lt;id&gt;</code> → 列表不再出现、行仍在库为 removed；psql <code>\dv</code> 见两个视图、<code>\dt</code> 无 <code>notes</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>P1</td>
 <td>id 定位进 run：快照与工具清单带 id，<code>memory</code> 工具加 <code>id</code> 参数（<code>old_content</code> 保留一版；schema 去 <code>kind</code>）</td>
 <td>造两条同文笔记 → curl 起一场 run，模型按 id 删掉其中一条成功（runlog 里工具结果带 <code>[n_…]</code>）；旧 <code>old_content</code> 仍可用</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>P2</td>
 <td>撤 <code>kind</code>/<code>topic</code> 列与 <code>memory_items_dedup</code>、建防重放唯一索引、ON CONFLICT 同批改（§6.1 落拍）+ <code>PATCH</code>/<code>DELETE /api/memories/:id</code> 全量动作</td>
 <td><code>curl -X PATCH .../memories/&lt;id&gt; -d '{"pinned":true}'</code> → 行变 pinned；<code>curl -X DELETE .../memories/&lt;id&gt;</code> → 列表该 id 不在、行仍在库为 removed</td>
 </tr>
-<tr class="even">
+<tr>
 <td>P3</td>
 <td>建 BM25 索引（§7.1；验收实例 <code>TAKO_RAG=on</code>，off 行为待拍 9）；召回 SQL 换 <code>paradedb.match</code> + 两分支可见性（打 <code>recall_items</code> 视图）；<code>search_memory</code> 工具上线（query/as_of/include_history/limit + 历史链索引，§7.4）</td>
 <td><code>curl '/api/memory/recall?text=…'</code> 返回 <code>memoryHits</code> 带 <code>score</code> 降序；同输入下，语义相关但词面不全重合的条目排在只撞一个词的前面；常驻行永不出现在 recall 结果；诱导模型调 <code>search_memory(query=…, as_of=&lt;过去&gt;)</code> → runlog 工具回执带历史链节点与状态戳；不传 <code>as_of</code> 的回执只含 active 行</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>P4</td>
 <td>抽取输出换统一形状（§6.4：scope/content/quote/expires_at/valid_from 五字段，episode 停抽、存量 episode 行回填 archived），校验与落库同批改；工具条目形状同批统一</td>
 <td>跑一场含「下周去京都」的 run → 新行带 <code>scope</code> 与 <code>expires_at</code>、无 kind/topic/layer；「其实我一月份就搬了」→ 新行 <code>valid_from</code> 回填出一月日期；过期日期填过去时该条被丢弃、job 仍 done</td>
 </tr>
-<tr class="even">
+<tr>
 <td>P5</td>
 <td><strong>统一抽取代理上线（二十稿合并）</strong>：postrun 切入点（§14.4 部署稿）+ <code>writeMemory</code> 写时准入落地（机械校验/词集校验/事务/<code>ON CONFLICT</code> 自 §8 沉入）；可见域全量视野装配（③ = 全量常驻 ∪ 可见域全量召回行，二十六稿）；整理改挂 <code>kind='tidy'</code> 定时 job（§10.3）</td>
 <td>同 session 里先让模型记一条 note、再跑一场同义说法的 run → 代理判 <code>covered_by_resident</code>、召回层无新行；同一件事换说法说两场 → 只留一行 active，旧行 superseded 且指针正确；代理中途崩 → job 重试、重跑幂等（行数不增）；删一条后再跑旧轨迹 → 不重新插入；模型当场工具写过的内容，postrun 重放不再插第二行；tidy 到点触发、过期行置 archived</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>P5b</td>
 <td>统一抽取代理的 <strong>inrun 切入点</strong>（十四稿队列化 + 二十稿合并）：<code>memory_jobs</code> 加 <code>kind</code>/<code>quote</code>/<code>source_seq</code> 列，<code>run_id</code> 唯一索引收窄为 <code>(run_id) WHERE kind='postrun'</code> 部分唯一；worker 分支 kind=inrun → 同一抽取代理 run（输入 = quote + ±10 窗口上下文 + ③ 全量视野，二十六稿）；出厂 <code>agents/extractor.md</code> 由 §14.4 部署稿原样搬出（搬出后运行真源在规格文件、§14.4 改指针，不留两份漂移）；模型走 <code>AgentProfile.ModelRef</code>；每 worker 在跑上限 4</td>
 <td>跑一场让 master 判出 2 个记忆点 → run 进行中 <code>memory_items</code> 由 worker 写入成功、master 回复未被阻塞；<code>kill -9</code> worker 后重起 → job 重领重跑、行数不增（ON CONFLICT）；连发 5 个记忆点 → 第 5 个排队等空位、不爆并发</td>
 </tr>
-<tr class="even">
+<tr>
 <td>P6</td>
 <td>读侧两层互认（召回打视图天然排除常驻 + removed 抑制 §9.2）</td>
 <td>先写一条 note，再跑一场会抽出同一件事的 run → 召回结果无对应条目；删 note 后 recall 不再返回更早的旧 fact</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>P7</td>
 <td>整理本体（§10.2）+ 计数指标（tidy 的触发检查已在 P5 随定时任务上线，§10.3）</td>
 <td>造 12 条同义重复 → tidy job 检查发现阈值、排一轮整理 → active 行数下降、<code>source='user'</code> 行原样；过期行在召回预览消失</td>
 </tr>
-<tr class="even">
+<tr>
 <td>P8</td>
 <td>删项目连带清记忆线（doc/37 D-l，§10.5 单表双条件 DELETE）</td>
 <td><code>curl -X DELETE /api/workspaces/:id</code> → 200；psql 断言记忆表按 workspace 条件行数归零、团队规范配置未随项目删除、<code>runs</code>/<code>runlog_entries</code> 行数不变</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>P9</td>
 <td><del>可选向量通道（§7.3）</del> <strong>已撤（二十六稿）</strong>：可见域全量视野消掉了向量臂服务的盲区（跨 session 换说法钓不上来）；<code>embedding</code> 列不建、租户向量配置页不做</td>
 <td>—</td>

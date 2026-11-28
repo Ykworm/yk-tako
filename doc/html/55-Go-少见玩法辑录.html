@@ -33,7 +33,7 @@
 <h2 id="0-速查表">0. 速查表</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>玩法</th>
 <th>版本 / 依赖点</th>
@@ -41,121 +41,121 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>不用第三方库的 <code>flock</code>：哈希桶 + 排序取锁 + 非阻塞轮询</td>
 <td><code>syscall.Flock</code></td>
 <td><code>internal/runengine/filefp.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td>Redis <code>INCR</code>/<code>EXPIRE</code> 当跨副本信号量</td>
 <td>Redis</td>
 <td><code>internal/runengine/scope.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td><code>sync.Map.CompareAndDelete</code> 按指针身份清理「上一代」</td>
 <td>Go 1.20+</td>
 <td><code>internal/runengine/worker.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>手写流式 stall 检测：goroutine + done 通道 + timer 手动 Stop</td>
 <td><code>time.Timer</code></td>
 <td><code>internal/runengine/compact.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td><code>defer</code> LIFO 当收尾顺序契约（watchdog 必须死在 EndRun 之前）</td>
 <td>语言特性</td>
 <td><code>internal/runengine/worker.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td>手写 SSE：<code>http.Flusher</code> + <code>Last-Event-ID</code> + 注释心跳帧</td>
 <td><code>net/http</code></td>
 <td><code>internal/runengine/events.go</code>、<code>server.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7</td>
 <td>Redis Stream <code>XREAD BLOCK</code> 当长轮询</td>
 <td>Redis Stream</td>
 <td><code>internal/runengine/events.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>8</td>
 <td><code>io.Writer</code> 截断仍返回 <code>len(p)</code>；<code>exec.Cmd.WaitDelay</code> 收尸</td>
 <td><code>os/exec</code></td>
 <td><code>internal/runengine/bash.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>9</td>
 <td>把 <code>PATH</code> 按真实路径过滤成安全边界</td>
 <td><code>filepath.EvalSymlinks</code></td>
 <td><code>internal/runengine/subprocesspath.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>10</td>
 <td>编译期接口锚 + <strong>故意不嵌 Base</strong> 当「接口长新方法就编译失败」的绊线</td>
 <td>eino <code>adk</code></td>
 <td><code>internal/runengine/agentlog.go</code>、<code>guard.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>11</td>
 <td>在 <code>BeforeAgent</code> 里替换 <code>Tools</code> 切片，用注册顺序拼装饰器栈</td>
 <td>eino <code>adk</code></td>
 <td><code>internal/runengine/plangate.go</code>、<code>journal.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>12</td>
 <td><code>context</code> 当依赖注入容器 + <code>context.WithoutCancel</code> 做收尾写入</td>
 <td>Go 1.21+</td>
 <td><code>internal/runengine/plangate.go</code>、<code>worker.go</code>、<code>storage_reserve.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>13</td>
 <td><code>//go:embed</code> + 包级 <code>var</code> 初始化时 <code>panic</code></td>
 <td>Go 1.16+</td>
 <td><code>internal/config/catalog.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>14</td>
 <td><code>RowsAffected == 0</code> 当围栏；Redis Lua 脚本做多键原子 CAS</td>
 <td>PostgreSQL / Redis Lua</td>
 <td><code>internal/runengine/store.go</code>、<code>redisstore.go</code>、<code>plangate.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>15</td>
 <td>ULID 当可排序主键（以及它<strong>不保证</strong>同毫秒单调）</td>
 <td><code>oklog/ulid</code></td>
 <td><code>internal/runengine/pgstore.go</code>、<code>notes.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>16</td>
 <td>预留额度事务 + 延迟测量回调</td>
 <td>GORM / PG 行锁</td>
 <td><code>internal/runengine/storage_reserve.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>17</td>
 <td>多版本 AES-GCM 封存 + 密钥轮换（<code>seal1:</code> / <code>seal2:</code>）</td>
 <td><code>crypto/aes</code></td>
 <td><code>internal/runengine/secretseal.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>18</td>
 <td><code>sync.Once</code> <strong>真跑一次</strong>沙箱探测 + 手写 seatbelt S 表达式</td>
 <td>macOS <code>sandbox-exec</code></td>
 <td><code>internal/runengine/sandbox.go</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>19</td>
 <td>struct 字段顺序 = JSON 字节序契约；<code>*bool</code> 区分「没传」与 <code>false</code></td>
 <td><code>encoding/json</code></td>
 <td><code>internal/runengine/auth.go</code>、<code>plangate.go</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>20</td>
 <td>测试里的小把戏：唯一泛型、<code>reflect</code> 比函数指针、查字段是否存在</td>
 <td><code>reflect</code> / 泛型</td>

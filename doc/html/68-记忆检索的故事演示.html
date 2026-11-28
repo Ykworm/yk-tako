@@ -105,7 +105,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <h2 id="尾声一--四个参数一页纸">尾声一 · 四个参数一页纸</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>参数</th>
 <th>传了会怎样</th>
 <th>不传（默认）</th>
@@ -113,25 +113,25 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>query</code></td>
 <td>必填；整句 BM25 检索</td>
 <td>—</td>
 <td>全部</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>as_of</code></td>
 <td>回答「T 时点这件事是什么」：现实期覆盖 T 的行才返回，回溯型事实（<code>valid_from</code>）因此答得对过去</td>
 <td>当前态：active 且未过期</td>
 <td>问题 2</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>include_history</code></td>
 <td>命中行的改口链双向展开；removed 行可见并标「用户于 X 删除」</td>
 <td>只回 active 行；被取代/删除/过期一律不见</td>
 <td>问题 3 / 4</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>limit</code></td>
 <td>最多返回几条（上限 20）</td>
 <td>10</td>
@@ -143,25 +143,25 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <h2 id="尾声二--与-zep-的关系借什么不借什么">尾声二 · 与 Zep 的关系：借什么，不借什么</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>Graphiti（Zep）</th>
 <th>tako</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>valid time：事实现实中何时为真</td>
 <td><code>valid_from</code>（可空，明说才填）+ <code>expires_at</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>transaction time：系统何时知道 / 何时得知失效</td>
 <td><code>created_at</code> + 离开 active 时只写一次的 <code>left_active_at</code>；removed 另带 <code>removed_at</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>as-of 查询</td>
 <td><code>search_memory(as_of=…)</code>，同一句 SQL</td>
 </tr>
-<tr class="even">
+<tr>
 <td>时序知识图谱存储（节点/边、多源事实对账）</td>
 <td><strong>不抄</strong>——一张 PG 表 + 两个视图 + 一个工具</td>
 </tr>
@@ -172,7 +172,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <p>（与 tmp/65-记忆两层方案/demo-search-memory.md 同一份；施工后此表迁入验收用例。）</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>id</th>
 <th>layer</th>
 <th>scope</th>
@@ -185,7 +185,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>n_01</td>
 <td>resident</td>
 <td>user</td>
@@ -196,7 +196,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr>
 <td>n_02</td>
 <td>resident</td>
 <td>workspace</td>
@@ -207,7 +207,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td><strong>removed</strong></td>
 <td>10-06 用户删除</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>n_03</td>
 <td>resident</td>
 <td>tenant</td>
@@ -218,7 +218,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr>
 <td>n_04</td>
 <td>resident</td>
 <td>workspace</td>
@@ -229,7 +229,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_01</td>
 <td>recall</td>
 <td>user</td>
@@ -240,7 +240,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>superseded</td>
 <td>→m_03</td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_02</td>
 <td>recall</td>
 <td>user</td>
@@ -251,7 +251,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_03</td>
 <td>recall</td>
 <td>user</td>
@@ -262,7 +262,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>取代 m_01</td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_04</td>
 <td>recall</td>
 <td>workspace</td>
@@ -273,7 +273,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td><strong>removed</strong></td>
 <td>10-06 用户删除</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_05</td>
 <td>recall</td>
 <td>workspace</td>
@@ -284,7 +284,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>⟷m_06 冲突</td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_06</td>
 <td>recall</td>
 <td>workspace</td>
@@ -295,7 +295,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>⟷m_05 冲突</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_07</td>
 <td>recall</td>
 <td>user</td>
@@ -306,7 +306,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>已过期</td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_08</td>
 <td>recall</td>
 <td>workspace</td>
@@ -317,7 +317,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>pinned</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_09</td>
 <td>recall</td>
 <td>workspace</td>
@@ -328,7 +328,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>superseded</td>
 <td>→m_10</td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_10</td>
 <td>recall</td>
 <td>workspace</td>
@@ -339,7 +339,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td>取代 m_09</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>m_11</td>
 <td>recall</td>
 <td>tenant</td>
@@ -350,7 +350,7 @@ search_memory(query=&quot;京都&quot;, include_history=true)    → 仍然没�
 <td>active</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr>
 <td>m_12</td>
 <td>recall</td>
 <td>user</td>

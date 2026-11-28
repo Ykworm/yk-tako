@@ -41,7 +41,7 @@
 <h2 id="2-候选与代价">2. 候选与代价</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>候选</th>
 <th>做法</th>
 <th>好处</th>
@@ -49,13 +49,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>A 默认 tenant 可见</td>
 <td>同租户成员都能读</td>
 <td>协作零操作</td>
 <td>隐私裸奔；没有「私人会话」这个选项</td>
 </tr>
-<tr class="even">
+<tr>
 <td>B 默认 private，owner 显式改 tenant；tenant-visible 只读</td>
 <td>默认安全，协作可开</td>
 <td>分享多一步操作</td>
@@ -73,29 +73,29 @@
 <h2 id="3-同族小裁定">3. 同族小裁定</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>小问题</th>
 <th>裁定</th>
 <th>代价 / 备注</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>谁能删会话？</td>
 <td><strong>仅属主本人</strong>；tenant owner/admin 不豁免</td>
 <td>doc/28 原表写的「owner/admin 可代删」与「会话默认私有」自相矛盾，doc/37 D-f 作废旧口径。代价是离职清理要本人操作</td>
 </tr>
-<tr class="even">
+<tr>
 <td>看不见的会话回 404 还是 403？</td>
 <td>404</td>
 <td>403 等于确认「这个 id 存在」；软删会话同样视同不存在</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>可见性字段存在哪？</td>
 <td><code>sessions.visibility</code>（private/tenant）</td>
 <td>读侧统一走 <code>SessionAccess</code>；前端开关调 <code>PATCH /api/sessions/:id/visibility</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>分享后历史帧、运行中帧都能看吗？</td>
 <td>能看，但写操作仍校验 owner</td>
 <td>读与写用两个不同判据，不能用一个 <code>owner</code> 位糊过去</td>

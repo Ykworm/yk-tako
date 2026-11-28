@@ -86,25 +86,25 @@
 <h2 id="5-复用的既有契约不改字节">5. 复用的既有契约（不改字节）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>用途</th>
 <th>现状</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>项目 Task 列表</td>
 <td><code>GET /api/workspaces/:id/tasks</code>，created_at/id 倒序，全量</td>
 </tr>
-<tr class="even">
+<tr>
 <td>处理项聚合</td>
 <td><code>GET /api/workspaces/:id/task-attention</code>（五种 kind，doc/72 §4.6、doc/74 §4.6）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>任务详情／编排组／修订／问题／停止／恢复／发布重试／交接</td>
 <td>任务页当前使用的端点，一个不增</td>
 </tr>
-<tr class="even">
+<tr>
 <td>变更通知</td>
 <td>账号级 SSE：<code>agent_tasks_changed</code>、<code>agent_orchestrations_changed</code>（doc/46 §7.7）</td>
 </tr>

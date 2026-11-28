@@ -46,19 +46,19 @@
 <h3 id="21-两条已拍的范围裁定">2.1 两条已拍的范围裁定</h3>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>结论</th>
 <th>代价对比</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>传输</td>
 <td>只 stdio 本地</td>
 <td>首拍闭环薄：子进程生命周期 + 进程内管道，无网络。HTTP 一起做则首拍就要处理「连不上/慢/断线在帧面上怎么显示」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>暴露形态</td>
 <td>直接进池，不做目录代理</td>
 <td>工具少（几个到几十个）时直接声明最透明。WeKnora 的 <code>discover_mcp_tools</code> + <code>call_mcp_tool</code> 目录代理是为「上千工具」规模设计的（其 docs 自述 1000 工具测试/2000 上限）；tako 首拍不背这个规模。<strong>deferred 目录留给 19v6-06 既定的 T4/T5</strong>——MCP 工具多了正是逼出那层的第一个真实负载，届时目录代理照抄 WeKnora 追加④</td>
@@ -76,7 +76,7 @@
 <p>eino-ext 有两个 MCP 工具适配器，都把「一个已连上的 MCP 会话」翻译成 <code>[]tool.BaseTool</code>——正是 tako 工具池吃的形状（<code>internal/runengine/agents.go:485</code> resolveToolPool 的 base 参数类型）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>组件</th>
 <th>协议底座</th>
 <th>版本</th>
@@ -84,13 +84,13 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>components/tool/mcp/officialmcp</code></td>
 <td><strong>官方</strong> <code>github.com/modelcontextprotocol/go-sdk/mcp</code></td>
 <td>v0.1.1</td>
 <td>✅ <code>GetTools(ctx, &amp;officialmcp.Config{...})</code> 返回 <code>[]tool.BaseTool</code>，示例实证于 eino-examples <code>components/tool/mcptool/callresulthandler/main.go</code>；Config 还支持 ToolCallResultHandler（逐调用后处理钩子，§6 要用）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>components/tool/mcp</code></td>
 <td>mark3labs/mcp-go（社区事实标准）</td>
 <td>v0.0.9</td>
@@ -195,29 +195,29 @@
 <h2 id="9-后置拍方案内挂账非不做">9. 后置拍（方案内挂账，非「不做」）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>项</th>
 <th>启动条件</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>HTTP/SSE 远程 server</td>
 <td>出现第一个真实远程 server 需求；届时连连接管理/超时/断线帧面语义 + WeKnora OAuth 一族一起拍</td>
 </tr>
-<tr class="even">
+<tr>
 <td>deferred 目录代理（T4/T5）</td>
 <td>MCP 工具总数到了声明成本可见的量级（几十 → 上百）；照 WeKnora 追加④抄五步机制</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>server 进程常驻/跨 run 复用</td>
 <td>每场 run 的启动延迟被真实体感卡到</td>
 </tr>
-<tr class="even">
+<tr>
 <td>fileOps 收编 MCP 写 / MCP 写类默认关</td>
 <td>第一个「用 MCP server 当主力写文件」的用例出现</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>按租户配 server（doc/28 缝）</td>
 <td>多租户落地后，<code>mcp.json</code> 从仓库级拆出按人级</td>
 </tr>
@@ -238,7 +238,7 @@
 <h2 id="12-拍板点清单2026-10-18-按推荐拍齐">12. 拍板点清单（2026-10-18 按推荐拍齐）</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>项</th>
 <th>推荐</th>
@@ -246,37 +246,37 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td>适配器 officialmcp（官方 go-sdk 底座）</td>
 <td>推荐</td>
 <td>已拍（A1 落地）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td><code>mcp.json</code> 位置与形状（§3.1）</td>
 <td>推荐</td>
 <td>已拍（A1 落地）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td>生命周期 = 每 run 起手拉起、终态杀、不常驻（§5）</td>
 <td>推荐</td>
 <td>已拍（A4 落地，ctx watcher 收尾）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td>MCP 工具默认进 base 池、子代理按四态继承、挡用 exclude（§6.1，沿用 19v6-08）</td>
 <td>沿用</td>
 <td>已确认（handler 排 agentSpecHandler 之前，入口快照天然带 MCP 工具）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td><code>GET /api/mcp/servers</code> 作为契约拍（§8 A1）</td>
 <td>推荐</td>
 <td>已拍（A1 落地）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td>fileOps 残余链不补救、登记在案（§6.3）</td>
 <td>推荐</td>

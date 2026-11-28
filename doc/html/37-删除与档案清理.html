@@ -63,7 +63,7 @@
 <h2 id="4-待拍决策与推荐">4. 待拍决策与推荐</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>决策点</th>
 <th>推荐</th>
@@ -71,73 +71,73 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>D-a</td>
 <td>会话删除语义：软删还是硬删</td>
 <td><strong>软删</strong>（新增 <code>deleted_at</code> 列）</td>
 <td>硬删要顺手清 5 张 <code>session_id</code> 关联表（全库无外键无级联），动作大且掐断审计线；软删 + D4 清扫器分两阶段，兼得可恢复与空间回收</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-b</td>
 <td>连带删的范围</td>
 <td><strong>见下表</strong></td>
 <td>原则是：表行软删保审计、磁盘字节删掉、计费数据不动；<strong>记忆按 scope 处理</strong>，D-l 在 2026-11-09 定为项目 workspace 行随删、个人 user 行保留</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-c</td>
 <td>删除时遇到活 run</td>
 <td><strong>拒绝</strong>，项目 409 <code>114006</code>、会话 409 <code>114007</code></td>
 <td>删除不可逆，活 run 说明正在用；等跑完再删比自动 stop 安全（不误杀、不收尸）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-d</td>
 <td>成员挂在项目下的会话（A7b）</td>
 <td><strong>无差别连带软删</strong></td>
 <td>项目 owner 对项目内容有处置权（A7c）；软删不是抹除，runlog 仍在库里</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-e</td>
 <td><code>114002</code> 的去向</td>
 <td><strong>退役</strong>（本篇起 DELETE 项目不再返回它）</td>
 <td>新语义下「有会话」不是拒绝理由；想留会话先解绑再删（A5）</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-f</td>
 <td>单场删除的门槛（10-21 拍）</td>
 <td><strong>仅会话属主本人</strong>；tenant owner/admin 不豁免</td>
 <td>doc/28 表格「owner/admin」口径作废。会话正文是私人对话；与 A5 同门槛同双轨错误</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-g</td>
 <td>删会话时产出怎么办（10-21 拍）</td>
 <td><strong>产出保留，只清系统档案</strong></td>
 <td>所有权口径：系统档案（<code>.tako/</code>、<code>.media/</code>）随删清；agent 写的产出是用户资产，删对话记录不没收。删项目（D-b）是容器销毁，产出随之清——「只能由用户删或删项目」</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-h</td>
 <td>保留窗口多长（10-21 拍）</td>
 <td><strong>7 天</strong>，启动参数 <code>-archive-ttl</code>（默认 168h）</td>
 <td>借鉴口径「保留窗口 = 恢复承诺」：窗口内误删可恢复（行还在），窗口外物理清除。子代理暂不能「接着做」，审计主要靠 runlog 展示帧，窗口偏短；做成参数是上线后不改代码可调</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-i</td>
 <td>要不要新增 subagent_runs 档案表（10-21 拍）</td>
 <td><strong>不新增</strong></td>
 <td>逐字档案已在 <code>run_model_messages</code>（compacted 行），归属由 <code>run_id → runs.finished_at</code> 推导；委派无实例 id（delegationTool 一次性调起）。「新增表按父 run + 子代理 id 存」是 Kimi 独立 wire 文件的解法，tako 没有独立 wire，新表只是同一份数据的第二个真源</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-j</td>
 <td>清扫器形态（10-21 拍）</td>
 <td>进程内 goroutine + ticker，<strong>互斥靠 PG 租约表 + 删除幂等 + 水印推进</strong></td>
 <td>借鉴材料明说不能用进程内定时器当互斥；多副本各跑各的 ticker，抢到租约才扫，DELETE 幂等，双跑只重复劳动不出错。闸在库（AGENTS.md 多副本纪律）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-k</td>
 <td>软删会话的档案何时物理清（10-21 拍）</td>
 <td><strong>与全局同一个窗口</strong>：<code>sessions.deleted_at + 窗口 &lt; now()</code> 才清</td>
 <td>「保留窗口 = 恢复承诺，同一个数」的推论：软删不是抹除，宽限期内行还在（未来恢复入口的余地），窗口外连同模型消息行一起清</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D-l</td>
 <td>记忆线跟不跟着项目一起删（11-07 拍；11-09 按 scope 修订）</td>
 <td><strong>项目记忆跟着删，个人记忆保留</strong>：<code>pipeline</code> 清 <code>scope='workspace'</code> 的 <code>memory_items</code> 与该项目 <code>memory_jobs</code>；<code>markdown</code> 清项目 <code>MEMORY.md</code>；两种模式都清 <code>dialogue_chunks</code>，都不动用户 <code>USER.md</code> / <code>scope='user'</code> 行</td>
@@ -148,64 +148,64 @@
 <p>连带删的范围明细（D-b）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>对象</th>
 <th>处置</th>
 <th>说明</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>workspaces</code> 行</td>
 <td>硬删（不变）</td>
 <td>项目是真删，doc/35 A6 已拍</td>
 </tr>
-<tr class="even">
+<tr>
 <td>挂载的 <code>sessions</code> 行</td>
 <td><strong>软删</strong>：<code>deleted_at = now()</code></td>
 <td>过滤点见 §6</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>项目目录 <code>tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/</code></td>
 <td><code>RemoveAll</code>（不变）</td>
 <td>含 <code>.media/</code> 附件与全部产出；<code>markdown</code> 模式的项目 <code>MEMORY.md</code> 随目录一起删</td>
 </tr>
-<tr class="even">
+<tr>
 <td>各挂载会话目录 <code>tenants/&lt;tid&gt;/sessions/&lt;sid&gt;/</code></td>
 <td><code>RemoveAll</code>（新增）</td>
 <td>挂过又挪走的会话的游离期残留，容器销毁时一并清</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>runs</code> / <code>run_model_messages</code> / <code>runlog_entries</code></td>
 <td>删除动作<strong>不动</strong>；物理清除归 D4</td>
 <td>审计线；D4 只清 compacted 行与过窗软删会话的模型消息行（§5.5），runlog 本篇永不清</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>usage</code> / <code>tenant_usage_daily</code></td>
 <td>不动</td>
 <td>计费线</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>memory_items</code>（<code>pipeline</code>，两层）</td>
 <td><strong>只删项目行</strong>：<code>DELETE FROM memory_items WHERE workspace = ? AND scope = 'workspace'</code></td>
 <td>不分 resident/recall；<code>scope='user'</code> 行跨项目保留</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>USER.md</code> / <code>scope='user'</code> 行</td>
 <td><strong>不动</strong></td>
 <td>用户记忆跟人走；来源项目删除不等于个人偏好失效</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>dialogue_chunks</code> / <code>memory_jobs</code></td>
 <td><strong>删</strong>：<code>DELETE … WHERE workspace = ?</code></td>
 <td>派生索引与该项目待办 job 一起走；<code>markdown</code> 没有 memory_jobs</td>
 </tr>
-<tr class="even">
+<tr>
 <td>Redis 事件键（runlive/draft）</td>
 <td>不动</td>
 <td>只在活 run 期存在；活 run 已被 D-c 挡在删除之外</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>默认工作区</td>
 <td>不受影响</td>
 <td>游离会话不挂默认工作区；409 <code>114005</code> 逻辑不变</td>
@@ -217,34 +217,34 @@
 <p>路由、鉴权、成功响应全不变：<code>DELETE /api/workspaces/:id</code>，仅创建者，成功仍是 <code>200 {"code":0,"message":"","data":{"status":"deleted"}}</code>。失败分支变化：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>场景</th>
 <th>旧语义</th>
 <th>新语义</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>项目下有会话</td>
 <td>409 <code>114002</code></td>
 <td><strong>200 <code>deleted</code>，会话连带软删</strong></td>
 </tr>
-<tr class="even">
+<tr>
 <td>项目下有活 run</td>
 <td>（撞项目闸 409 <code>114004</code>，仅新建 run）</td>
 <td>409 <code>114006</code>「项目里有正在运行的会话，等它跑完再删」</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>默认工作区</td>
 <td>409 <code>114005</code></td>
 <td>不变</td>
 </tr>
-<tr class="even">
+<tr>
 <td>别人的/不存在的项目</td>
 <td>404 <code>114001</code></td>
 <td>不变</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>未登录</td>
 <td>401 <code>111102</code></td>
 <td>不变</td>
@@ -311,44 +311,44 @@ COMMIT</code></pre>
 <p>软删列一旦存在，所有按 <code>id</code> 或列表查会话的地方都要补 <code>deleted_at IS NULL</code>，否则已删会话照常收发消息。查询点（2026-10-20 实读）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>查询点</th>
 <th>位置</th>
 <th>不加的后果</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>SessionAccess</code>（按 id 取会话，一切会话读写的总闸）</td>
 <td>session_access.go:43-57</td>
 <td>已删会话的发消息 / 详情 / log / media 全放开——最大洞</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>AcquireRun</code> 的 <code>SELECT ... FOR UPDATE</code></td>
 <td>store.go:146-148</td>
 <td>已删会话继续建 run</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>ListSessions</code></td>
 <td>session_access.go:76-97</td>
 <td>列表里诈尸</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>SetSessionVisibility</code> 的 FOR UPDATE</td>
 <td>session_access.go:106</td>
 <td>已删会话还能改可见性</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>SetSessionWorkspace</code> 的 FOR UPDATE（A5）</td>
 <td>session_access.go:135</td>
 <td>已删会话还能挪挂</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Exists</code></td>
 <td>pgstore.go:448-454</td>
 <td>按调用点逐个核</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>POST /api/runs/:runId/resume</code> 的鉴权路径</td>
 <td>server.go（resume handler）</td>
 <td>实现时核：已删会话的 run 不许复活</td>
@@ -361,7 +361,7 @@ COMMIT</code></pre>
 <p><code>114</code> 段新增两格，doc/35 §10 的表随施工同步：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>code</th>
 <th>场景</th>
 <th>HTTP</th>
@@ -369,25 +369,25 @@ COMMIT</code></pre>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>114006</code></td>
 <td>项目下有活 run，拒绝删除项目</td>
 <td>409</td>
 <td>D1</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>114007</code></td>
 <td>会话下有活 run，拒绝删除会话</td>
 <td>409</td>
 <td>D3</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>111204</code></td>
 <td>删除别人会话（看得见但非属主）</td>
 <td>403</td>
 <td>D3（复用 A5 的码）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>114002</code></td>
 <td><del>项目里还有会话，不能删</del></td>
 <td>409</td>
@@ -399,34 +399,34 @@ COMMIT</code></pre>
 <h2 id="8-分拍与验收">8. 分拍与验收</h2>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>拍</th>
 <th>做什么</th>
 <th>怎么验收</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>D1</td>
 <td>§5.2 全链路：<code>sessions.deleted_at</code> 列 + <code>DeleteWorkspaceCascade</code> + <code>deleteWorkspace</code> 换用 + 114006 + 目录连带删 + §6 前三个过滤点</td>
 <td>curl 主链路</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D2</td>
 <td>§6 剩余过滤点（两个 SET、Exists、resume 核）+ sessions 软删部分索引 + 单测</td>
 <td>curl 边角 + <code>go test ./internal/runengine</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D3</td>
 <td>§5.4：<code>DELETE /api/sessions/:id</code>（路由 + handler + store <code>DeleteSession</code> + 114007 + 只清系统档案）</td>
 <td>curl 主链路</td>
 </tr>
-<tr class="even">
+<tr>
 <td>D4</td>
 <td>§5.5：<code>-archive-ttl</code> 参数 + <code>cleaner_state</code> 表 + 清扫 goroutine/ticker + 两类清理 SQL + <code>POST /api/dev/clean-sweep</code> 探针</td>
 <td>curl 探针 + psql 断言</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>D-l（11-07 拍，11-09 修订；11-10 落地）</td>
 <td>§5.2 步骤 6–9：<code>pipeline</code> 清该项目 <code>scope='workspace'</code> 的两层 <code>memory_items</code>、<code>dialogue_chunks</code> 与 <code>memory_jobs</code>，保留 <code>user</code> 行；<code>markdown</code> 由目录删除清 <code>MEMORY.md</code>，保留用户 <code>USER.md</code></td>
 <td>curl 删项目 + psql/真实文件断言：项目两类记忆都归零、个人记忆仍在、runs/runlog 不变</td>

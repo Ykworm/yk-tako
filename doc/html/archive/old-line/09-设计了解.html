@@ -198,21 +198,21 @@
 <p>读 eino 和本仓库代码容易被三个名字绊住：字段叫 <code>Handlers</code>、接口叫 <code>...Middleware</code>、 实现类型叫 <code>handler</code>（<code>internal/taskboard/middleware.go:20</code>、guard 的 <code>toolGuardHandler</code> 等）。 它们指的是同一批对象：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>叫法</th>
 <th>出处</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>Handlers</code></td>
 <td>配置字段 <code>ChatModelAgentConfig.Handlers []TypedChatModelAgentMiddleware[M]</code>（<code>adk/chatmodel.go:401</code>）</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>ChatModelAgentMiddleware</code></td>
 <td>这批东西的接口类型（<code>adk/handler.go:259</code> 的别名；基类 <code>BaseChatModelAgentMiddleware</code> 同理）</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>handler</td>
 <td>eino 源码文件 <code>handler.go</code>、内部变量 <code>a.handlers</code>、文档用语 "interface-based handlers"（<code>chatmodel.go:314</code>）；本仓库的实现类型名也跟这个</td>
 </tr>

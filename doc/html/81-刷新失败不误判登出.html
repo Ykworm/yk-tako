@@ -65,7 +65,7 @@
 <p><code>POST /api/auth/refresh</code> 的响应口径（后端真源 <code>internal/runengine/auth.go</code>）：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>情形</th>
 <th>HTTP</th>
 <th>业务码</th>
@@ -73,31 +73,31 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>成功</td>
 <td>200</td>
 <td><code>0</code> + <code>data.accessToken</code></td>
 <td>不登出，换 token</td>
 </tr>
-<tr class="even">
+<tr>
 <td>refresh token 无效 / 用户被停用 / 无可用租户</td>
 <td>401</td>
 <td><code>111105</code></td>
 <td><strong>登出</strong></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>请求体格式不对（不该发生）</td>
 <td>400</td>
 <td><code>111101</code></td>
 <td>不登出</td>
 </tr>
-<tr class="even">
+<tr>
 <td>内部错误（DB 抖动等）</td>
 <td>500</td>
 <td><code>codeInternal</code></td>
 <td>不登出</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>引擎没起（dev 下 Vite 代理兜底）</td>
 <td>500</td>
 <td>无（<code>text/plain</code>）</td>
@@ -120,7 +120,7 @@
 <p><code>web/test/authrefresh.test.ts</code>，逐条用例与期望：</p>
 <div class="table-wrap"><table>
 <thead>
-<tr class="header">
+<tr>
 <th>#</th>
 <th>输入（status, body）</th>
 <th>期望 <code>readRefreshOutcome</code></th>
@@ -128,49 +128,49 @@
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>1</td>
 <td><code>200, {code:0,message:'',data:{accessToken:'a',refreshToken:'b'}}</code></td>
 <td><code>ok</code></td>
 <td>正常续期</td>
 </tr>
-<tr class="even">
+<tr>
 <td>2</td>
 <td><code>401, {code:111105,message:'登录已失效，请重新登录',data:null}</code></td>
 <td><code>expired</code></td>
 <td>真失效</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>3</td>
 <td><code>500, null</code>（Vite 代理 500，<code>text/plain</code> 解析失败）</td>
 <td><code>transient</code></td>
 <td><strong>本次病灶</strong></td>
 </tr>
-<tr class="even">
+<tr>
 <td>4</td>
 <td><code>500, {code:111408,message:'服务暂时不可用，请再试一次',data:null}</code></td>
 <td><code>transient</code></td>
 <td>引擎内部错误</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>5</td>
 <td><code>400, {code:111101,message:'请求格式不对',data:null}</code></td>
 <td><code>transient</code></td>
 <td>客户端 bug，不该踢人</td>
 </tr>
-<tr class="even">
+<tr>
 <td>6</td>
 <td><code>401, null</code>（网关 HTML 401）</td>
 <td><code>transient</code></td>
 <td>非信封不判失效</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>7</td>
 <td><code>401, {code:0,message:'',data:null}</code></td>
 <td><code>transient</code></td>
 <td>矛盾体，保守</td>
 </tr>
-<tr class="even">
+<tr>
 <td>8</td>
 <td><code>200, '&lt;!doctype html&gt;'</code>（被代理到别的服务）</td>
 <td><code>transient</code></td>
