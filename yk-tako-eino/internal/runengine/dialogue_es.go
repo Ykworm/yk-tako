@@ -225,13 +225,16 @@ func (c *dialogueESClient) Delete(ctx context.Context, runID string) error {
 // dialogueESSearchBody 组查询体：bool filter（归属等值 + 活跃代次）+ match（BM25），
 // size=topK。index_version 在 mapping 里是 keyword，term 过滤用十进制串。
 // indexVersion<=0 不过代次（仅限诊断用例；召回链永远带指针的真源值）。
-func dialogueESSearchBody(query, tenantID, workspaceID, userID string, indexVersion int64, topK int) map[string]any {
+func dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) map[string]any {
 	filter := []any{
 		map[string]any{"term": map[string]any{"tenant_id": tenantID}},
 		map[string]any{"term": map[string]any{"workspace_id": workspaceID}},
 	}
 	if userID != "" {
 		filter = append(filter, map[string]any{"term": map[string]any{"user_id": userID}})
+	}
+	if sessionID != "" {
+		filter = append(filter, map[string]any{"term": map[string]any{"session_id": sessionID}})
 	}
 	if indexVersion > 0 {
 		filter = append(filter, map[string]any{"term": map[string]any{
@@ -251,8 +254,8 @@ func dialogueESSearchBody(query, tenantID, workspaceID, userID string, indexVers
 
 // Search BM25 词法检索（doc/84 §5.4：最多 topK 条候选；返回 run_id/score/index_version/
 // 脱敏 passage 与来源元数据）。索引缺失自愈一次后仍失败才报错。
-func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspaceID, userID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
-	body := dialogueESSearchBody(query, tenantID, workspaceID, userID, indexVersion, topK)
+func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+	body := dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID, indexVersion, topK)
 	status, respBody, err := c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body)
 	if err != nil {
 		return nil, err

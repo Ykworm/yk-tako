@@ -352,7 +352,7 @@ func TestDialogueESClientContract(t *testing.T) {
 			}
 			return 404, `{}`
 		})
-		hits, err := c.Search(ctx, "数据库端口", "t1", "w1", "u1", 1, 10)
+		hits, err := c.Search(ctx, "数据库端口", "t1", "w1", "u1", "s1", 1, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -662,11 +662,11 @@ func TestDialogueMilvusShape(t *testing.T) {
 		t.Fatal("nil collection 应解析失败")
 	}
 
-	if got := dialogueMilvusFilter("t1", "w1", "", 7); got != `tenant_id == "t1" && workspace_id == "w1" && index_version == 7` {
+	if got := dialogueMilvusFilter("t1", "w1", "", "", 7); got != `tenant_id == "t1" && workspace_id == "w1" && index_version == 7` {
 		t.Fatalf("filter = %q", got)
 	}
-	if got := dialogueMilvusFilter("t1", "w1", "u1", 0); !strings.Contains(got, `user_id == "u1"`) {
-		t.Fatalf("filter = %q（缺 user 等值）", got)
+	if got := dialogueMilvusFilter("t1", "w1", "u1", "s1", 0); !strings.Contains(got, `user_id == "u1"`) || !strings.Contains(got, `session_id == "s1"`) {
+		t.Fatalf("filter = %q（缺 user/session 等值）", got)
 	}
 	if got := milvusQuoteExpr(`a"b`); got != `a\"b` {
 		t.Fatalf("quote = %q", got)

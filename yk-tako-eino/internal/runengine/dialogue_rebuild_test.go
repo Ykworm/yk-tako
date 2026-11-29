@@ -84,7 +84,7 @@ func (f *fakeRebuildES) Delete(ctx context.Context, runID string) error {
 }
 
 // Search 按归属过滤派生命中（模拟真实 ES 的 filter+match：命中集来自已写文档）。
-func (f *fakeRebuildES) Search(ctx context.Context, query, tenantID, workspaceID, userID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+func (f *fakeRebuildES) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var hits []dialogueLexHit
@@ -93,6 +93,9 @@ func (f *fakeRebuildES) Search(ctx context.Context, query, tenantID, workspaceID
 			continue
 		}
 		if userID != "" && doc.UserID != userID {
+			continue
+		}
+		if sessionID != "" && doc.SessionID != sessionID {
 			continue
 		}
 		hits = append(hits, dialogueLexHit{RunID: doc.RunID, Score: 1})

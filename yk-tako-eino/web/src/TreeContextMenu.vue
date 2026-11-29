@@ -17,12 +17,14 @@ const props = defineProps<{
   currentIcon: string
   // 默认项目不可删（服务端 114005 必拒）：不渲染「删除」项，不给必败按钮。
   canDelete: boolean
+  canDiagnose?: boolean
   busy?: boolean
   error?: string
 }>()
 
 const emit = defineEmits<{
   'change-icon': [icon: string]
+  diagnose: []
   remove: []
   close: []
 }>()
@@ -60,8 +62,8 @@ onUnmounted(() => {
 
 // 贴边：菜单/网格的估计宽高，超视口就往回收，别在屏幕边缘裁掉一半。
 const style = computed(() => {
-  const w = mode.value === 'picker' ? 248 : 172
-  const h = mode.value === 'picker' ? 260 : 92
+  const w = mode.value === 'picker' ? 248 : 190
+  const h = mode.value === 'picker' ? 260 : 46 + (props.canDiagnose ? 1 : 0) * 40 + (props.canDelete ? 1 : 0) * 40 + (props.error ? 28 : 0)
   const left = Math.max(8, Math.min(props.x, window.innerWidth - w - 8))
   const top = Math.max(8, Math.min(props.y, window.innerHeight - h - 8))
   return { left: `${left}px`, top: `${top}px` }
@@ -72,6 +74,17 @@ const style = computed(() => {
   <Teleport to="body">
     <div ref="rootEl" class="tree-menu" :style="style" role="menu" @contextmenu.prevent>
       <template v-if="mode === 'menu'">
+        <button
+          v-if="canDiagnose"
+          type="button"
+          class="tree-menu-item"
+          role="menuitem"
+          :disabled="busy"
+          @click="emit('diagnose')"
+        >
+          <span class="tree-menu-emoji" aria-hidden="true">🔎</span>
+          <span>项目诊断</span>
+        </button>
         <button type="button" class="tree-menu-item" role="menuitem" :disabled="busy" @click="mode = 'picker'">
           <span class="tree-menu-emoji" aria-hidden="true">{{ currentIcon || '🙂' }}</span>
           <span>更换图标</span>

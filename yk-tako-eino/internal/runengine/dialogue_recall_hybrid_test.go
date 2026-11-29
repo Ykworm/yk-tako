@@ -25,18 +25,19 @@ type fakeDialogueLexSearcher struct {
 	healthy error
 	calls   int
 
-	gotQuery    string
-	gotTenant   string
-	gotWS       string
-	gotUser     string
-	gotVersion  int64
-	gotTopK     int
+	gotQuery   string
+	gotTenant  string
+	gotWS      string
+	gotUser    string
+	gotSession string
+	gotVersion int64
+	gotTopK    int
 }
 
-func (f *fakeDialogueLexSearcher) Search(ctx context.Context, query, tenantID, workspaceID, userID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+func (f *fakeDialogueLexSearcher) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
 	f.calls++
-	f.gotQuery, f.gotTenant, f.gotWS, f.gotUser, f.gotVersion, f.gotTopK =
-		query, tenantID, workspaceID, userID, indexVersion, topK
+	f.gotQuery, f.gotTenant, f.gotWS, f.gotUser, f.gotSession, f.gotVersion, f.gotTopK =
+		query, tenantID, workspaceID, userID, sessionID, indexVersion, topK
 	return f.hits, f.err
 }
 
@@ -362,6 +363,10 @@ func dialogueAPICall(t *testing.T, s *Server, method, url, body string, p princi
 		s.devDialogueRetrievalQuery(c)
 	case method == http.MethodGet && strings.HasPrefix(url, "/api/dev/dialogue-retrieval/status"):
 		s.devDialogueRetrievalStatus(c)
+	case method == http.MethodGet && strings.HasPrefix(url, "/api/dev/dialogue-retrieval/project"):
+		s.devDialogueRetrievalProject(c)
+	case method == http.MethodGet && strings.HasPrefix(url, "/api/dev/dialogue-retrieval/chunks"):
+		s.devDialogueRetrievalChunks(c)
 	default:
 		t.Fatalf("未登记的测试路由: %s %s", method, url)
 	}
@@ -446,6 +451,13 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	workspaceID := "ws_probe"
+	if err := s.db.WithContext(ctx).Create(&Session{
+		ID: "s1", TenantID: testOwner.TenantID, UserID: testOwner.UserID,
+		WorkspaceID: &workspaceID, Kind: "chat",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	fin := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	lex.hits = []dialogueLexHit{
 		{RunID: "r1", SessionID: "s1", Passage: "p1", Score: 2.5, FinishedAt: &fin},
@@ -461,11 +473,11 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	}
 	// r1 两臂第 1（2/61）、r2 词法第 2（1/62）。rrfScore 是浮点，期望字节用同样的
 	// FormatFloat 规则拼（json 对该量级的 float64 用 'f',-1 格式）。
-	want := `{"code":0,"message":"","data":{"mode":"hybrid","lexical":[{"runId":"r1","score":2.5},{"runId":"r2","score":1.5}],"vector":[{"runId":"r1","score":0.9}],"merged":[{"runId":"r1","rrfScore":` +
+	want := `{"code":0,"message":"","data":{"mode":"hybrid","binding":"ready","lexical":[{"runId":"r1","sessionId":"s1","passage":"p1","score":2.5,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null},{"runId":"r2","sessionId":"s2","passage":"p2","score":1.5,"finishedAt":null,"indexedAt":null}],"vector":[{"runId":"r1","sessionId":"","passage":"","score":0.9,"finishedAt":null,"indexedAt":null}],"merged":[{"runId":"r1","sessionId":"s1","passage":"p1","rrfScore":` +
 		strconv.FormatFloat(2.0/61.0, 'f', -1, 64) +
-		`,"sources":["lexical","vector"]},{"runId":"r2","rrfScore":` +
+		`,"sources":["lexical","vector"],"finishedAt":"2026-11-20T10:00:00Z"},{"runId":"r2","sessionId":"s2","passage":"p2","rrfScore":` +
 		strconv.FormatFloat(1.0/62.0, 'f', -1, 64) +
-		`,"sources":["lexical"]}]}}`
+		`,"sources":["lexical"],"finishedAt":null}]}}`
 	if w.Body.String() != want {
 		t.Fatalf("query 形状 = %s\nwant %s", w.Body.String(), want)
 	}
@@ -484,8 +496,11 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	}
 
 	// 显式 limit 20：合法并贯通；lexical/vector 各按臂内名次排列。
-	w = dialogueAPICall(t, srv, http.MethodPost, "/api/dev/dialogue-retrieval/query",
-		`{"query":"5433","workspaceId":"ws_probe","limit":20}`, testOwner)
+	w = dialogueAPICall(t, srv, http.MethodPost, "/api/dev/dialogue-retrieval/query?scope=project",
+		`{"query":"5433","workspaceId":"ws_probe","sessionId":"s1","limit":20}`, testOwner)
+	if lex.gotUser != "" || lex.gotSession != "s1" || !strings.Contains(vec.gotExpr, `session_id == "s1"`) {
+		t.Fatalf("项目诊断过滤: user=%q session=%q expr=%s", lex.gotUser, lex.gotSession, vec.gotExpr)
+	}
 	if w.Code != http.StatusOK {
 		t.Fatalf("limit 20 status = %d %s", w.Code, w.Body.String())
 	}
@@ -493,8 +508,8 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 		t.Fatalf("limit 20 贯通: lex=%d vec=%d", lex.gotTopK, vec.gotTopK)
 	}
 	// 词法臂序列按名次：r1(1) 在 r2(2) 前；向量臂只有 r1。
-	if !strings.Contains(w.Body.String(), `"lexical":[{"runId":"r1","score":2.5},{"runId":"r2","score":1.5}]`) ||
-		!strings.Contains(w.Body.String(), `"vector":[{"runId":"r1","score":0.9}]`) {
+	if !strings.Contains(w.Body.String(), `"lexical":[{"runId":"r1","sessionId":"s1","passage":"p1","score":2.5,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null},{"runId":"r2","sessionId":"s2","passage":"p2","score":1.5,"finishedAt":null,"indexedAt":null}]`) ||
+		!strings.Contains(w.Body.String(), `"vector":[{"runId":"r1","sessionId":"","passage":"","score":0.9,"finishedAt":null,"indexedAt":null}]`) {
 		t.Fatalf("臂内名次序列:\n%s", w.Body.String())
 	}
 }
@@ -581,5 +596,125 @@ func TestDialogueStatusLag(t *testing.T) {
 	}
 	if got := dialogueStatusLag(ctx, nil); got != 0 {
 		t.Fatalf("非 hybrid（nil 运行时）lag = %d, want 0", got)
+	}
+}
+
+func TestSearchDialogueChunksProjectScopeAndEscaping(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t, testLease, testTTL)
+	for _, row := range []struct {
+		runID, sessionID, wsID, passage string
+	}{
+		{"r_percent", "s1", "w1", "进度 100% 与 a_b"},
+		{"r_plain", "s2", "w1", "进度 1000 与 axb"},
+		{"r_other", "s3", "w2", "进度 100% 与 a_b"},
+	} {
+		if err := s.db.WithContext(ctx).Exec(`INSERT INTO runs (id, session_id, status, workspace_id, lease_epoch, lease_until, created_at) VALUES (?, ?, 'complete', ?, 1, now(), now())`, row.runID, row.sessionID, row.wsID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.WithContext(ctx).Exec(`INSERT INTO dialogue_chunks (run_id, session_id, tenant_id, user_id, workspace, passage, runes, truncated, indexed_at) VALUES (?, ?, 't_test', 'u_test', '/not-a-project-id', ?, 1, false, now())`, row.runID, row.sessionID, row.passage).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, total, err := s.SearchDialogueChunks(ctx, "t_test", "w1", "", "100%", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(rows) != 1 || rows[0].RunID != "r_percent" {
+		t.Fatalf("百分号查询 = %+v total=%d", rows, total)
+	}
+	rows, total, err = s.SearchDialogueChunks(ctx, "t_test", "w1", "", "a_b", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(rows) != 1 || rows[0].RunID != "r_percent" {
+		t.Fatalf("下划线查询 = %+v total=%d", rows, total)
+	}
+	rows, total, err = s.SearchDialogueChunks(ctx, "t_test", "w1", "s2", "", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(rows) != 1 || rows[0].RunID != "r_plain" {
+		t.Fatalf("会话查询 = %+v total=%d", rows, total)
+	}
+}
+
+func TestSearchDialogueChunksEmptyQueryPagination(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t, testLease, testTTL)
+	for _, row := range []struct {
+		runID    string
+		finished time.Time
+	}{
+		{"r_old", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)},
+		{"r_new", time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)},
+		{"r_mid", time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)},
+	} {
+		if err := s.db.WithContext(ctx).Exec(`INSERT INTO runs (id, session_id, status, workspace_id, lease_epoch, lease_until, created_at, finished_at) VALUES (?, 's1', 'complete', 'w1', 1, now(), ?, ?)`, row.runID, row.finished, row.finished).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.WithContext(ctx).Exec(`INSERT INTO dialogue_chunks (run_id, session_id, tenant_id, user_id, workspace, passage, runes, truncated, indexed_at) VALUES (?, 's1', 't_test', '', '/not-a-project-id', ?, 1, false, now())`, row.runID, row.runID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, total, err := s.SearchDialogueChunks(ctx, "t_test", "w1", "", "", 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(rows) != 2 || rows[0].RunID != "r_new" || rows[1].RunID != "r_mid" {
+		t.Fatalf("第一页 = %+v total=%d", rows, total)
+	}
+	rows, total, err = s.SearchDialogueChunks(ctx, "t_test", "w1", "", "", 2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(rows) != 1 || rows[0].RunID != "r_old" {
+		t.Fatalf("第二页 = %+v total=%d", rows, total)
+	}
+	rows, total, err = s.SearchDialogueChunks(ctx, "t_test", "w1", "", "", 2, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(rows) != 0 {
+		t.Fatalf("越界页 = %+v total=%d", rows, total)
+	}
+}
+
+func TestDevDialogueRetrievalProjectAndChunks(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t, testLease, testTTL)
+	s.SetWorkspaceRoot(t.TempDir())
+	wsID := "ws_probe"
+	if err := s.db.WithContext(ctx).Create(&Workspace{ID: wsID, TenantID: testOwner.TenantID, UserID: testOwner.UserID, Name: "探测", CreatedAt: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	otherUser := "u_other"
+	if err := s.db.WithContext(ctx).Create(&Session{ID: "s_other", TenantID: testOwner.TenantID, UserID: otherUser, Visibility: "private", WorkspaceID: &wsID, Kind: sessionKindChat}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ok, err := s.ChatSessionInWorkspace(ctx, "s_other", testOwner.TenantID, wsID)
+	if err != nil || !ok {
+		t.Fatalf("项目创建者应能诊断项目内他人的私人会话: ok=%v err=%v", ok, err)
+	}
+	srv := &Server{store: s}
+	w := dialogueAPICall(t, srv, http.MethodGet, "/api/dev/dialogue-retrieval/project?workspaceId="+wsID, "", testOwner)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"layoutReady":false`) || !strings.Contains(w.Body.String(), `"needsMigration":false`) {
+		t.Fatalf("项目端点 = %d %s", w.Code, w.Body.String())
+	}
+	w = dialogueAPICall(t, srv, http.MethodGet, "/api/dev/dialogue-retrieval/chunks?workspaceId="+wsID+"&sessionId=s_other", "", testOwner)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"items":[]`) {
+		t.Fatalf("chunks 端点 = %d %s", w.Code, w.Body.String())
+	}
+	w = dialogueAPICall(t, srv, http.MethodGet, "/api/dev/dialogue-retrieval/chunks?workspaceId="+wsID+"&sessionId=s_missing", "", testOwner)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":112001`) {
+		t.Fatalf("未知会话 = %d %s", w.Code, w.Body.String())
+	}
+	w = dialogueAPICall(t, srv, http.MethodGet, "/api/dev/dialogue-retrieval/chunks?workspaceId="+wsID+"&offset=-1", "", testOwner)
+	if w.Code != http.StatusBadRequest || w.Body.String() != `{"code":111002,"message":"offset 必须是非负整数","data":null}` {
+		t.Fatalf("非法 offset = %d %s", w.Code, w.Body.String())
+	}
+	w = dialogueAPICall(t, srv, http.MethodGet, "/api/dev/dialogue-retrieval/project?workspaceId=ws_missing", "", testOwner)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":114001`) {
+		t.Fatalf("未知项目 = %d %s", w.Code, w.Body.String())
 	}
 }

@@ -18,7 +18,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"sort"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,26 +37,71 @@ const (
 type dialogueQueryRequest struct {
 	Query       string          `json:"query"`
 	WorkspaceID string          `json:"workspaceId"`
+	SessionID   string          `json:"sessionId,omitempty"`
 	Limit       json.RawMessage `json:"limit"`
 }
 
 // 响应 data 结构（键序即字节序，契约机器真源按它钉）。
 type dialogueQueryData struct {
 	Mode    string                    `json:"mode"`
+	Binding string                    `json:"binding"`
 	Lexical []dialogueQueryArmItem    `json:"lexical"`
 	Vector  []dialogueQueryArmItem    `json:"vector"`
 	Merged  []dialogueQueryMergedItem `json:"merged"`
 }
 
 type dialogueQueryArmItem struct {
-	RunID string  `json:"runId"`
-	Score float64 `json:"score"`
+	RunID      string     `json:"runId"`
+	SessionID  string     `json:"sessionId"`
+	Passage    string     `json:"passage"`
+	Score      float64    `json:"score"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	IndexedAt  *time.Time `json:"indexedAt"`
 }
 
 type dialogueQueryMergedItem struct {
-	RunID    string   `json:"runId"`
-	RRFScore float64  `json:"rrfScore"`
-	Sources  []string `json:"sources"`
+	RunID      string     `json:"runId"`
+	SessionID  string     `json:"sessionId"`
+	Passage    string     `json:"passage"`
+	RRFScore   float64    `json:"rrfScore"`
+	Sources    []string   `json:"sources"`
+	FinishedAt *time.Time `json:"finishedAt"`
+}
+
+type dialogueChunksRequest struct {
+	Query       string `form:"q"`
+	WorkspaceID string `form:"workspaceId"`
+	SessionID   string `form:"sessionId"`
+	Limit       string `form:"limit"`
+	Offset      string `form:"offset"`
+}
+
+type dialogueChunksData struct {
+	Mode    string             `json:"mode"`
+	Binding string             `json:"binding"`
+	Items   []dialogueChunkHit `json:"items"`
+	Total   int64              `json:"total"`
+}
+
+type dialogueChunkHit struct {
+	RunID      string     `json:"runId"`
+	SessionID  string     `json:"sessionId"`
+	Passage    string     `json:"passage"`
+	Runes      int        `json:"runes"`
+	Truncated  bool       `json:"truncated"`
+	IndexedAt  *time.Time `json:"indexedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+}
+
+type dialogueProjectData struct {
+	WorkspaceID    string `json:"workspaceId"`
+	Name           string `json:"name"`
+	ContainerDir   string `json:"containerDir"`
+	ContentDir     string `json:"contentDir"`
+	RuntimeDir     string `json:"runtimeDir"`
+	LayoutVersion  int    `json:"layoutVersion"`
+	LayoutReady    bool   `json:"layoutReady"`
+	NeedsMigration bool   `json:"needsMigration"`
 }
 
 // devDialogueRetrievalQuery：一次完整 hybrid 查询的诊断视图。两臂与召回链同口径
@@ -87,14 +133,25 @@ func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
 		return
 	}
 	sc := scopeFrom(c.Request.Context())
-	ws, err := s.store.VisibleWorkspace(c.Request.Context(), strings.TrimSpace(req.WorkspaceID), sc.TenantID, sc.UserID)
-	if errors.Is(err, ErrWorkspaceNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+	ws, ok := diagnosticWorkspace(c, s, strings.TrimSpace(req.WorkspaceID))
+	if !ok {
 		return
 	}
-	if err != nil {
-		internal(c, err)
-		return
+	userID := sc.UserID
+	if sc.Scope == "tenant" || c.Query("scope") == "project" {
+		userID = ""
+	}
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID != "" {
+		ok, err := s.store.ChatSessionInWorkspace(c.Request.Context(), SessionID(sessionID), sc.TenantID, ws.ID)
+		if err != nil {
+			internal(c, err)
+			return
+		}
+		if !ok {
+			writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这个会话", nil)
+			return
+		}
 	}
 
 	ptr, err := s.store.dialoguePointer(c.Request.Context())
@@ -102,13 +159,8 @@ func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
 		internal(c, err)
 		return
 	}
-	// scope=tenant（owner/admin 预览）不按单个 user 过滤，与召回链同口径。
-	userID := sc.UserID
-	if sc.Scope == "tenant" {
-		userID = ""
-	}
-	fused, err := dialogueHybridSearch(c.Request.Context(), rt, ptr, query,
-		sc.TenantID, userID, ws.ID, limit)
+	result, err := dialogueHybridSearchArms(c.Request.Context(), rt, ptr, query,
+		sc.TenantID, userID, ws.ID, sessionID, limit)
 	if err != nil {
 		if status, code, msg, ok := dialogueRetrievalHTTPError(err); ok {
 			writeEnvelope(c, status, code, msg, nil)
@@ -118,17 +170,33 @@ func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
 		return
 	}
 
+	binding := "ready"
+	if !result.Bound {
+		binding = "stale"
+	}
 	data := dialogueQueryData{
 		Mode:    DialogueModeHybrid,
-		Lexical: dialogueQueryArmList(fused, func(h dialogueHybridHit) int { return h.LexRank }, func(h dialogueHybridHit) float64 { return h.LexScore }),
-		Vector:  dialogueQueryArmList(fused, func(h dialogueHybridHit) int { return h.VecRank }, func(h dialogueHybridHit) float64 { return h.VecScore }),
-		Merged:  make([]dialogueQueryMergedItem, 0, len(fused)),
+		Binding: binding,
+		Lexical: make([]dialogueQueryArmItem, 0, len(result.Lexical)),
+		Vector:  make([]dialogueQueryArmItem, 0, len(result.Vector)),
+		Merged:  make([]dialogueQueryMergedItem, 0, len(result.Fused)),
 	}
-	for _, h := range fused {
+	for _, h := range result.Lexical {
+		data.Lexical = append(data.Lexical, dialogueQueryArmItem{
+			RunID: h.RunID, SessionID: h.SessionID, Passage: h.Passage,
+			Score: h.Score, FinishedAt: h.FinishedAt, IndexedAt: h.IndexedAt,
+		})
+	}
+	for _, h := range result.Vector {
+		data.Vector = append(data.Vector, dialogueQueryArmItem{
+			RunID: h.RunID, SessionID: h.SessionID, Passage: h.Passage,
+			Score: h.Score, FinishedAt: h.FinishedAt, IndexedAt: h.IndexedAt,
+		})
+	}
+	for _, h := range result.Fused {
 		data.Merged = append(data.Merged, dialogueQueryMergedItem{
-			RunID:    h.RunID,
-			RRFScore: h.RRFScore,
-			Sources:  h.Sources,
+			RunID: h.RunID, SessionID: h.SessionID, Passage: h.Passage,
+			RRFScore: h.RRFScore, Sources: h.Sources, FinishedAt: h.FinishedAt,
 		})
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", data)
@@ -149,20 +217,154 @@ func dialogueQueryLimit(raw json.RawMessage) (int, bool) {
 	return n, true
 }
 
-// dialogueQueryArmList 从融合结果还原一个臂的名次序列（rank 升序；rank 0 = 不在该臂）。
-func dialogueQueryArmList(fused []dialogueHybridHit, rankFn func(dialogueHybridHit) int, scoreFn func(dialogueHybridHit) float64) []dialogueQueryArmItem {
-	ordered := make([]dialogueHybridHit, 0, len(fused))
-	for _, h := range fused {
-		if rankFn(h) > 0 {
-			ordered = append(ordered, h)
+func diagnosticWorkspace(c *gin.Context, s *Server, workspaceID string) (Workspace, bool) {
+	sc := scopeFrom(c.Request.Context())
+	ws, err := s.store.VisibleWorkspace(c.Request.Context(), workspaceID, sc.TenantID, sc.UserID)
+	if errors.Is(err, ErrWorkspaceNotFound) {
+		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		return Workspace{}, false
+	}
+	if err != nil {
+		internal(c, err)
+		return Workspace{}, false
+	}
+	return ws, true
+}
+
+func diagnosticProjectSession(c *gin.Context, s *Server, sessionID, workspaceID string) bool {
+	if sessionID == "" {
+		return true
+	}
+	sc := scopeFrom(c.Request.Context())
+	ok, err := s.store.ChatSessionInWorkspace(c.Request.Context(), SessionID(sessionID), sc.TenantID, workspaceID)
+	if err != nil {
+		internal(c, err)
+		return false
+	}
+	if !ok {
+		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这个会话", nil)
+		return false
+	}
+	return true
+}
+
+func (s *Server) devDialogueRetrievalProject(c *gin.Context) {
+	if _, ok := s.requirePrincipal(c); !ok {
+		return
+	}
+	if ok, _ := s.memoryContext(c); !ok {
+		return
+	}
+	ws, ok := diagnosticWorkspace(c, s, strings.TrimSpace(c.Query("workspaceId")))
+	if !ok {
+		return
+	}
+	container, err := projectContainerDir(s.store.workspaceRoot, ws.TenantID, ws.ID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	content, err := projectContentDir(s.store.workspaceRoot, ws.TenantID, ws.ID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	runtime, err := projectRuntimeDir(s.store.workspaceRoot, ws.TenantID, ws.ID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	container, err = filepath.Abs(container)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	content, err = filepath.Abs(content)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	runtime, err = filepath.Abs(runtime)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	ready, err := projectLayoutReady(s.store.workspaceRoot, ws.TenantID, ws.ID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	needsMigration, err := projectLayoutNeedsMigration(s.store.workspaceRoot, ws.TenantID, ws.ID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	version := 0
+	if ready {
+		layout, err := readProjectLayout(container)
+		if err != nil {
+			internal(c, err)
+			return
+		}
+		if layout != nil {
+			version = layout.FormatVersion
 		}
 	}
-	sort.Slice(ordered, func(i, j int) bool { return rankFn(ordered[i]) < rankFn(ordered[j]) })
-	out := make([]dialogueQueryArmItem, 0, len(ordered))
-	for _, h := range ordered {
-		out = append(out, dialogueQueryArmItem{RunID: h.RunID, Score: scoreFn(h)})
+	writeEnvelope(c, http.StatusOK, codeOK, "", dialogueProjectData{
+		WorkspaceID: ws.ID, Name: ws.Name, ContainerDir: container,
+		ContentDir: content, RuntimeDir: runtime, LayoutVersion: version,
+		LayoutReady: ready, NeedsMigration: needsMigration,
+	})
+}
+
+func (s *Server) devDialogueRetrievalChunks(c *gin.Context) {
+	if ok, _ := s.memoryContext(c); !ok {
+		return
 	}
-	return out
+	var req dialogueChunksRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "查询参数不对", nil)
+		return
+	}
+	ws, ok := diagnosticWorkspace(c, s, strings.TrimSpace(req.WorkspaceID))
+	if !ok {
+		return
+	}
+	sessionID := strings.TrimSpace(req.SessionID)
+	if !diagnosticProjectSession(c, s, sessionID, ws.ID) {
+		return
+	}
+	query := strings.TrimSpace(req.Query)
+	limit := dialogueQueryLimitDefault
+	if req.Limit != "" {
+		n, err := strconv.Atoi(req.Limit)
+		if err != nil || n < 1 || n > dialogueQueryLimitMax {
+			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "limit 必须是 1–20 的整数", nil)
+			return
+		}
+		limit = n
+	}
+	offset := 0
+	if req.Offset != "" {
+		n, err := strconv.Atoi(req.Offset)
+		if err != nil || n < 0 {
+			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "offset 必须是非负整数", nil)
+			return
+		}
+		offset = n
+	}
+	items, total, err := s.store.SearchDialogueChunks(c.Request.Context(), ws.TenantID, ws.ID, sessionID, query, limit, offset)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	mode := DialogueModePGSearch
+	if s.store.dialogueHybrid() != nil {
+		mode = DialogueModeHybrid
+	}
+	writeEnvelope(c, http.StatusOK, codeOK, "", dialogueChunksData{
+		Mode: mode, Binding: "ready", Items: items, Total: total,
+	})
 }
 
 // status 响应 data 结构（键序即字节序）。非 hybrid 只回 mode 与 coverage——

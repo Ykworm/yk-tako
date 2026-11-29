@@ -2,6 +2,7 @@ package runengine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -102,6 +103,60 @@ func (s *Store) ListVisibleMemoryItems(ctx context.Context, layer string, limit 
 		}
 		return rows, nil
 	}
+}
+
+type memoryDiagnosticFilter struct {
+	Layer string
+	Scope string
+	State string
+}
+
+func (s *Store) ListWorkspaceMemoryItems(
+	ctx context.Context,
+	p principal,
+	workspaceID string,
+	filter memoryDiagnosticFilter,
+	limit, offset int,
+) ([]MemoryItem, int64, error) {
+	if s.markdownMode() {
+		return nil, 0, ErrMemoryModeUnsupported
+	}
+	from := `SELECT * FROM resident_notes UNION ALL SELECT * FROM recall_items`
+	if filter.Layer == MemoryLayerResident {
+		from = `SELECT * FROM resident_notes`
+	} else if filter.Layer == MemoryLayerRecall {
+		from = `SELECT * FROM recall_items`
+	}
+	where := memoryVisibilitySQL()
+	args := []any{p.TenantID, p.UserID, workspaceID}
+	if filter.State == "" || filter.State == MemoryStateActive {
+		where += ` AND state = 'active' AND (expires_at IS NULL OR expires_at > now())`
+	} else {
+		where += ` AND state = ?`
+		args = append(args, filter.State)
+	}
+	if filter.Scope != "" && filter.Scope != "all" {
+		where += ` AND scope = ?`
+		args = append(args, filter.Scope)
+	}
+	var items []MemoryItem
+	var total int64
+	// 列表与 total 使用同一快照，避免翻页期间新增或状态变化让两段读数对不上。
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(`SELECT COUNT(*) FROM (`+from+`) m WHERE `+where, args...).Scan(&total).Error; err != nil {
+			return err
+		}
+		pageArgs := append(append([]any{}, args...), limit, offset)
+		return tx.Raw(
+			`SELECT * FROM (`+from+`) m WHERE `+where+
+				` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+			pageArgs...,
+		).Scan(&items).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if items == nil {
+		items = []MemoryItem{}
+	}
+	return items, total, err
 }
 
 // MemoryWriteResult 是一次写入的结果：落库条数、被拒条数与写进去的 id（按写入序）。

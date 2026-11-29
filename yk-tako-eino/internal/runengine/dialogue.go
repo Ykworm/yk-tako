@@ -204,6 +204,37 @@ ON CONFLICT (run_id) DO UPDATE SET
 	})
 }
 
+// SearchDialogueChunks 按项目查 PG 原文块。chunk.workspace 是作业根路径，项目归属必须
+// 关联 runs.workspace_id；查询只读，不触发索引或重建。
+func (s *Store) SearchDialogueChunks(ctx context.Context, tenantID, workspaceID, sessionID, query string, limit, offset int) ([]dialogueChunkHit, int64, error) {
+	where := `c.tenant_id = ? AND r.workspace_id = ?`
+	args := []any{tenantID, workspaceID}
+	if sessionID != "" {
+		where += ` AND c.session_id = ?`
+		args = append(args, sessionID)
+	}
+	if query != "" {
+		where += ` AND c.passage ILIKE ? ESCAPE '\'`
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)+"%")
+	}
+	var total int64
+	if err := s.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM dialogue_chunks c JOIN runs r ON r.id = c.run_id WHERE `+where, args...).Scan(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	rows := []dialogueChunkHit{}
+	args = append(args, limit, offset)
+	err := s.db.WithContext(ctx).Raw(`
+SELECT c.run_id, c.session_id, c.passage, c.runes, c.truncated, c.indexed_at, r.finished_at
+  FROM dialogue_chunks c JOIN runs r ON r.id = c.run_id
+ WHERE `+where+`
+ ORDER BY r.finished_at DESC NULLS LAST, c.run_id DESC
+ LIMIT ? OFFSET ?`, args...).Scan(&rows).Error
+	if rows == nil {
+		rows = []dialogueChunkHit{}
+	}
+	return rows, total, err
+}
+
 // 线二召回的上限（doc/29 §6.2/§8）。
 const (
 	dialogueRecallItemsMax = 3   // 注入的历史对话块上限

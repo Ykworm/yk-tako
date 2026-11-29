@@ -100,6 +100,16 @@ func (s *Store) ListSessions(ctx context.Context, p principal, scope, workspaceI
 	return rows, err
 }
 
+// ChatSessionInWorkspace 判断会话是否属于当前项目。调用方已确认调用者可见该项目，
+// 因此这里只核对项目归属，不用会话 visibility 过滤项目内他人的私人会话。
+func (s *Store) ChatSessionInWorkspace(ctx context.Context, id SessionID, tenantID, workspaceID string) (bool, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&Session{}).
+		Where("id = ? AND tenant_id = ? AND workspace_id = ? AND deleted_at IS NULL AND kind = 'chat'", id, tenantID, workspaceID).
+		Count(&n).Error
+	return n > 0, err
+}
+
 // SetSessionVisibility 只有 owner 能改。visibility 只接受 private 与 tenant。
 func (s *Store) SetSessionVisibility(ctx context.Context, id SessionID, p principal, visibility string) error {
 	if visibility != "private" && visibility != "tenant" {

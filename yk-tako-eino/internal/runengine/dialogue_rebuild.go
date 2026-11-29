@@ -61,7 +61,7 @@ type dialogueESRebuildIndex interface {
 	ListAllRunIDs(ctx context.Context, maxRuns int) (map[string]bool, bool, error)
 	Upsert(ctx context.Context, doc dialogueESDoc) error
 	Delete(ctx context.Context, runID string) error
-	Search(ctx context.Context, query, tenantID, workspaceID, userID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
+	Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
 }
 
 // dialogueMilvusRebuildIndex 是重建用的 Milvus 面（真实现 = dialogueMilvusClient）。
@@ -522,7 +522,7 @@ func dialogueRebuildVerify(ctx context.Context, d dialogueRebuildDeps, es dialog
 
 // dialogueRebuildSampleCheck 对一条抽样跑两个臂的冒烟检索（归属过滤与代次过滤与消费查询同口径）。
 func dialogueRebuildSampleCheck(ctx context.Context, d dialogueRebuildDeps, es dialogueESRebuildIndex, mil dialogueMilvusRebuildIndex, sample dialogueOwnershipRow, query string, version int64) error {
-	lexHits, err := es.Search(ctx, query, sample.TenantID, sample.WorkspaceID, sample.UserID, version, dialogueRebuildTopK)
+	lexHits, err := es.Search(ctx, query, sample.TenantID, sample.WorkspaceID, sample.UserID, "", version, dialogueRebuildTopK)
 	if err != nil {
 		return fmt.Errorf("ES match 冒烟: %w", err)
 	}
@@ -536,7 +536,7 @@ func dialogueRebuildSampleCheck(ctx context.Context, d dialogueRebuildDeps, es d
 	if len(vecs) != 1 || len(vecs[0]) == 0 {
 		return fmt.Errorf("embedding 冒烟返回 %d 条向量（期望 1 条非空）", len(vecs))
 	}
-	vecHits, err := mil.Search(ctx, vecs[0], dialogueMilvusFilter(sample.TenantID, sample.WorkspaceID, sample.UserID, version), dialogueRebuildTopK)
+	vecHits, err := mil.Search(ctx, vecs[0], dialogueMilvusFilter(sample.TenantID, sample.WorkspaceID, sample.UserID, "", version), dialogueRebuildTopK)
 	if err != nil {
 		return fmt.Errorf("Milvus 语义检索冒烟: %w", err)
 	}

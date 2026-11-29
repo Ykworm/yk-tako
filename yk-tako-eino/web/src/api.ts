@@ -1122,3 +1122,195 @@ export function getOrchestrationJourney(orchestrationId: string): Promise<Orches
   )
 }
 
+export type DialogueRetrievalStatus = {
+  mode: 'hybrid' | 'pg_search'
+  pointer?: {
+    indexVersion: number
+    esIndex: string
+    milvusCollection: string
+  }
+  lexical?: { kind: 'elasticsearch'; index: string; healthy: boolean }
+  vector?: {
+    kind: 'milvus'
+    collection: string
+    healthy: boolean
+    embeddingModel: string
+    dimensions: number
+  }
+  coverage: {
+    pending: number
+    running: number
+    retry: number
+    failed: number
+    oldestPendingAt: string | null
+    consumerLag: number
+  }
+}
+
+export type DialogueRetrievalProject = {
+  workspaceId: string
+  name: string
+  containerDir: string
+  contentDir: string
+  runtimeDir: string
+  layoutVersion: number
+  layoutReady: boolean
+  needsMigration: boolean
+}
+
+export type DialogueArmHit = {
+  runId: RunID
+  sessionId: SessionID
+  passage: string
+  score: number
+  finishedAt: string | null
+  indexedAt: string | null
+}
+
+export type DialogueMergedHit = {
+  runId: RunID
+  sessionId: SessionID
+  passage: string
+  rrfScore: number
+  sources: string[]
+  finishedAt: string | null
+}
+
+export type DialogueQueryResult = {
+  mode: 'hybrid'
+  binding: 'ready' | 'stale'
+  lexical: DialogueArmHit[]
+  vector: DialogueArmHit[]
+  merged: DialogueMergedHit[]
+}
+
+export type DialogueChunkHit = {
+  runId: RunID
+  sessionId: SessionID
+  passage: string
+  runes: number
+  truncated: boolean
+  indexedAt: string | null
+  finishedAt: string | null
+}
+
+export type DialogueChunksResult = {
+  mode: 'hybrid' | 'pg_search'
+  binding: 'ready' | 'stale'
+  items: DialogueChunkHit[]
+  total: number
+}
+
+export function getDialogueRetrievalStatus(): Promise<DialogueRetrievalStatus> {
+  return request<DialogueRetrievalStatus>('/api/dev/dialogue-retrieval/status')
+}
+
+export function getDialogueRetrievalProject(workspaceId: string): Promise<DialogueRetrievalProject> {
+  return request<DialogueRetrievalProject>(
+    `/api/dev/dialogue-retrieval/project?workspaceId=${encodeURIComponent(workspaceId)}`,
+  )
+}
+
+export function queryDialogueRetrieval(input: {
+  query: string
+  workspaceId: string
+  sessionId?: string
+  limit?: number
+  signal?: AbortSignal
+}): Promise<DialogueQueryResult> {
+  return request<DialogueQueryResult>('/api/dev/dialogue-retrieval/query?scope=project', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: input.query,
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      limit: input.limit,
+    }),
+    signal: input.signal,
+  })
+}
+
+export function searchDialogueChunks(input: {
+  workspaceId: string
+  q?: string
+  sessionId?: string
+  limit?: number
+  offset?: number
+  signal?: AbortSignal
+}): Promise<DialogueChunksResult> {
+  const params = new URLSearchParams({ workspaceId: input.workspaceId })
+  if (input.q) params.set('q', input.q)
+  if (input.sessionId) params.set('sessionId', input.sessionId)
+  if (input.limit) params.set('limit', String(input.limit))
+  if (input.offset) params.set('offset', String(input.offset))
+  return request<DialogueChunksResult>(`/api/dev/dialogue-retrieval/chunks?${params}`, { signal: input.signal })
+}
+
+export type MemoryDiagnosticItem = {
+  id: string
+  layer: 'resident' | 'recall'
+  scope: 'user' | 'workspace'
+  state: 'active' | 'superseded' | 'removed' | 'archived'
+  workspace: string
+  content: string
+  quote: string
+  source: 'user' | 'extracted' | 'model'
+  sourceSessionId: string
+  sourceRunId: string
+  sourceSeq: number
+  supersededBy: string | null
+  conflictWith: string | null
+  validFrom: string | null
+  expiresAt: string | null
+  createdAt: string
+  updatedAt: string
+  leftActiveAt: string | null
+  removedAt: string | null
+}
+
+export type MemoryDiagnosticsResult = {
+  workspaceId: string
+  mode: 'pipeline'
+  items: MemoryDiagnosticItem[]
+  total: number
+}
+
+export function listDevMemoryItems(input: {
+  workspaceId: string
+  layer?: string
+  scope?: string
+  state?: string
+  limit?: number
+  offset?: number
+  signal?: AbortSignal
+}): Promise<MemoryDiagnosticsResult> {
+  const params = new URLSearchParams({ workspaceId: input.workspaceId })
+  if (input.layer) params.set('layer', input.layer)
+  if (input.scope) params.set('scope', input.scope)
+  if (input.state) params.set('state', input.state)
+  if (input.limit) params.set('limit', String(input.limit))
+  if (input.offset !== undefined) params.set('offset', String(input.offset))
+  return request<MemoryDiagnosticsResult>(`/api/dev/memory/items?${params}`, { signal: input.signal })
+}
+
+export type DevMemoryFile = {
+  target: 'user' | 'workspace'
+  fileName: string
+  content: string
+  usedRunes: number
+  cap: number
+  entryCount: number
+  usageKnown: boolean
+  parseError: string
+}
+
+export function getDevMemoryFile(input: {
+  target: 'user' | 'workspace'
+  workspaceId?: string
+  signal?: AbortSignal
+}): Promise<DevMemoryFile> {
+  const params = new URLSearchParams({ target: input.target })
+  if (input.workspaceId) params.set('workspaceId', input.workspaceId)
+  return request<DevMemoryFile>(`/api/dev/memory-file?${params}`, { signal: input.signal })
+}

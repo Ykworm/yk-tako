@@ -30,7 +30,7 @@ const dialogueRecallCandidates = 10
 // dialogueLexSearcher 是词法臂的查询面（真实现 *dialogueESClient；单测打桩）。
 // indexVersion 过滤活跃代次（dialogue_retrieval_pointer 的真源值）。
 type dialogueLexSearcher interface {
-	Search(ctx context.Context, query, tenantID, workspaceID, userID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
+	Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
 	Healthy(ctx context.Context) error
 }
 
@@ -140,86 +140,92 @@ func (s *Store) recallDialogueHybrid(ctx context.Context, raw string) (int, stri
 	return n, block, nil
 }
 
-// dialogueHybridSearch 是 hybrid 查询链本体（doc/84 §7）。返回融合后的全部候选
-// （调用方取前 3 注入，或全量给诊断端点）。零命中与绑定错位都返回 (nil, nil)：
-// 不是失败，是没有可注入的内容。
+type dialogueHybridSearchResult struct {
+	Bound   bool
+	Lexical []dialogueLexHit
+	Vector  []dialogueVecHit
+	Fused   []dialogueHybridHit
+}
+
 func dialogueHybridSearch(ctx context.Context, rt *dialogueHybridRuntime, ptr *DialogueRetrievalPointer,
 	raw, tenantID, userID, workspaceID string, topK int) ([]dialogueHybridHit, error) {
+	result, err := dialogueHybridSearchArms(ctx, rt, ptr, raw, tenantID, userID, workspaceID, "", topK)
+	return result.Fused, err
+}
+
+func dialogueHybridSearchArms(ctx context.Context, rt *dialogueHybridRuntime, ptr *DialogueRetrievalPointer,
+	raw, tenantID, userID, workspaceID, sessionID string, topK int) (dialogueHybridSearchResult, error) {
+	result := dialogueHybridSearchResult{Lexical: []dialogueLexHit{}, Vector: []dialogueVecHit{}, Fused: []dialogueHybridHit{}}
 	if ptr == nil {
-		return nil, errors.New("dialogue_retrieval_pointer 未初始化（hybrid 装配未执行？）")
+		return result, errors.New("dialogue_retrieval_pointer 未初始化（hybrid 装配未执行？）")
 	}
-	// 指针已切换（版本化重建换了索引名）而本进程未重启：客户端还绑着旧索引，
-	// 按旧代次查只会拿旧数据——fail closed，零候选不注入，等重启重绑。
 	if ptr.EsIndex != rt.esIndex || ptr.MilvusCollection != rt.milColl {
 		log.Printf("dialogue recall: 指针已切到 es=%s mil=%s，检索客户端仍绑 %s/%s（重启后重绑）——本次不注入",
 			ptr.EsIndex, ptr.MilvusCollection, rt.esIndex, rt.milColl)
-		return nil, nil
+		return result, nil
 	}
+	result.Bound = true
 	masked := MaskPIIKeepUserMasked(raw)
 
-	// 词法臂：归属等值 + 活跃代次过滤 + match（BM25 分数只做臂内排序）。
 	lexCtx, lexSpan := observability.Tracer().Start(ctx, "dialogue.recall.es", trace.WithSpanKind(trace.SpanKindInternal))
-	lexHits, lerr := rt.es.Search(lexCtx, masked, tenantID, workspaceID, userID, ptr.IndexVersion, topK)
+	lexHits, lerr := rt.es.Search(lexCtx, masked, tenantID, workspaceID, userID, sessionID, ptr.IndexVersion, topK)
 	if lerr != nil {
 		lexSpan.SetAttributes(attribute.String("dialogue.error.class", dialogueErrClass(lerr)))
 		finishSpan(lexSpan, lerr)
-		return nil, lerr
+		return result, lerr
 	}
+	result.Lexical = lexHits
 	lexSpan.SetAttributes(
 		attribute.Int("dialogue.candidates", len(lexHits)),
 		attribute.Int64("dialogue.index_version", ptr.IndexVersion),
 	)
 	finishSpan(lexSpan, nil)
 
-	// 向量臂第一步：查询 embedding（真实调用；索引与查询同一脱敏口径）。
 	embCtx, embSpan := observability.Tracer().Start(ctx, "dialogue.recall.embedding", trace.WithSpanKind(trace.SpanKindInternal))
 	embSpan.SetAttributes(attribute.String("dialogue.embedding.model", rt.cfg.Embedding.Model))
 	vecs, eerr := rt.embed.EmbedBatch(embCtx, []string{masked})
 	if eerr != nil {
 		embSpan.SetAttributes(attribute.String("dialogue.error.class", dialogueErrClass(eerr)))
 		finishSpan(embSpan, eerr)
-		return nil, eerr
+		return result, eerr
 	}
 	if len(vecs) != 1 || len(vecs[0]) == 0 {
 		bad := &dialogueClientError{Class: dlgErrEmbedBadResponse, Permanent: true,
 			Cause: fmt.Errorf("查询向量返回 %d 条（要 1 条）", len(vecs))}
 		embSpan.SetAttributes(attribute.String("dialogue.error.class", bad.Class))
 		finishSpan(embSpan, bad)
-		return nil, bad
+		return result, bad
 	}
 	finishSpan(embSpan, nil)
 
-	// 向量臂第二步：Milvus 检索（同口径标量过滤 + 活跃代次）。
 	milCtx, milSpan := observability.Tracer().Start(ctx, "dialogue.recall.milvus", trace.WithSpanKind(trace.SpanKindInternal))
-	vecExpr := dialogueMilvusFilter(tenantID, workspaceID, userID, ptr.IndexVersion)
+	vecExpr := dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID, ptr.IndexVersion)
 	vecHits, verr := rt.mil.Search(milCtx, vecs[0], vecExpr, topK)
 	if verr != nil {
 		milSpan.SetAttributes(attribute.String("dialogue.error.class", dialogueErrClass(verr)))
 		finishSpan(milSpan, verr)
-		return nil, verr
+		return result, verr
 	}
+	result.Vector = vecHits
 	milSpan.SetAttributes(
 		attribute.Int("dialogue.candidates", len(vecHits)),
 		attribute.Int64("dialogue.index_version", ptr.IndexVersion),
 	)
 	finishSpan(milSpan, nil)
 
-	// Milvus 零命中：即使 ES 有候选，也不生成 <dialogue-context>，连空壳和提示语
-	// 都不给 LLM（doc/84 §7.3）；只记日志与诊断。
 	if len(vecHits) == 0 {
 		log.Printf("dialogue recall: milvus 零命中（es 候选 %d）——不注入任何检索块（doc/84 §7.3）", len(lexHits))
-		return nil, nil
+		return result, nil
 	}
 
-	// RRF 合并（rank 从 1 起，1/(60+rank) 累加；降序 + runID 升序）。
 	_, rrfSpan := observability.Tracer().Start(ctx, "dialogue.recall.rrf", trace.WithSpanKind(trace.SpanKindInternal))
-	fused := dialogueHybridFuse(lexHits, vecHits)
+	result.Fused = dialogueHybridFuse(lexHits, vecHits)
 	rrfSpan.SetAttributes(
 		attribute.Int("dialogue.candidates", len(lexHits)+len(vecHits)),
-		attribute.Int("dialogue.merged", len(fused)),
+		attribute.Int("dialogue.merged", len(result.Fused)),
 	)
 	finishSpan(rrfSpan, nil)
-	return fused, nil
+	return result, nil
 }
 
 // dialogueErrClass 提取机器可读错误分类（span 与日志用；无分类按瞬时内部错误报）。

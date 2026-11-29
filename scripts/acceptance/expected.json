@@ -7516,7 +7516,7 @@
    "case": "用例 85",
    "tier": "core",
    "needs": "dialogue_hybrid",
-   "desc": "对话检索诊断 query（doc/84 §6.2）：SQL 播种一条 complete run（用例 65 惯例），等引擎索引循环真实走完 chunk→outbox→relay→两消费者（ES BM25 + 真实 embedding + Milvus COSINE），query 正向命中（rrfScore=2/61 的 float64 最短表示、sources 词表序 lexical→vector）；空 query / limit 超界 111002、伪造项目 404 114001、未登录 401 111102。守卫次序 119005→111001→111002→114001→执行",
+   "desc": "对话检索诊断 query（doc/84 §6.2；doc/101）：SQL 播种一条 complete run，等真实索引链收敛；项目诊断固定 scope=project，返回 binding 与两臂的 sessionId/passage/finishedAt/indexedAt，以及 merged 的融合结果；空 query / limit 超界 111002、伪造项目 404 114001、未知会话 404 112001、未登录 401 111102。守卫次序 119005→111001→111002→114001→执行",
    "steps": [
     {
      "method": "POST",
@@ -7555,9 +7555,10 @@
     },
     {
      "method": "POST",
-     "path": "/api/dev/dialogue-retrieval/query",
+     "path": "/api/dev/dialogue-retrieval/query?scope=project",
      "body": {
       "workspaceId": "{wid}",
+      "sessionId": "{sid}",
       "query": "发布窗口改到周六凌晨",
       "limit": 10
      },
@@ -7567,32 +7568,45 @@
       "message": "",
       "data_keys": [
        "mode",
+       "binding",
        "lexical",
        "vector",
        "merged"
       ],
       "data": {
        "mode": "hybrid",
+       "binding": "ready",
        "lexical": [
         {
          "runId": "{rid}",
-         "score": "$any"
+         "sessionId": "{sid}",
+         "passage": "$any",
+         "score": "$any",
+         "finishedAt": "$any",
+         "indexedAt": "$any"
         }
        ],
        "vector": [
         {
          "runId": "{rid}",
-         "score": "$any"
+         "sessionId": "{sid}",
+         "passage": "$any",
+         "score": "$any",
+         "finishedAt": "$any",
+         "indexedAt": "$any"
         }
        ],
        "merged": [
         {
          "runId": "{rid}",
+         "sessionId": "{sid}",
+         "passage": "$any",
          "rrfScore": 0.03278688524590164,
          "sources": [
           "lexical",
           "vector"
-         ]
+         ],
+         "finishedAt": "$any"
         }
        ]
       }
@@ -7641,6 +7655,46 @@
       "code": 114001,
       "message": "找不到这个项目",
       "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/dev/dialogue-retrieval/query?scope=project",
+     "body": {
+      "workspaceId": "{wid}",
+      "sessionId": "s_nope_85",
+      "query": "发布窗口",
+      "limit": 10
+     },
+     "expect": {
+      "http": 404,
+      "code": 112001,
+      "message": "找不到这个会话",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/dev/dialogue-retrieval/query?scope=project",
+     "body": {
+      "workspaceId": "{wid}",
+      "query": "发布窗口"
+     },
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "mode",
+       "binding",
+       "lexical",
+       "vector",
+       "merged"
+      ],
+      "data": {
+       "mode": "hybrid",
+       "binding": "ready"
+      }
      }
     },
     {
@@ -7705,6 +7759,42 @@
       "code": 119005,
       "message": "当前未启用历史对话混合检索",
       "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-dialogue-pg"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "mode",
+       "binding",
+       "items",
+       "total"
+      ],
+      "data": {
+       "mode": "pg_search",
+       "binding": "ready",
+       "items": [],
+       "total": 0
+      }
      }
     }
    ]
@@ -9501,6 +9591,480 @@
        "icon": ""
       }
      }
+    }
+   ]
+  },
+  {
+   "id": "103-dialogue-project-paths",
+   "case": "用例 103",
+   "tier": "core",
+   "needs": "dialogue_hybrid",
+   "desc": "项目检索诊断页的项目与绝对路径（doc/101）：新建项目返回未迁移布局；路径与 workspaceId 固定；未登录 401；不可见与不存在同形 404 114001",
+   "steps": [
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-dialogue-paths"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/project?workspaceId={wid}",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "workspaceId",
+       "name",
+       "containerDir",
+       "contentDir",
+       "runtimeDir",
+       "layoutVersion",
+       "layoutReady",
+       "needsMigration"
+      ],
+      "data": {
+       "workspaceId": "{wid}",
+       "name": "acc-dialogue-paths",
+       "containerDir": "$any",
+       "contentDir": "$any",
+       "runtimeDir": "$any",
+       "layoutVersion": 0,
+       "layoutReady": false,
+       "needsMigration": false
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/project?workspaceId=ws_nope_103",
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/project?workspaceId={wid}",
+     "auth": false,
+     "expect": {
+      "http": 401,
+      "code": 111102,
+      "message": "请先登录",
+      "data": null
+     }
+    },
+    {
+     "op": "invite_viewer"
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/project?workspaceId={wid}",
+     "tokenVar": "viewerTok",
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "104-dialogue-chunks",
+   "case": "用例 104",
+   "tier": "core",
+   "needs": "dialogue_hybrid",
+   "desc": "PG 原文块诊断（doc/101）：归属按 runs.workspace_id；项目内会话过滤；%/_ 按字面量；空查询按完成时间倒序分页；offset 非负；未知会话 404；limit 越界 400；跨项目块不可见",
+   "steps": [
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-dialogue-chunks"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "sql": "INSERT INTO sessions (id, title, tenant_id, user_id, visibility, workspace_id, kind, created_at) SELECT 's104'||substring('{wid}' from 3), 'chunks', '{ten}', id, 'private', '{wid}', 'chat', now() FROM users WHERE email='{email}' RETURNING id",
+     "capture_stdout": [
+      "sid"
+     ]
+    },
+    {
+     "sql": "INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, created_at, finished_at, workspace_id) VALUES ('r104'||substring('{wid}' from 3), '{sid}', 'complete', 1, now(), now(), now(), '{wid}') RETURNING id",
+     "capture_stdout": [
+      "rid"
+     ]
+    },
+    {
+     "sql": "INSERT INTO dialogue_chunks (run_id, session_id, tenant_id, user_id, workspace, passage, runes, truncated, indexed_at) SELECT 'r104'||substring('{wid}' from 3), 's104'||substring('{wid}' from 3), '{ten}', '', 'worker-root', '[会话 s104 · 场 r104]'||chr(10)||'用户：进度 100%_ok'||chr(10)||'助手：周六上午十点上线。', 63, false, now()",
+     "expect_sql_success": true
+    },
+    {
+     "sql": "INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, created_at, finished_at, workspace_id) VALUES ('r104new'||substring('{wid}' from 3), '{sid}', 'complete', 1, now(), now(), now() + interval '1 day', '{wid}') RETURNING id",
+     "capture_stdout": [
+      "rid_new"
+     ]
+    },
+    {
+     "sql": "INSERT INTO dialogue_chunks (run_id, session_id, tenant_id, user_id, workspace, passage, runes, truncated, indexed_at) SELECT 'r104new'||substring('{wid}' from 3), '{sid}', '{ten}', '', 'worker-root', '新页', 2, false, now()"
+    },
+    {
+     "sql": "INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, created_at, finished_at, workspace_id) VALUES ('r104old'||substring('{wid}' from 3), '{sid}', 'complete', 1, now(), now(), now() - interval '1 day', '{wid}') RETURNING id",
+     "capture_stdout": [
+      "rid_old"
+     ]
+    },
+    {
+     "sql": "INSERT INTO dialogue_chunks (run_id, session_id, tenant_id, user_id, workspace, passage, runes, truncated, indexed_at) SELECT 'r104old'||substring('{wid}' from 3), '{sid}', '{ten}', '', 'worker-root', '旧页', 2, false, now()"
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&sessionId={sid}&q=100%25&limit=10",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data_keys": [
+       "mode",
+       "binding",
+       "items",
+       "total"
+      ],
+      "data": {
+       "mode": "hybrid",
+       "binding": "ready",
+       "total": 1,
+       "items": [
+        {
+         "runId": "{rid}",
+         "sessionId": "{sid}",
+         "passage": "$any",
+         "runes": 63,
+         "truncated": false,
+         "indexedAt": "$any",
+         "finishedAt": "$any"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&q=100%25_&limit=10",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "runId": "{rid}",
+         "sessionId": "{sid}"
+        }
+       ],
+       "total": 1
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&limit=1&offset=0",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "runId": "{rid_new}",
+         "passage": "新页"
+        }
+       ],
+       "total": 3
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&limit=1&offset=1",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "runId": "{rid}",
+         "passage": "$any"
+        }
+       ],
+       "total": 3
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&limit=1&offset=2",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [
+        {
+         "runId": "{rid_old}",
+         "passage": "旧页"
+        }
+       ],
+       "total": 3
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&limit=1&offset=3",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [],
+       "total": 3
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&offset=-1",
+     "expect": {
+      "http": 400,
+      "code": 111002,
+      "message": "offset 必须是非负整数",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&sessionId=s_nope_104",
+     "expect": {
+      "http": 404,
+      "code": 112001,
+      "message": "找不到这个会话",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&limit=21",
+     "expect": {
+      "http": 400,
+      "code": 111002,
+      "message": "limit 必须是 1–20 的整数",
+      "data": null
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId=ws_nope_104",
+     "expect": {
+      "http": 404,
+      "code": 114001,
+      "message": "找不到这个项目",
+      "data": null
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {
+      "name": "acc-dialogue-other"
+     },
+     "capture": {
+      "wid": "data.workspace.id"
+     },
+     "expect": {
+      "http": 201,
+      "code": 0,
+      "message": ""
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/dialogue-retrieval/chunks?workspaceId={wid}&q=100%25",
+     "expect": {
+      "http": 200,
+      "code": 0,
+      "message": "",
+      "data": {
+       "items": [],
+       "total": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "105-memory-diagnostics",
+   "case": "用例 105",
+   "tier": "core",
+   "needs": "pipeline-mode",
+   "desc": "项目记忆诊断（doc/102）：当前用户跨项目 user 记忆与当前项目 workspace 记忆；排除他人 user、其他项目与其他租户；active 排除过期；层/归属/状态筛选；稳定倒序分页与 total；认证、参数、项目可见性守卫",
+   "steps": [
+    {
+     "op": "signup",
+     "no_model": true
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {"name": "acc-memory-diagnostics"},
+     "capture": {"wid": "data.workspace.id"},
+     "expect": {"http": 201, "code": 0, "message": ""}
+    },
+    {
+     "op": "invite_viewer"
+    },
+    {
+     "sql": "INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote, state, source, created_at, updated_at, expires_at) SELECT v.id, '{ten}', CASE WHEN v.uid = 'viewer' THEN (SELECT id FROM users WHERE email='{viewerEmail}') ELSE (SELECT id FROM users WHERE email='{email}') END, CASE WHEN v.ws = 'current' THEN '{wid}' ELSE 'ws_other_105' END, v.layer, v.scope, v.content, v.quote, v.state, v.source, now() - v.age * interval '1 minute', now() - v.age * interval '1 minute', v.expires FROM (VALUES ('mem_105_01', 'owner', 'current', 'resident', 'workspace', '当前项目常驻', '常驻原文', 'active', 'user', 1, NULL::timestamptz), ('mem_105_02', 'viewer', 'current', 'resident', 'workspace', '同项目他人常驻', '项目共享原文', 'active', 'extracted', 2, NULL::timestamptz), ('mem_105_03', 'owner', 'source', 'recall', 'user', '跨项目召回', '召回原文', 'active', 'model', 3, NULL::timestamptz), ('mem_105_04', 'owner', 'current', 'recall', 'workspace', '当前项目召回', '当前项目原文', 'active', 'extracted', 4, NULL::timestamptz), ('mem_105_05', 'owner', 'current', 'recall', 'workspace', '过期记忆', '', 'active', 'user', 5, now() - interval '1 hour'), ('mem_105_06', 'owner', 'current', 'resident', 'workspace', '更新较晚但已过期', '', 'active', 'user', 6, now() - interval '2 hours'), ('mem_105_07', 'owner', 'current', 'recall', 'workspace', '已替代历史', '历史原文', 'superseded', 'user', 7, now() - interval '1 hour'), ('mem_105_08', 'viewer', 'source', 'recall', 'user', '他人跨项目记忆', '', 'active', 'user', 8, NULL::timestamptz), ('mem_105_09', 'owner', 'other', 'recall', 'workspace', '其他项目记忆', '', 'active', 'user', 9, NULL::timestamptz)) AS v(id, uid, ws, layer, scope, content, quote, state, source, age, expires)",
+     "expect_sql_success": true
+    },
+    {
+     "sql": "INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote, state, source, created_at, updated_at) SELECT 'mem_105_10', t.id, (SELECT id FROM users WHERE email='{email}'), '{wid}', 'recall', 'workspace', '其他租户记忆', '', 'active', 'user', now(), now() FROM tenants t WHERE t.id <> '{ten}' ORDER BY t.id LIMIT 1",
+     "expect_sql_success": true
+    },
+    {
+     "method": "POST",
+     "path": "/api/workspaces",
+     "body": {"name": "acc-memory-other"},
+     "capture": {"otherWid": "data.workspace.id"},
+     "expect": {"http": 201, "code": 0, "message": ""}
+    },
+    {
+     "sql": "UPDATE memory_items SET workspace='{otherWid}' WHERE id='mem_105_09'",
+     "expect_sql_success": true
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&layer=all&scope=all&state=active&limit=10&offset=0",
+     "expect": {
+      "http": 200, "code": 0, "message": "",
+      "data_keys": ["workspaceId", "mode", "items", "total"],
+      "data": {
+       "workspaceId": "{wid}", "mode": "pipeline", "total": 4,
+       "items": [
+        {"id": "mem_105_01", "layer": "resident", "scope": "workspace", "state": "active", "workspace": "{wid}", "content": "当前项目常驻", "quote": "常驻原文", "source": "user", "sourceSessionId": "$any", "sourceRunId": "$any", "sourceSeq": "$any", "supersededBy": "$any", "conflictWith": "$any", "validFrom": "$any", "expiresAt": "$any", "createdAt": "$any", "updatedAt": "$any", "leftActiveAt": "$any", "removedAt": "$any"},
+        {"id": "mem_105_02"}, {"id": "mem_105_03"}, {"id": "mem_105_04"}
+       ]
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&limit=2&offset=0",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_01"}, {"id": "mem_105_02"}], "total": 4}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&limit=2&offset=2",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_03"}, {"id": "mem_105_04"}], "total": 4}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&limit=2&offset=4",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [], "total": 4}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&scope=user",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_03"}], "total": 1}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&scope=workspace",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_01"}, {"id": "mem_105_02"}, {"id": "mem_105_04"}], "total": 3}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&layer=resident",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_01"}, {"id": "mem_105_02"}], "total": 2}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&layer=recall",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_03"}, {"id": "mem_105_04"}], "total": 2}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&state=superseded",
+     "expect": {"http": 200, "code": 0, "message": "", "data": {"items": [{"id": "mem_105_07"}], "total": 1}}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}",
+     "tokenVar": "viewerTok",
+     "expect": {"http": 404, "code": 114001, "message": "找不到这个项目", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}",
+     "auth": false,
+     "expect": {"http": 401, "code": 111102, "message": "请先登录", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items",
+     "expect": {"http": 400, "code": 111002, "message": "workspaceId 不能为空", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&layer=bad",
+     "expect": {"http": 400, "code": 111002, "message": "layer 只能是 resident、recall 或 all", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&scope=tenant",
+     "expect": {"http": 400, "code": 111002, "message": "scope 只能是 user、workspace 或 all", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&state=bad",
+     "expect": {"http": 400, "code": 111002, "message": "state 只能是 active、superseded、removed 或 archived", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&limit=201",
+     "expect": {"http": 400, "code": 111002, "message": "limit 必须是 1–200 的整数", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId={wid}&offset=-1",
+     "expect": {"http": 400, "code": 111002, "message": "offset 必须是非负整数", "data": null}
+    },
+    {
+     "method": "GET",
+     "path": "/api/dev/memory/items?workspaceId=ws_missing_105",
+     "expect": {"http": 404, "code": 114001, "message": "找不到这个项目", "data": null}
     }
    ]
   }

@@ -297,13 +297,16 @@ func milvusQuoteExpr(s string) string {
 // dialogueMilvusFilter 组标量过滤表达式（doc/84 §5.5：tenant/user/workspace 等值 +
 // 活跃代次）。userID 为空 = 不限用户（tenant 级可见）；indexVersion<=0 不过代次
 // （仅限诊断用例；召回链永远带指针的真源值）。
-func dialogueMilvusFilter(tenantID, workspaceID, userID string, indexVersion int64) string {
+func dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID string, indexVersion int64) string {
 	parts := []string{
 		fmt.Sprintf(`tenant_id == "%s"`, milvusQuoteExpr(tenantID)),
 		fmt.Sprintf(`workspace_id == "%s"`, milvusQuoteExpr(workspaceID)),
 	}
 	if userID != "" {
 		parts = append(parts, fmt.Sprintf(`user_id == "%s"`, milvusQuoteExpr(userID)))
+	}
+	if sessionID != "" {
+		parts = append(parts, fmt.Sprintf(`session_id == "%s"`, milvusQuoteExpr(sessionID)))
 	}
 	if indexVersion > 0 {
 		parts = append(parts, fmt.Sprintf(`index_version == %d`, indexVersion))

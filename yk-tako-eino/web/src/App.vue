@@ -6,6 +6,7 @@ import {
   ApiError,
   deleteSession,
   deleteWorkspace,
+  getDialogueRetrievalStatus,
   getNotification,
   getOrchestration,
   getSessionSubagents,
@@ -36,6 +37,7 @@ import { MD_BODY_CLASS, renderSafe } from './markdown'
 import Configure from './Configure.vue'
 import ChatDock from './ChatDock.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import ProjectDiagnosticsView from './ProjectDiagnosticsView.vue'
 import FlowDock from './FlowDock.vue'
 import FlowNotifications, { FlowWaitingNotice, type FlowWaitingNoticeItem } from './FlowNotifications.vue'
 import InviteLanding from './InviteLanding.vue'
@@ -51,9 +53,21 @@ import TreeContextMenu from './TreeContextMenu.vue'
 import { authExpired, authFetch, authState, clearAuth, loginWithPassword, switchTenant, tenantState } from './auth'
 import { onMutation, ensureEventStream, closeEventStream, onEventStreamOpen, broadcastMutation } from './mutation'
 
-type Page = 'chat' | 'projects' | 'tasks' | 'skills' | 'tools' | 'agents' | 'team'
+type Page = 'chat' | 'projects' | 'tasks' | 'skills' | 'tools' | 'agents' | 'team' | 'diagnostics'
+
+const directDiagnostic = location.pathname === '/diagnostics'
+
+// 诊断页固定的项目：右键「项目诊断」就地换项目时只改它和 URL，不重挂页面。
+const diagnosticWorkspaceId = ref(new URLSearchParams(location.search).get('workspaceId')?.trim() ?? '')
+function setDiagnosticWorkspace(id: string) {
+  diagnosticWorkspaceId.value = id
+  const params = new URLSearchParams(location.search)
+  params.set('workspaceId', id)
+  history.replaceState(null, '', `${location.pathname}?${params}`)
+}
 
 function readPage(): Page {
+  if (directDiagnostic) return 'diagnostics'
   const saved = sessionStorage.getItem('tako.page')
   return saved === 'projects' ||
     saved === 'tasks' ||
@@ -78,7 +92,9 @@ function leaveInvite() {
 }
 
 const page = ref<Page>(readPage())
-watch(page, (value) => sessionStorage.setItem('tako.page', value))
+watch(page, (value) => {
+  if (!directDiagnostic) sessionStorage.setItem('tako.page', value)
+})
 const configPage = computed<'agents' | 'team'>(() => (page.value === 'team' ? 'team' : 'agents'))
 
 type ChatInstance = ReturnType<typeof useChat>
@@ -942,6 +958,16 @@ type TreeMenuTarget =
 const treeMenu = ref<{ x: number; y: number; target: TreeMenuTarget } | null>(null)
 const treeMenuBusy = ref(false)
 const treeMenuError = ref('')
+const dialogueDiagnosticAvailable = ref(false)
+watch(loggedIn, async (logged) => {
+  if (!logged) return
+  try {
+    await getDialogueRetrievalStatus()
+    dialogueDiagnosticAvailable.value = true
+  } catch {
+    dialogueDiagnosticAvailable.value = false
+  }
+}, { immediate: true })
 
 // loose（未归项目）不是真项目行，右键不弹菜单；会话行不受此限。
 function workspaceByKey(key: string): Workspace | undefined {
@@ -976,6 +1002,24 @@ const treeMenuCanDelete = computed(() => {
   if (!t) return false
   return t.kind === 'session' || !t.workspace.isDefault
 })
+
+const treeMenuCanDiagnose = computed(() => {
+  const t = treeMenu.value?.target
+  return !!t && t.kind === 'workspace' && t.workspace.owner && dialogueDiagnosticAvailable.value
+})
+
+function onTreeMenuDiagnose() {
+  const t = treeMenu.value?.target
+  if (!t || t.kind !== 'workspace') return
+  if (directDiagnostic) {
+    // 已经在诊断页：就地换项目，不再开新标签页。
+    setDiagnosticWorkspace(t.workspace.id)
+  } else {
+    // 同源新标签页需要 opener 才能继承 sessionStorage 中的登录态。
+    window.open(`/diagnostics?workspaceId=${encodeURIComponent(t.workspace.id)}`, '_blank')
+  }
+  closeTreeMenu()
+}
 
 // icon 的键在组件上要随目标换而重挂（内部「菜单 ↔ 网格」态才复位）。
 const treeMenuKey = computed(() => {
@@ -1136,6 +1180,10 @@ async function loadSidebarTree() {
 }
 
 async function openRecentSession(id: string) {
+  if (directDiagnostic) {
+    location.assign(`/?sessionId=${encodeURIComponent(id)}`)
+    return
+  }
   // 打开任意会话就收起抽屉（doc/51 §5）：焦点不回菜单按钮——用户已经选了下一步。
   void closeDrawer(false)
   if (id === sessionId.value) return
@@ -1165,6 +1213,12 @@ async function closeDrawer(returnFocus = true) {
 }
 
 function goPage(next: Page) {
+  if (directDiagnostic) {
+    // 诊断页的导航回主壳：记住想去的页，整页跳回去（诊断页不挂聊天机制）。
+    sessionStorage.setItem('tako.page', next)
+    location.assign('/')
+    return
+  }
   page.value = next
   flowNotificationsOpen.value = false
   void closeDrawer(false)
@@ -1327,6 +1381,11 @@ function cancelNewSession() {
 
 // 项目页「开新对话」：先切落点，再判断当前对话要不要确认丢弃。
 function startChatInProject(workspaceId: string | null) {
+  if (directDiagnostic) {
+    sessionStorage.setItem('tako.page', 'chat')
+    location.assign('/')
+    return
+  }
   if (!hasUnsentDraft()) {
     startNewChat(workspaceId)
     return
@@ -1390,6 +1449,11 @@ function railGo(next: Page) {
   goPage(next)
 }
 function railNewSession() {
+  if (directDiagnostic) {
+    sessionStorage.setItem('tako.page', 'chat')
+    location.assign('/')
+    return
+  }
   railOpen.value = true
   requestNewSession()
 }
@@ -2030,6 +2094,7 @@ function continueSubagent(sa: SubagentItem) {
 
 // 会话切换：旧会话的档案不能留在新会话的条上；切到有 id 的会话才拉。
 watch(sessionId, (id) => {
+  if (directDiagnostic) return
   subagents.value = []
   subagentsOpen.value = false
   void loadSubagents()
@@ -2042,6 +2107,7 @@ watch(sessionId, (id) => {
 // treeGroups——首屏 sessionId 先到、树后到，只盯 sessionId 会错过这一次。
 // expandedProjects 不是监听源，所以用户主动「收起」之后不会被这里立刻顶回去。
 watch([sessionId, treeGroups], () => {
+  if (directDiagnostic) return
   const id = sessionId.value
   if (!id) return
   const group = treeGroups.value.find((g) => g.sessions.some((s) => s.id === id))
@@ -2124,10 +2190,21 @@ watch(authState, async (ok) => {
   document.body.scrollTop = 0
   document.documentElement.scrollTop = 0
   window.scrollTo(0, 0)
+  if (directDiagnostic) {
+    await loadTenants()
+    await loadSidebarTree()
+    void loadAttention()
+    return
+  }
   await loadTenants()
   await loadSidebarTree()
   void loadAttention()
   await reconcile()
+  const wantSession = new URLSearchParams(location.search).get('sessionId')
+  if (wantSession) {
+    history.replaceState(null, '', '/')
+    await openChat(wantSession)
+  }
   await nextTick()
   await fillOlderUntilScrollable()
   scrollBottom()
@@ -2140,6 +2217,11 @@ watch(
   () => tenant.value.id,
   async (id, prev) => {
     if (!loggedIn.value || !id || !prev || id === prev) return
+    if (directDiagnostic) {
+      await loadTenants()
+      await loadSidebarTree()
+      return
+    }
     // 换租户：旧租户的所有实例（含后台轮询）立即作废，再按新租户的存储键重建一场。
     resetAllChats()
     await showTenantSession()
@@ -2157,6 +2239,15 @@ onMounted(async () => {
   window.addEventListener('keydown', onWindowKey)
   window.addEventListener('pointerdown', onDocPointer)
   window.addEventListener('focus', onWindowFocus)
+  // 诊断页只装配侧栏需要的数据（租户/项目树/处理项），不挂聊天轮询与媒体机制。
+  if (directDiagnostic) {
+    if (loggedIn.value) {
+      await loadTenants()
+      void loadAttention()
+      await loadSidebarTree()
+    }
+    return
+  }
   // 「当前会话」可能跑着别的 tab/端发起的 run：空转时低频核对，发现就接管帧面并给出停止入口。
   // 只在页面可见时问；后台 tab 不烧请求。
   liveProbe = window.setInterval(() => {
@@ -2166,6 +2257,11 @@ onMounted(async () => {
   await loadTenants()
   void loadAttention()
   await reconcile()
+  const wantSession = new URLSearchParams(location.search).get('sessionId')
+  if (wantSession) {
+    history.replaceState(null, '', '/')
+    await openChat(wantSession)
+  }
   await nextTick()
   await fillOlderUntilScrollable()
   scrollBottom()
@@ -2519,6 +2615,8 @@ async function loadOlderFromHint() {
       </form>
 
       <template v-else>
+        <ProjectDiagnosticsView v-if="page === 'diagnostics'" :workspace-id="diagnosticWorkspaceId" />
+        <template v-else>
         <Configure v-if="page === 'agents' || page === 'team'" :key="tenant.id" :page="configPage" />
         <SkillsView v-else-if="page === 'skills'" :key="tenant.id" @upload-tool="openToolsFor" />
         <TasksView
@@ -3178,11 +3276,12 @@ async function loadOlderFromHint() {
           @open-session="openSessionFromProjects"
         />
         </div>
+        </template>
       </template>
     </div>
 
     <!-- 灯箱：Esc 之外要有能点的出口（触屏没有 Esc）；点图在「适应窗口 / 原始大小」间切换。 -->
-    <div v-if="lightbox" class="lightbox" role="dialog" aria-label="查看图片" @click="lightbox = ''">
+    <div v-if="lightbox && !directDiagnostic" class="lightbox" role="dialog" aria-label="查看图片" @click="lightbox = ''">
       <img
         :src="lightbox"
         alt=""
@@ -3200,9 +3299,11 @@ async function loadOlderFromHint() {
       :y="treeMenu.y"
       :current-icon="treeMenuCurrentIcon"
       :can-delete="treeMenuCanDelete"
+      :can-diagnose="treeMenuCanDiagnose"
       :busy="treeMenuBusy"
       :error="treeMenuError"
       @change-icon="onTreeMenuIcon"
+      @diagnose="onTreeMenuDiagnose"
       @remove="askTreeDelete"
       @close="closeTreeMenu"
     />
@@ -3267,13 +3368,14 @@ async function loadOlderFromHint() {
     padding: 0.95rem 0.2rem 0.8rem;
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
-  /* 品牌行保持横排：logo 在左、铃铛紧贴其右，展开按钮钉最右（不另起一行）。 */
-  .rail.collapsed .brand { gap: 0.1rem; padding: 0; justify-content: space-between; }
+  /* 品牌行保持横排：logo 在左、铃铛紧贴其右，展开按钮钉最右（不另起一行）。
+     三件合计须 ≤ 内容宽 3.4rem，否则展开按钮溢出 rail 被主面板盖住点不到。 */
+  .rail.collapsed .brand { gap: 0; padding: 0; justify-content: space-between; }
   .rail.collapsed .brand > div:not(.brand-flow) { display: none; }
-  .rail.collapsed .brand-flow { margin-left: 0.2rem; margin-right: auto; }
-  .rail.collapsed .brand-flow :deep(.fn-bell) { width: 1.5rem; height: 1.5rem; }
-  .rail.collapsed .mark { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
-  .rail.collapsed .rail-fold { margin-left: 0; width: 1.15rem; height: 1.15rem; font-size: 0.8rem; }
+  .rail.collapsed .brand-flow { margin-left: 0; margin-right: auto; }
+  .rail.collapsed .brand-flow :deep(.fn-bell) { width: 1.1rem; height: 1.1rem; }
+  .rail.collapsed .mark { width: 1.1rem; height: 1.1rem; font-size: 0.7rem; }
+  .rail.collapsed .rail-fold { margin-left: 0; width: 1.1rem; height: 1.1rem; font-size: 0.75rem; }
   .rail.collapsed .new-chat { font-size: 0; gap: 0; padding: 0; }
   .rail.collapsed .menu-btn { display: none; }
   .rail.collapsed .nav button { font-size: 0; gap: 0; justify-content: center; padding: 0 0.65rem; position: relative; }

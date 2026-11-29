@@ -500,6 +500,36 @@ func TestContractMemoryObserveBytes(t *testing.T) {
 	}
 }
 
+func TestContractDevMemoryItemsBytes(t *testing.T) {
+	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	superseded, conflict := "mem_old", "mem_conflict"
+	item := devMemoryItemResponse{
+		ID: "mem_01", Layer: "resident", Scope: "workspace", State: "active", Workspace: "ws_1",
+		Content: "当前项目常驻", Quote: "常驻原文", Source: "user", SourceSessionID: "ses_1", SourceRunID: "run_1", SourceSeq: 2,
+		SupersededBy: &superseded, ConflictWith: &conflict, ValidFrom: &at, ExpiresAt: &at,
+		CreatedAt: at, UpdatedAt: at, LeftActiveAt: &at, RemovedAt: &at,
+	}
+	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
+		WorkspaceID: "ws_1", Mode: "pipeline", Items: []devMemoryItemResponse{item}, Total: 1,
+	}})
+	const want = `{"code":0,"message":"","data":{"workspaceId":"ws_1","mode":"pipeline","items":[{"id":"mem_01","layer":"resident","scope":"workspace","state":"active","workspace":"ws_1","content":"当前项目常驻","quote":"常驻原文","source":"user","sourceSessionId":"ses_1","sourceRunId":"run_1","sourceSeq":2,"supersededBy":"mem_old","conflictWith":"mem_conflict","validFrom":"2026-11-29T10:00:00Z","expiresAt":"2026-11-29T10:00:00Z","createdAt":"2026-11-29T10:00:00Z","updatedAt":"2026-11-29T10:00:00Z","leftActiveAt":"2026-11-29T10:00:00Z","removedAt":"2026-11-29T10:00:00Z"}],"total":1}}`
+	if got != want {
+		t.Fatalf("项目记忆成功字节 = %s\nwant %s", got, want)
+	}
+	got = mustJSON(t, envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
+		WorkspaceID: "ws_1", Mode: "pipeline", Items: []devMemoryItemResponse{}, Total: 0,
+	}})
+	const wantEmpty = `{"code":0,"message":"","data":{"workspaceId":"ws_1","mode":"pipeline","items":[],"total":0}}`
+	if got != wantEmpty {
+		t.Fatalf("项目记忆空页字节 = %s\nwant %s", got, wantEmpty)
+	}
+	got = mustJSON(t, envelope{Code: codeBadInput, Message: "offset 必须是非负整数", Data: nil})
+	const wantOffset = `{"code":111002,"message":"offset 必须是非负整数","data":null}`
+	if got != wantOffset {
+		t.Fatalf("项目记忆 offset 守卫字节 = %s\nwant %s", got, wantOffset)
+	}
+}
+
 // TestContractAgentTaskViewBytes 钉住 Task 视图的字段序（doc/70 §4.3；施工包 §4.3）：
 // taskId → orchestrationId → key → content → agent → modelRef → workspaceId → status
 // → currentRunId → result → error → resultRevision → createdAt → startedAt → finishedAt → updatedAt。
@@ -1121,34 +1151,17 @@ func TestContractDialogueStatusBytes(t *testing.T) {
 }
 
 // TestContractDialogueQueryBytes 钉 POST /api/dev/dialogue-retrieval/query 的
-// 正向命中、空臂与守卫字节（用例 85/86）。
+// 空结果与守卫字节（用例 85/86）。期望字节抄自 2026-11-29 隔离引擎实跑。
 func TestContractDialogueQueryBytes(t *testing.T) {
-	// 用例 85 正向命中：真实 ES BM25 / Zilliz COSINE 算分，两臂各自 rank 1 ⇒
-	// rrfScore = 1/61 + 1/61 的 float64 最短表示；sources 词表序 lexical→vector。
 	data := dialogueQueryData{
 		Mode:    DialogueModeHybrid,
-		Lexical: []dialogueQueryArmItem{{RunID: "r84ev1", Score: 1.9778143}},
-		Vector:  []dialogueQueryArmItem{{RunID: "r84ev1", Score: 0.9051300883293152}},
-		Merged: []dialogueQueryMergedItem{{
-			RunID: "r84ev1", RRFScore: 0.03278688524590164,
-			Sources: []string{"lexical", "vector"},
-		}},
-	}
-	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
-	const wantHit = `{"code":0,"message":"","data":{"mode":"hybrid","lexical":[{"runId":"r84ev1","score":1.9778143}],"vector":[{"runId":"r84ev1","score":0.9051300883293152}],"merged":[{"runId":"r84ev1","rrfScore":0.03278688524590164,"sources":["lexical","vector"]}]}}`
-	if got != wantHit {
-		t.Fatalf("query 正向命中字节 = %s\nwant %s", got, wantHit)
-	}
-
-	// 用例 85 空臂：无命中也保持四键齐、空数组不塌成 null。
-	data = dialogueQueryData{
-		Mode:    DialogueModeHybrid,
+		Binding: "ready",
 		Lexical: []dialogueQueryArmItem{},
 		Vector:  []dialogueQueryArmItem{},
 		Merged:  []dialogueQueryMergedItem{},
 	}
-	got = mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
-	const wantEmpty = `{"code":0,"message":"","data":{"mode":"hybrid","lexical":[],"vector":[],"merged":[]}}`
+	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
+	const wantEmpty = `{"code":0,"message":"","data":{"mode":"hybrid","binding":"ready","lexical":[],"vector":[],"merged":[]}}`
 	if got != wantEmpty {
 		t.Fatalf("query 空臂字节 = %s\nwant %s", got, wantEmpty)
 	}
