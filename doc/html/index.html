@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="doc-文档索引">doc/ 文档索引</h1>
 <blockquote>
-<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-30（<a href="104-Go项目结构重构.html">doc/104</a> <strong>方案待点头、未施工</strong>：针对 <code>internal/runengine</code> 299 个 Go 文件单包平铺，按真实依赖设计 run／agent／Flow／编排／记忆等分包、唯一 <code>app</code> 组合根与六批迁移完成线；只改结构方案，不改产品能力。此前 <a href="103-项目诊断页.html">doc/103</a> <strong>已落地、已验收</strong>：把 doc/101/102 的两个独立诊断直达页收成一页三页签 <code>/diagnostics?workspaceId=…&amp;tab=dialogue|memory|files</code>（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 <code>GET /api/dev/memory-file</code>；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 <a href="102-记忆诊断页.html">doc/102</a>、<a href="101-对话检索诊断页.html">doc/101</a> 已落地；2026-11-28：<a href="100-Flow能力场景样例.html">doc/100</a> Flow 人手四案；<a href="99-记忆能力场景样例.html">doc/99</a> 记忆人手五案；<a href="96-理想记忆体系.html">doc/96</a>／<a href="97-记忆能力Eval.html">doc/97</a> 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
+<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-30（<a href="104-Go项目结构重构.html">doc/104</a> <strong>方案待点头、未施工</strong>：主循环的工具清单留在 <code>runengine</code>，只把对话检索、记忆、Flow、编排拆成旁边的包；不拆执行循环，不改产品能力。此前 <a href="103-项目诊断页.html">doc/103</a> <strong>已落地、已验收</strong>：把 doc/101/102 的两个独立诊断直达页收成一页三页签 <code>/diagnostics?workspaceId=…&amp;tab=dialogue|memory|files</code>（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 <code>GET /api/dev/memory-file</code>；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 <a href="102-记忆诊断页.html">doc/102</a>、<a href="101-对话检索诊断页.html">doc/101</a> 已落地；2026-11-28：<a href="100-Flow能力场景样例.html">doc/100</a> Flow 人手四案；<a href="99-记忆能力场景样例.html">doc/99</a> 记忆人手五案；<a href="96-理想记忆体系.html">doc/96</a>／<a href="97-记忆能力Eval.html">doc/97</a> 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
 </blockquote>
 <h2 id="0-先读哪篇">0. 先读哪篇</h2>
 <p><strong>第一次进仓库，按这个顺序：</strong></p>
@@ -69,7 +69,7 @@
 <li>接 MCP：<code>doc/33</code>。</li>
 <li>看产品路线与优先级：<code>doc/16</code>。</li>
 <li>不知道某块代码在哪、归哪个模块：<code>doc/53</code>（模块地图）。</li>
-<li>改 Go 包结构、拆 <code>internal/runengine</code>：<code>doc/104</code>（方案待点头；先按真实依赖拆边界，不按文件名前缀机械移动）。</li>
+<li>改 Go 包结构、拆 <code>internal/runengine</code>：<code>doc/104</code>（方案待点头；主循环留在 <code>runengine</code>，对话检索、记忆、Flow、编排再拆包）。</li>
 <li>想知道「agent 怎么测、公开基准选哪个、哪些不该跑」：<code>doc/56</code>。</li>
 <li>改网络抓取（<code>web_fetch</code>）：<code>doc/57</code>。</li>
 <li>改读文件（<code>read_file</code> 怎么分页）或 bash 大输出（留尾／全文落盘）：<code>doc/58</code>。</li>
@@ -586,11 +586,11 @@
 <li>核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 <code>/diagnostics?workspaceId=…&amp;tab=dialogue|memory|files</code>，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 <code>railOpen</code>，订阅 mutations＋SSE、跳过聊天机械）；<code>KeepAlive</code> 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 <code>GET /api/dev/memory-file</code>（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug</li>
 <li>验收：前端 typecheck／build 绿；Playwright <code>project-diagnostics.spec.ts</code> 10/10；隔离引擎 8943＋Vite 5174 真实后端浏览器走查金色路径（截图 <code>tmp/103-项目诊断页/evidence/</code>）。既有无关失败 3 项（files／md-preview，ChatDock committed 代码＋真实数据 flaky，本任务 diff 不触及）</li>
 </ul></li>
-<li><p><strong>104</strong> <a href="104-Go项目结构重构.html">Go 项目结构重构：从单包平铺到按业务域分包</a> ⬜（<strong>方案待点头、未施工</strong>，2026-11-30）</p>
+<li><p><strong>104</strong> <a href="104-Go项目结构重构.html">Go 项目结构重构：主循环留在一包，旁边四套系统拆出去</a> ⬜（<strong>方案待点头、未施工</strong>，2026-11-30 修订完成线）</p>
 <ul>
-<li>落点：—（未施工。目标为 <code>internal/{app,run,runengine,agent,identity,project,tooling,skills,memory,dialogue,orchestration,flow,eventing,httpapi,persistence}/</code>；当前实现仍见 doc/53）</li>
-<li>核心：实盘 <code>runengine</code> 299 个 Go 文件、417 个 Store 方法、178 个 Server 方法；按 <code>go/types</code> 真实引用确定边界，Flow 整体一包，Task／workspace／后台 job 先同归 orchestration；共享 PG 连接但拆领域 Store，agent 工具由 app 注入，唯一组合根与六批完整域迁移</li>
-<li>完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、各域活体和契约矩阵通过，临时 alias 与旧装配口删除；本文不授权改代码</li>
+<li>落点：—（未施工。目标为 <code>internal/{app,httpapi,runengine,dialogue,memory,flow,orchestration}/</code>；执行循环、技能、登录和项目 HTTP 留在 <code>runengine</code>。当前实现仍见 doc/53）</li>
+<li>核心：<code>NewWorker</code> 的工具清单和 handler 链保持各一个函数；对话检索、记忆、Flow、编排各自成包，只从清单上原来的那一格进入。Flow 整体一包，Task／workspace／后台 job 同归 orchestration。不建 <code>agent</code>、<code>tooling</code>、<code>skills</code>、<code>persistence</code>、<code>eventing</code></li>
+<li>完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构、工具顺序与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、四套系统的活体和契约矩阵通过；本文不授权改代码</li>
 </ul></li>
 </ul>
 <h2 id="2-历史存档docarchive不作施工面">2. 历史存档（<code>doc/archive/</code>，不作施工面）</h2>
