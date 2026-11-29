@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>98 · Flow 收尾超时与结果可见性（施工留档） · tako 文档</title>
+<meta name="description" content="收尾阶段四个可见性缺口：cleanup 超时与 wait() 同时开（收尾窗口不可控）；getMedia 读不到 runtime/（模型拿不回自己落的媒体）；Replay 按整场重放且会盖掉业务失败码（重放把真错因冲掉）；非法 JSON 终稿只报错不留现场、spill 落错根导…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-98-Flow收尾超时与结果可见性/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="98 · Flow 收尾超时与结果可见性（施工留档） · tako 文档" />
+<meta property="og:description" content="收尾阶段四个可见性缺口：cleanup 超时与 wait() 同时开（收尾窗口不可控）；getMedia 读不到 runtime/（模型拿不回自己落的媒体）；Replay 按整场重放且会盖掉业务失败码（重放把真错因冲掉）；非法 JSON 终稿只报错不留现场、spill 落错根导…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-98-Flow收尾超时与结果可见性/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="98 · Flow 收尾超时与结果可见性（施工留档） · tako 文档" />
+<meta name="twitter:description" content="收尾阶段四个可见性缺口：cleanup 超时与 wait() 同时开（收尾窗口不可控）；getMedia 读不到 runtime/（模型拿不回自己落的媒体）；Replay 按整场重放且会盖掉业务失败码（重放把真错因冲掉）；非法 JSON 终稿只报错不留现场、spill 落错根导…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="98--flow-收尾超时与结果可见性施工留档">98 · Flow 收尾超时与结果可见性（施工留档）</h1>
+<blockquote>
+<p>性质：施工留档结论提炼；施工包原样见同目录 <a href="build.html">build.md</a>。 状态：✅ 已落地（2026-11-28）；现行真源 <a href="../../98-Flow收尾超时与结果可见性.html">doc/98</a>。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p>收尾阶段四个可见性缺口：cleanup 超时与 <code>wait()</code> 同时开（收尾窗口不可控）；<code>getMedia</code> 读不到 <code>runtime/</code>（模型拿不回自己落的媒体）；Replay 按整场重放且会盖掉业务失败码（重放把真错因冲掉）；非法 JSON 终稿只报错不留现场、spill 落错根导致文件工具找不到、spill 失败回执谎称「仅本次可见」。不做的后果是：一场 Flow 跑完，人和模型都拿不到可信的结果现场，失败时还被回执误导成「外网坏了」。</p>
+<h2 id="完成线与做法">完成线与做法</h2>
+<p>按 doc/98 落地顺序五件：<code>cleanupCtx</code> 在 <code>Wait</code> <strong>之后</strong>再开；<code>getMedia</code> 可读 <code>runtime/</code>；Replay 按 call 重放且<strong>不盖业务失败</strong>；非法终稿 → <code>result_not_json</code> + <code>final.raw.txt</code> 留现场；Flow spill 进 CallRoot、文件工具根 → <code>content</code>。第 4 节续：spill 失败回执改诚实文案（不再写「仅本次可见」，回执声明本次无正文）——doc/22／doc/57 引用句同批。</p>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li>代码：<code>flow_v2_driver.go</code>（waitCall/completeCall/cleanupCtx）、<code>server.go</code>（getMedia）、<code>flow_v2_receipt.go</code>（按 call 重放）、<code>flow_v2_agent.go</code>（终稿校验、raw 落盘、WorkspaceRef/spill）、<code>project_layout.go</code>（CallRoot 特判）、<code>webfetch.go</code>／<code>websearch.go</code>（回执文案）。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p>单测覆盖五件（Wait 后才起 cleanup 超时、getMedia runtime、Replay 按 callId、非法 JSON 文案 + raw 文件、spill 进 CallRoot）；<code>go test ./internal/flowhost ./internal/runengine</code> + vet + build 全绿；spill 诚实回执同批（doc/16 2026-11-28 基线记录）。</p>
+<h2 id="关联真源">关联真源</h2>
+<ul>
+<li>现行方案：<a href="../../98-Flow收尾超时与结果可见性.html">doc/98</a></li>
+<li>执行面：<a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a>；发布：<a href="../../89-Flow结果发布.html">doc/89</a>；布局：<a href="../../76-项目内容目录与运行资源容器.html">doc/76</a></li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-98-Flow%E6%94%B6%E5%B0%BE%E8%B6%85%E6%97%B6%E4%B8%8E%E7%BB%93%E6%9E%9C%E5%8F%AF%E8%A7%81%E6%80%A7/README.md"><code>doc/log/2026-11-28-98-Flow收尾超时与结果可见性/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

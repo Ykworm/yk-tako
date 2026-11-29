@@ -68,7 +68,7 @@
 <pre class="text"><code>来源：deepseek
 搜索「DeepSeek V4.1 Flash 1017 发布」：10 条结果，共 5560 token，完整结果已写入 .tako/search/&lt;runId&gt;_1.md。</code></pre>
 <p>走了兜底时，第二行写原因：<code>说明：厂商 tencent-token-plan 没有搜索实现</code>，或 <code>说明：deepseek 搜索失败：</code> 加一行原因。原因里只有 HTTP 状态或一句短错误，不贴响应正文，不贴密钥。</p>
-<p>描述段里每个成分都有用途：<strong>条数</strong>让模型不读文件也能判断有没有命中；<strong>token 数</strong>给「读不读这个文件」提供代价感，数字来自引擎折叠链的同一份 <code>TokenCounter</code>（cl100k，数文件全文），两本账不打架——counter 为 nil（<code>-compact-window 0</code>）时不报 token，宁缺不发明字节÷4 之类的第二套估算；<strong>路径</strong>指到落盘文件，调用方要用内容时 <code>read_file</code>（主代理与 researcher 都有读工具）。落盘写失败、或旁路调用没有 noteBox 时，搜索行降级为 <code>搜索「…」：N 条结果，结果仅本次可见（未能写入文件）。</code>——内联零条目，模型必须知道内容去哪了。同 run 内第二次搜索顺编 <code>_2</code>，第一份文件原样在。</p>
+<p>描述段里每个成分都有用途：<strong>条数</strong>让模型不读文件也能判断有没有命中；<strong>token 数</strong>给「读不读这个文件」提供代价感，数字来自引擎折叠链的同一份 <code>TokenCounter</code>（cl100k，数文件全文），两本账不打架——counter 为 nil（<code>-compact-window 0</code>）时不报 token，宁缺不发明字节÷4 之类的第二套估算；<strong>路径</strong>指到落盘文件，调用方要用内容时 <code>read_file</code>（主代理与 researcher 都有读工具）。落盘写失败、或旁路调用没有 noteBox 时，搜索行降级为 <code>搜索「…」：N 条结果，落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。</code>——内联零条目，且不写「仅本次可见」（回执里本来就没有正文，那句话是谎；2026-11-28 修订，见 doc/98 §4），模型必须知道内容去哪了。同 run 内第二次搜索顺编 <code>_2</code>，第一份文件原样在。</p>
 <p>单条标题先截到 200 个字（按 Unicode 字数），截断处加 <code>…</code>；摘要<strong>不截</strong>（deepseek 行的 summary 是页面原文抽取，文件面无上限）。旧版的 8192 字节整次上限与 800 字摘要上限随「始终落盘」作废——它们防的是一次搜索灌满上下文，现在结果住在文件里，不吃上下文。</p>
 <p>成功但去重之后一条链接都没有，视为失败，不把空结果交给模型。</p>
 <p><del><code>fetch_url</code> 不在本篇。抓整页是折叠之前最容易撑满窗口的动作。</del> <strong>2026-11-01 已由 <a href="57-网络抓取.html">doc/57</a> 补上（<code>web_fetch</code>）</strong>：当初拒绝它的理由（撑满窗口）被「正文落盘、 工具只回描述段」这条与 <code>web_search</code> 相同的装配解掉了；researcher 通过父池继承自动拿到。</p>

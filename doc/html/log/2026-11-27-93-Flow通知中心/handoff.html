@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>doc/93 Flow 通知中心 · 开工 handoff · tako 文档</title>
+<meta name="description" content="按顺序读：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-27-93-Flow通知中心/handoff.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="doc/93 Flow 通知中心 · 开工 handoff · tako 文档" />
+<meta property="og:description" content="按顺序读：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-27-93-Flow通知中心/handoff.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="doc/93 Flow 通知中心 · 开工 handoff · tako 文档" />
+<meta name="twitter:description" content="按顺序读：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="doc93-flow-通知中心--开工-handoff">doc/93 Flow 通知中心 · 开工 handoff</h1>
+<blockquote>
+<p>性质：执行期交接，不是方案真源，也不是验收通过报告。 日期：2026-11-27。 当前结论：<strong>doc/93 不是从零开工。</strong> 通知存储、API、状态／通知同事务、接手与放弃销账、事件、前端铃铛与列表、契约和 72 条活体断言已经随 doc/92 落地。剩余工作是<strong>前端终审、补验文档承诺但现有脚本未覆盖的场景、修正发现的缺口，并把 doc/93 从「部分落地」收口为「已落地」</strong>。 所有权：另一个 chat 负责 doc/93 的最终收口；本 handoff 不代替其宣布完成。doc/92 已收口，不要重做或改变其状态机。</p>
+</blockquote>
+<h2 id="1-先读这些真源">1. 先读这些真源</h2>
+<p>按顺序读：</p>
+<ol type="1">
+<li><code>doc/93-Flow通知中心-等待与终态的应用内通知.md</code></li>
+<li><code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md</code> 第 3.3、6、7.2、9、10 节</li>
+<li><code>doc/40-响应信封统一.md</code> 第 4 节，Flow 通知业务码 <code>120201</code>／<code>120202</code></li>
+<li><code>doc/46-变更同步与事件通道.md</code> 的租户级事件与重拉约定</li>
+<li><code>tmp/92-Flow项目进程与用户触发恢复/handoff.md</code> 第 11 节，了解 doc/92 最终验收边界</li>
+</ol>
+<p>doc/93 当前头注仍为 <code>🔶 部分落地</code>，这是准确的：代码和验收已存在，但前端最终收口尚未由本 chat 确认。</p>
+<h2 id="2-已经落地的部分不要重做">2. 已经落地的部分，不要重做</h2>
+<h3 id="21-后端与契约">2.1 后端与契约</h3>
+<ul>
+<li><code>flow_notifications</code> 表、索引、API 和同事务挂钩已在 <code>yk-tako-eino/internal/runengine/flow_v2_store.go</code>。</li>
+<li>列表与 dismiss 端点在 <code>yk-tako-eino/internal/runengine/flow_api.go</code>。</li>
+<li><code>waiting_user</code>／<code>succeeded</code> 与通知同事务；Task handoff、<code>recoveryOf</code> handoff、abandon 在受理事务销等待通知。</li>
+<li>事件类型 <code>flow_notifications_changed</code> 已接入 <code>yk-tako-eino/web/src/mutation.ts:29-31</code>。</li>
+<li>业务码已登记：<code>doc/40-响应信封统一.md:240-243</code> 的 <code>120201</code>、<code>120202</code>、<code>120205</code>。</li>
+<li>契约用例已进入 <code>scripts/acceptance/expected.json</code>：87–92、94、98；最终全量契约结果为 <code>626 PASS / 0 FAIL / 5 SKIP</code>，日志 <code>tmp/92-Flow项目进程与用户触发恢复/contract-final-r4.log</code>。</li>
+</ul>
+<h3 id="22-前端">2.2 前端</h3>
+<ul>
+<li>铃铛、角标、全展开列表、dismiss、来源会话跳转、继任 Flow／Task 链接在 <code>yk-tako-eino/web/src/FlowNotifications.vue</code>。
+<ul>
+<li>游标取完全部页、不做内部滚动：<code>FlowNotifications.vue:105-131</code>。</li>
+<li>「去来源会话」只发跳转事件，不 dismiss、不销账、不起 run：<code>FlowNotifications.vue:157-169</code>。</li>
+<li>SSE／重连／focus／10 秒轮询重拉：<code>FlowNotifications.vue:192-200</code>。</li>
+<li>列表与操作区：<code>FlowNotifications.vue:212-269</code>。</li>
+</ul></li>
+<li>导航接入在 <code>yk-tako-eino/web/src/App.vue:2027-2036</code>。</li>
+<li>父会话输入区的等待提示在 <code>yk-tako-eino/web/src/App.vue:2628-2636</code>。</li>
+<li>API 类型与调用在 <code>yk-tako-eino/web/src/flowApi.ts:214-240</code>、<code>flowApi.ts:287-294</code>。</li>
+</ul>
+<h3 id="23-已有验收">2.3 已有验收</h3>
+<p><code>tmp/92-Flow项目进程与用户触发恢复/notifications-debug10.log</code> 最终为：</p>
+<pre class="text"><code>FLOW_V2_NOTIFICATIONS_PASS assertions=72</code></pre>
+<p>覆盖：等待／成功通知、防重、Task／<code>recoveryOf</code>／abandon 销账、「去来源会话」不销、dismiss 幂等与 resolved 冲突、跨用户 404、长 goal 的 512 UTF-8 字节标题截断、浏览器跳转与 Flow 面板。</p>
+<p>浏览器 runner 在 <code>scripts/acceptance/flow_browser_runner.mjs</code>，模式为 <code>succeeded</code>／<code>waiting</code>／<code>navigate</code>。</p>
+<h2 id="3-剩余工作与完成线">3. 剩余工作与完成线</h2>
+<h3 id="31-先做代码终审不预设已经全对">3.1 先做代码终审，不预设“已经全对”</h3>
+<p>重点核验以下文档承诺；它们<strong>不能仅凭现有 72 条断言判定已覆盖</strong>：</p>
+<ol type="1">
+<li><strong>页面已打开时的实时角标</strong>：现有浏览器脚本大多在通知已存在后重新登录再打开铃铛，需验证用户开着页面时 <code>waiting_user</code>／<code>succeeded</code> 事务提交后，无需刷新即可看到角标和列表更新。</li>
+<li><strong>关闭页面后重开补拉</strong>：验证重新登录或刷新页面后，pending 角标从服务端 <code>pendingCount</code> 恢复，不依赖内存状态。</li>
+<li><strong>登录／切换账号</strong>：doc/93 §6 要求切换账号重拉。核验当前组件生命周期是否真的覆盖租户／账号切换；若 App 未重挂载且没有 focus，需补监听或重挂载。</li>
+<li><strong>游标分页</strong>：构造超过 200 条通知，确认展开时取完所有页、<code>nextCursor</code> 不重复、pendingCount 始终取服务端值。</li>
+<li><strong>移动端</strong>：现有浏览器只跑 1440×1000。补 390px 左右走查，确认铃铛、面板宽度、操作按钮可点，且没有页面级横向溢出。</li>
+<li><strong>权限</strong>：viewer 不显示 dismiss 写按钮；后端仍返回 403。现有契约覆盖 API，前端可见性需人工或浏览器确认。</li>
+<li><strong>dismissed 的 waiting 语义</strong>：关闭后 Flow 仍 <code>waiting_user</code> 时不重复弹；下一次真正再次进入 <code>waiting_user</code> 才刷新同一条 pending 通知。</li>
+<li><strong>无内部滚动</strong>：列表变长时整页滚动，不出现 <code>.fn-list</code> 或面板内部 <code>overflow-y:auto</code>。</li>
+</ol>
+<p>如果终审发现后端缺陷，可以修，但必须仍属 doc/93 的通知语义；不要顺手改 doc/92 的进程、恢复或状态机。</p>
+<h3 id="32-文档收口">3.2 文档收口</h3>
+<p>只有上述活体与构建都绿后，同批更新：</p>
+<ul>
+<li><code>doc/93</code> 头注：<code>🔶 部分落地</code> → <code>✅ 已落地</code>，写清验收日期与证据。</li>
+<li><code>doc/93</code> 第 8 节：把仍在的“最终收口由另一 chat 负责”改为已完成；修正 <code>api.ts</code> 为实际文件 <code>flowApi.ts</code>。</li>
+<li><code>doc/README.md</code>：doc/93 状态、代码落点、验收结论。</li>
+<li><code>doc/16-能力复刻总规划.md</code>：§2、§2c、§5.1 的 doc/93 状态与基线日期。</li>
+<li><code>.smyw/20261126-flow-v2/spec.json</code>：确认无未完成项后 <code>stage</code> 改为 <code>done</code>，按实际实现修正 summary／note，再运行 smyw build 重建 <code>preview.html</code>。</li>
+<li>若改了契约字节，同批更新 <code>scripts/acceptance/expected.json</code>、<code>doc/19-v6/19v6-04-验收-curl.md</code> 和 <code>contract_test.go</code>。</li>
+</ul>
+<p>收尾至少跑：</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/check-master-plan.sh</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/check-doc-layout.sh</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/check-expected.sh</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> diff <span class="at">--check</span></span></code></pre></div>
+<h2 id="4-本地复跑方式">4. 本地复跑方式</h2>
+<p>本次 92 验收启动的 8943／8944／8945 引擎和 8950 fake model 已停止；5173 Vite 仍保留。不要杀 5173，也不要使用开发库 <code>tako</code> 作为验收靶子。</p>
+<h3 id="41-启动隔离环境">4.1 启动隔离环境</h3>
+<p>终端 A：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /Users/yuweikang/dev/ykcode/learn/yk-tako</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">set</span> <span class="at">-a</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> tmp/92-Flow项目进程与用户触发恢复/live.env</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="bu">set</span> +a</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/acceptance/flow_v2_fake_model.py <span class="at">--host</span> 127.0.0.1 <span class="at">--port</span> 8950</span></code></pre></div>
+<p>确认 8950 监听后再启动引擎。终端 B：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /Users/yuweikang/dev/ykcode/learn/yk-tako</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">zsh</span> tmp/92-Flow项目进程与用户触发恢复/start-debug.sh 8943</span></code></pre></div>
+<p>该脚本使用：</p>
+<ul>
+<li>PG：<code>127.0.0.1:5433/tako_flow92_debug</code></li>
+<li>Redis：<code>127.0.0.1:6390</code></li>
+<li>Workspace：<code>tmp/92-Flow项目进程与用户触发恢复/debug-workspace</code></li>
+<li>二进制：<code>tmp/yktako-flow92-debug</code>（<code>flow92-debug-10</code>）</li>
+<li>Fake model：<code>flowfake/fake-model</code></li>
+</ul>
+<p>如果端口被占，先 <code>lsof -nP -iTCP:&lt;port&gt; -sTCP:LISTEN</code> 查 owner；不要杀未知进程。</p>
+<h3 id="42-跑通知活体">4.2 跑通知活体</h3>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /Users/yuweikang/dev/ykcode/learn/yk-tako</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> tmp/92-Flow项目进程与用户触发恢复/run-live-final.sh notifications notifications-93-r1.log</span></code></pre></div>
+<p>期望结尾：</p>
+<pre class="text"><code>FLOW_V2_NOTIFICATIONS_PASS assertions=72</code></pre>
+<p>如果增加了浏览器场景，断言数可以增加，但不能减少；已有 72 条必须继续全绿。</p>
+<h3 id="43-前端检查">4.3 前端检查</h3>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /Users/yuweikang/dev/ykcode/learn/yk-tako/yk-tako-eino/web</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/.nvm/versions/node/v22.23.2/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run typecheck</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run build</span></code></pre></div>
+<p>如果改了后端或契约，再跑：</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> /Users/yuweikang/dev/ykcode/learn/yk-tako/yk-tako-eino</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">go</span> test ./internal/runengine ./internal/flowhost</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="ex">go</span> vet ./internal/runengine ./internal/flowhost</span></code></pre></div>
+<p>全量契约需要 <code>-dev=true</code> 的隔离引擎和对应 <code>TAKO_PG_DSN</code>／<code>TAKO_WS_ROOT</code>，不要拿 fake-model 引擎或开发库硬套。参考 <code>tmp/92-Flow项目进程与用户触发恢复/handoff.md</code> 第 8 节。</p>
+<h2 id="5-红线">5. 红线</h2>
+<ul>
+<li>不自动 commit、push、deploy，不自行宣布服务版本。</li>
+<li>禁止调用 <code>DELETE /api/dev/reset</code>；它会清全库和 Redis。</li>
+<li>不打印 <code>.env</code>、<code>live.env</code>、模型 key、MCP secret 或 access token；<code>live.env</code> 只能 source。</li>
+<li>只杀自己启动且重新核验 PID／start／argv 的进程。</li>
+<li>不改 <code>FlowNotifications.vue</code> 之外却与本任务无关的并发改动；工作树里有其他会话的 doc／代码变更。</li>
+<li>不把“静态 API 通过”冒充“浏览器实时通过”，也不把 1440px 通过冒充移动端通过。</li>
+<li>未实际运行的场景如实写“未跑”；Linux 真机 cgroup 与 doc/93 前端收口是两件事，不能混报。</li>
+</ul>
+<h2 id="6-完成判据">6. 完成判据</h2>
+<p>同时满足以下条件才能把 doc/93 改为已落地：</p>
+<ol type="1">
+<li>第 3.1 节列出的未覆盖场景有真实浏览器或自动化证据；发现的问题已修。</li>
+<li><code>flow_notifications_live.sh</code> 全绿，断言数不少于 72。</li>
+<li>前端 <code>typecheck</code>／<code>build</code> 通过；改后端则 Go test／vet 通过。</li>
+<li>契约真源、doc/93、doc/README、doc/16、smyw 预览同批对齐。</li>
+<li>文档明确记录仍未跑的外部边界（如果有），不虚构覆盖。</li>
+</ol>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-27-93-Flow%E9%80%9A%E7%9F%A5%E4%B8%AD%E5%BF%83/handoff.md"><code>doc/log/2026-11-27-93-Flow通知中心/handoff.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

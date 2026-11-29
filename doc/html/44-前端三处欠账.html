@@ -53,7 +53,7 @@
 <tr>
 <td>我的项目列表</td>
 <td><code>GET /api/workspaces</code></td>
-<td><code>{"code":0,"message":"","data":{"workspaces":[{id,name,createdAt,visibility,owner}]}}</code></td>
+<td><code>{"code":0,"message":"","data":{"workspaces":[{id,name,icon,createdAt,visibility,owner}]}}</code>（<code>icon</code> 2026-11-28 起，doc/50 A6）</td>
 <td>—</td>
 </tr>
 <tr>
@@ -69,6 +69,12 @@
 <td>404 <code>114001</code>；400 <code>114003</code></td>
 </tr>
 <tr>
+<td>改项目图标</td>
+<td><code>PATCH /api/workspaces/:id/icon</code></td>
+<td>200 <code>{data:{icon}}</code></td>
+<td>400 <code>111002</code> 不在白名单；404 <code>114001</code>（非创建者与不存在同形）</td>
+</tr>
+<tr>
 <td>删项目</td>
 <td><code>DELETE /api/workspaces/:id</code></td>
 <td>200 <code>{data:{status:"deleted"}}</code></td>
@@ -77,8 +83,14 @@
 <tr>
 <td>项目下会话</td>
 <td><code>GET /api/sessions?workspaceId=&lt;wid&gt;</code></td>
-<td><code>{data:{sessions:[{id,title,visibility,owner,createdAt,workspaceId}]}}</code></td>
+<td><code>{data:{sessions:[{id,title,icon,visibility,owner,createdAt,workspaceId}]}}</code>（<code>icon</code> 2026-11-28 起，doc/50 A6）</td>
 <td>404 <code>114001</code></td>
+</tr>
+<tr>
+<td>改会话图标</td>
+<td><code>PATCH /api/sessions/:id/icon</code></td>
+<td>200 <code>{data:{icon}}</code></td>
+<td>400 <code>111002</code> 不在白名单；404 <code>112001</code>；403 <code>111204</code></td>
 </tr>
 <tr>
 <td>删会话</td>

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>施工包：Flow 接手拍改「恢复轮」（doc/95 §8 修订） · tako 文档</title>
+<meta name="description" content="Flow 进入 waiting_user 后，人处理它的正确顺序 doc/92 §6.2 已钉死：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-95-flow-takeover-recovery/build.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="施工包：Flow 接手拍改「恢复轮」（doc/95 §8 修订） · tako 文档" />
+<meta property="og:description" content="Flow 进入 waiting_user 后，人处理它的正确顺序 doc/92 §6.2 已钉死：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-95-flow-takeover-recovery/build.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="施工包：Flow 接手拍改「恢复轮」（doc/95 §8 修订） · tako 文档" />
+<meta name="twitter:description" content="Flow 进入 waiting_user 后，人处理它的正确顺序 doc/92 §6.2 已钉死：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<blockquote>
+<p>性质：<strong>施工记录</strong>（施工包原样归档，冻结；只回答「当时怎么施工的」，与 <code>doc/NN</code> 冲突以 <code>doc/NN</code> 为准）。 状态：以同目录 <code>README.md</code> 与代码为准；结论提炼见 <a href="README.html">README.md</a>。 结果：✅ 已落地（2026-11-28）：恢复轮活体 PASS=47／FAIL=0；浏览器终审 <code>flow_takeover_ui_live.sh</code> 20 断言 0 红；快闸／vet／typecheck／build 全绿。 未做项：无（施工包完成线全数满足）。 归档：2026-11-29 自 <code>tmp/95-flow-takeover-recovery</code> 搬入；相对链接已按新位置校正。</p>
+</blockquote>
+<hr />
+<h1 id="施工包flow-接手拍改恢复轮doc95-8-修订">施工包：Flow 接手拍改「恢复轮」（doc/95 §8 修订）</h1>
+<blockquote>
+<p>性质：施工包（用户点头后开工）。方案真源：doc/95 §8（2026-11-27 修订）＋ doc/92 §6.2/§6.3。 日期：2026-11-27。施工面：<code>yk-tako-eino/</code>。交付单位：本文完成线全部满足。</p>
+</blockquote>
+<h2 id="1-背景与病灶">1. 背景与病灶</h2>
+<p>Flow 进入 <code>waiting_user</code> 后，人处理它的正确顺序 doc/92 §6.2 已钉死：</p>
+<blockquote>
+<p>用户打开父会话并发送消息（或等价地触发一轮主 Agent）→ 主 Agent 本轮才运行；运行前／运行中用工具读 Flow 详情与 result.md → 主 Agent 决定分支（§6.3：看板 Task／<code>start_flow(recoveryOf)</code>／建议放弃）。</p>
+</blockquote>
+<p>doc/95 施工时把「接手」做成了面板按钮「接手处理」：前端塞死一句接手指令（<code>App.vue</code> <code>takeoverFlow</code>：<code>接手处理 Flow X：先 read_flow 读现场，然后修好脚本用 start_flow(recoveryOf=X) 重跑…</code>）并立刻 <code>onSend()</code>。后果：</p>
+<ol type="1">
+<li><strong>人被跳过</strong>——点按钮后模型朝预设方向（修好重跑）开跑，用户没被问过"要往哪修"；</li>
+<li><strong>没有问卡</strong>——用户要的「先解释错误 → 给选择 → 可自由写」不存在；</li>
+<li><strong>两套入口</strong>——「接手处理」（代发指令）与「去会话处理」（只跳转）并排，与 doc/92「只有一种情况：回到会话触发一轮」冲突。</li>
+</ol>
+<p>后端机器本身已经齐了，不动：Task 接手与 <code>recoveryOf</code> 两条分支的同事务 <code>handed_off</code>＋销 <code>flow_waiting</code>（<code>flow_v2_handoff.go</code>）、<code>read_flow</code>／<code>start_flow</code> 工具与会话级注入（<code>profile.go</code>）、doc/47 问卡、abandon 直通。<strong>缺的只是前端交互形状与 profile 指引串里的流程顺序。</strong></p>
+<h2 id="2-完整业务链路端到端">2. 完整业务链路（端到端）</h2>
+<pre><code>Flow 脚本调用失败 → supervisor 清扫确认进程组空 → Flow=waiting_user（现场收齐：result.md／调用结局）
+  → 同事务落 flow_waiting 通知（doc/93，已落地不动）
+  → 用户在通知中心点「去来源会话」或 FlowView 点「去会话处理」
+      → 跳来源会话；若会话空闲，前端代发一条指针种子（普通 POST /api/runs 消息，只有 flowId，无方向指令）
+      → 若会话已在跑或已有 pending 问卡：只聚焦，不重发（幂等）
+  → 主 Agent 恢复轮起（profile 已按「会话有 waiting Flow」注入 read_flow／start_flow＋恢复指引）
+      → 第一拍 read_flow 读现场 → 第二拍向用户解释问题 → 第三拍 ask_user 问方向（2–4 选项＋自由写）
+  → 用户在 doc/47 问卡作答（答「先不处理」＝本轮不接手，Flow 保持 waiting_user，通知不销）
+  → 主 Agent 按回答走既有分支：
+      (a) TaskCreate 带 source_flow_id → 同事务旧 Flow handed_off＋销通知（已落地）
+      (b) start_flow(recoveryOf=旧FlowId) → 同事务旧 Flow handed_off＋handoff_flow_id＋销通知（已落地）
+      (c) 暂不接手 → 本轮结束，什么都不动
+  → 或用户不说话，直接在 FlowView 点「放弃」→ abandon（受理事务销通知，supervisor 写 stopped，已落地）</code></pre>
+<p>上游触发者：用户点击。下游消费者：主 Agent 恢复轮（普通 run）→ 既有接手事务。没有新演员、没有新状态。</p>
+<h2 id="3-范围与非目标">3. 范围与非目标</h2>
+<p><strong>范围</strong>：</p>
+<ol type="1">
+<li><code>profile.go</code> 恢复指引串替换（唯一后端改动）；</li>
+<li><code>App.vue</code>：删 <code>takeoverFlow</code>，新增统一入口 <code>gotoFlowRecovery</code>（跳＋种＋幂等）；</li>
+<li><code>FlowView.vue</code>：删「接手处理」按钮与 <code>takeover</code> 事件，两处「去会话处理」走统一入口，recovery 页签文案改写；</li>
+<li><code>FlowNotifications.vue</code>：「去来源会话」走统一入口，<code>fn-note</code> 文案改写；</li>
+<li>新活体脚本 <code>scripts/acceptance/flow_takeover_recovery_live.sh</code> ＋ fake model 场景；</li>
+<li>浏览器终审场景（沿用 <code>flow_notification_ui_live.sh</code> 基建）。</li>
+</ol>
+<p><strong>非目标</strong>（动了就是越界）：</p>
+<ul>
+<li>后端接手／销账事务、<code>recoveryOf</code> 链上限、<code>run_tasks.source_flow_id</code> 唯一索引（已落地，不动）；</li>
+<li>通知行加「放弃」按钮（放弃只在 FlowView 面板，唯一危险入口）；</li>
+<li>脚本中途 ask_user（doc/95 §7 非目标不变；恢复轮的 ask_user 是<strong>主 Agent</strong>在会话里的既有工具，doc/47）；</li>
+<li>doc/92 正文（§6.2/§6.3 已是本链路真源，不改）；doc/93 销账语义；</li>
+<li>Linux 交叉编译遗留项；</li>
+<li><code>doc/</code> 状态翻转（收尾由主 Agent 同批做，开发模型不改 doc/）。</li>
+</ul>
+<h2 id="4-已拍定的设计选择">4. 已拍定的设计选择</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>选择</th>
+<th>没它会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>问卡产出者</td>
+<td>主 Agent 恢复轮里调既有 <code>ask_user</code>（doc/47）；程序不拼卡</td>
+<td>模型转述漂移，且问卡与 run 脱钩、答后无人裁决</td>
+</tr>
+<tr>
+<td>种子消息</td>
+<td>指针＋流程提醒（先 read_flow→解释→ask_user），<strong>不含方向指令</strong>；普通 POST /api/runs 消息</td>
+<td>新端点＝第二份创建路径；方向词会让模型跳过问人重蹈病灶</td>
+</tr>
+<tr>
+<td>触发入口</td>
+<td>FlowView 两处「去会话处理」＋通知中心「去来源会话」＝同一个 <code>gotoFlowRecovery</code></td>
+<td>三处行为漂移，用户按入口不同得到不同结果</td>
+</tr>
+<tr>
+<td>幂等</td>
+<td>会话 busy／有 live 气泡／有 pending 问卡 → 只聚焦不重发</td>
+<td>恢复轮中 Flow 仍 waiting_user，重复点击会起第二轮重复解释，烧 token</td>
+</tr>
+<tr>
+<td>放弃位置</td>
+<td>仅 FlowView 面板（带 confirm）；通知行只保留「关闭通知」（dismiss 元操作，不触碰 Flow）</td>
+<td>通知行紧凑列表里放破坏性按钮，误触面大；doc/93 dismiss 语义本来就在</td>
+</tr>
+<tr>
+<td>快闸</td>
+<td>契约字节零变化，expected.json／contract_test.go 不动</td>
+<td>没改契约却改机器真源，会让快闸和实现各说一套</td>
+</tr>
+<tr>
+<td>viewer</td>
+<td>无写权限：只跳转不发种子</td>
+<td>viewer 发消息必 403，种子发了也白烧一轮</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="5-现有代码接缝与施工面">5. 现有代码接缝与施工面</h2>
+<p><strong>要改的</strong>：</p>
+<ul>
+<li><code>web/src/App.vue:427-433</code>：<code>takeoverFlow(flowId, sourceSessionId?)</code> 整个删除（含 <code>:427</code> 注释）。新增 <code>gotoFlowRecovery(flowId: string, sourceSessionId?: string)</code>：
+<ol type="1">
+<li><code>sourceSessionId</code> 有 → <code>openSessionFromProjects(sourceSessionId, flowId)</code>；无 → <code>openFlowDetail(flowId)</code> 并 return（面板内看完再点，面板已带 detail.sourceSessionId）；</li>
+<li>幂等检查：目标会话 <code>busy</code>（<code>App.vue:94</code> computed）或 <code>hasLiveBubble</code>（<code>:106</code>）或该会话气泡里有 pending 未答问卡（chat.ts 的 questions state，<code>status==='pending'</code>）→ 只聚焦，不发；</li>
+<li>否则 <code>draft.value = 种子文本</code> → <code>onSend()</code>（<code>:1376</code>，机制同被删的 takeoverFlow）。</li>
+</ol></li>
+<li><code>web/src/FlowView.vue</code>：<code>:288</code>（header）与 <code>:420</code>（recovery 页签）的「接手处理」按钮删；<code>takeover</code> 函数（<code>emit('takeover', …)</code>，<code>:179</code>）与 App 对应 handler 删；两处「去会话处理」（<code>openSourceSession</code>，<code>:169-173</code>，现 emit <code>'open-session'</code>）改为 emit 统一事件（带 <code>flowId</code>＋<code>sourceSessionId</code>）→ App <code>gotoFlowRecovery</code>；<code>:417</code> 文案改写为：「去会话处理」回到来源会话并触发一轮主 Agent：它先读现场、向你解释问题，再用问卡问方向；你答完它才决定开新 Flow 还是转 Task，也可以直接点「放弃」。</li>
+<li><code>web/src/FlowNotifications.vue</code>：<code>:259</code>「去来源会话」→ 走统一入口（组件已会解析 sourceSessionId，<code>:159-166</code>；按现有 emit 风格接 App）；<code>:272</code> <code>fn-note</code> 改为：「去会话处理」跳来源会话并触发主 Agent 恢复轮（先解释再问方向）；销账仍只在真正接手或放弃时。</li>
+<li><code>internal/runengine/profile.go:180</code>：<code>recoveryInstruction</code> 串替换（见 §6）。注入条件 <code>:163-182</code> 不动。</li>
+</ul>
+<p><strong>只引用不动的</strong>（已落地机器，验收时它们是断言对象）：</p>
+<ul>
+<li><code>internal/runengine/flow_v2_handoff.go</code>：Task 接手同事务（<code>:58-60</code> source_flow_id 列＋部分唯一索引、<code>:113-139</code> handed_off＋事件＋销账）、<code>CreateRecoveryFlow</code>（<code>:180-322</code>，recoveryOf 校验＋handoff_flow_id＋销账＋<code>recoveryFlowMatches</code> 幂等）；</li>
+<li><code>internal/runengine/flow_tools.go</code>：<code>start_flow</code>／<code>read_flow</code>；</li>
+<li><code>internal/runengine/tasktools.go</code>：TaskCreate 关联；</li>
+<li>doc/47 问卡（<code>run_questions</code> CAS、<code>question</code> 帧）、doc/93 销账、<code>abandonFlow</code>。</li>
+</ul>
+<h2 id="6-契约">6. 契约</h2>
+<p><strong>无新端点、无新帧 kind、无新业务码、无存储形态变化。</strong> 两个钉死的文本是本施工包的核心契约：</p>
+<p><strong>种子文本</strong>（前端模板，<code>${flowId}</code> 调用处传入）：</p>
+<pre><code>接手处理 Flow ${flowId}：它已停在 waiting_user。请先 read_flow 读现场，再向我解释问题，并用 ask_user 问下一步（给选项，我也可以自己写）。</code></pre>
+<p>禁止出现「修好」「重跑」「改脚本」「直接」等方向词——种子只带指针与流程提醒。</p>
+<p><strong>profile 恢复指引串</strong>（<code>profile.go:180</code> 原串整体替换）：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode go"><code class="sourceCode go"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>recoveryInstruction <span class="op">=</span> <span class="st">&quot;</span><span class="ch">\n\n</span><span class="st">当前会话有等待处理的 Flow。先用 read_flow 读取现场（失败调用、错误、已有产物），然后先向用户解释哪里出了问题，再用 ask_user 问下一步方向——给 2–4 个选项（例如：修好后用 start_flow(recoveryOf=旧FlowId) 重开新 Flow／转成会话 Task 在本会话做完／建议放弃），用户也可以自由写。用户回答前不要动手改任何东西。start_flow 的 recoveryOf 必填。&quot;</span></span></code></pre></div>
+<p>这是行为约束（system prompt 的一部分），不是 API 字节——不进快闸。</p>
+<p><strong>必须保持的既有行为</strong>（回归断言对象）：</p>
+<ul>
+<li><code>start_flow(recoveryOf)</code> 受理：旧 Flow 属主＋<code>waiting_user</code> 校验、链≤8、同事务 <code>handed_off</code>＋<code>handoff_flow_id</code>＋销 <code>flow_waiting</code>（<code>flow_v2_handoff.go:180-322</code>）；</li>
+<li>Task 接手：同事务 <code>handed_off</code>＋销账；一 Flow 一关联 Task（部分唯一索引）；</li>
+<li>abandon 只在 <code>waiting_user</code> 受理 → supervisor 写 <code>stopped</code>；</li>
+<li>问卡 pending→answered 一答终答（CAS）；</li>
+<li>profile 注入条件：仅来源会话存在 <code>waiting_user</code> Flow 时注入 <code>read_flow</code>／<code>start_flow</code>（不改成无条件注入）；</li>
+<li>viewer 无写权限时 POST /api/runs 仍 403。</li>
+</ul>
+<h2 id="7-权限并发恢复安全观测">7. 权限、并发、恢复、安全、观测</h2>
+<ul>
+<li><strong>权限</strong>：种子发送是普通用户消息，走既有写权限（viewer 只跳不发）；<code>read_flow</code>／<code>start_flow</code> 的属主校验是既有工具内逻辑。</li>
+<li><strong>并发</strong>：种子走既有租户并发闸与同 session 忙时拒绝（既有业务码）；前端幂等挡重复种子（§5），后端不为种子加特殊处理。</li>
+<li><strong>恢复</strong>：恢复轮是普通 run——崩溃恢复走既有 journal replay＋doc/47 §3.3 ask_user 三分支（pending 重挂起／answered 注回）。无新恢复面。</li>
+<li><strong>安全</strong>：种子只含 flowId，不夹带现场内容（现场经 read_flow 按属主权限读）。</li>
+<li><strong>观测</strong>：恢复轮是普通 run，走既有 run 级 OTel；不加埋点。</li>
+</ul>
+<h2 id="8-临时实现与转正">8. 临时实现与转正</h2>
+<p>无临时实现。所有改动直接落在最终位置。</p>
+<h2 id="9-测试活体机器验收与完成线">9. 测试、活体、机器验收与完成线</h2>
+<p><strong>快闸回归</strong>（契约字节零变化）：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> test ./internal/runengine</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> vet ./internal/runengine</span></code></pre></div>
+<p><strong>新活体</strong> <code>scripts/acceptance/flow_takeover_recovery_live.sh</code>（参数化 <code>TAKO_BASE</code>／<code>TAKO_ENV</code>／<code>TAKO_PG_DSN</code>，隔离库；fake model 场景加在 <code>flow_v2_fake_model.py</code>，复用现有骨架；waiting_user 的造法复用 doc/92 系列活体）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>断言</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 recoveryOf 分支</td>
+<td>发种子（POST /api/runs）→ 第一拍 <code>read_flow</code> tool_call → 第二拍 <code>question</code> 帧（ask_user，options 2–4）→ POST answer（选重开 Flow＋自由文本）→ 第三拍 <code>start_flow(recoveryOf=旧)</code> → 旧 Flow <code>handed_off</code>＋<code>handoffFlowId</code>、通知 resolved、新 Flow 跑到 <code>succeeded</code></td>
+</tr>
+<tr>
+<td>2 Task 分支</td>
+<td>另一 Flow → 种子 → answer（转 Task）→ <code>TaskCreate</code> 带 source_flow_id → <code>run_tasks.source_flow_id</code> 行存在、旧 Flow <code>handed_off</code>、通知 resolved、detail <code>linkedTaskIds</code> 可见</td>
+</tr>
+<tr>
+<td>3 暂不接手</td>
+<td>answer「先不处理」→ 无新 Task／新 Flow，旧 Flow 仍 <code>waiting_user</code>，通知仍 pending</td>
+</tr>
+<tr>
+<td>4 放弃回归</td>
+<td>abandon → <code>stopped</code>（既有行为复跑）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>浏览器终审</strong>（沿用 <code>flow_notification_ui_live.sh</code> 基建，新增场景）：</p>
+<ul>
+<li>「接手处理」按钮在 header 与 recovery 页签均查询不到；</li>
+<li><code>waiting_user</code> 下点「去会话处理」→ 切回来源会话，恰出现一条种子用户气泡；</li>
+<li>种子 run 挂起（问卡 pending）后立即再点 → 不出现第二条种子；</li>
+<li>通知中心「去来源会话」同断言；</li>
+<li><code>fn-note</code> 与 recovery 页签文案为新描述。</li>
+</ul>
+<p><strong>前端构建</strong>：<code>cd web &amp;&amp; npm run typecheck &amp;&amp; npm run build</code>。</p>
+<p><strong>完成线</strong>（全部满足才算完，缺一即返工）：</p>
+<ol type="1">
+<li><code>profile.go</code> 指引串替换，<code>go test</code>＋<code>go vet</code> 全绿；</li>
+<li>前端三处改完；<code>grep -rn "接手处理\|takeoverFlow\|emit('takeover'" web/src</code> 无残留；typecheck＋build 绿；</li>
+<li>活体 4 场景全绿；</li>
+<li>浏览器终审断言全绿；</li>
+<li>交付证据齐（§11）。</li>
+</ol>
+<h2 id="10-禁止事项">10. 禁止事项</h2>
+<ul>
+<li>不新增端点／帧 kind／业务码／表列；不动 <code>flow_v2_handoff.go</code> 事务语义；</li>
+<li>不改 doc/47 问卡机制、doc/93 销账语义、「放弃」直通路径；</li>
+<li>种子与指引串之外，不得给模型加任何"直接执行修复"的指令；</li>
+<li>不把幂等做成后端去重表（前端状态检查足够，别扩凭据面）；</li>
+<li><strong>不调 <code>/api/dev/reset</code></strong>（全库 TRUNCATE，清掉开发库会话历史与账号——2026-10-21 出过事）；</li>
+<li>不 <code>git commit</code>／<code>push</code>；</li>
+<li>不改 <code>doc/</code>（状态翻转由主 Agent 验收后同批做）。</li>
+</ul>
+<h2 id="11-交付证据">11. 交付证据</h2>
+<ol type="1">
+<li><code>go test ./internal/runengine</code> 与 <code>go vet</code> 完整输出；</li>
+<li><code>flow_takeover_recovery_live.sh</code> 4 场景完整输出；</li>
+<li>浏览器终审断言输出；</li>
+<li><code>npm run typecheck</code>／<code>npm run build</code> 输出；</li>
+<li><code>grep -rn "接手处理\|takeoverFlow" web/src</code> 的空结果；</li>
+<li>变更文件清单（预期：<code>profile.go</code>、<code>App.vue</code>、<code>FlowView.vue</code>、<code>FlowNotifications.vue</code>、<code>flow_v2_fake_model.py</code>、<code>scripts/acceptance/flow_takeover_recovery_live.sh</code>、浏览器终审脚本）。</li>
+</ol>
+<p>主 Agent 将审查 diff 并重跑场景 1／3 作为终审抽样。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-95-flow-takeover-recovery/build.md"><code>doc/log/2026-11-28-95-flow-takeover-recovery/build.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

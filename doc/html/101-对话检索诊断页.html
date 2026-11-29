@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>101 · 对话检索诊断页（dev · 按项目） · tako 文档</title>
+<meta name="description" content="在 引擎 -dev 下，侧栏项目右键增加「对话检索诊断」入口，打开一页，用来人手验证：这个项目的对话有没有进 ES／Milvus／PG 正本、换说法能不能命中、索引管线是否健康。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/101-对话检索诊断页.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="101 · 对话检索诊断页（dev · 按项目） · tako 文档" />
+<meta property="og:description" content="在 引擎 -dev 下，侧栏项目右键增加「对话检索诊断」入口，打开一页，用来人手验证：这个项目的对话有没有进 ES／Milvus／PG 正本、换说法能不能命中、索引管线是否健康。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/101-对话检索诊断页.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="101 · 对话检索诊断页（dev · 按项目） · tako 文档" />
+<meta name="twitter:description" content="在 引擎 -dev 下，侧栏项目右键增加「对话检索诊断」入口，打开一页，用来人手验证：这个项目的对话有没有进 ES／Milvus／PG 正本、换说法能不能命中、索引管线是否健康。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="101--对话检索诊断页dev--按项目">101 · 对话检索诊断页（dev · 按项目）</h1>
+<blockquote>
+<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行）</strong> 状态：✅ 代码与文档已施工；契约用例 85 已实跑 12/12，真实“周末什么时候上线”由 Milvus 语义臂命中“周六凌晨”（binding=ready）；用例 103/104 已通过，空查询分页另经真实接口、浏览器两页走查与 2 条 Playwright 断言验证。全量 Go 测试另有一项既有记忆迁移测试失败。2026-11-30 用户验收，提交随 doc/103 同批。 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/dialogue-retrieval</code>、不渲染应用侧栏、无跨页导航」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=dialogue</code> 的「对话原文」页签，恢复可收起项目侧栏。本文的<strong>端点契约</strong>（<code>/api/dev/dialogue-retrieval/{status,project,query,chunks}</code>）、整宽路径、status 折叠、三路整宽标签页、workspace 锁死、空查询倒序分页等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>DialogueRetrievalView.vue</code> 承载。 真源关系：对话混合检索机制真源 <a href="84-历史对话混合检索方案.html">doc/84</a>；项目容器路径 <a href="76-项目内容目录与运行资源容器.html">doc/76</a>；侧栏右键菜单 <a href="50-侧栏项目树.html">doc/50</a> A6；人手 Eval 场景 <a href="99-记忆能力场景样例.html">doc/99</a>（尤其案 D／E1）。<strong>不改</strong> active 记忆（<code>memory_items</code>／markdown 文件）的读写契约。</p>
+</blockquote>
+<h2 id="0-结论">0. 结论</h2>
+<p>在 <strong>引擎 <code>-dev</code></strong> 下，侧栏<strong>项目右键</strong>增加「对话检索诊断」入口，打开一页，用来人手验证：这个项目的对话有没有进 ES／Milvus／PG 正本、换说法能不能命中、索引管线是否健康。</p>
+<ul>
+<li><strong>新标签页打开</strong>：项目右键菜单在新的 Chrome 标签页打开诊断页，原标签页不变；诊断页没有返回按钮。</li>
+<li><strong>顶</strong>：hybrid status 默认折叠为一行摘要；binding stale、任一臂 unhealthy、failed&gt;0 或状态读取失败时显示红色“状态异常”。</li>
+<li><strong>整宽路径</strong>：本项目磁盘路径（容器／<code>content</code>／<code>runtime</code>）不再占左侧固定列。</li>
+<li><strong>整宽标签页</strong>：ES、Milvus、PG（<code>dialogue_chunks</code>）三路查询一次显示一个结果标签页；三路请求仍并行执行，切标签不重复请求。<strong>workspace 过滤锁死不可摘</strong>；可选模糊检索 + session 下拉。</li>
+<li><strong>独立页</strong>（⚠️ 形态已被 <a href="103-项目诊断页.html">doc/103</a> 取代）：<del>诊断直达路由不渲染应用侧栏，主区域使用整个标签页；页内没有返回或跨页导航</del> → 现为合一页 <code>/diagnostics</code> 的「对话原文」页签，<strong>恢复可收起项目侧栏</strong>，可就地换项目。</li>
+</ul>
+<p>本页只服务 <strong>对话 Episode</strong>，不展示、不编辑 <code>memory_items</code>。（合一页里 <code>memory_items</code> 与 markdown 文件由兄弟页签「Memory items」「记忆文件」承载，见 <a href="103-项目诊断页.html">doc/103</a>；本「对话原文」页签仍只管对话。）</p>
+<h2 id="1-背景与病灶">1. 背景与病灶</h2>
+<p>人手跑记忆／对话 Eval（如 doc/99 案 D：原文「周六」问「周末」）时，常要回答三句：</p>
+<ol type="1">
+<li>这块对话<strong>进索引了吗</strong>？还是还在 <code>pending</code>／索引挂了？</li>
+<li><strong>词法臂、向量臂、PG 正本</strong>各自能不能查到？三臂是否一致？</li>
+<li>用户侧栏只看见 <code>content/</code>，测的人却要进 <strong><code>runtime/</code></strong>、整棵项目容器——路径对不上就误判「没记住」。</li>
+</ol>
+<p>今天已有 curl 口（<code>GET /api/dev/dialogue-retrieval/status</code>、<code>POST /api/dev/dialogue-retrieval/query</code>），但没有按项目进的页面；对质要手拼 Bearer、记 JSON 键名。诊断页把同一套世界态摊开给人看。</p>
+<h2 id="2-范围与非目标">2. 范围与非目标</h2>
+<h3 id="21-做">2.1 做</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>入口</td>
+<td>侧栏项目行右键 →「对话检索诊断」（仅 <code>-dev</code> 显示），在新的 Chrome 标签页打开，无页内返回</td>
+</tr>
+<tr>
+<td>门控</td>
+<td><strong>以引擎 <code>-dev</code> 为准</strong>，不只靠 Vite；前端需能读到「当前引擎开了 dev 诊断面」（施工时定：既有 me／capabilities 扩展或轻量探测）</td>
+</tr>
+<tr>
+<td>整宽路径</td>
+<td>项目容器绝对路径、<code>content/</code>、<code>runtime/</code>；只读展示，可复制</td>
+</tr>
+<tr>
+<td>顶栏 status</td>
+<td>透出既有 status 端点字段（见第 4 节表）</td>
+</tr>
+<tr>
+<td>整宽三查</td>
+<td>ES（词法）、Milvus（语义）、PG（<code>dialogue_chunks</code> 正本），用整宽标签页一次显示一路</td>
+</tr>
+<tr>
+<td>固定筛选</td>
+<td><code>workspaceId</code> = 当前项目，<strong>UI 不可移除</strong></td>
+</tr>
+<tr>
+<td>可选筛选</td>
+<td>查询串（模糊／语义见第 5 节）；session 下拉（<code>GET /api/sessions?workspaceId=</code> 的 <code>title</code>）</td>
+</tr>
+<tr>
+<td>hybrid 未开</td>
+<td>仍可进页；标明 <code>mode</code> 非 hybrid；两臂查询不可用时诚实提示，不假装空结果＝没命中</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="22-不做">2.2 不做</h3>
+<ul>
+<li>不把 <code>memory_items</code>／pipeline 改口链／删除抑制做进本页（另案）。</li>
+<li>不做全库 chunk dump、不做在页内改索引／删文档／触发 rebuild（重建仍走既有运维命令）。</li>
+<li>不在生产构建默认露出入口；绝对主机路径<strong>只在 <code>-dev</code></strong> 下发。</li>
+<li>不替代 <code>scripts/acceptance/dialogue_hybrid_*.sh</code> 机器验收。</li>
+</ul>
+<h2 id="3-页面布局目标态">3. 页面布局（目标态）</h2>
+<pre class="text"><code>┌ 对话检索诊断 · &lt;项目名&gt; / &lt;workspaceId&gt; ─────────────────────────┐
+│ status：正常 / 状态异常（默认折叠，点击展开详情）                    │
+├─────────────────────────────────────────────────────────────────┤
+│ 路径：容器…/ws_… ｜ content…/content ｜ runtime…/runtime  [复制] │
+├─────────────────────────────────────────────────────────────────┤
+│ 筛选：workspace（锁死）｜session 下拉｜查询串 [查]                  │
+│ [ ES（词法）· n ] [ Milvus（语义）· n ] [ PG（chunks）· n ]       │
+│ ┌─────────────────────────────────────────────────────────────┐ │
+│ │ 当前标签页的完整结果：sessionId / runId / 正文摘要 / 分数   │ │
+│ └─────────────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────┘</code></pre>
+<p>结果行至少带：<code>sessionId</code>／<code>runId</code>／正文摘要；有分数则显示。PG 标签页以正本 <code>passage</code> 与 <code>indexedAt</code> 为主。三路请求并行执行，切换标签只改变当前显示的面板，不重新请求。</p>
+<h2 id="4-status-指标与获取方式">4. Status 指标与获取方式</h2>
+<p>统一读（<code>-dev</code> + 登录）：</p>
+<p><code>GET /api/dev/dialogue-retrieval/status</code></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>JSON 路径</th>
+<th>怎么来的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>模式</td>
+<td><code>data.mode</code></td>
+<td><code>hybrid</code> = ES＋Milvus 对话检索；非 hybrid（如 <code>pg_search</code>）不起该双臂链</td>
+</tr>
+<tr>
+<td>索引代次</td>
+<td><code>data.pointer.indexVersion</code></td>
+<td>PG 活跃指针（仅 hybrid）</td>
+</tr>
+<tr>
+<td>ES 索引名</td>
+<td><code>data.pointer.esIndex</code>／<code>data.lexical.index</code></td>
+<td>活跃指针</td>
+</tr>
+<tr>
+<td>Milvus collection</td>
+<td><code>data.pointer.milvusCollection</code>／<code>data.vector.collection</code></td>
+<td>活跃指针</td>
+</tr>
+<tr>
+<td>ES 健康</td>
+<td><code>data.lexical.healthy</code></td>
+<td>当场 ES <code>Healthy</code> 探测（约 8s 超时）</td>
+</tr>
+<tr>
+<td>Milvus 健康</td>
+<td><code>data.vector.healthy</code></td>
+<td>当场 Milvus <code>Healthy</code></td>
+</tr>
+<tr>
+<td>embedding 模型／维</td>
+<td><code>data.vector.embeddingModel</code>／<code>dimensions</code></td>
+<td>运行时配置 + 客户端维度</td>
+</tr>
+<tr>
+<td>排队</td>
+<td><code>data.coverage.pending</code></td>
+<td>PG <code>dialogue_index_jobs</code>：<code>pending</code> 且 <code>attempts=0</code></td>
+</tr>
+<tr>
+<td>退避</td>
+<td><code>data.coverage.retry</code></td>
+<td>同表：<code>pending</code> 且 <code>attempts&gt;0</code></td>
+</tr>
+<tr>
+<td>认领中</td>
+<td><code>data.coverage.running</code></td>
+<td><code>status=running</code></td>
+</tr>
+<tr>
+<td>死信</td>
+<td><code>data.coverage.failed</code></td>
+<td><code>status=failed</code></td>
+</tr>
+<tr>
+<td>最老未完成</td>
+<td><code>data.coverage.oldestPendingAt</code></td>
+<td>未终态任务最小 <code>created_at</code>；无则 <code>null</code></td>
+</tr>
+<tr>
+<td>消费积压</td>
+<td><code>data.coverage.consumerLag</code></td>
+<td>ES 臂＋向量臂 Redpanda 积压之和；查失败 → <code>-1</code>（未知）</td>
+</tr>
+</tbody>
+</table></div>
+<p>注意：</p>
+<ul>
+<li><strong>coverage 是全实例任务水位</strong>，现行接口<strong>不按 workspace 过滤</strong>；页上如实标注「实例级」，避免误读成「仅本项目积压」。</li>
+<li>非 hybrid：通常只有 <code>mode</code>＋<code>coverage</code>，无 pointer／两臂 healthy。</li>
+</ul>
+<h3 id="41-hybrid-是什么">4.1 <code>hybrid</code> 是什么</h3>
+<p>对话检索装配名，<strong>不是</strong>记忆的 pipeline／markdown。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th><code>mode</code></th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hybrid</code></td>
+<td>对话块进 ES（词法）＋ Milvus（向量），RRF 合并召回</td>
+</tr>
+<tr>
+<td>非 hybrid（如 <code>pg_search</code>）</td>
+<td>不起 ES／Milvus 那条 outbox／消费链</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="5-三路查询语义">5. 三路查询语义</h2>
+<p>固定条件：<code>workspaceId</code> = 本页项目（服务端必须再校验一遍，前端锁死不够）。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>路</th>
+<th>语义</th>
+<th>查询串含义</th>
+<th>既有／待补</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ES</td>
+<td>词法／BM25</td>
+<td>近似「模糊」词面匹配</td>
+<td>复用 <code>POST /api/dev/dialogue-retrieval/query</code> 的 <code>lexical</code>（请求须带 <code>workspaceId</code>）</td>
+</tr>
+<tr>
+<td>Milvus</td>
+<td>向量近邻</td>
+<td><strong>语义</strong>相似，不是字符串模糊</td>
+<td>同接口的 <code>vector</code></td>
+</tr>
+<tr>
+<td>PG</td>
+<td><code>dialogue_chunks</code> 正本</td>
+<td>子串／会话过滤；查询串留空时按时间分页浏览</td>
+<td><code>GET /api/dev/dialogue-retrieval/chunks</code>，按项目校验可见性后读取</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="51-查询串留空按时间分页浏览">5.1 查询串留空：按时间分页浏览</h3>
+<p>用户打开页面却不输入查询文本时，默认进入 PG 原文块标签页并加载第一页。每页默认 10 条，可选 5／10／20 条；查询文本留空时不向 ES 或 Milvus 发请求，因为空文本没有可检索的词面或语义。页面显示总数、当前页范围、上一页与下一页，最后一页禁用“下一页”。</p>
+<p>排序按对话完成时间 <code>runs.finished_at DESC NULLS LAST, run_id DESC</code>，不按索引写入时间。这样后完成的对话先出现；同一对话有多个已完成轮次时，后完成的轮次先出现。<code>offset</code> 从 0 开始且必须非负；越界页返回空 <code>items</code>，<code>total</code> 仍是筛选后的总数。修改查询文本、会话或每页条数时，offset 归零并清掉旧结果，避免把上一组筛选的记录当成新结果。</p>
+<p>可选：同一次 query 已有 <code>merged</code>（RRF）——可在三列之外加第四窄列或折叠「合并结果」，非必须。</p>
+<p>session 下拉：<code>GET /api/sessions?workspaceId=</code> 的 <code>title</code>（首条用户消息截断）＋ <code>id</code>。</p>
+<h2 id="6-路径栏整宽">6. 路径栏（整宽）</h2>
+<p>与 doc/76 一致：</p>
+<pre class="text"><code>&lt;-workspace 根&gt;/tenants/&lt;tid&gt;/workspaces/&lt;wid&gt;/     ← 项目容器
+├── content/                                        ← 用户／文件工具所见
+└── runtime/                                        ← 媒体、Flow、项目 MEMORY.md 等</code></pre>
+<p><code>-dev</code> 返回本机绝对路径三元组（容器／content／runtime）。用户拿到容器路径后，自行打开 md／日志对质；本页不做 md 校验 UI。</p>
+<h2 id="7-入口与路由">7. 入口与路由</h2>
+<ul>
+<li>菜单：扩展 <code>TreeContextMenu</code>（doc/50）项目态一项；<code>canDelete</code> 等既有项不变。</li>
+<li>打开方式：菜单通过 <code>window.open(url, '_blank')</code> 在新的 Chrome 标签页打开；保留同源 <code>opener</code>，让新标签页继承 <code>sessionStorage</code> 中的登录态。没有页内返回按钮，不调用 <code>pushState</code>/<code>popstate</code>，原标签页状态不变。</li>
+<li>路由：<code>/dialogue-retrieval?workspaceId=&lt;id&gt;</code>，直接按 pathname 选页，不写 sessionStorage 的页面状态；未登录走既有登录墙。非 <code>-dev</code> 引擎：菜单不渲染，直链页的状态读取失败并显示「状态异常」。</li>
+</ul>
+<h2 id="8-安全与可见性">8. 安全与可见性</h2>
+<ul>
+<li>仅创建者／已能 <code>VisibleWorkspace</code> 的用户可开本页（与项目文件列表同可见性）；跨租户 404 同形。</li>
+<li>绝对路径、chunk <code>passage</code> 只经 <code>-dev</code> 端点；失败信封不带堆栈与凭据（沿用 doc/40／doc/84）。</li>
+<li>查询 limit 沿用现有上限（query 缺省 10、最大 20）；PG 列表也要有上限，禁止一次拉爆。</li>
+</ul>
+<h2 id="9-与-eval-的关系">9. 与 Eval 的关系</h2>
+<p>本页满足对话 Episode <strong>人手验证</strong>（doc/99 案 D／doc/97 E1–E2 方向）：有没有块、换说法能否命中、三臂是否打架、status 是否在骗你。</p>
+<p><strong>不够也不负责</strong>：pipeline C2／C3／C4／C7（<code>memory_items</code> 状态机）——继续用观测口／SQL／另页。</p>
+<h2 id="10-完成线">10. 完成线</h2>
+<ol type="1">
+<li><code>-dev</code> 引擎：项目右键可见入口；非 <code>-dev</code> 不可见；点击后新标签页打开且原标签页不变，诊断页无返回按钮。</li>
+<li>打开页：status 默认折叠，字段与既有 status 接口一致；binding stale、任一臂 unhealthy、failed&gt;0 或读取失败时摘要红色显示“状态异常”；路径三元组非空且指向该 <code>workspaceId</code>。</li>
+<li>三路查询：workspace 锁死；带 session／查询串可滤；ES／Milvus／PG 使用整宽标签页，一次只显示一个臂，三路请求并行且切标签不重复请求；PG 只见本项目 chunks。查询串留空时默认按完成时间倒序分页浏览 PG，修改筛选回到第一页。</li>
+<li>诊断直达路由不渲染应用侧栏、页面导航或聊天操作，主区域占满标签页；无 hybrid 时页不崩，提示清晰。</li>
+<li><code>npm run typecheck</code>／<code>build</code>；相关 Go 单测／契约若动信封则同批改 <code>expected.json</code>。</li>
+<li>人手：用 doc/99 案 D 种子走一遍，能在页上对质「周六／周末」。</li>
+</ol>
+<h2 id="11-禁止事项">11. 禁止事项</h2>
+<ul>
+<li>不调用 <code>/api/dev/reset</code> 当验收步骤。</li>
+<li>不把本页做成生产「记忆管理后台」。</li>
+<li>不把 active 记忆与对话索引混在同一块「Memory」标题下不加区分。</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/101-%E5%AF%B9%E8%AF%9D%E6%A3%80%E7%B4%A2%E8%AF%8A%E6%96%AD%E9%A1%B5.md"><code>doc/101-对话检索诊断页.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

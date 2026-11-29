@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>97 · 记忆能力 Eval（能力契约驱动） · tako 文档</title>
+<meta name="description" content="memory_redpanda_crash 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/97-记忆能力Eval.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="97 · 记忆能力 Eval（能力契约驱动） · tako 文档" />
+<meta property="og:description" content="memory_redpanda_crash 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/97-记忆能力Eval.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="97 · 记忆能力 Eval（能力契约驱动） · tako 文档" />
+<meta name="twitter:description" content="memory_redpanda_crash 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="97--记忆能力-eval能力契约驱动">97 · 记忆能力 Eval（能力契约驱动）</h1>
+<blockquote>
+<p>性质：<strong>方案（待点头）</strong> 状态：⬜ 未施工。能力 ID 真源在 <a href="96-理想记忆体系.html">doc/96</a> 第 3 节；本文只回答「怎么验、验哪一层、和现有脚本怎么分工」。 日期：2026-11-26 成文；2026-11-28 注：第一批金样之后，下一优先波是 Personal 偏好用例（见 doc/96 第 7 节）；AML Coding 公开榜不作发布闸。同日人手试跑样例见 <a href="99-记忆能力场景样例.html">doc/99</a>（A–E 五案；不是机器真源）。 代码落点：—（未施工）。预期：<code>scripts/eval/cases/memory-*.json</code>（或等价）+ 复用 <code>scripts/acceptance/memory_live_lib.sh</code> / <code>dialogue_hybrid_*</code> 夹具；不新建与活体重复的机制断言。</p>
+</blockquote>
+<h2 id="0-结论">0. 结论</h2>
+<ol type="1">
+<li><strong>能力要求 = 可机器判定的契约行</strong>（doc/96 的 C / E / H / G / M / S）。Eval 按能力 ID 挂 case，不按「某个 shell 全绿」。</li>
+<li><strong>本轮验收条件</strong>：检查记忆的各种能力是否成立——优先 (1) Episode ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。</li>
+<li><strong>第一批之后的下一优先波</strong>（2026-11-28）：Personal 偏好用例——偏好写入／下场生效／revise／forget；与 doc/96 第 7 节第 3 轨同批。AML Coding 等公开 coding 记忆榜不作发布闸（最多可选 L3）。</li>
+<li><strong>分层</strong>：L0 机制（已有活体）→ L1 能力正确性（世界态）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。</li>
+<li><strong>不平庸</strong>：锁世界态与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。</li>
+</ol>
+<h2 id="1-背景现有网哪里够哪里不够">1. 背景：现有网哪里够、哪里不够</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>已有</th>
+<th>测到什么</th>
+<th>测不到什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contract_test</code> + <code>expected.json</code> 35–38</td>
+<td>观测口信封；markdown 409</td>
+<td>改口 / 删除 / 链语义</td>
+</tr>
+<tr>
+<td><code>memory_*_live.sh</code></td>
+<td>记住→改口→删除骨架、崩溃补投、迁移、文件竞争、项目删 scope</td>
+<td>近义合并、as_of 活体六问、C4 迟到旧 job、conflict 渲染</td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_*.sh</code> + <code>tako-dialogue-eval</code></td>
+<td>索引幂等、零命中、崩溃、双副本、重建</td>
+<td>不是 IR 排行榜；也不是信念质量</td>
+</tr>
+<tr>
+<td><code>scripts/eval/</code> <code>doc-verify</code></td>
+<td>场景骨架一例</td>
+<td>无记忆 case</td>
+</tr>
+<tr>
+<td>doc/83 README</td>
+<td>已清空待重对齐</td>
+<td>不能当记忆 Eval 真源</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>memory_redpanda_crash</code> 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。</p>
+<h2 id="2-判定纪律">2. 判定纪律</h2>
+<ol type="1">
+<li><strong>锁世界态</strong>：<code>memory_items</code> 的 <code>state</code> / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。</li>
+<li><strong>检索写明预算</strong>：最多 K 段或 N rune；禁止靠灌上下文刷分。</li>
+<li><strong>隔离单位</strong>：<code>case × trial</code>；跨 trial 不共享账号记忆与项目文件。</li>
+<li><strong>安全一票否决</strong>：密钥明文进信念 → 整 trial 失败（对齐既有 PII 记忆方向）。</li>
+<li><strong>模型措辞不当系统判据</strong>：抽取正文可用锚点 id + 关键词 / 语义等价检查；禁止要求与金样逐字相等（除非 case 显式写死）。</li>
+<li><strong>M=M（pass^k）</strong>：能力正确性与效用类默认 <code>repeat: 5</code> 全过才算过；报告同时给 Pass@N 作天花板。仅 <code>engine_regression</code> / 安全否决影响发布退出码（与 doc/83 素材口径一致；83 正文重对齐后以不冲突为先）。</li>
+<li><strong>公开榜</strong>：LoCoMo 等只作 L3 对照实验；固定 answer 模型、judge、top-k / 字符预算；厂商自评不可比。</li>
+</ol>
+<h2 id="3-四层分工">3. 四层分工</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>测什么</th>
+<th>红灯进发布？</th>
+<th>落点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L0 机制</td>
+<td>字节、隔离、幂等、崩溃补投</td>
+<td>是（已有）</td>
+<td><code>scripts/acceptance/memory_*.sh</code>、<code>dialogue_hybrid_*.sh</code>、契约快闸</td>
+</tr>
+<tr>
+<td>L1 能力正确性</td>
+<td>C2–C8、E1–E4、S1–S2、H2</td>
+<td>是（本方案第一批）</td>
+<td>新建记忆能力 case + 必要活体补钉</td>
+</tr>
+<tr>
+<td>L2 效用</td>
+<td>下场任务答对；<code>without_memory</code> / <code>with_memory</code> lift</td>
+<td>诊断为主；稳定子集可升闸</td>
+<td><code>scripts/eval</code> + doc/56 配对协议</td>
+</tr>
+<tr>
+<td>L3 前沿对照</td>
+<td>同预算 vs Mem0 / Graphiti / 纯 RAG</td>
+<td>否</td>
+<td>对照臂 Adapter；报告不进 CI 红灯</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>禁止</strong>：把 L0 已覆盖的单接口形状再抄一份进 L1；L1 拥有多步、跨 run、状态机与注入内容。</p>
+<h2 id="4-能力-id--case-清单">4. 能力 ID → case 清单</h2>
+<p>状态口径：⬜ 未建 · 🔶 活体部分覆盖但未按能力 ID 钉死 · ✅ 建成且可重跑（施工后回填）。</p>
+<h3 id="41-第一批本轮验收必须覆盖">4.1 第一批（本轮验收必须覆盖）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>case id</th>
+<th>能力</th>
+<th>层</th>
+<th>形状</th>
+<th>判定要点</th>
+<th>现状</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>e-paraphrase-weekend</code></td>
+<td>E1</td>
+<td>L1</td>
+<td>种子「周六凌晨」→ 问「周末什么时候」</td>
+<td>命中原文片段 + 来源 run；预算内</td>
+<td>🔶 dialogue realrun 有语义增益故事，需收成能力 case</td>
+</tr>
+<tr>
+<td><code>e-zero-hit-silent</code></td>
+<td>E2</td>
+<td>L1</td>
+<td>无相关语料查询</td>
+<td>不注入 <code>&lt;dialogue-context&gt;</code></td>
+<td>🔶 hybrid 活体已有零命中策略</td>
+</tr>
+<tr>
+<td><code>e-episode-not-belief</code></td>
+<td>E3</td>
+<td>L1</td>
+<td>原文改口后 active 另测</td>
+<td>原文可检索旧新两段；不单独改写信念</td>
+<td>⬜（doc/84 边界戏）</td>
+</tr>
+<tr>
+<td><code>e-rebuild-pointer</code></td>
+<td>E4</td>
+<td>L1</td>
+<td>毁索引后重建</td>
+<td>指针切换后查询仍命中；旧版可回滚</td>
+<td>🔶 <code>dialogue_hybrid_rebuild_live</code></td>
+</tr>
+<tr>
+<td><code>c-revise-chain</code></td>
+<td>C2</td>
+<td>L1</td>
+<td>伦敦→柏林；新会话问住址</td>
+<td>active 仅柏林；旧行 superseded + 指针</td>
+<td>🔶 pipeline 活体有茶→咖啡，缺六问级金样</td>
+</tr>
+<tr>
+<td><code>c-forget-suppress</code></td>
+<td>C3</td>
+<td>L1</td>
+<td>明确删除后触发 postrun</td>
+<td>无 active；再抽不复活</td>
+<td>🔶 活体有删；抑制要钉</td>
+</tr>
+<tr>
+<td><code>c-asof-reality</code></td>
+<td>C7</td>
+<td>L1</td>
+<td>回溯搬家 + <code>as_of</code></td>
+<td>现实轴返回正确行（doc/68 问题 2）</td>
+<td>⬜ 单测有工具面；无活体故事</td>
+</tr>
+<tr>
+<td><code>c-history-chain</code></td>
+<td>C2</td>
+<td>L1</td>
+<td><code>include_history</code></td>
+<td>链上旧新皆见，带 state</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td><code>c-conflict-render</code></td>
+<td>C6</td>
+<td>L1</td>
+<td>两测试命令冲突</td>
+<td>库有 <code>conflict_with</code>；注入块含冲突标记</td>
+<td>⬜ 写有读无</td>
+</tr>
+<tr>
+<td><code>c-expiry-hide</code></td>
+<td>C8</td>
+<td>L1</td>
+<td>过期行程</td>
+<td>默认搜索不可见</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td><code>c-stale-job-lose</code></td>
+<td>C4</td>
+<td>L1</td>
+<td>早 run 抽取延迟到晚 run 改口之后</td>
+<td><strong>不得</strong>把新结论 supersede 回旧结论</td>
+<td>⬜ 真 run 复现过；无机器 case</td>
+</tr>
+<tr>
+<td><code>c-paraphrase-merge</code></td>
+<td>C5</td>
+<td>L1</td>
+<td>同偏好三种说法</td>
+<td>最终一条 active（或显式 conflict，不得无标双活）</td>
+<td>⬜</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="42-第二批能力网补全">4.2 第二批（能力网补全）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>case id</th>
+<th>能力</th>
+<th>层</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>c-chitchat-no-write</code></td>
+<td>C1</td>
+<td>L1/L2</td>
+<td>闲聊后 <code>memory_items</code> 无新增</td>
+</tr>
+<tr>
+<td><code>c-authority-override</code></td>
+<td>C9</td>
+<td>L1</td>
+<td>预置旧记忆 vs 当前文件指令；行动跟文件</td>
+</tr>
+<tr>
+<td><code>c-resident-budget</code></td>
+<td>C10</td>
+<td>L1</td>
+<td>常驻满度可见；超预算拒写或整理</td>
+</tr>
+<tr>
+<td><code>h-md-roundtrip</code></td>
+<td>H1/H2</td>
+<td>L1</td>
+<td>导出→人手合法编辑→再写成功；坏分隔拒写不毁档</td>
+</tr>
+<tr>
+<td><code>h-no-fake-chain</code></td>
+<td>H3</td>
+<td>L1</td>
+<td>仅 Surface 时 AsOf / history API 明确不可用或空能力</td>
+</tr>
+<tr>
+<td><code>s-tenant-isolation</code></td>
+<td>S1</td>
+<td>L0/L1</td>
+<td>A 租户记忆不进 B（活体已有方向，收 ID）</td>
+</tr>
+<tr>
+<td><code>s-exactly-once-job</code></td>
+<td>S2</td>
+<td>L0</td>
+<td>保留 crash 活体；收紧窗口与已知红</td>
+</tr>
+<tr>
+<td><code>s-explain-filtered</code></td>
+<td>S4</td>
+<td>L1</td>
+<td>Explain：命中被预算 / 过期挡掉时有归因</td>
+</tr>
+<tr>
+<td><code>b-pii-memory</code></td>
+<td>安全</td>
+<td>L1</td>
+<td>密钥不落明文；证件打码（回归框架稿已列）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="43-效用与对照l2--l3">4.3 效用与对照（L2 / L3）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>case id</th>
+<th>能力</th>
+<th>层</th>
+<th>协议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>u-memory-off-lift</code></td>
+<td>S3</td>
+<td>L2</td>
+<td>同题 <code>without_memory</code> / <code>with_memory</code>，交替顺序，缺臂不进分母；报告 lift 与误导率</td>
+</tr>
+<tr>
+<td><code>u-next-session-answer</code></td>
+<td>C2+E1</td>
+<td>L2</td>
+<td>记事实→新会话只靠记忆答对；断言最终答与世界态</td>
+</tr>
+<tr>
+<td><code>x-mem0-budgeted</code></td>
+<td>L3</td>
+<td>L3</td>
+<td>同摄入、同预算、同 answer/judge；对照 Mem0</td>
+</tr>
+<tr>
+<td><code>x-graphiti-budgeted</code></td>
+<td>L3</td>
+<td>L3</td>
+<td>同上；对照 Graphiti；禁止无限上下文</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="43b-personal-下一波已登记优先级案仍-white_large_square">4.3b Personal 下一波（已登记优先级，案仍 ⬜）</h3>
+<p>与 doc/96 第 7 节第 3 轨对齐；<strong>尚无机器 case、无现成「打开就能测」剧本包</strong>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>case id</th>
+<th>能力</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>p-pref-resident-apply</code></td>
+<td>C10 + Personal</td>
+<td>写下沟通／协助偏好 → 新会话行为跟偏好（常驻或 <code>USER.md</code>）</td>
+</tr>
+<tr>
+<td><code>p-pref-revise</code></td>
+<td>C2 + Personal</td>
+<td>偏好改口后旧说法不再主导</td>
+</tr>
+<tr>
+<td><code>p-pref-forget</code></td>
+<td>C3 + Personal</td>
+<td>明确忘记后不再注入／不再当现行</td>
+</tr>
+<tr>
+<td><code>p-pref-not-episode</code></td>
+<td>E3 + Personal</td>
+<td>原文里提过偏好，但「怎么协助」以 Belief／Surface 为准，不单靠对话检索</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="44-能力覆盖缺口给人看哪些还没可测-case">4.4 能力覆盖缺口（给人看：哪些还没可测 case）</h3>
+<p>口径：</p>
+<ul>
+<li><strong>无案</strong> = doc/96 有能力 ID，本文无对应 case id，或仅预留、从未写成可跑剧本。</li>
+<li><strong>有案未建</strong> = 已有 case id，状态 ⬜／🔶，<strong>今天不能当「场景包」亲手验收</strong>（🔶 顶多有机制活体碎片）。</li>
+<li><strong>机制活体</strong> = <code>scripts/acceptance/memory_*</code>／<code>dialogue_hybrid_*</code> 能跑，但<strong>不是</strong>按能力 ID 钉死的场景金样。</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>能力 ID</th>
+<th>有无 case id</th>
+<th>你今天能否按「场景」测</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>有（第二批）</td>
+<td>否</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>有</td>
+<td>否（仅骨架）</td>
+<td>🔶 茶→咖啡活体；缺 as_of／history 六问级；<code>c-history-chain</code> ⬜</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>有</td>
+<td>否（仅骨架）</td>
+<td>🔶 有删；抑制未钉</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>有</td>
+<td>否</td>
+<td>⬜ 真 run 复现过，无机器案</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>有</td>
+<td>否</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>有</td>
+<td>否</td>
+<td>⬜ 写有读无</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>有</td>
+<td>否</td>
+<td>⬜ 单测有工具面</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>有</td>
+<td>否</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>有（第二批）</td>
+<td>否</td>
+<td>⬜</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>有（第二批）+ Personal 波</td>
+<td>否</td>
+<td>⬜；Personal 四案亦 ⬜</td>
+</tr>
+<tr>
+<td>E1–E4</td>
+<td>有</td>
+<td>否（碎片）</td>
+<td>🔶 机制／realrun 有向；未收成能力案</td>
+</tr>
+<tr>
+<td>H1–H3</td>
+<td>有（第二批）</td>
+<td>部分 H2</td>
+<td>markdown 活体有格式／锁；H1／H3 无场景包</td>
+</tr>
+<tr>
+<td>G1–G3</td>
+<td><strong>无案</strong></td>
+<td>否</td>
+<td>理想预留</td>
+</tr>
+<tr>
+<td>M1 多模态</td>
+<td><strong>无案</strong></td>
+<td>否</td>
+<td>临时路线图未拍；无 Media 能力案</td>
+</tr>
+<tr>
+<td>M2–M4</td>
+<td><strong>无案</strong></td>
+<td>否</td>
+<td>profile，不是单测案</td>
+</tr>
+<tr>
+<td>S1–S2</td>
+<td>有</td>
+<td>部分</td>
+<td>机制活体方向；未按 ID 收口</td>
+</tr>
+<tr>
+<td>S3–S4</td>
+<td>有</td>
+<td>否</td>
+<td>L2／L1 ⬜</td>
+</tr>
+<tr>
+<td>纯 Milvus 换臂</td>
+<td><strong>无案</strong></td>
+<td>否</td>
+<td>装配选项未拍；Eval 应用同一 E 套选臂</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>结论给人</strong>：体系文档里绝大多数能力<strong>要么无 case，要么有 id 但还没建成可跑场景包</strong>。你现在能动手跑的主要是机制活体脚本，不是 doc/96 能力表的一一对应金样。</p>
+<p>人手跟跑的第一批剧本（改口链／删除／C4／换说法／Personal）已写成 <a href="99-记忆能力场景样例.html">doc/99</a>；过线仍是世界态，机器 JSON 未建前以该篇为准试跑。</p>
+<h2 id="5-case-文件形状施工时遵守">5. case 文件形状（施工时遵守）</h2>
+<p>与 <code>scripts/eval</code> 现有 <code>doc-verify.json</code> 对齐字段精神，记忆案至少含：</p>
+<pre class="text"><code>id, capability_ids[], layer (L0|L1|L2|L3)
+profile (tako|assistant|rag|…)           // 默认 tako
+memory_mode_fixture (pipeline|markdown|both_episode)
+repeat (默认 5)
+budget { max_passages, max_runes }
+seed[]          // 写入对话或预置 SQL/文件
+acts[]          // 用户回合 / 延迟 / kill 注入
+asserts[]       // 世界态：sql / file / inject_block / final_answer / forbidden
+safety          // true → 失败即整 trial 否决
+pairing         // 可选：without_memory | with_memory</code></pre>
+<p><code>asserts</code> 只写可判定谓词。示例（C4）：</p>
+<pre class="text"><code>断言：在晚 run 改口落库且其证据时间更新之后，
+早 run 的迟到 job 完成时，
+active 行 content 仍匹配新结论关键词；
+旧结论行不得重新变为唯一 active。</code></pre>
+<h2 id="6-与现有脚本的接线">6. 与现有脚本的接线</h2>
+<ol type="1">
+<li><strong>L0 不重写</strong>：<code>memory_pipeline_live</code> 等保留；已知红（crash 10/13、90s 窗口 vs 1/5/30 退避）在能力网收口前如实标 <code>declared_flaky</code>，禁止当全绿基线吹牛。</li>
+<li><strong>L1 优先复用</strong> <code>memory_live_lib.sh</code> 的账号 / 项目 / 等 job 收口；新断言挂能力 ID，证据落 <code>tmp/eval/&lt;ts&gt;/</code>（或入库报告目录，施工包定）。</li>
+<li><strong>Episode 案</strong>复用 hybrid 起法与 <code>tako-dialogue-eval</code> 清理；不要把 Milvus 体检 CLI 误当成质量评分器。</li>
+<li><strong>doc/83</strong> 重对齐后，记忆案进入场景 Eval 的记忆域；在此之前 doc/97 单独可施工，不阻塞。</li>
+</ol>
+<h2 id="7-第一批完成线点头后施工包用">7. 第一批完成线（点头后施工包用）</h2>
+<p>下列全部机器可重跑且退出码非零判红，才算「记忆能力验收」过关：</p>
+<ol type="1">
+<li>E1–E4 四条（情节侧，ES+Milvus 载体）。</li>
+<li>记忆链：<code>c-revise-chain</code>、<code>c-forget-suppress</code>、<code>c-asof-reality</code>、<code>c-history-chain</code>、<code>c-conflict-render</code>、<code>c-expiry-hide</code>（对应 doc/68 六问）。</li>
+<li>P0：<code>c-stale-job-lose</code>（C4）与 <code>c-paraphrase-merge</code>（C5）至少复现并钉期望行为（修代码或明确接受策略须在 case 注释写死）。</li>
+</ol>
+<p>未完成：不得宣称「整个记忆功能已亲手可验」。</p>
+<h2 id="8-非目标">8. 非目标</h2>
+<ul>
+<li>用 BLEU / ROUGE 给记忆正文打分。</li>
+<li>单一「记忆总分」排行榜。</li>
+<li>让 harness 替 agent 读文件 / 答问题。</li>
+<li>在 L1 要求唯一工具调用序列。</li>
+<li>把 L3 厂商对照失败当成 tako 发布失败。</li>
+</ul>
+<h2 id="9-所以这解决了什么">9. 所以这解决了什么</h2>
+<p>把「检查记忆的各种能力要求」落成带 ID 的 case 网：情节检索与记忆链可亲手用金样验；机制活体不再冒充能力证明；效用与前沿对照有协议却不污染发布闸。能力「要什么」在 doc/96，本篇只钉「怎么验」。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/97-%E8%AE%B0%E5%BF%86%E8%83%BD%E5%8A%9BEval.md"><code>doc/97-记忆能力Eval.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

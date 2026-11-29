@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>102 · 项目记忆诊断页（dev · 只读） · tako 文档</title>
+<meta name="description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/102-记忆诊断页.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="102 · 项目记忆诊断页（dev · 只读） · tako 文档" />
+<meta property="og:description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/102-记忆诊断页.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="102 · 项目记忆诊断页（dev · 只读） · tako 文档" />
+<meta name="twitter:description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="102--项目记忆诊断页dev--只读">102 · 项目记忆诊断页（dev · 只读）</h1>
+<blockquote>
+<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行）</strong> 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/memory-diagnostics</code>、不渲染应用侧栏、无项目切换器」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=memory</code> 的「Memory items」页签，恢复可收起项目侧栏、可就地换项目。本文的<strong>端点契约</strong>（<code>GET /api/dev/memory/items</code>）、user/workspace 可见性、层／归属／状态筛选、active 未过期默认、倒序分页、完整只读详情、markdown 返回 118001 等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>MemoryDiagnosticsView.vue</code> 承载。 真源关系：记忆两层与可见性以 <a href="65-记忆两层方案.html">doc/65</a> 为准；项目树入口以 <a href="50-侧栏项目树.html">doc/50</a> A6 为准；响应信封与业务码以 <a href="40-响应信封统一.html">doc/40</a> 为准。本文只增加按项目查看 pipeline 记忆的诊断页，不改变记忆的写入、抽取、召回与删除机制。</p>
+</blockquote>
+<h2 id="0-结论">0. 结论</h2>
+<p>引擎以 <code>-dev</code> 启动时，项目右键菜单增加「记忆诊断」。点击后在<strong>同源新 Chrome 标签页</strong>打开 <code>/memory-diagnostics?workspaceId=…</code>，保留 <code>opener</code> 以继承 <code>sessionStorage</code> 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变；<del>诊断页不渲染应用侧栏，没有返回按钮、项目切换器或聊天操作</del>（⚠️ 形态已被 <a href="103-项目诊断页.html">doc/103</a> 取代：现为合一页 <code>/diagnostics?tab=memory</code> 的「Memory items」页签，<strong>恢复可收起项目侧栏</strong>、可就地换项目；入口菜单名统一为「项目诊断」）。</p>
+<p>页面读取 <code>GET /api/dev/memory/items</code>，展示当前用户跨项目可见的 <code>user</code> 记忆，以及当前项目的 <code>workspace</code> 记忆。默认看未过期的 <code>active</code> 条目，支持按层、归属、状态筛选和分页；点开条目可读完整正文、引用、来源与生命周期字段。页面只读，不提供编辑、删除、抽取或重建入口。</p>
+<p>这是 pipeline 模式的诊断口。markdown 模式返回 <code>409 / 118001</code>，页面显示「当前为 markdown 记忆模式」，不返回空列表冒充没有记忆。</p>
+<h2 id="1-背景与问题">1. 背景与问题</h2>
+<p>人手判断「agent 记住了吗」时，<code>GET /api/memory/items</code> 能列出记忆，但它忽略 <code>workspaceId</code>：同一个账号在 A 项目打开诊断，列表仍会混入 B 项目的 <code>workspace</code> 记忆。测试者据此说「A 项目记住了」，实际读到的是 B 项目的历史；换账号时又可能把同租户其他人的 <code>user</code> 记忆当成自己的。</p>
+<p>doc/101 的对话检索诊断页只回答「历史对话有没有进 ES／Milvus／PG」。它明确不展示 <code>memory_items</code>，因此还需要一个独立页面回答「当前用户和当前项目实际能看到哪些 active 记忆、它们从哪里来、何时失效」。本页补的是这个观测缺口，不改记忆生产链。</p>
+<h2 id="2-完整链路">2. 完整链路</h2>
+<p>用户右键当前项目并点击「记忆诊断」→ 前端用固定 <code>workspaceId</code> 打开新标签页 → 后端校验登录身份和项目归属 → 校验 pipeline 模式 → 在一个 repeatable-read 事务里对 <code>resident_notes UNION ALL recall_items</code> 计数和分页 → 返回当前页与筛选总数 → 页面渲染列表 → 用户筛选、翻页或打开只读详情。</p>
+<p>项目名由既有 <code>GET /api/dev/dialogue-retrieval/project?workspaceId=…</code> 读取；该接口只提供项目显示信息，不参与记忆过滤。记忆列表始终以新端点的查询结果为准。</p>
+<h2 id="3-范围与非目标">3. 范围与非目标</h2>
+<h3 id="31-做">3.1 做</h3>
+<ul>
+<li>项目右键菜单的新标签页入口，仅 <code>-dev</code> 显示。</li>
+<li>登录、项目归属和 pipeline 模式校验。</li>
+<li><code>resident</code>／<code>recall</code> 两层合并查看，也支持单层查看。</li>
+<li><code>user</code>／<code>workspace</code> 归属筛选；<code>user</code> 记忆的 <code>workspace</code> 字段只表示来源项目。</li>
+<li><code>active</code>／<code>superseded</code>／<code>removed</code>／<code>archived</code> 状态筛选；默认 <code>active</code> 且未过期。</li>
+<li>稳定倒序分页、筛选总数、越界空页。</li>
+<li>完整正文、引用、来源指针、归属和生命周期字段的只读详情。</li>
+<li>筛选变化或刷新时取消旧请求，迟到响应不得覆盖新结果。</li>
+</ul>
+<h3 id="32-不做">3.2 不做</h3>
+<ul>
+<li>不改既有 <code>GET /api/memory/items</code>、<code>/jobs</code>、<code>/recall</code> 的字节与过滤语义。</li>
+<li>不做 CRUD、抽取触发、索引重建、<code>memory_jobs</code> 管理、召回预演或全库导出。</li>
+<li>不把 markdown 的 <code>USER.md</code>／项目 <code>MEMORY.md</code> 伪装成 <code>memory_items</code>。</li>
+<li>不引入 Vue Router，也不改变原聊天页状态。</li>
+</ul>
+<h2 id="4-http-契约">4. HTTP 契约</h2>
+<pre class="http"><code>GET /api/dev/memory/items?workspaceId=ws_xxx&amp;layer=all&amp;scope=all&amp;state=active&amp;limit=10&amp;offset=0
+Authorization: Bearer &lt;token&gt;</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>缺省</th>
+<th>合法值／边界</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>workspaceId</code></td>
+<td>无</td>
+<td>必填，当前用户可见项目</td>
+<td>页面固定项目；服务端再次校验</td>
+</tr>
+<tr>
+<td><code>layer</code></td>
+<td><code>all</code></td>
+<td><code>all</code>／<code>resident</code>／<code>recall</code></td>
+<td>在场记录与事后抽取可合并或单查</td>
+</tr>
+<tr>
+<td><code>scope</code></td>
+<td><code>all</code></td>
+<td><code>all</code>／<code>user</code>／<code>workspace</code></td>
+<td>当前用户跨项目记忆、当前项目记忆</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td><code>active</code></td>
+<td><code>active</code>／<code>superseded</code>／<code>removed</code>／<code>archived</code></td>
+<td>生命周期状态</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td><code>10</code></td>
+<td>1–200</td>
+<td>单页上限，防止一次拉爆</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>0</code></td>
+<td>非负整数</td>
+<td>从零开始的页偏移</td>
+</tr>
+</tbody>
+</table></div>
+<p>成功响应固定为 <code>code → message → data</code>，<code>data</code> 键序为 <code>workspaceId → mode → items → total</code>。每个 item 固定返回 20 个字段：</p>
+<pre class="text"><code>id → layer → scope → state → workspace → content → quote → source
+→ sourceSessionId → sourceRunId → sourceSeq → supersededBy → conflictWith
+→ validFrom → expiresAt → createdAt → updatedAt → leftActiveAt → removedAt</code></pre>
+<p>2026-11-29 隔离引擎实跑的一条真实形状如下；时间为该次夹具的运行值：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;workspaceId&quot;</span><span class="fu">:</span><span class="st">&quot;ws_xxx&quot;</span><span class="fu">,</span><span class="dt">&quot;mode&quot;</span><span class="fu">:</span><span class="st">&quot;pipeline&quot;</span><span class="fu">,</span><span class="dt">&quot;items&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;id&quot;</span><span class="fu">:</span><span class="st">&quot;mem_105_01&quot;</span><span class="fu">,</span><span class="dt">&quot;layer&quot;</span><span class="fu">:</span><span class="st">&quot;resident&quot;</span><span class="fu">,</span><span class="dt">&quot;scope&quot;</span><span class="fu">:</span><span class="st">&quot;workspace&quot;</span><span class="fu">,</span><span class="dt">&quot;state&quot;</span><span class="fu">:</span><span class="st">&quot;active&quot;</span><span class="fu">,</span><span class="dt">&quot;workspace&quot;</span><span class="fu">:</span><span class="st">&quot;ws_xxx&quot;</span><span class="fu">,</span><span class="dt">&quot;content&quot;</span><span class="fu">:</span><span class="st">&quot;当前项目常驻&quot;</span><span class="fu">,</span><span class="dt">&quot;quote&quot;</span><span class="fu">:</span><span class="st">&quot;常驻原文&quot;</span><span class="fu">,</span><span class="dt">&quot;source&quot;</span><span class="fu">:</span><span class="st">&quot;user&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceSessionId&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceRunId&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceSeq&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;supersededBy&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;conflictWith&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;validFrom&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;expiresAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;createdAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-29T21:07:40.066439+08:00&quot;</span><span class="fu">,</span><span class="dt">&quot;updatedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-29T21:07:40.066439+08:00&quot;</span><span class="fu">,</span><span class="dt">&quot;leftActiveAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;removedAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;total&quot;</span><span class="fu">:</span><span class="dv">4</span><span class="fu">}}</span></span></code></pre></div>
+<p><code>source</code> 沿用记忆表的既有词表 <code>user | extracted | model</code>，不另造 <code>end_run_extract</code>。字符串缺省为空，指针与时间为 <code>null</code>，空页 <code>items</code> 为 <code>[]</code>，这些键都不省略。</p>
+<p>失败沿用统一信封：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>code</th>
+<th>message</th>
+<th>场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>401</td>
+<td>111102</td>
+<td>请先登录</td>
+<td>未登录</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>workspaceId 不能为空</td>
+<td>缺项目参数</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>layer 只能是 resident、recall 或 all</td>
+<td>层词表外</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>scope 只能是 user、workspace 或 all</td>
+<td>归属词表外</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>state 只能是 active、superseded、removed 或 archived</td>
+<td>状态词表外</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>limit 必须是 1–200 的整数</td>
+<td>页大小越界或非整数</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>offset 必须是非负整数</td>
+<td>偏移为负或非整数</td>
+</tr>
+<tr>
+<td>404</td>
+<td>114001</td>
+<td>找不到这个项目</td>
+<td>项目不存在、跨租户或非创建者</td>
+</tr>
+<tr>
+<td>409</td>
+<td>118001</td>
+<td>当前记忆模式不提供这个观测口</td>
+<td>markdown 模式</td>
+</tr>
+<tr>
+<td>500</td>
+<td>111901</td>
+<td>服务暂时不可用，请再试一次</td>
+<td>查询失败；不返回堆栈或 SQL</td>
+</tr>
+</tbody>
+</table></div>
+<p>非 <code>-dev</code> 实例不注册这条路由，请求得到普通 404。</p>
+<h2 id="5-可见性筛选与排序">5. 可见性、筛选与排序</h2>
+<p>记忆查询复用 <code>memoryVisibilitySQL()</code>，参数顺序为 tenant、user、workspace：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>tenant_id <span class="op">=</span> ?</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="kw">AND</span> (</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;user&#39;</span> <span class="kw">AND</span> user_id <span class="op">=</span> ?)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">OR</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;workspace&#39;</span> <span class="kw">AND</span> workspace <span class="op">=</span> ?)</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<p>项目本身先按 doc/42 的现行规则校验创建者归属；跨成员共享项目已退役。项目校验通过后：</p>
+<ul>
+<li><code>scope=user</code> 看当前登录用户的记忆，可以来自其他项目；其 <code>workspace</code> 只是来源标记。</li>
+<li><code>scope=workspace</code> 看当前项目的记忆，不按记忆行的 <code>user_id</code> 再过滤，因此项目创建者可以读到挂在本项目下的既有 workspace 记忆。</li>
+<li>其他用户、其他租户、其他项目的 workspace 记忆都不可见。</li>
+</ul>
+<p>默认 <code>state=active</code> 额外要求 <code>expires_at IS NULL OR expires_at &gt; now()</code>。显式查历史状态时不套用这个过期条件，才能检查已经过期但被替代或移除的记录。<code>active</code> 过滤服务端执行，不能先取全部数据再让页面猜。</p>
+<p>计数和取页在同一个 PostgreSQL repeatable-read 事务里执行，排序固定为：</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">ORDER</span> <span class="kw">BY</span> created_at <span class="kw">DESC</span>, <span class="kw">id</span> <span class="kw">DESC</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">LIMIT</span> ? OFFSET ?</span></code></pre></div>
+<p>同一时间创建时按 <code>id</code> 倒序，避免翻页重复或漏行。<code>total</code> 是应用同一筛选后的总数；越界页返回空 <code>items</code>，<code>total</code> 不变。</p>
+<h2 id="6-页面与交互">6. 页面与交互</h2>
+<ul>
+<li>顶部显示项目名、<code>workspaceId</code> 与读取状态；状态详情默认收起，异常时摘要显示红色「读取异常」。</li>
+<li>筛选区提供层、归属、状态、每页 10／20／50 条与刷新按钮。</li>
+<li>列表显示层、归属、状态、id、创建时间、正文预览、来源和项目。</li>
+<li>详情使用原生 <code>&lt;dialog&gt;</code>，只使用文本插值展示完整字段，不执行记忆正文里的 HTML。</li>
+<li>改筛选回第一页；翻页保持筛选。请求中禁用翻页和筛选，取消旧请求并用序号拒绝迟到响应。</li>
+<li>没有返回按钮和项目切换器。关闭页面即可回到原标签页。</li>
+</ul>
+<h2 id="7-代码落点">7. 代码落点</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>文件</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>路由</td>
+<td><code>internal/runengine/server.go</code></td>
+<td><code>-dev</code> 下注册 <code>GET /api/dev/memory/items</code>，挂 <code>authn</code></td>
+</tr>
+<tr>
+<td>API</td>
+<td><code>internal/runengine/memory_diagnostics_api.go</code></td>
+<td>参数、项目、模式守卫与响应转换</td>
+</tr>
+<tr>
+<td>存储</td>
+<td><code>internal/runengine/memory_store.go</code></td>
+<td>两层视图合并、可见性、筛选、快照计数分页</td>
+</tr>
+<tr>
+<td>前端 API</td>
+<td><code>web/src/api.ts</code></td>
+<td>类型、查询串与 <code>AbortSignal</code></td>
+</tr>
+<tr>
+<td>页面</td>
+<td><code>web/src/MemoryDiagnosticsView.vue</code></td>
+<td>独立只读页、筛选分页与详情</td>
+</tr>
+<tr>
+<td>入口</td>
+<td><code>web/src/{App.vue,TreeContextMenu.vue}</code></td>
+<td>pathname 选页、项目菜单与新标签页</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="8-验收与完成线">8. 验收与完成线</h2>
+<p>机器真源为 <code>scripts/acceptance/expected.json</code> 的 <code>105-memory-diagnostics</code>，人读版为 <code>doc/19-v6/19v6-04-验收-curl.md</code> 用例 105。夹具使用独立账号、viewer 和两个项目，覆盖：</p>
+<ul>
+<li>当前用户跨项目 <code>user</code> 记忆、当前项目 <code>workspace</code> 记忆。</li>
+<li>排除他人 <code>user</code>、其他项目、其他租户和过期 active 行。</li>
+<li>层、归属、历史状态筛选；稳定两页与越界空页。</li>
+<li>未登录、非创建者、未知项目和五类参数错误。</li>
+</ul>
+<p>快闸 <code>TestContractDevMemoryItemsBytes</code> 钉成功、空页和 offset 守卫字节；<code>memory_diagnostics_test.go</code> 用真实临时 PostgreSQL 覆盖存储语义、真实处理器的空引用与空证据指针字节、markdown 模式、非 dev 路由与认证。前端 Playwright 覆盖默认 active 请求、筛选回第一页、两页分页、历史状态筛选、完整详情和 markdown 不可用；另验证诊断直达路由不渲染侧栏、页面导航、新对话、租户切换、项目树和输入区，也不启动聊天侧栏数据读取，并验证对话检索状态失败时记忆菜单仍可用。入口显隐用记忆端点自身探测（登录后对首个 owner 项目发 <code>limit=1</code>：路由缺失的非信封 404 判不可用，成功与业务错误判可用，网络错误允许重试），非 dev 引擎不显示入口；直达页不挂 <code>/api/events</code> 事件流、不处理应用变更广播，别的 tab 改名/删除不触发本页重拉。</p>
+<p>真实浏览器终验已从项目右键入口打开新 Chrome 标签页，确认 <code>opener</code> 存在、登录态继承、原标签页 URL／会话／侧栏／滚动位置不变，并走查筛选、详情和 390px 窄屏；修复独立页装配后又复验真实页面为 pipeline、有记忆条目、无读取异常，且侧栏／导航／新对话／项目切换／输入区计数均为 0。6 个 Playwright 场景全部通过（含非 dev 引擎入口隐藏、事件流与变更广播隔离）。核心契约用例 105 实跑 25/25；正确配置的隔离引擎上，全套核心契约 686 通过、2 个 ES 外部依赖失败、2 跳过。全量 Go 测试另有一项既有真实旧库迁移用例失败。以上为交付证据，页面状态仍为「待用户验收」。</p>
+<h2 id="9-禁止事项">9. 禁止事项</h2>
+<ul>
+<li>不调用 <code>/api/dev/reset</code> 清验收数据；它清整个数据库和 Redis。</li>
+<li>不打印真实记忆正文、引用、Bearer token 或错误堆栈到公开报告。</li>
+<li>不借本页修改旧观测接口，也不把诊断页扩成记忆管理后台。</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/102-%E8%AE%B0%E5%BF%86%E8%AF%8A%E6%96%AD%E9%A1%B5.md"><code>doc/102-记忆诊断页.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

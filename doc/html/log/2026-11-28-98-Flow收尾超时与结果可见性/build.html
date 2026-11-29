@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>施工包：doc/98 Flow 收尾超时与结果可见性 · tako 文档</title>
+<meta name="description" content="按 doc/98 落地顺序一次做完：cleanupCtx、getMedia runtime、Replay 范围与勿盖业务失败、非法 JSON+raw、spill→CallRoot + 文件根→content。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-98-Flow收尾超时与结果可见性/build.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="施工包：doc/98 Flow 收尾超时与结果可见性 · tako 文档" />
+<meta property="og:description" content="按 doc/98 落地顺序一次做完：cleanupCtx、getMedia runtime、Replay 范围与勿盖业务失败、非法 JSON+raw、spill→CallRoot + 文件根→content。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-98-Flow收尾超时与结果可见性/build.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="施工包：doc/98 Flow 收尾超时与结果可见性 · tako 文档" />
+<meta name="twitter:description" content="按 doc/98 落地顺序一次做完：cleanupCtx、getMedia runtime、Replay 范围与勿盖业务失败、非法 JSON+raw、spill→CallRoot + 文件根→content。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<blockquote>
+<p>性质：<strong>施工记录</strong>（施工包原样归档，冻结；只回答「当时怎么施工的」，与 <code>doc/NN</code> 冲突以 <code>doc/NN</code> 为准）。 状态：以同目录 <code>README.md</code> 与代码为准；结论提炼见 <a href="README.html">README.md</a>。 结果：✅ 已落地（2026-11-28）：cleanupCtx 在 Wait 后再开、getMedia 可读 runtime/、按 call Replay 不盖业务失败、非法终稿 → result_not_json + final.raw.txt、spill→CallRoot、文件根→content、spill 失败回执诚实文案；<code>go test</code>／vet／build 全绿。 未做项：无。 归档：2026-11-29 自 <code>tmp/98-Flow收尾超时与结果可见性</code> 搬入；相对链接已按新位置校正。</p>
+</blockquote>
+<hr />
+<h1 id="施工包doc98-flow-收尾超时与结果可见性">施工包：doc/98 Flow 收尾超时与结果可见性</h1>
+<blockquote>
+<p>性质：施工材料（不入库） 方案真源：doc/98（用户 2026-11-28 开工） 完成线：见 doc/98 各节；交付前 <code>go test ./internal/flowhost ./internal/runengine</code> + vet + build</p>
+</blockquote>
+<h2 id="范围">范围</h2>
+<p>按 doc/98 落地顺序一次做完：cleanupCtx、getMedia runtime、Replay 范围与勿盖业务失败、非法 JSON+raw、spill→CallRoot + 文件根→content。</p>
+<h2 id="非目标">非目标</h2>
+<p>见 doc/98；不改 map_agent 失败即停；不抬 256 KiB；不 commit。</p>
+<h2 id="接缝">接缝</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>节</th>
+<th>文件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>flow_v2_driver.go</code> waitCall / completeCall</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>server.go</code> getMedia</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>flow_v2_receipt.go</code> 按 call 重放；<code>flow_v2_driver.go</code> completeCall 语义</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>flow_v2_agent.go</code> 终稿校验与 raw 落盘</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>flow_v2_agent.go</code> WorkspaceRef / spill；<code>project_layout.go</code> 或 spill 特判 CallRoot；文件工具 root</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="验收">验收</h2>
+<ul>
+<li>单测覆盖：Wait 后才起 cleanup 超时；getMedia runtime 路径；Replay 按 callId；非法 JSON 文案 + raw 文件；Flow spill 进 CallRoot。</li>
+<li><code>PATH="$HOME/sdk/go1.27.0/bin:$PATH" go test ./internal/flowhost ./internal/runengine</code> + vet + <code>go build ./cmd/yktako</code></li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-98-Flow%E6%94%B6%E5%B0%BE%E8%B6%85%E6%97%B6%E4%B8%8E%E7%BB%93%E6%9E%9C%E5%8F%AF%E8%A7%81%E6%80%A7/build.md"><code>doc/log/2026-11-28-98-Flow收尾超时与结果可见性/build.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

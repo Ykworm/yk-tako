@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Flow 父会话可见性与 spill 诚实回执（施工留档） · tako 文档</title>
+<meta name="description" content="用户跑完一场成功的 Flow 后回父会话问「什么情况？」，模型凭 content/ 里的中间笔记误判「没正常完成」——因为 read_flow 只在本会话有 waiting_user 时才挂进工具池，成功态追问时工具不在。另外通知中心「查看 Flow」进详情后点返回，列表变「这…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-Flow父会话可见性与spill诚实/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="Flow 父会话可见性与 spill 诚实回执（施工留档） · tako 文档" />
+<meta property="og:description" content="用户跑完一场成功的 Flow 后回父会话问「什么情况？」，模型凭 content/ 里的中间笔记误判「没正常完成」——因为 read_flow 只在本会话有 waiting_user 时才挂进工具池，成功态追问时工具不在。另外通知中心「查看 Flow」进详情后点返回，列表变「这…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-Flow父会话可见性与spill诚实/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Flow 父会话可见性与 spill 诚实回执（施工留档） · tako 文档" />
+<meta name="twitter:description" content="用户跑完一场成功的 Flow 后回父会话问「什么情况？」，模型凭 content/ 里的中间笔记误判「没正常完成」——因为 read_flow 只在本会话有 waiting_user 时才挂进工具池，成功态追问时工具不在。另外通知中心「查看 Flow」进详情后点返回，列表变「这…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="flow-父会话可见性与-spill-诚实回执施工留档">Flow 父会话可见性与 spill 诚实回执（施工留档）</h1>
+<blockquote>
+<p>性质：施工留档结论提炼；施工包原样见同目录 <a href="build.html">build.md</a>。 状态：✅ 已落地（2026-11-28）；现行真源 <a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 第 6.2 节、<a href="../../98-Flow收尾超时与结果可见性.html">doc/98</a> 第 4 节。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p>用户跑完一场<strong>成功</strong>的 Flow 后回父会话问「什么情况？」，模型凭 <code>content/</code> 里的中间笔记误判「没正常完成」——因为 <code>read_flow</code> 只在本会话有 <code>waiting_user</code> 时才挂进工具池，成功态追问时工具不在。另外通知中心「查看 Flow」进详情后点返回，列表变「这个会话还没有 Flow」；Flow call 内 search/fetch 的 spill 失败回执写「结果仅本次可见」，实际回执根本不内联正文——文案说谎，模型和人都会误判成「搜到了但看不见」或「外网坏了」。三个缺口合起来：成功的事后问答不可靠、通知入口会甩空态、失败回执误导。</p>
+<h2 id="完成线与做法">完成线与做法</h2>
+<ol type="1">
+<li><strong>工具挂载放宽</strong>：本会话有任意未删 Flow 即挂 <code>read_flow</code> + 最多 8 条短目录与成功态指引（<code>start_flow</code> 仍仅 <code>waiting_user</code>）——成功态事后追问可读现场。</li>
+<li><strong>通知入口对齐</strong>：「查看 Flow」先切来源会话再钉详情（不代发恢复种子）；FlowDock 返回补卡不甩空态。</li>
+<li><strong>回执诚实</strong>：spill 失败时回执声明本次无正文（不再写「仅本次可见」），doc/22／doc/57 引用句同批。</li>
+</ol>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li>代码：<code>profile.go</code>（工具挂载条件）、<code>flow_tools.go</code>（read_flow 短目录）、<code>App.vue</code>／<code>FlowNotifications.vue</code>（切会话 + 返回补卡）、<code>webfetch.go</code>／<code>websearch.go</code>（回执文案）。</li>
+<li>验收脚本：<code>scripts/acceptance/flow_parent_visibility_live.sh</code>。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p><code>flow_parent_visibility_live.sh</code> 34 断言绿（含真父会话 run 实调 <code>read_flow</code>）；浏览器 succeeded 终审绿；单测／vet／build／typecheck 全绿。已知另案：<code>flow_notification_ui_live.sh</code> mobile 模式为 5848add 起的既有回归（非本批引入）。</p>
+<h2 id="关联真源">关联真源</h2>
+<ul>
+<li>现行方案：<a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> §6.2（工具挂载修订）、<a href="../../98-Flow收尾超时与结果可见性.html">doc/98</a> §4（spill 回执）</li>
+<li>通知层：<a href="../../93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a>；回执形状：<a href="../../22-网络搜索.html">doc/22</a>／<a href="../../57-网络抓取.html">doc/57</a></li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-Flow%E7%88%B6%E4%BC%9A%E8%AF%9D%E5%8F%AF%E8%A7%81%E6%80%A7%E4%B8%8Espill%E8%AF%9A%E5%AE%9E/README.md"><code>doc/log/2026-11-28-Flow父会话可见性与spill诚实/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

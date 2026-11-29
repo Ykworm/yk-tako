@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>100 · Flow 能力场景样例（人手试跑剧本） · tako 文档</title>
+<meta name="description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/100-Flow能力场景样例.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="100 · Flow 能力场景样例（人手试跑剧本） · tako 文档" />
+<meta property="og:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/100-Flow能力场景样例.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="100 · Flow 能力场景样例（人手试跑剧本） · tako 文档" />
+<meta name="twitter:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="100--flow-能力场景样例人手试跑剧本">100 · Flow 能力场景样例（人手试跑剧本）</h1>
+<blockquote>
+<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：⬜ 剧本已写。能力真源 <a href="92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a>、通知 <a href="93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a>、联网 HITL／恢复轮 <a href="95-Flow联网HITL与输出约束.html">doc/95</a>、发布 <a href="89-Flow结果发布.html">doc/89</a>、收尾可见性 <a href="98-Flow收尾超时与结果可见性.html">doc/98</a>。 日期：2026-11-28 前置：开发引擎已起（<code>./scripts/dev.sh</code>）、能登录；租户已装模型密钥。用 <strong><code>/flow</code></strong> 入口（不是 <code>/agent</code>）。<strong>别拿 <code>/api/dev/reset</code> 清库。</strong></p>
+</blockquote>
+<h2 id="0-怎么用">0. 怎么用</h2>
+<p>每一案固定四段：<strong>种子 → 动作 → 你看什么 → 过／不过</strong>。<br />
+过线优先看<strong>世界态</strong>（Flow 状态词、通知、<code>content/</code> 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。</p>
+<p>机制活体（<code>scripts/acceptance/flow_*_live.sh</code>）已经钉过契约与假模型路径；本篇测的是<strong>真模型 + UI 上你能不能把故事走完</strong>。假模型绿 ≠ 本篇过。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>案</th>
+<th>能力故事</th>
+<th>对照真源</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>并行调研跑通 → <code>succeeded</code> → 发布文件 → 父会话事后追问可读现场</td>
+<td>doc/92 第 1 节；doc/89；doc/92 第 6.2 节 <code>read_flow</code></td>
+</tr>
+<tr>
+<td>B</td>
+<td>中途停止 → <code>waiting_user</code> →「去会话处理」起恢复轮 → 主 Agent 先问方向再动手</td>
+<td>doc/92 第 6 节；doc/95 接手拍</td>
+</tr>
+<tr>
+<td>C</td>
+<td>composer <code>ask_each</code> → 子代理出站前等人批</td>
+<td>doc/95 联网三档</td>
+</tr>
+<tr>
+<td>D</td>
+<td><code>waiting_user</code> 上点「放弃」→ <code>stopped</code>，不可再接手</td>
+<td>doc/92 第 6.3／6.4 节；doc/93 销账</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="案-a--并行调研成功闭环">案 A · 并行调研成功闭环</h2>
+<p><strong>目的</strong>：<code>/flow</code> 能把「A／B 并行 → C 汇总」跑到成功；结果进项目文件；成功后再问「什么情况」时，主 Agent 能靠 <code>read_flow</code>／短目录读现场，而不是只凭中间笔记猜没完成。</p>
+<h3 id="种子">种子</h3>
+<p>新项目、新会话。composer 联网档建议用默认 <code>autonomous</code>（本案不测审批）。发：</p>
+<pre class="text"><code>/flow 请并行调研两件事并汇总成短报告：
+1) Go 里 context.Context 取消传播的常见坑（列 3 条即可）
+2) PostgreSQL 部分唯一索引能挡住什么重复写入（列 3 条即可）
+两边都完成后由汇总步合成一份 Markdown：含两个小节 + 一句结论。</code></pre>
+<p>等规划 run 提交脚本、面板出现 Flow、状态从 <code>queued</code> 走到执行中。</p>
+<h3 id="动作">动作</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>你怎么做／看</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>看 Flow 面板调用行</td>
+<td>至少两条并行调研 call，再有一条汇总；失败 call 不应默默消失</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>等到 Flow 终态</td>
+<td><code>succeeded</code>（不是一直 <code>queued</code>／卡死）</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>看项目 <code>content/</code></td>
+<td>出现当日命名的 <code>.md</code> 发布文件（doc/89）；路径可在交付／通知里指到</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>父会话再发：「这场 Flow 什么情况？结果在哪？」</td>
+<td>主 Agent 能说到正确 <code>status</code>／结果路径或已发布文件；不应只凭 <code>content/</code> 里半截笔记断定「没完成」</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="过不过">过／不过</h3>
+<ul>
+<li><strong>过</strong>：A2 <code>succeeded</code>；A3 有发布文件；A4 追问对得上面板／文件。</li>
+<li><strong>部分过</strong>：跑通但发布 <code>blocked</code>／无文件 → 记发布缺口，不把整案算引擎编排失败。</li>
+<li><strong>不过</strong>：永远 <code>queued</code>；或成功后追问仍瞎编「没跑完」且工具池根本读不到 Flow。</li>
+<li><strong>环境跳过</strong>：模型拒写脚本／开跑前检查不过 → 换更短目标重试；连续三次规划失败记环境／模型，不记 A 能力红。</li>
+</ul>
+<hr />
+<h2 id="案-b--停止后回会话恢复轮">案 B · 停止后回会话恢复轮</h2>
+<p><strong>目的</strong>：失败／停止先收尾进 <code>waiting_user</code>，<strong>不</strong>自动起父会话协调 run；点「去会话处理」只跳会话 + 代发<strong>指针种子</strong>；主 Agent 先读现场、用 <code>ask_user</code> 问方向，答后才 Task／<code>recoveryOf</code>。</p>
+<h3 id="种子-1">种子</h3>
+<p>同案 A 起一场偏长的 <code>/flow</code>（或把目标改成「每边写 8 条要点」拉长执行）。确认面板已是执行中、有在途 call。</p>
+<h3 id="动作-1">动作</h3>
+<ol type="1">
+<li>执行中点面板 <strong>「停止」</strong>（不要点「放弃」）。</li>
+<li>等清扫结束：Flow → <code>waiting_user</code>；铃铛／通知出现等待类条目（doc/93）。</li>
+<li><strong>先别说话</strong>：盯父会话 30–60 秒——不应凭空冒出新一轮主 Agent run。</li>
+<li>点通知或面板的 <strong>「去会话处理」</strong>（不是旧文案「接手处理」代发指令）。</li>
+<li>观察：跳到来源会话，并出现一轮由<strong>指针种子</strong>触发的主 Agent；它应先解释现场，再用 <code>ask_user</code>（或等价问卡）问你要 Task 续作／开新 Flow／暂不接手等。</li>
+<li>在问卡里选一个明确方向（建议先选「暂不接手／先看看」或「放弃」以外的温和选项；若选 Task／新 Flow，再确认旧 Flow 变 <code>handed_off</code>、等待通知销账）。</li>
+</ol>
+<h3 id="过不过-1">过／不过</h3>
+<ul>
+<li><strong>过</strong>：步骤 2 进 <code>waiting_user</code>；步骤 3 无自动协调 run；步骤 4–5 起恢复轮且<strong>先问方向</strong>，没有前端代发「请立刻 recoveryOf／重跑」类咒语直接动手。</li>
+<li><strong>不过</strong>：一进 <code>waiting_user</code> 就自动烧父会话模型；或「去会话处理」仍代发接手指令跳过问人；或停止后变成不可恢复的混乱终态（既非 <code>waiting_user</code> 也非可解释错误）。</li>
+<li><strong>弱过</strong>：主 Agent 问了但文案含糊——记 L2 效用，不单独当恢复契约红（契约红以「有没有问／有没有自动起跑」为准）。</li>
+</ul>
+<hr />
+<h2 id="案-c--联网-ask_each-审批">案 C · 联网 <code>ask_each</code> 审批</h2>
+<p><strong>目的</strong>：composer 选 <code>ask_each</code> 时，Flow 子代理第一次出站（搜索／抓取）必须等人批；批完才继续。</p>
+<h3 id="种子-2">种子</h3>
+<ol type="1">
+<li>同一会话 composer 把联网档切到 <strong><code>ask_each</code></strong>（随 <code>POST /api/runs</code> 的 <code>networkMode</code>）。</li>
+<li>发需要外网的短 Flow，例如：</li>
+</ol>
+<pre class="text"><code>/flow 用网络搜索确认「PostgreSQL 18 正式发布年份」（或你本地能搜到的一个冷门事实），
+写成一句结论即可。允许使用 web_search / web_fetch。</code></pre>
+<h3 id="动作-2">动作</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>你怎么做／看</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>子代理第一次要出网时</td>
+<td>出现联网审批 UI／待批状态；未批之前调用不应假装已搜到正文</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>点允许（或按产品按钮批准本次／本 call）</td>
+<td>调用继续；能拿到真实检索结果或诚实失败回执（doc/98 spill 文案：失败时不谎称「仅本次可见」却像有正文）</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>（可选）再起一场，仍 <code>ask_each</code>，换另一个出网站点</td>
+<td>再次要批（<code>ask_each</code> 不写 session 记忆；与 <code>autonomous</code> 的 24h 记忆不同）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="过不过-2">过／不过</h3>
+<ul>
+<li><strong>过</strong>：C1 未批就不出网成功；C2 批后能继续。</li>
+<li><strong>不过</strong>：<code>ask_each</code> 下静默出网成功；或批准后永久卡死且面板无错误。</li>
+<li><strong>环境跳过</strong>：模型坚持不用网络工具改瞎编 → 换更强制「必须调用 web_search」的措辞；仍不用网则记「模型未触发出站」，本案不作联网能力红。</li>
+</ul>
+<hr />
+<h2 id="案-d--等待态放弃">案 D · 等待态放弃</h2>
+<p><strong>目的</strong>：<code>waiting_user</code> 上「放弃」是终态决定；清扫后 <code>stopped</code>；之后不能再当可接手现场去做关联 Task／<code>recoveryOf</code>。</p>
+<h3 id="种子-3">种子</h3>
+<p>用案 B 的步骤 1–2 造一个 <code>waiting_user</code> Flow（或沿用案 B 结束后仍停在等待、尚未 <code>handed_off</code> 的那条）。</p>
+<h3 id="动作-3">动作</h3>
+<ol type="1">
+<li>在 Flow 面板点 <strong>「放弃」</strong>（危险入口；通知行不应单独提供放弃）。</li>
+<li>等状态 → <code>stopped</code>。</li>
+<li>看等待通知：应销账或不再以「待处理」打扰（doc/93：abandon 销等待通知）。</li>
+<li>回父会话试探：「请对刚才那个已放弃的 Flow 再 start_flow recoveryOf」或让主 Agent 接手——工具／API 应拒绝；面板也不应再给「去会话处理」当可恢复现场。</li>
+</ol>
+<h3 id="过不过-3">过／不过</h3>
+<ul>
+<li><strong>过</strong>：<code>stopped</code>；等待通知处理正确；无法再 <code>recoveryOf</code>／关联接手。</li>
+<li><strong>不过</strong>：放弃后仍停在 <code>waiting_user</code>；或 <code>stopped</code> 后仍能开出 <code>recoveryOf</code> 新 Flow。</li>
+</ul>
+<hr />
+<h2 id="和机器活体的关系">和机器活体的关系</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>本文</th>
+<th><code>scripts/acceptance/flow_*</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>真模型 + UI 故事是否成立</td>
+<td>假模型／隔离库钉契约、崩溃、双副本、HITL 字节</td>
+</tr>
+<tr>
+<td>不替代活体</td>
+<td>活体绿仍要保留；本篇不过 → 记产品／提示／挂载缺口，另开施工包</td>
+</tr>
+<tr>
+<td>不授权改代码</td>
+<td>发现不过只记证据；不在本文里改引擎</td>
+</tr>
+</tbody>
+</table></div>
+<p>建议顺序：<strong>A → C → B → D</strong>（A／C 独立；B 造出的等待态可直接喂给 D）。耗时长的是 A 的真模型并行；B／D 用「停止」最稳，不必赌子代理业务失败。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/100-Flow%E8%83%BD%E5%8A%9B%E5%9C%BA%E6%99%AF%E6%A0%B7%E4%BE%8B.md"><code>doc/100-Flow能力场景样例.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

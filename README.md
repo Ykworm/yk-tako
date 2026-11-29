@@ -284,6 +284,11 @@ tako 的记忆不是「有没有」一个开关，而是两层职责，各管一
 - **场景化 Eval**：把“接口按约返回”推进到“任务结果真正完成”；方案见 [doc/83-场景化Eval方案](doc/83-场景化Eval方案/README.md)（原 doc/45 迁入并重写，第一版 = 阶段一·最小骨架，待点头、未施工），思路参照见 [Anthropic 思路稿](doc/83-场景化Eval方案/Anthropic思路稿.md)。
 - **下一代记忆体系**：多载体 Memory Kernel + 能力驱动验收，方案见 [doc/96](doc/96-理想记忆体系.md) 与 [doc/97](doc/97-记忆能力Eval.md)（待点头、未施工）。
 
+**持续强化（长期方向，不随单个版本收口）**：
+
+- **Agent 安全**：沙箱（seatbelt / bwrap）、子代理权限边界、联网 HITL、密钥不出引擎——能力每长一寸，这块就跟着收紧一寸。
+- **可观测性**：OTel GenAI span（CozeLoop / Langfuse 双发）已落地，继续往覆盖更全、排障更快演进。
+
 **可能做（候选方向，均未拍板、不代表承诺，排序不分先后）**：
 
 质量与评测：
@@ -295,6 +300,7 @@ tako 的记忆不是「有没有」一个开关，而是两层职责，各管一
 - **3D 与机器人**：tako 的编排、工具与沙箱面能不能接 3D 场景或机器人本体，完全没论证过，先当问题放着。
 - **社科 Agent**：参照清华 [AgentSociety](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/README_zh.md) 一类社会模拟框架，评估大规模多 Agent 仿真是不是 tako 值得支持的场景。
 - **类 Cursor Cloud Agent**：把 Agent 执行搬进云端沙箱、异步交付结果。动工前有个硬前置：先把现有自定义 Agent 流程（`agents/` 出厂规格、装配、权限边界）重新梳理成文档——自己的流程还没讲清，谈不上借鉴谁。
+- **云环境运行 Agent**：探索在 Kubernetes 这类编排平台上跑 tako，以及参照 Google 的 [google/ax](https://github.com/google/ax) 这类 Agent 执行运行时。多副本设计（状态全在 PG / Redis / 共享卷，进程内不留权威状态）是现成底子，缺的是容器化交付与平台适配这一层。
 
 学习与修炼：
 

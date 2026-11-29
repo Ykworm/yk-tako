@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-30（[doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
+> 最后核对：2026-11-30（[doc/104](104-Go项目结构重构.md) **方案待点头、未施工**：针对 `internal/runengine` 299 个 Go 文件单包平铺，按真实依赖设计 run／agent／Flow／编排／记忆等分包、唯一 `app` 组合根与六批迁移完成线；只改结构方案，不改产品能力。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -44,6 +44,7 @@
 - 接 MCP：`doc/33`。
 - 看产品路线与优先级：`doc/16`。
 - 不知道某块代码在哪、归哪个模块：`doc/53`（模块地图）。
+- 改 Go 包结构、拆 `internal/runengine`：`doc/104`（方案待点头；先按真实依赖拆边界，不按文件名前缀机械移动）。
 - 想知道「agent 怎么测、公开基准选哪个、哪些不该跑」：`doc/56`。
 - 改网络抓取（`web_fetch`）：`doc/57`。
 - 改读文件（`read_file` 怎么分页）或 bash 大输出（留尾／全文落盘）：`doc/58`。
@@ -478,6 +479,11 @@
   - 落点：`web/src/{ProjectDiagnosticsView.vue,MemoryFilesView.vue,DialogueRetrievalView.vue,MemoryDiagnosticsView.vue,App.vue,TreeContextMenu.vue,api.ts}` + `web/e2e/project-diagnostics.spec.ts`；**后端零改动**
   - 核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 `railOpen`，订阅 mutations＋SSE、跳过聊天机械）；`KeepAlive` 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 `GET /api/dev/memory-file`（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug
   - 验收：前端 typecheck／build 绿；Playwright `project-diagnostics.spec.ts` 10/10；隔离引擎 8943＋Vite 5174 真实后端浏览器走查金色路径（截图 `tmp/103-项目诊断页/evidence/`）。既有无关失败 3 项（files／md-preview，ChatDock committed 代码＋真实数据 flaky，本任务 diff 不触及）
+
+- **104** [Go 项目结构重构：从单包平铺到按业务域分包](104-Go项目结构重构.md) ⬜（**方案待点头、未施工**，2026-11-30）
+  - 落点：—（未施工。目标为 `internal/{app,run,runengine,agent,identity,project,tooling,skills,memory,dialogue,orchestration,flow,eventing,httpapi,persistence}/`；当前实现仍见 doc/53）
+  - 核心：实盘 `runengine` 299 个 Go 文件、417 个 Store 方法、178 个 Server 方法；按 `go/types` 真实引用确定边界，Flow 整体一包，Task／workspace／后台 job 先同归 orchestration；共享 PG 连接但拆领域 Store，agent 工具由 app 注入，唯一组合根与六批完整域迁移
+  - 完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、各域活体和契约矩阵通过，临时 alias 与旧装配口删除；本文不授权改代码
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

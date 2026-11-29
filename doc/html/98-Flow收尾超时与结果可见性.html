@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>98 · Flow 收尾超时与结果可见性 · tako 文档</title>
+<meta name="description" content="讨论稿落地后的真源。默认 cleanupCtx 已改成「Wait() 返回后再起超时」；下面各节与代码同批生效。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/98-Flow收尾超时与结果可见性.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="98 · Flow 收尾超时与结果可见性 · tako 文档" />
+<meta property="og:description" content="讨论稿落地后的真源。默认 cleanupCtx 已改成「Wait() 返回后再起超时」；下面各节与代码同批生效。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/98-Flow收尾超时与结果可见性.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="98 · Flow 收尾超时与结果可见性 · tako 文档" />
+<meta name="twitter:description" content="讨论稿落地后的真源。默认 cleanupCtx 已改成「Wait() 返回后再起超时」；下面各节与代码同批生效。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="98--flow-收尾超时与结果可见性">98 · Flow 收尾超时与结果可见性</h1>
+<blockquote>
+<p>状态：已落地（2026-11-28） 日期：2026-11-28 触发：活体 <code>fl_01M8GKSJECGEGK7RBVBQPNF2Y3</code> / <code>fex_d0559468ad7304f2c0b4819076be7ec8</code> 前置：doc/92（执行与收尾）、doc/76（content / runtime 布局）、doc/32（media 出口） 验收：<code>go test ./internal/flowhost ./internal/runengine</code> + <code>go vet</code> + <code>go build ./cmd/yktako</code> 全绿；单测覆盖 Wait 后 cleanup、getMedia <code>runtime/</code>、按 call Replay、非法 JSON + <code>final.raw.txt</code>、CallSpillRoot spill。契约用例 62 的媒体 runtime 步于 2026-11-28 按 §1 新行为更新（旧期望 404 114101 已过期；<code>expected.json</code> 与 19v6-04 同批改为 200 原字节，隔离引擎实打核对）。</p>
+</blockquote>
+<p>讨论稿落地后的真源。默认 <code>cleanupCtx</code> 已改成「<code>Wait()</code> 返回后再起超时」；下面各节与代码同批生效。</p>
+<hr />
+<h2 id="0-cleanupctx">0. cleanupCtx</h2>
+<ul>
+<li><code>Wait()</code> 不吃收尾预算。</li>
+<li>进程退出后再 <code>context.WithoutCancel(s.ctx)</code> + <code>WithTimeout(30s)</code>，罩住 Clear / Replay / GetCall / Reject / Attest / CleanupRole。</li>
+<li>不做 watchdog 续期。收尾就该短；真要拆就「Replay 单独限时、Attest 单独限时」，不是续同一根时钟。</li>
+<li>每步包一层错误：<code>cleanup replay</code> / <code>cleanup get_call</code> / <code>cleanup reject</code> / <code>cleanup attest</code>，超时能看出卡在哪步。</li>
+</ul>
+<p>落点：<code>flow_v2_driver.go</code> <code>waitCall</code>。</p>
+<hr />
+<h2 id="1-点开-runtimeflows-报找不到这个文件">1. 点开 <code>runtime/flows/…</code> 报「找不到这个文件」</h2>
+<p>现状（已修）：Flow 面板把 <code>call.resultPath</code> 交给 <code>workspaceFileUrl</code> → <code>/api/media?path=workspaces/&lt;wid&gt;/runtime/flows/…</code>。<code>getMedia</code> 在 <code>inside</code> 以 <code>runtime/</code> 开头时，根目录用 <code>runtimeDir</code>，相对路径剥掉 <code>runtime/</code> 前缀。仍做 VisibleWorkspace + <code>resolveInWorkspace</code>，不放开任意路径。<code>resolveReadMediaPath</code> 同口径。</p>
+<p>完成线：点调用结果路径能读到 <code>result.json</code> 字节；越权路径仍 404。</p>
+<p>非目标：不把整棵 <code>runtime/</code> 挂进项目树浏览。</p>
+<p>落点：<code>server.go</code> <code>getMedia</code>；<code>filetools.go</code> <code>resolveReadMediaPath</code>。</p>
+<hr />
+<h2 id="2-收尾-replay-与-driver_down-盖住业务失败">2. 收尾 Replay 与 <code>driver_down</code> 盖住业务失败</h2>
+<p>方向（已落地）：</p>
+<ol type="1">
+<li><strong>重放范围</strong>：<code>waitCall</code> 用 <code>ReplayFlowReceiptSpoolForCall</code> 只重放该 call 的 spool 文件（文件名已是 <code>fc_…-NN-mr_….json</code>）；整场扫留给启动对账。</li>
+<li><strong>并发</strong>：同 execution 一把 <code>receiptReplayMu</code>，同时只有一路 Replay。</li>
+<li><strong>失败语义</strong>：Replay / Attest 失败记 <code>cleanup_warning</code> 事件并挂在 <code>rt.err</code>，<strong>不要</strong>用它覆盖已落定的 <code>agent_failed</code> / <code>result_missing</code>。整场 <code>driver_down</code> 只留给「Driver 自己活不下去」类（lease 丢、无法写终态等）。子代理已自写 failed/succeeded 时，不用「进程非 0 退出」覆盖业务终态。</li>
+</ol>
+<p>完成线：人为造一个 Replay 失败且 call 已是 <code>agent_failed</code> 的路径，settle / 面板主错仍是业务码。</p>
+<p>落点：<code>flow_v2_receipt.go</code>；<code>flow_v2_driver.go</code> <code>waitCall</code> / <code>completeCall</code>。</p>
+<hr />
+<h2 id="3-3final-result-is-not-bounded-json">3. <code>#3</code>「final result is not bounded JSON」</h2>
+<ul>
+<li>非法 JSON（含剥围栏仍失败）单独文案／码 <code>result_not_json</code>，不再假装成 bounded。</li>
+<li>失败时把终稿原文（可截断到 64 KiB）写到 call 目录 <code>final.raw.txt</code>，不进成功 <code>result.json</code>。</li>
+<li>不改 outputSchema 策略，不强制模型重试，不改 256 KiB 上限。</li>
+</ul>
+<p>完成线：再撞非法 JSON 时，错误能一眼看出「不是 JSON」，磁盘上留得下原文片段。</p>
+<p>落点：<code>flow_v2_agent.go</code>。</p>
+<hr />
+<h2 id="4-工具侧未能写入文件-workspaceoperation-not-permitted">4. 工具侧「未能写入文件」/ workspace「operation not permitted」</h2>
+<h3 id="核对结论2026-11-28对着本场-call-与代码">核对结论（2026-11-28，对着本场 call 与代码）</h3>
+<p><strong>「未能写入文件」是装配漏接，不是策略故意。</strong></p>
+<ul>
+<li>Flow agent 有 <code>noteBox</code>，<code>web_search</code> / <code>web_fetch</code> 会走 <code>spillNote</code>。</li>
+<li>但原先 <code>WorkspaceRef</code> <strong>没设 <code>RuntimeRoot</code> / <code>CallSpillRoot</code></strong>，<code>runtimeOutputDir</code> 退回写 <code>&lt;WorkspaceRoot&gt;/.tako/search|fetch/…</code>（项目根下的旧布局）。</li>
+<li>macOS seatbelt 对 call 只允许写：<code>ContentRoot</code>、<code>CallRoot</code>、call 的 <code>home</code>/<code>tmp</code>。项目根 <code>.tako/…</code> 不在写名单里 → 落盘被拒 → 「未能写入文件」。</li>
+<li>即便补上 <code>RuntimeRoot=…/runtime</code>，默认落点仍是 <code>runtime/tmp/search</code>，而 seatbelt 对整棵 <code>runtime/</code> 是<strong>只读</strong>（可写的是其下的 <strong>CallRoot</strong>）。所以正确落点在 <strong>本 call 目录内</strong>（<code>CallRoot/.tako/search</code>），与 bash 已写入 <code>CallRoot/.tako/bash</code> 对齐。</li>
+</ul>
+<p><strong>「operation not permitted」来自同一套沙箱，多半是路径根用错。</strong></p>
+<ul>
+<li>文件工具原先 <code>activeRoot</code> = 项目根。seatbelt 读权限给的是 <code>content/</code> 与 <code>runtime/</code> 子树，<strong>不包含项目根目录本身</strong>。</li>
+<li>模型对 <code>list_directory(".")</code> 一类操作会直接吃到 macOS <code>EPERM</code>。</li>
+</ul>
+<h3 id="已落地方向">已落地方向</h3>
+<ol type="1">
+<li>Flow agent 装配：<code>WorkspaceRef</code> 带 <code>RuntimeRoot</code> + <code>CallSpillRoot=CallRoot</code>；spill 写到 CallRoot 下 <code>.tako/&lt;kind&gt;</code>。</li>
+<li>文件工具根：Flow 下 <code>Root</code> / 工具构造根改为 <code>content/</code>（读仍可通过 <code>runtime/…</code> 映射）。</li>
+<li><code>spillNote</code> 写失败时打一条日志（仍不向模型谎称已落盘）。</li>
+<li><strong>失败回执诚实（2026-11-28 修订）</strong>：回执不内联正文，落盘失败时旧文案写「仅本次可见（未能写入文件）」——回执里本来就没有标题／链接／正文，这句话是谎，模型与人都会误判成「搜到了但暂时看不见」或外网坏了。<code>describeSearchResult</code>／<code>describeFetchResult</code> 在 <code>rel==""</code> 改口：搜索回「落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。」、抓取回「落盘失败，本次回执不含正文；请照实写未能查证。」；成功路径回执形状不变。落点 <code>websearch.go</code>／<code>webfetch.go</code>，金样在同名单测。</li>
+</ol>
+<p>完成线：Flow call 内 <code>web_search</code> 后，call 目录下能看到落盘文件；<code>list_directory</code> 以 content 为 <code>.</code> 可列目录；失败回执无「仅本次可见」（单测钉字节）。</p>
+<p>非目标：不放宽 seatbelt「runtime 根只读、仅 call 目录可写」；不把 spill 改回写进共享 <code>runtime/tmp</code>。</p>
+<p>落点：<code>flow_v2_agent.go</code> <code>flowAgentBaseTools</code>；<code>scope.go</code> <code>CallSpillRoot</code>；<code>project_layout.go</code> <code>runtimeOutputDir</code>；<code>search.go</code> <code>spillNote</code>。</p>
+<hr />
+<h2 id="非目标整篇">非目标（整篇）</h2>
+<ul>
+<li>不改 map_agent 失败即停语义</li>
+<li>不引入 cleanup watchdog 续期</li>
+<li>不把 Flow runtime 产物自动发布进 content（仍走 doc/89）</li>
+<li>不在本篇处理规划模型 <code>label=</code> 泛化（另案）</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/98-Flow%E6%94%B6%E5%B0%BE%E8%B6%85%E6%97%B6%E4%B8%8E%E7%BB%93%E6%9E%9C%E5%8F%AF%E8%A7%81%E6%80%A7.md"><code>doc/98-Flow收尾超时与结果可见性.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

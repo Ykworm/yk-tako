@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>doc/92 Flow 项目进程与用户触发恢复 · 施工包 · tako 文档</title>
+<meta name="description" content="用户在一次普通 /flow 规划会话里提交 Starlark 脚本后，Flow 不再伪造子会话或子 run；引擎从 PG 领取任务，启动独立 Driver 进程，Driver 启动脚本宿主和真实子代理进程。子代理通过项目目录与 PG 共享工作成果，通过 Driver 内的本机模…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-27-92-Flow项目进程与用户触发恢复/build.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="doc/92 Flow 项目进程与用户触发恢复 · 施工包 · tako 文档" />
+<meta property="og:description" content="用户在一次普通 /flow 规划会话里提交 Starlark 脚本后，Flow 不再伪造子会话或子 run；引擎从 PG 领取任务，启动独立 Driver 进程，Driver 启动脚本宿主和真实子代理进程。子代理通过项目目录与 PG 共享工作成果，通过 Driver 内的本机模…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-27-92-Flow项目进程与用户触发恢复/build.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="doc/92 Flow 项目进程与用户触发恢复 · 施工包 · tako 文档" />
+<meta name="twitter:description" content="用户在一次普通 /flow 规划会话里提交 Starlark 脚本后，Flow 不再伪造子会话或子 run；引擎从 PG 领取任务，启动独立 Driver 进程，Driver 启动脚本宿主和真实子代理进程。子代理通过项目目录与 PG 共享工作成果，通过 Driver 内的本机模…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<blockquote>
+<p>性质：<strong>施工记录</strong>（施工包原样归档，冻结；只回答「当时怎么施工的」，与 <code>doc/NN</code> 冲突以 <code>doc/NN</code> 为准）。 状态：以同目录 <code>README.md</code> 与代码为准；结论提炼见 <a href="README.html">README.md</a>。 结果：✅ 已落地收口（2026-11-27）：macOS 全量契约与活体验收通过（契约 626/0/5、真实模型抽验 37/0、崩溃 203、双副本 55、沙箱 32、通知 72、生命周期 66）。 未做项：Linux 专用单测未在 Linux 执行、真机 cgroup 活体未跑（仅完成交叉编译）。 归档：2026-11-29 自 <code>tmp/92-Flow项目进程与用户触发恢复</code> 搬入；相对链接已按新位置校正。</p>
+</blockquote>
+<hr />
+<h1 id="doc92-flow-项目进程与用户触发恢复--施工包">doc/92 Flow 项目进程与用户触发恢复 · 施工包</h1>
+<blockquote>
+<p>性质：施工包，待用户交审。<br />
+方案真源：<code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md</code>。用户已确认方案，但本施工包尚未批准。<br />
+状态：未施工。本文所有 JSON、DDL、帧都是<strong>待实现的目标契约</strong>，不是已经 curl 到的字节。<br />
+日期：2026-11-26。</p>
+</blockquote>
+<h2 id="0-一句话完成线">0. 一句话完成线</h2>
+<p>用户在一次普通 <code>/flow</code> 规划会话里提交 Starlark 脚本后，Flow 不再伪造子会话或子 run；引擎从 PG 领取任务，启动独立 Driver 进程，Driver 启动脚本宿主和真实子代理进程。子代理通过项目目录与 PG 共享工作成果，通过 Driver 内的本机模型代理使用模型。A、B 任一失败时不再执行 C，等在途调用收尾后进入 <code>waiting_user</code>；用户回父会话，用看板 Task 或 <code>start_flow(recoveryOf=...)</code> 接手。脚本成功时归一最终结果并按 doc/89 发布。面板、通知、用量、配额、删除保护、发布互斥、崩溃清扫和双副本验收必须同批完成。</p>
+<p>只交执行器、只交表、只交页面、保留 Node/QuickJS 旧链、或让失败 Flow 自动继续，均不算完成。</p>
+<h2 id="1-背景病灶与完整业务链路">1. 背景、病灶与完整业务链路</h2>
+<h3 id="11-病灶">1.1 病灶</h3>
+<p>v1 把一个 Flow 调用做成会话里的 run。这个借用同时带来了五件看似免费的能力：run 结束时记 token、项目发布时躲活 run、删项目时躲活 run、租户并发计数、文件锁与工具上下文。doc/92 不再借用 run 后，这五件事不会自动消失：子代理仍会消耗模型 token，仍会写项目，仍可能撞上项目删除和发布，仍需要跨副本限额，仍要读写文件和执行 bash。若施工包只写“子代理自己连 PG”，却没有逐项定义写入者、事务和权限，就会出现 token 漏记、配额被绕过、删除时进程仍在写盘、发布与子代理互相覆盖。</p>
+<p>另一条病灶是恢复：旧方案让 Flow 引擎在失败后继续规划、继续跑。用户已经看到失败结果，却不知道后台还会做什么，也不知道谁对下一笔模型费用负责。doc/92 把恢复交还用户：失败先停在一个可见状态，用户回父会话后明确选择 Task 或新 Flow。</p>
+<h3 id="12-业务链路">1.2 业务链路</h3>
+<pre class="text"><code>用户在 /flow 会话提交目标
+→ 普通规划 run 调 start_flow，静态检查 Starlark 并校验 allowAgents；每次 call 受理时冻结当时生效的 Agent 规格
+→ PG 创建 Flow=queued，发 flows_changed 与调度 Wake
+→ 调度循环 Claim，PG 创建 execution=running，fork/exec Driver
+→ Driver 启动脚本宿主；宿主按脚本发 call
+→ Driver 检查日额度、预留存储、分配窄 PG 角色、启动子代理进程
+→ 子代理连 PG 读本 call 与 Agent 规格，经本机模型代理逐枪调用模型
+→ 工具写项目 runtime/flows；模型回执与进度同事务写用量和调用行
+→ 子代理原子写结果文件，再同事务写调用终态并释放存储预留
+→ Driver wait 子代理、清进程组/叶子、确认调用终态
+→ 宿主继续下一条脚本，或失败后停止发后续 call
+→ 成功：Driver 写 execution=succeeded，supervisor 确认组空后写 Flow=succeeded，doc/89 发布
+→ 失败：Driver 写在途收尾并置 Flow=settling，execution 落终态
+→ supervisor 确认组空后写 Flow=waiting_user，同事务写 flow_waiting 通知
+→ 用户回父会话：CreateTask(sourceFlowId) 或 start_flow(recoveryOf)
+→ 接手事务置旧 Flow=handed_off、销等待通知；新 Task 或新 Flow 独立执行
+→ 用户放弃 waiting_user：abandon → stopping → supervisor 确认空后 stopped</code></pre>
+<p>PG 是跨进程共享业务状态的真源；项目 <code>runtime/flows/</code> 是大结果与过程文件的真源；Driver 内存只保存短期进程句柄、模型代理路由与 call 票，不作为恢复依据。</p>
+<h2 id="2-已确认选择范围与非目标">2. 已确认选择、范围与非目标</h2>
+<h3 id="21-按-doc92-执行不再改方案">2.1 按 doc/92 执行，不再改方案</h3>
+<ul>
+<li>同一二进制承担普通引擎、Flow Driver、脚本宿主、Flow 子代理四种模式。</li>
+<li>Driver、脚本宿主、每个子代理都是独立 OS 进程；Eino Agent 在子代理进程内运行。</li>
+<li>脚本语言是 Starlark，不是 Node、QuickJS 或 JavaScript。</li>
+<li>子代理不创建、不借用 <code>sessions/runs</code>，不出现在会话运行列表里。</li>
+<li>父会话与来源规划 run 保留为 Flow 的归属和“去会话处理”入口。</li>
+<li>PG 保存 Flow、execution、call、事件、通知、用量回执、资源快照与接手关系。</li>
+<li>大结果、transcript、长命令输出和内部结果文件写项目 <code>runtime/flows/</code>。</li>
+<li>Driver↔︎脚本宿主保留私有控制通道；Driver↔︎子代理没有业务帧。</li>
+<li>模型密钥只在 Driver/Flow 引擎内解封；子代理只拿 call 票，不拿厂商 API key。</li>
+<li>失败不在 Flow 引擎内自动恢复。恢复单位是用户父会话里的 Task 或新 Flow。</li>
+<li>正常发版停 Claim、有界排空；不跨副本接管 running Driver。</li>
+</ul>
+<h3 id="22-本施工包钉死的选择">2.2 本施工包钉死的选择</h3>
+<ol type="1">
+<li><strong>发布静默</strong>：活 run 与活 Flow 写入方取并集。doc/89 的 Flow 发布也走项目发布锁；锁忙时留 <code>pending</code>，由 reconcile 再领，不直接 <code>blocked</code>。</li>
+<li><strong>删除忙保护</strong>：所有非终态 Flow 都挡删除，包括 <code>settling/waiting_user/handed_off</code>；即使没有活进程，也保留恢复入口和历史引用。<code>stopped</code> 不挡；<code>succeeded</code> 仅在发布已收尾时不挡，<code>succeeded+pending/publishing</code> 仍挡，<code>blocked</code> 表示发布失败且无自动发布任务，可删。</li>
+<li><strong>租户上限</strong>：保留 <code>-flow-max-drivers</code>，默认 8。统计同一租户 <code>flow_executions.status='running'</code> 的行，不统计 <code>queued</code>，跨副本在 PG 事务内计数。</li>
+<li><strong>工具 ctx</strong>：本期只给文件读取/编辑、<code>get_time</code>、前台 <code>bash</code>。前台 bash 等命令自然退出，不设固定墙钟；停止或资源超限才杀组。记忆、技能、MCP、网络搜索/抓取、后台 bash、Flow 嵌套与恢复工具全部禁给。</li>
+<li><strong>存储预留</strong>：每个 call 默认预留 32 MiB，可配；每个 execution 最多 256 MiB。业务 <code>succeeded/failed</code> 与释放同一事务；<code>interrupted/cancelled</code> 必须等 Driver/启动对账确认进程组已空后再幂等补偿，避免进程仍写盘时先释放额度。</li>
+<li><strong>数据库权限</strong>：每个 call 使用独立 PG role，只可执行本 call 的 SECURITY DEFINER 函数；不授予任何表 DML，也不授予任意 advisory lock 能力。</li>
+<li><strong>用量防伪</strong>：模型代理对每枪 usage 回执签名并先落本 call 私有 spool；Driver 直接入账，子代理收到响应尾部回执后也可重复提交，PG 验签、按 receiptId 去重，并与进度同事务落账。</li>
+<li><strong>网络与文件隔离</strong>：Linux 每 call 独立网络命名空间与 Veth，只放行本机 PG TCP 转发入口；macOS 用 seatbelt 加动态 <code>localhost:&lt;port&gt;</code> 规则与同样的转发入口。文件由 bwrap/seatbelt 强制限制为 content 与本 call 可写、当前项目 runtime 只读；两者都默认拒绝公网，不提供“沙箱不可用就放开”的路径。</li>
+<li><strong>Flow 执行行</strong>：只在 Claim 成功时创建 <code>flow_executions</code>，创建 Flow 时不预建 execution。</li>
+<li><strong><code>settling</code> 写入者</strong>：只有正在运行该 execution 的 Driver 可写；supervisor 不拿它当恢复状态。</li>
+<li><strong>发版排空</strong>：PG 记录按 <code>binary_build_id</code> 的排空请求；新 build 可 Claim，旧 build 停领。同一 build 默认排空 10 分钟，可配。</li>
+<li><strong>旧契约</strong>：<code>/steps</code>、pause/resume/resolve/continue 下线；旧页面不再保留半套字节。</li>
+<li><strong>去会话处理</strong>：纯前端跳转，不新增 <code>open_session</code> 后端状态变更。</li>
+<li><strong>管理页与累计脚本 CPU 限额</strong>：本期不做。资源快照仍在 Flow 详情展示；macOS RSS 是软限制，不冒充 cgroup 硬限制。</li>
+</ol>
+<h3 id="23-非目标">2.3 非目标</h3>
+<ul>
+<li>不做 Flow 自动重试、自动重放、<code>past()</code>、 recovering、continue 或恢复规划器。</li>
+<li>不创建 Flow 子会话、Flow 子 run 或 Flow 专属聊天进程。</li>
+<li>不做 Flow 嵌套，不做无 <code>recoveryOf</code> 的普通主 Agent 直接创建 Flow。</li>
+<li>不做 Node/QuickJS/WASM 兼容层，不做 v1 数据迁移，不做双读双写。</li>
+<li>不做浏览器 push、邮件、IM；通知只做应用内。</li>
+<li>不做 MCP、技能、记忆工具进入 Flow 子代理。</li>
+<li>不做跨副本接管旧 Driver，不做共享盘重构，不把 PG 黑板换成 Redis 或管道。</li>
+<li>不把 <code>waiting_user/handed_off</code> 自动变成 <code>succeeded</code>，不自动发布旧 Flow 的恢复结果。</li>
+</ul>
+<h2 id="3-现状接缝与施工面">3. 现状接缝与施工面</h2>
+<h3 id="31-改写删除">3.1 改写/删除</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>现有位置</th>
+<th>现在的问题</th>
+<th>施工动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>internal/runengine/flow_types.go</code></td>
+<td>v1 状态、step、incident、run 借用字段</td>
+<td>按 §5 重写；删 <code>FlowStep</code>、incident 字段</td>
+</tr>
+<tr>
+<td><code>flow_store.go</code></td>
+<td>v1 四表与旧 CHECK；没有 execution</td>
+<td>换成 §5 schema、Claim、状态事务与对账</td>
+</tr>
+<tr>
+<td><code>flow_steps.go</code></td>
+<td>旧 step 状态机、尾行重放与 <code>flowFinishSucceeded</code> 直写 Flow 成功</td>
+<td>整文件删除；step/epoch 写入路径不得残留，Flow 成功只归 supervisor</td>
+</tr>
+<tr>
+<td><code>flow_service.go</code></td>
+<td>goroutine Driver、Node/QuickJS 预检、旧 reconcile</td>
+<td>改为 PG 调度循环 + <code>exec.Cmd</code> Driver + supervisor</td>
+</tr>
+<tr>
+<td><code>flow_api.go</code></td>
+<td>steps/pause/resume/resolve；stop 直接杀本地 runner</td>
+<td>只留 §12 端点；stop 只写 PG 意图</td>
+</tr>
+<tr>
+<td><code>flow_tools.go</code></td>
+<td>只有 flow 规划 run 能创建；无 recoveryOf</td>
+<td>普通主 Agent 仅恢复分支可见；Task 关联；删旧回执修复</td>
+</tr>
+<tr>
+<td><code>flow_incident.go</code></td>
+<td>在引擎装配子 run、旧工具池</td>
+<td>删除子 run 装配；提取可复用的模型解析与 Agent 规格逻辑</td>
+</tr>
+<tr>
+<td><code>flow_box.go</code></td>
+<td>Flow 子 run 专用盒</td>
+<td>删除</td>
+</tr>
+<tr>
+<td><code>flow_publish.go</code></td>
+<td>单行 CAS，不查项目活写者</td>
+<td>增加项目发布锁与活写者准入</td>
+</tr>
+<tr>
+<td><code>internal/flowsup/</code></td>
+<td>旧 supervisor、Node 启动与 RSS 采集</td>
+<td>删除整包；职责归 Driver/supervisor</td>
+</tr>
+<tr>
+<td><code>flow-runner/</code></td>
+<td>Node 依赖、QuickJS 补丁与 WASM</td>
+<td>删除整个目录，包括 lockfile/vendor/node_modules</td>
+</tr>
+<tr>
+<td><code>cmd/yktako/main.go</code></td>
+<td>旧 flow flags、flowsup 分支</td>
+<td>改为 §4 内部模式与 §14 flags</td>
+</tr>
+<tr>
+<td><code>server.go</code></td>
+<td>旧 flowsup/runner 装配与路由引用</td>
+<td>随四种模式和 §12 端点重写，不留旧分支</td>
+</tr>
+<tr>
+<td><code>flow_state_test.go/flow_sandbox_test.go</code></td>
+<td>断言 v1 step/incident/旧 sandbox</td>
+<td>按 v2 状态、权限与沙箱契约重写</td>
+</tr>
+<tr>
+<td><code>web/src/flowApi.ts</code></td>
+<td>旧状态、runId、incident、steps、pause/resume</td>
+<td>按 §12 重写</td>
+</tr>
+<tr>
+<td><code>FlowView.vue/FlowDock.vue</code></td>
+<td>step 抽屉、继续/暂停/处理项</td>
+<td>改为 execution/call/资源/接手/停止/放弃</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="32-横切改写">3.2 横切改写</h3>
+<ul>
+<li><code>scope.go</code>：新增事务型日额度检查与 usage 累加；现有 <code>AddDailyTokens</code> 没有生产消费者，不能直接当 Flow 账本。</li>
+<li><code>storage_reserve.go</code>：普通 run 的 <code>ReserveStorage</code> 保持不动；Flow 使用带 reservation 行、可重复释放的新机制，不复用其忽略错误的 release。</li>
+<li><code>filelock.go</code>：Flow 文件工具使用 PG 锁，不用普通 run 的内存上下文；锁键沿用现有 <code>pgLockKey</code>：<code>&lt;tenantId字节数&gt;:&lt;tenantId&gt;|&lt;filepath.Clean(absPath)&gt;</code>，workspace 已包含在绝对路径中，不另拼字段。子代理不得直接执行 advisory lock SQL。</li>
+<li><code>workspace_publish.go</code>：发布准入增加活 Flow 写者；复用 workspace 行 → <code>hashtextextended('workspace-pub:' || workspaceId, 0)</code> advisory → 共享 runtime flock 的顺序，flock 在准入事务提交前取得、最终状态提交后才释放。</li>
+<li><code>pgstore.go</code>：删除项目时按新状态挡 Flow；软删 Flow 与物理清目录的顺序不变。<code>AutoMigrate</code> 的 Flow 模型清单删除 <code>FlowStep</code>，旧 <code>migrateFlowSchema</code> 一并替换为 v2 SQL 入口；不得只改项目删除分支后让已删类型继续参与编译或由旧迁移重建 step 表。</li>
+<li><code>tasktools.go</code>：<code>RunTask</code> 增加 <code>source_flow_id</code>；创建 Task 与首次接手、通知销账同事务。</li>
+<li><code>websearch.go/webfetch.go/sandbox.go</code>：从 Flow 工具池剔除，不改普通 Agent 行为；Flow 沙箱另建，不放宽现有普通 bash 的网络。</li>
+<li><code>mutation.ts</code>：增加 <code>flow_notifications_changed</code>。</li>
+<li><code>store.go</code>：dev Reset 的 Flow TRUNCATE 列表改为 v2 表；不得继续引用已删除的 <code>flow_steps</code>。Reset 在 truncate 前删除仍由 Flow call 记录的 <code>fc_</code> 角色，避免丢跟踪；该端点仍只用于 dev，不得拿来清活体数据。</li>
+<li><code>scripts/acceptance/flow_incident_live.sh</code>、<code>flow_replica_live.sh</code>、<code>flow_security_live.sh</code>：旧 step/incident/runner 验收随旧链删除；<code>flow_publish_live.sh</code> 的发布与交付场景并入 <code>flow_lifecycle_live.sh</code>，不保留两套互相矛盾的 Flow 活体真源。<code>expected.json</code> 同步移除旧端点用例并加入 §12。</li>
+<li><code>go.mod/go.sum</code>：加入已核实的 <code>go.starlark.net v0.0.0-20261021141710-4f4267fb140d</code>（2026-11-26 用 <code>go list -m -json go.starlark.net@latest</code> 实查）；不得引用 doc/90 的历史实验数字作为版本证据。</li>
+<li><code>App.vue</code>：导航铃铛、角标、通知列表与来源会话跳转。</li>
+</ul>
+<h3 id="33-新增文件与固定职责">3.3 新增文件与固定职责</h3>
+<pre class="text"><code>internal/runengine/
+  flow_runtime.go          调度 Claim、exec.Cmd、supervisor、启动对账
+  flow_driver.go           Driver 主循环、宿主与 call 生命周期
+  flow_host.go             Starlark 执行与私有控制协议
+  flow_agent_main.go       子代理进程入口与 Eino 装配
+  flow_model_proxy.go      UDS 模型代理、票、usage 回执签名
+  flow_credentials.go      每 call PG role 与 SECURITY DEFINER 调用
+  flow_sandbox_linux.go    bwrap 挂载、netns 加入与 cgroup 内启动
+  flow_sandbox_darwin.go   seatbelt 文件/网络 profile 与启动
+  flow_network_linux.go    网络命名空间、Veth、PG 转发入口
+  flow_network_darwin.go   seatbelt profile 与 PG 转发入口
+  flow_resources_linux.go  cgroup v2 与资源快照
+  flow_resources_darwin.go 进程组、PID 身份与 RSS 软限制
+  flow_schema_v2.sql      新表、索引、角色函数与迁移入口（go:embed 进二进制）
+  flow_notifications.go   通知表、状态事务与 API
+  flow_recovery.go        recoveryOf、Task 关联与链计数
+scripts/acceptance/
+  flow_lifecycle_live.sh
+  flow_crash_live.sh
+  flow_multireplica_live.sh
+  flow_sandbox_live.sh
+  flow_notifications_live.sh
+  flow_fake_model.go       本地确定性 OpenAI 兼容服务</code></pre>
+<p>文件名可随实现调整，但职责不能合并回普通 run worker。</p>
+<h2 id="4-进程拓扑与内部启动模式">4. 进程拓扑与内部启动模式</h2>
+<h3 id="41-四种模式">4.1 四种模式</h3>
+<p>普通入口仍是 <code>yktako</code>。另外三个模式只由父进程启动，不监听 HTTP：</p>
+<pre class="text"><code>TAKO_INTERNAL_MODE=flow-driver  yktako   # PG executionId + attemptId 从 stdin 读
+TAKO_INTERNAL_MODE=flow-host    yktako   # Driver 子进程；stdin/stdout 是私有控制通道
+TAKO_INTERNAL_MODE=flow-agent   yktako   # Driver 子进程；env 接出生行李</code></pre>
+<p>内部启动 JSON 必须含 <code>schemaVersion=1</code>、<code>flowId</code>、<code>executionId</code>、<code>attemptId</code>、<code>binaryBuildId</code>；不含模型密钥。未知 mode 或字段直接非零退出。</p>
+<h3 id="42-进程树">4.2 进程树</h3>
+<pre class="text"><code>普通引擎副本
+└─ Driver（独立进程；写 execution 心跳、资源、调用终态确认）
+   ├─ 脚本宿主（独立进程；只执行 Starlark）
+   └─ 子代理 × N（独立进程；每个进程一个 Eino Agent）</code></pre>
+<p>Driver 负责启动和等待所有子进程。宿主不能直接 fork 子代理，只能通过控制通道发 call。子代理不能启动另一个 Flow，也不能创建普通 run/session。</p>
+<p>Linux 执行根 cgroup 套 Driver 叶子、宿主叶子、各调用叶子。macOS 没有进程组层级：记录执行根 PID 名册、宿主 PGID、各调用 PGID；清理时先杀调用叶子，再杀宿主，最后处理 Driver。不得把“PGID 相同”写成真正的父子层级。</p>
+<h3 id="43-身份与防-pid-复用">4.3 身份与防 PID 复用</h3>
+<p>每个进程启动时记录 <code>pid + processStart</code>：</p>
+<ul>
+<li>Linux 读 <code>/proc/&lt;pid&gt;/stat</code> 第 22 字段 starttime；</li>
+<li>macOS 用 <code>ps -o lstart= -p &lt;pid&gt;</code> 的原始输出。</li>
+</ul>
+<p>杀进程前重新核对身份。PID 已复用或 start 不一致时只清理自己的 cgroup/名册，不杀新进程。心跳过期只标记不健康，不作为“进程已死”的证据。</p>
+<h3 id="44-沙箱启动顺序与最小环境">4.4 沙箱启动顺序与最小环境</h3>
+<ul>
+<li>Linux 由 Driver 先建 netns/Veth/nft 和执行根/调用 cgroup，再用同一二进制的沙箱启动器 <code>nsenter</code> 加入已配置的 netns；启动器先把自己写入调用 <code>cgroup.procs</code>，再 exec bwrap。bwrap 只新建 mount/PID namespace，<strong>不得再新建网络命名空间</strong>；模型代理从 UDS 的 peer credential 取得子代理在宿主命名空间中的真实 PID，绑定票的 <code>agentPid</code>，不采信 env/argv 自称的 PID。</li>
+<li>macOS 由启动器先 setsid，再 <code>sandbox-exec</code> 应用本 call profile，最后 exec 子代理；PID/PGID/processStart 在 exec 前后都记录。没有 cgroup，资源限制按 §9.4 的软限制执行。</li>
+<li>宿主也走独立最小沙箱：不授予 PG、模型代理或公网网络；Linux 单独建立只有 loopback 的 host netns（不配 Veth/转发），macOS 用 deny-network profile。只读挂载脚本依赖与所属 Flow 的 runtime，单独 rw 绑定本 execution 的 <code>final.json</code> 和宿主自己的 home/tmp，call 目录与 <code>.control</code> 保持只读。它通过 pipe 发控制帧，不直接 fork 子代理。</li>
+<li>三个内部模式都使用 Driver 显式构造的最小环境：固定 <code>PATH</code>、<code>LANG=C.UTF-8</code>、<code>LC_ALL=C.UTF-8</code>，加本模式明确列出的 <code>TAKO_FLOW_*</code>；Driver 的 HOME/TMPDIR 在 execution 的 <code>.driver/</code>，Host 在 execution 的 <code>host-home/</code> 与 <code>host-tmp/</code>，Agent 在本 call 的 <code>home/</code> 与 <code>tmp/</code>。不继承普通引擎的 env，尤其不继承 <code>.env</code>、模型/MCP 密钥、代理变量或其他租户配置。bash 后代继承本 call 的最小环境。</li>
+</ul>
+<h2 id="5-pg-schema角色函数与可执行迁移">5. PG schema、角色函数与可执行迁移</h2>
+<h3 id="51-迁移策略">5.1 迁移策略</h3>
+<p>新增 <code>flow_schema_v2.sql</code>，用 <code>//go:embed</code> 打进二进制，由离线命令执行：</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># v1 四表确实为空时</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">yk-tako-eino/yktako</span> <span class="at">-flow-migrate-v2</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 有 v1 数据、明确决定废弃时</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">yk-tako-eino/yktako</span> <span class="at">-flow-migrate-v2</span> <span class="at">-confirm-discard-v1-flows</span></span></code></pre></div>
+<p>规则：</p>
+<ol type="1">
+<li>新库没有任何 Flow 表时，普通启动可自动执行 v2 建表；SQL 先 <code>CREATE EXTENSION IF NOT EXISTS pgcrypto</code>，用于 usage 回执 HMAC 验签。</li>
+<li>已有 v1 表时普通启动拒绝进入 Flow 就绪状态，不自动 DROP。</li>
+<li>离线迁移默认要求 v1 四表行数均为 0；有行时必须显式 <code>-confirm-discard-v1-flows</code>，命令先输出 tenant/flow/row 计数再删除。</li>
+<li>迁移在一个事务内 <code>DROP TABLE IF EXISTS flow_steps,flow_events,flow_agent_calls,flow_runs CASCADE</code> 并建 v2。旧 <code>flow_notifications</code> 若已存在也按 v2 重建；CASCADE 只允许落在已识别的 v1 Flow 对象上，迁移前先列出依赖，发现额外依赖就拒绝。</li>
+<li><code>run_tasks</code> 只增列 <code>source_flow_id text</code>，不删旧 Task。</li>
+<li>SQL 文件必须能在隔离空库真实执行；测试不依赖 AutoMigrate 猜表。</li>
+</ol>
+<h3 id="52-核心表">5.2 核心表</h3>
+<p>以下是字段与约束真源；类型细节必须与 SQL 文件一致。</p>
+<p><strong><code>flow_runs</code></strong></p>
+<ul>
+<li><code>id text PK</code>，<code>tenant_id/user_id/workspace_id/source_session_id/source_run_id text NOT NULL</code>。</li>
+<li><code>create_idempotency_key text NOT NULL</code>，唯一键 <code>(source_run_id, create_idempotency_key)</code>。</li>
+<li><code>goal text NOT NULL</code>，<code>status text NOT NULL</code>，<code>current_phase text NOT NULL DEFAULT ''</code>。</li>
+<li><code>script text NOT NULL</code>（≤64 KiB），<code>args_json jsonb NOT NULL</code>（≤64 KiB），<code>allow_agents jsonb NOT NULL</code>；不再保存 Flow 级 <code>agent_snapshot_json</code>，每个 call 受理时单独冻结。</li>
+<li><code>recovery_of text NULL REFERENCES flow_runs(id)</code>，<code>recovery_root text NOT NULL</code>（根 Flow 等于自己的 id），<code>recovery_depth smallint NOT NULL DEFAULT 0 CHECK (0..8)</code>。</li>
+<li><code>handoff_flow_id text NULL</code>：Task 接手不写它（Task 引用走 <code>run_tasks.source_flow_id</code>）；<code>recoveryOf</code> 接手在同一事务写新 FlowId，作为 doc/92 §4.1 要求的接手指针，供 handed_off 详情提供恢复入口。</li>
+<li><code>chain_process_count bigint NOT NULL DEFAULT 0</code> 是恢复链已真实启动的 Agent 进程累计值；<code>chain_process_reserved bigint NOT NULL DEFAULT 0</code> 是已受理但尚未启动的整组名额。两列只写在根 Flow 行，非根固定 0。Driver 受理整组 call 时锁根行，在同一事务检查 <code>count+reserved+n≤64</code> 并加 reserved；每次真实 <code>Start</code> 成功后把该 call 的 reserved 转成 count，启动前取消或 fork/exec 失败则扣回 reserved。进程退出不扣 count；queued 未启动行不永久占真实进程数。所有读口取根行两列，Task 与 Host/Driver 不计入。</li>
+<li><code>stop_intent text NOT NULL DEFAULT '' CHECK ('','recover','abandon')</code>。</li>
+<li><code>final_result text NULL</code>（保存严格校验后的 JSON 原文，不用 jsonb 重排键或归一数字），<code>final_result_path text NOT NULL DEFAULT ''</code>（runtime 内终值文件）；<code>result_path text NOT NULL DEFAULT ''</code>（doc/89 发布到 content 的逻辑路径），<code>publication_epoch bigint NOT NULL DEFAULT 0</code>。</li>
+<li><code>result_publish_status text NOT NULL DEFAULT '' CHECK ('','pending','publishing','published','blocked')</code>，<code>result_publish_error text NOT NULL DEFAULT ''</code>。</li>
+<li><code>error_code/error_message/settle_error_code/settle_error_message text NOT NULL DEFAULT ''</code>。</li>
+<li><code>last_execution_id text NULL</code>，<code>deleted_at timestamptz NULL</code>，<code>created_at/updated_at timestamptz NOT NULL</code>，<code>started_at/finished_at timestamptz NULL</code>。首次 Claim 写 started_at；supervisor/启动对账写终态时写 finished_at。</li>
+<li>Flow CHECK：<code>queued/running/settling/waiting_user/handed_off/succeeded/stopping/stopped</code>。</li>
+</ul>
+<p><strong><code>flow_executions</code></strong></p>
+<ul>
+<li><code>id text PK</code>，<code>flow_id text NOT NULL REFERENCES flow_runs(id)</code>，<code>attempt_no integer NOT NULL</code>，唯一 <code>(flow_id, attempt_no)</code>。</li>
+<li><code>status text NOT NULL CHECK (queued/running/succeeded/failed/interrupted/stopped)</code>；本期实际创建即为 <code>running</code>，<code>queued</code> 保留在词表中但不写行。</li>
+<li><code>execution_kind text NOT NULL DEFAULT 'script' CHECK (execution_kind='script')</code>。</li>
+<li><code>script text NOT NULL</code>，<code>args_json jsonb NOT NULL</code>，<code>script_sha256 text NOT NULL</code>，每次 Claim 从 Flow 当前不可变脚本冻结。</li>
+<li><code>binary_build_id/driver_instance_id text NOT NULL DEFAULT ''</code>。</li>
+<li><code>driver_pid integer NULL</code>，<code>driver_process_start text NOT NULL DEFAULT ''</code>，<code>host_pid/host_pgid integer NULL</code>，<code>host_process_start text NOT NULL DEFAULT ''</code>。</li>
+<li><code>driver_lease_epoch bigint NOT NULL DEFAULT 1</code>，<code>driver_lease_until timestamptz NULL</code>，<code>last_heartbeat_at timestamptz NULL</code>。</li>
+<li><code>driver_death_reported_at timestamptz NULL</code>，<code>driver_death_reported_by text NOT NULL DEFAULT ''</code>，<code>host_clearance_attested_at timestamptz NULL</code>，<code>host_clearance_attested_by text NOT NULL DEFAULT ''</code>，<code>host_clearance_reason text NOT NULL DEFAULT ''</code>。异机证明与清场证明分开存，禁止用过期心跳冒充清场。</li>
+<li><code>root_cgroup text NOT NULL DEFAULT ''</code>，<code>driver_cgroup/host_cgroup text NOT NULL DEFAULT ''</code>。</li>
+<li><code>root_pids_json jsonb NOT NULL DEFAULT '[]'</code>。</li>
+<li><code>started_at/finished_at timestamptz NULL</code>，<code>error_code/error_message text NOT NULL DEFAULT ''</code>。</li>
+<li><code>storage_reserved_bytes bigint NOT NULL DEFAULT 0</code>（当前未释放 call 预留之和），<code>storage_allocated_bytes bigint NOT NULL DEFAULT 0</code>（本 execution 已受理 call 预留的累计值，包含仍在 reserved 中的当前预留；终态释放只减 reserved，不减 allocated）。execution 上限只检查 <code>storage_allocated_bytes + 本组新增预留</code>，不能再加一次 reserved，否则同一笔当前预留会被重复计数。</li>
+<li><code>result_path text NOT NULL DEFAULT ''</code>（本 execution 的 runtime 终值文件），<code>result_sha256 text NOT NULL DEFAULT ''</code>，<code>result_bytes bigint NOT NULL DEFAULT 0 CHECK (0..262144)</code>。</li>
+</ul>
+<p><strong><code>flow_agent_calls</code></strong></p>
+<ul>
+<li><code>id text PK</code>，<code>execution_id/flow_id/tenant_id text NOT NULL</code>。</li>
+<li><code>call_seq integer NOT NULL</code>，<code>key/label/phase/agent_name/prompt text NOT NULL DEFAULT ''</code>，<code>output_schema_json jsonb NULL</code>，唯一 <code>(execution_id, call_seq)</code>。</li>
+<li><code>status text NOT NULL CHECK (queued/running/succeeded/failed/interrupted/cancelled)</code>。</li>
+<li><code>pid/pgid integer NULL</code>，<code>process_start text NOT NULL DEFAULT ''</code>，<code>cgroup/network_namespace text NOT NULL DEFAULT ''</code>。</li>
+<li><code>pg_role_name text NOT NULL DEFAULT ''</code>；密码只在 Driver 内存与子代理 env，不入 PG、日志或 API，角色随 call 删除。</li>
+<li><code>agent_snapshot_json jsonb NOT NULL</code>，Driver 受理该 call 时从租户当前生效规格冻结；同 Flow 后续新 call 可读到新覆盖，正在跑的 call 不热切。</li>
+<li><code>process_counted boolean NOT NULL DEFAULT false</code>，只有真实 <code>Start()</code> 成功后才为 true；启动前取消/失败保持 false，并从根行 chain_process_reserved 扣回。</li>
+<li><code>db_network_subnet text NOT NULL DEFAULT ''</code>，<code>pg_relay_port integer NOT NULL DEFAULT 0</code>。</li>
+<li><code>model_rounds integer NOT NULL DEFAULT 0 CHECK (0..50)</code>，<code>input_tokens/output_tokens bigint NOT NULL DEFAULT 0</code>，<code>storage_used_bytes bigint NOT NULL DEFAULT 0 CHECK (&gt;=0)</code>；函数按关联 reservation 校验不超过 reserved_bytes。</li>
+<li><code>last_progress text NOT NULL DEFAULT ''</code>，<code>active_command_count integer NOT NULL DEFAULT 0</code>，<code>active_command text NOT NULL DEFAULT ''</code>，<code>active_command_started_at timestamptz NULL</code>，<code>active_command_output_path text NOT NULL DEFAULT ''</code>。</li>
+<li><code>resource_json jsonb NULL</code>，由 Driver 写 <code>{memoryBytes,cpuPercent,pids,limit,source}</code>。</li>
+<li><code>result_path/result_sha256/error_code/error_message text NOT NULL DEFAULT ''</code>，<code>result_bytes bigint NOT NULL DEFAULT 0 CHECK (0..262144)</code>。</li>
+<li><code>cancel_requested_at timestamptz NULL</code>，<code>cancel_reason text NOT NULL DEFAULT ''</code>，<code>kill_after timestamptz NULL</code>。</li>
+<li><code>created_at timestamptz NOT NULL</code>，<code>started_at/finished_at timestamptz NULL</code>，<code>storage_reservation_id text NULL</code>。</li>
+</ul>
+<p><strong><code>flow_call_reservations</code></strong></p>
+<ul>
+<li><code>id text PK</code>，<code>call_id text NOT NULL UNIQUE REFERENCES flow_agent_calls(id)</code>，<code>tenant_id/execution_id text NOT NULL</code>。</li>
+<li><code>reserved_bytes bigint NOT NULL CHECK (&gt;0)</code>，<code>materialized_bytes bigint NOT NULL DEFAULT 0 CHECK (0..reserved_bytes)</code>（已实际落盘并从租户 outstanding 预留转入目录 actualUsed 的字节；文件工具成功写入后登记，bash 只按本 call 目录的非负增量登记），<code>released_at timestamptz NULL</code>，<code>created_at timestamptz NOT NULL</code>。</li>
+</ul>
+<p><strong><code>flow_model_receipts</code></strong></p>
+<ul>
+<li><code>receipt_id text PK</code>，<code>call_id/tenant_id/key_id text NOT NULL</code>，<code>round_no integer NOT NULL</code>，<code>model text NOT NULL</code>。</li>
+<li><code>input_tokens/output_tokens bigint NOT NULL CHECK (&gt;=0)</code>，<code>usage_present boolean NOT NULL</code>。</li>
+<li><code>payload_sha256 text NOT NULL</code>，<code>provider_request_id text NOT NULL DEFAULT ''</code>，<code>finished_at timestamptz NOT NULL</code>。</li>
+<li>唯一 <code>(call_id, round_no)</code>、唯一 <code>(call_id, receipt_id)</code>。</li>
+</ul>
+<p><strong><code>flow_model_usage_keys</code></strong></p>
+<ul>
+<li><code>key_id text PK</code>，<code>tenant_id text NOT NULL</code>，<code>driver_instance_id text NOT NULL</code>，<code>secret_bytea bytea NOT NULL</code>。</li>
+<li><code>created_at/expires_at timestamptz NOT NULL</code>，<code>revoked_at timestamptz NULL</code>。</li>
+<li>子代理 role 无任何表权限；只有验签函数以 definer 身份读取。</li>
+</ul>
+<p><strong><code>flow_events</code></strong></p>
+<ul>
+<li><code>id bigserial</code>，<code>flow_id text NOT NULL</code>，<code>execution_id text NULL REFERENCES flow_executions(id)</code>，<code>call_id text NULL REFERENCES flow_agent_calls(id)</code>，<code>event_seq bigint NOT NULL</code>。Flow 级事件允许 execution_id 为空；execution/call 事件必须带对应 id。</li>
+<li><code>kind text NOT NULL</code>，<code>text text NOT NULL DEFAULT ''</code>，<code>payload jsonb NOT NULL DEFAULT '{}'</code>，<code>created_at timestamptz NOT NULL</code>。</li>
+<li>唯一 <code>(flow_id, event_seq)</code>；只增不改。所有写者先锁同一 <code>flow_runs</code> 行，再取 <code>MAX(event_seq)+1</code>，避免并发事件跳号/重号；<code>id bigserial</code> 只作物理主键。</li>
+<li>写入词表固定为 <code>flow_created/execution_started/execution_finished/call_started/call_finished/call_progress/call_tool/phase_changed/log/stop_requested/abandon_requested/handed_off/driver_dead_reported/host_clearance_attested/result_publish_started/result_published/result_publish_blocked</code>；<code>call_finished.payload.status</code> 区分 succeeded/failed/interrupted/cancelled。子代理只能写 <code>call_progress/call_tool</code>，不能伪造 Flow/execution 事件。</li>
+</ul>
+<p><strong><code>flow_driver_instances</code></strong></p>
+<ul>
+<li><code>instance_id text PK</code>，<code>binary_build_id text NOT NULL</code>，<code>host_id/boot_id text NOT NULL</code>，<code>pid integer NOT NULL</code>，<code>process_start text NOT NULL</code>，<code>owner_pid integer NOT NULL</code>，<code>owner_process_start text NOT NULL</code>（启动 launcher 的普通引擎身份，用于识别“引擎已死但 Driver 仍活”的孤儿）。</li>
+<li><code>state text NOT NULL CHECK (active/draining/orphaned/dead)</code>，<code>started_at/last_heartbeat_at/ended_at/released_at timestamptz</code>；released_at 表示父引擎已允许 launcher exec Driver，不代表 Driver 已完成启动。</li>
+</ul>
+<p><strong><code>flow_draining_builds</code></strong></p>
+<ul>
+<li><code>binary_build_id text PK</code>，<code>requested_at/drain_after/force_after timestamptz NOT NULL</code>，<code>released_at timestamptz NULL</code>。</li>
+</ul>
+<p><strong><code>flow_network_leases</code></strong></p>
+<ul>
+<li><code>call_id text PK</code>，<code>subnet text NOT NULL UNIQUE</code>，<code>created_at/released_at timestamptz</code>。</li>
+</ul>
+<p><strong><code>flow_notifications</code></strong></p>
+<ul>
+<li><code>id text PK</code>，<code>tenant_id/user_id/workspace_id/flow_id text NOT NULL</code>（可见性按 tenant+user+workspace 三元组过滤），<code>related_flow_id text NULL</code>，<code>task_id text NULL</code>，<code>execution_id text NOT NULL DEFAULT ''</code>（waiting 指失败的那次执行，终态指最后一次；刷新同一条 waiting 时更新它），<code>kind text NOT NULL CHECK (flow_waiting/flow_succeeded)</code>。</li>
+<li><code>status text NOT NULL CHECK (pending/resolved/dismissed)</code>，<code>title text NOT NULL</code>（<code>flow_runs.goal</code> 快照，列表展示用，不回查），<code>created_at/updated_at timestamptz NOT NULL</code>，<code>resolved_at timestamptz NULL</code>。不存正文/结果摘要——通知只是指针，类别文案由前端按 kind 派生（doc/93 §6），现场在 Flow 面板读 PG 与文件。</li>
+<li>唯一 partial index：同一 Flow 仅一条 <code>status='pending' AND kind='flow_waiting'</code>；写入用 upsert，已有 pending 行就更新它的 <code>execution_id/updated_at</code>，恢复链反复失败退回 waiting_user 时刷新同一条而非叠加。</li>
+<li><code>flow_succeeded</code> 可重复出现于独立 Flow；同一 Flow 成功只插一次，由 <code>(flow_id,kind)</code> 唯一保证，冲突 <code>ON CONFLICT DO NOTHING</code>。列表按 <code>updated_at</code> 倒序。</li>
+</ul>
+<p>外键用 RESTRICT：executions 与 calls 各加唯一 <code>(id,flow_id)</code>，calls 用 <code>(execution_id,flow_id)</code> 复合外键指向 execution，event 的 execution/call 可空但非空时用各自 <code>(id,flow_id)</code> 复合外键保证同属该 Flow；reservation/receipt/network lease 必指向 call，notification 必指向 Flow。正常清理走软删与显式补偿，不靠数据库级联删过程记录。除上面唯一键外，SQL 必须建这些索引：<code>flow_runs(status,deleted_at,created_at,id)</code>、<code>flow_runs(tenant_id,workspace_id,deleted_at,status)</code>、<code>flow_runs(source_session_id,updated_at)</code>、<code>flow_runs(recovery_root)</code>、<code>flow_executions(flow_id,status)</code>、<code>flow_agent_calls(flow_id,created_at)</code>、<code>flow_call_reservations(tenant_id,released_at) WHERE released_at IS NULL</code>、<code>flow_model_receipts(tenant_id,finished_at)</code>、<code>flow_notifications(user_id,status,created_at)</code>、<code>flow_driver_instances(binary_build_id,state)</code>、<code>flow_network_leases(released_at) WHERE released_at IS NULL</code>。</p>
+<h3 id="53-子代理角色与函数">5.3 子代理角色与函数</h3>
+<p>Driver 使用单独的 <code>TAKO_FLOW_ROLE_ADMIN_DSN</code> 建角色；缺这个环境变量时 Flow 运行时预检失败，不回退到子代理 DSN，也不让子代理共享引擎账号。</p>
+<p>每个 call 的角色名固定为 <code>fc_&lt;callId 的小写安全字符&gt;</code>。创建事务完成：</p>
+<ol type="1">
+<li><code>CREATE ROLE ... LOGIN PASSWORD &lt;32字节随机base64url&gt; NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 3</code>。三条连接分别用于 Driver TCP 中继后端、普通状态函数与持文件锁时的独占钉锁连接；不持锁时通常只占前两条。角色连接额度按真实 PG 后端连接计数，不能把中继后端排除在 <code>CONNECTION LIMIT</code> 之外。</li>
+<li>建专用 <code>flow_private</code> schema，<code>REVOKE ALL ... FROM PUBLIC</code>；call role 只 <code>GRANT USAGE ON SCHEMA flow_private</code>，不授予 public schema 权限。</li>
+<li>只 <code>GRANT EXECUTE</code> 给下列本 call 函数；所有函数同时 <code>REVOKE EXECUTE ... FROM PUBLIC</code>。Driver 管理函数只授给引擎/Driver 账号。</li>
+<li>不授予 SELECT/INSERT/UPDATE/DELETE、SEQUENCE、CREATE、TEMP、advisory lock 函数权限；不改变 public schema 的既有 CREATE 权限。</li>
+<li>部署必须为 <code>fc_</code> 角色配置 pg_hba：只允许连接本数据库与 Driver 中继来源，其他数据库/来源一律 reject；普通引擎账号不能复用这条放行规则。</li>
+</ol>
+<p>下列子代理 SQL 函数全部 <code>SECURITY DEFINER</code>，owner 是迁移角色，函数体首行固定 <code>SET search_path = pg_catalog</code>，表名显式写 <code>public.*</code>。每个函数按 <code>session_user=pg_role_name</code> 找唯一 call，再核对显式传入的 callId；找不到、角色不匹配或 callId 属于别的行即拒绝。显式 callId 用于防止连接池串号，但它不是授权依据。下面管理接口是 Driver 内部接口，不授给 call role；存储两个管理接口是 Go 事务助手，因为目录扫描必须与 tenant 行锁处在同一个受控受理流程里。</p>
+<p><strong>跨行写入的全局锁顺序</strong>：workspace 行及 workspace publication advisory lock → <code>flow_runs</code> → <code>flow_executions</code> / <code>flow_agent_calls</code> / reservation 行 → tenant 行 / <code>tenant_usage_daily</code>。事件序号在 Flow、execution、call 都锁定后分配。文件工具链固定先按字典序取完 <code>fileLocker</code>，再调存储 SQL；Claim、发布、终态等数据库入口绝不回头取 fileLocker，因此不会形成反向等待。文件写完并解锁后才提交 call 终态。所有新函数都按此顺序，禁止反序等待。</p>
+<ul>
+<li><code>flow_private.flow_bootstrap()</code>：返回本 call 的 <code>callId/executionId/flowId/tenantId/workspaceId/contentRoot/callRoot/agentName</code>、本 call 冻结的 Agent 规格、非密钥工具配置；绝不返回 secret、模型密钥、其他 call。子代理逐项核对身份与 env，缺失即拒绝装配。</li>
+<li><code>flow_private.flow_check_cancel(call_id text)</code>：读本 call 取消投影，返回 <code>{cancel,reason}</code>。</li>
+<li><code>flow_private.flow_record_model_receipt(call_id text, receipt jsonb, progress jsonb, signature text)</code>：只接受本 call 所属 Driver 实例登记的 key，校验未 revoked 且覆盖 finishedAt；验签、去重、加日账、更新 call token/round/progress，同一事务。receipt 允许 call 已业务终态后到达（响应在终态前已完成），usage 仍必须落账；progress 只更新 running call。Driver 注册 key 时有效期 7 天，心跳续期；调用方不能自选其他 keyId。</li>
+<li><code>flow_private.flow_record_call_event(call_id text, kind text, summary text, payload jsonb)</code>：只写本 call，kind 只允许 <code>call_progress/call_tool</code>；summary ≤2 KiB、payload ≤8 KiB、每 call ≤1000 行。</li>
+<li><code>flow_private.flow_file_lock(call_id text, path text)</code> / <code>flow_private.flow_file_unlock(call_id text, path text)</code>：文件工具写入/编辑/move 前取 session 级 PG advisory lock，key 与普通 <code>filelock.go</code> 同为 <code>&lt;tenantId字节数&gt;:&lt;tenantId&gt;|&lt;规范化absPath&gt;</code>。函数先验证 path 属于本 call 可写集，再代为执行 <code>pg_try_advisory_lock</code>/<code>pg_advisory_unlock</code>；move 由包装器对源、目标去重并排序后逐个调用。路径按 Abs+Clean 与 realpath 防符号链接逃逸，unlock 不要求文件仍存在。子代理不能传任意 key 或直接调 advisory 函数。锁必须钉在独占 <code>sql.Conn</code> 上，连接断开时 PG 自动释放，绝不能把持锁连接还回连接池。</li>
+<li><code>flow_private.flow_consume_call_storage(call_id text, adding bigint)</code>：本 call 文件工具写入前调用；<code>adding</code> 必须 ≥0，reservation 未释放且 <code>storage_used_bytes+adding≤reserved_bytes</code> 才累加，负数直接拒绝，不能靠补记退还已用额度。写盘失败不退款，宁可保守占额；它只登记逻辑占用，不把尚未落盘的字节算成 materialized。</li>
+<li><code>flow_private.flow_materialize_call_storage(call_id text, bytes bigint) returns boolean</code>：文件工具成功写入后调用；<code>bytes</code> 必须 ≥0，只在本 call 未释放 reservation 内增加 <code>materialized_bytes</code>，上限为 <code>reserved_bytes-materialized_bytes</code>。bash 只按本 call 目录的 <code>max(0,新字节-旧字节)</code> 调用，content 的 bash 写入无法可靠归属到单个 call，仍保留在 outstanding 中直到终态，不拿整个项目增量重复登记。字节超过剩余预留时只登记剩余部分并返回 false，已经落盘的超出部分由目录 actualUsed 计入，Driver 据此结束为 <code>interrupted/storage_limit</code>；登记失败也不能假装文件没写。</li>
+<li><code>flow_private.flow_complete_call(call_id text, status text, result_path text, result_sha256 text, result_bytes bigint, error_code text, error_message text)</code>：仅允许 <code>succeeded/failed</code>；先按全局顺序锁 Flow 行、execution/call/reservation，再分配终态事件序号。succeeded 必须给出本 call 目录内非空 result 路径、64 位小写 hex sha256 与 1..262144 字节，failed 必须给出 error_code/error_message，结果路径可为空或同格式。条件更新 <code>running →终态</code>，校验本 execution/attempt；同事务把本 reservation 从未释放转为已释放、execution.storage_reserved_bytes 减除，并保留 storage_allocated_bytes 累计。重复调用必须字节等价地返回已有终态，不能再次释放。文件是否存在、实际大小、sha256 与 output schema 由 Driver 在 <code>wait()</code> 后复核；不合格时只有 Driver 可条件改为 interrupted，并记 <code>result_missing/result_invalid</code>，不再次释放。</li>
+<li><code>flow_private.flow_heartbeat(call_id text, progress text, active_command_count integer, active_command text, active_command_started_at timestamptz, active_command_output_path text)</code>：只更新本 call 非终态行；终态后拒绝。watcher 可读 PG 中同一组活动命令字段，不靠模型记忆。</li>
+<li><code>flow_private.flow_ingest_model_receipt(call_id text, key_id text, receipt jsonb, signature text, progress jsonb) returns text</code>：Driver 管理 SQL 函数，与子代理入口共用同一验签/去重事务；用于代理 EOF 后直接入账和 spool 补账，不授给 call role。返回 <code>accepted/duplicate</code>；参数错误、未知 key、越界 finishedAt 或验签失败抛错并留观测记录，不得静默丢账。</li>
+<li><code>flow_tenant_storage_reserve(tx *gorm.DB, callID string, adding int64, actualUsed int64) (bool, error)</code> / <code>flow_tenant_storage_release(tx *gorm.DB, callID string) (bool, error)</code>：Driver 管理 Go 事务助手，不在子代理函数面开放。reserve 要求调用方已按全局顺序锁 Flow、execution、tenant，并在持锁期间完成 <code>actualUsed</code> 扫描；整组新增预留要么全写、要么全不写，不启动部分进程。release 按 callId 条件更新 <code>released_at IS NULL</code>，重复调用返回 false。子代理通过 <code>flow_complete_call</code> 获得业务终态即释放的原子效果；<code>interrupted/cancelled</code> 由 Driver 在确认组空后调用管理接口补偿。</li>
+</ul>
+<p>角色清理：Driver 在 call 终态且进程退出、PG 连接关闭后 revoke connect、终止该 role 的残留连接并 drop role；启动对账对终态超过 5 分钟仍有 <code>fc_</code> 角色的调用重复清理。密码轮换不做，角色随 call 删除。</p>
+<h3 id="54-角色安全的活体判据">5.4 角色安全的活体判据</h3>
+<p>必须真实拒绝：</p>
+<ul>
+<li>用 A 的角色 <code>SELECT * FROM flow_agent_calls</code>；</li>
+<li>用 A 的角色更新 B 的调用；</li>
+<li>用 A 的角色读取任何 secret 表或 <code>flow_model_usage_keys</code>；</li>
+<li>用 A 的角色执行 <code>pg_advisory_lock(...)</code>；</li>
+<li>用 A 的角色给 <code>flow_complete_call</code> 传 B 的路径/call；</li>
+<li>用 A 的角色重复完成 A，观察第二次不产生 usage、不重复释放。</li>
+</ul>
+<p>“代码里只传了自己的 id”不算权限边界。</p>
+<h2 id="6-状态条件更新与唯一写入者">6. 状态、条件更新与唯一写入者</h2>
+<h3 id="61-状态词表">6.1 状态词表</h3>
+<ul>
+<li>call：<code>queued/running/succeeded/failed/interrupted/cancelled</code>，没有 stopped。</li>
+<li>execution：<code>queued/running/succeeded/failed/interrupted/stopped</code>。</li>
+<li>Flow：<code>queued/running/settling/waiting_user/handed_off/succeeded/stopping/stopped</code>，没有 failed、paused、recovering。</li>
+</ul>
+<h3 id="62-写入矩阵">6.2 写入矩阵</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>迁移</th>
+<th>写入者</th>
+<th>前置条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Flow 创建 → queued</td>
+<td>创建事务</td>
+<td>来源 run 仍持有执行权；幂等键未冲突</td>
+</tr>
+<tr>
+<td>queued → running + 建 execution</td>
+<td>调度 Claim 事务</td>
+<td>execution 计数未满；当前 build 未排空</td>
+</tr>
+<tr>
+<td>queued → stopped</td>
+<td>supervisor 收敛助手（由 stop API 在同一事务调用）</td>
+<td>尚无 execution/进程组，空组条件直接成立；写终态并清空 stop_intent，不写通知</td>
+</tr>
+<tr>
+<td>running → settling</td>
+<td>该 execution 的 Driver</td>
+<td>至少一个 call 失败/中断，且仍有在途或待收尾 call</td>
+</tr>
+<tr>
+<td>running/settling → stopping</td>
+<td>stop API 或启动对账</td>
+<td>只受理 running/settling；对账只能按已确认的 Driver 死亡/清场证据推进</td>
+</tr>
+<tr>
+<td>waiting_user → stopping</td>
+<td>abandon API 事务</td>
+<td>stop_intent=abandon</td>
+</tr>
+<tr>
+<td>execution → succeeded</td>
+<td>Driver</td>
+<td>所有 call 成功且最终结果合法；同事务写 execution 终态与 flow_runs.final_result/final_result_path，但不写 Flow 终态</td>
+</tr>
+<tr>
+<td>execution → failed</td>
+<td>Driver</td>
+<td>有业务 failed，或 Host/脚本协议错误且无 interrupted；最终结果可空</td>
+</tr>
+<tr>
+<td>execution → interrupted</td>
+<td>Driver、本副本 supervisor 或启动对账</td>
+<td>Driver down、被杀、退出前无完整终态；本副本 supervisor 须先收到 Wait 并确认组空</td>
+</tr>
+<tr>
+<td>execution → stopped</td>
+<td>Driver、本副本 supervisor 或启动对账</td>
+<td>用户停止且无 interrupted 业务分支；本副本 supervisor/对账需先确认组空</td>
+</tr>
+<tr>
+<td>Flow → waiting_user</td>
+<td>supervisor/启动对账</td>
+<td>execution 已终态，本执行所有组/叶子已确认空；同一事务写 settle_error、清空 stop_intent 与 flow_waiting 通知</td>
+</tr>
+<tr>
+<td>Flow → succeeded</td>
+<td>supervisor</td>
+<td>execution=succeeded、stop_intent=''，组空，final_result 已由 Driver 写好；同事务写 result_publish_status=pending、flow_succeeded 通知与既有 agent_notifications(kind=flow_finished)</td>
+</tr>
+<tr>
+<td>Flow → stopped</td>
+<td>supervisor（含 stop API 对 queued 的同事务收敛助手）</td>
+<td>stop_intent=abandon 且组空；或 queued 无 execution 直接收敛；写终态同一事务清空 stop_intent</td>
+</tr>
+<tr>
+<td>Flow → handed_off</td>
+<td>Task 关联或 recoveryOf 创建事务</td>
+<td>旧 Flow=waiting_user；同事务写 finished_at，表示旧 Flow 不再执行</td>
+</tr>
+</tbody>
+</table></div>
+<p>Driver 不写 Flow 的 <code>waiting_user/succeeded/stopped/handed_off</code>。<code>settling</code> 只由 Driver 写。Driver 对当前 execution 的状态、心跳、资源与清场更新都带 <code>WHERE id=? AND status=? AND driver_lease_epoch=?</code>；影响行数 0 时停止当前写入，不覆盖新状态。本副本 supervisor 只在 <code>Wait()</code> 已返回、按 PID+start/进程组或 cgroup 确认组空后，按 execution 当前状态条件补终态，不伪造 Driver epoch；queued 停止没有进程，stop API 同事务调用的收敛助手是唯一例外。stop/abandon/接手事务没有可用的 Driver epoch，按 Flow 当前状态、stop_intent 与归属条件做条件更新，不能伪造 epoch。</p>
+<p>成功交付必须保留 doc/89 的既有链路：Flow succeeded 事务仍插 <code>agent_notifications(kind=flow_finished,dedupKey=flow_finished:&lt;flowId&gt;)</code>，协调 worker 再创建父会话交付 run，并按发布状态写 <code>runlog_entries.role=file_ref</code> 的 <code>{"path":…,"title":…}</code> 或 <code>{"status":"pending"}</code>。<code>flow_notifications</code> 是新的面板通知，不替代这条交付队列。waiting_user/stopped/handed_off 一律不插 <code>flow_finished</code>、不自动创建协调 run；成功通知事务回滚时两条通知都不落。</p>
+<h3 id="63-abc-失败链">6.3 A/B/C 失败链</h3>
+<ol type="1">
+<li>A/B 的 call 行在 Driver 受理时创建；C 在 B 成功前没有 call 行。</li>
+<li>B 失败后 Driver 不再向宿主发新 call，并把尚未启动的 queued call 标 <code>cancelled/cancel_reason=upstream_failure</code>。</li>
+<li>已在跑的 A 继续；Driver 把 Flow 从 running 条件更新为 settling。</li>
+<li>A 成功结果保留；A 若被杀则 call=interrupted，usage 只保留已签回执。</li>
+<li>全部 call 终态、进程退出、组清空后，Driver 写 execution：无 interrupted 则 failed，有 interrupted 则 interrupted。</li>
+<li>supervisor 写 waiting_user，错误摘要来自 execution；不写 final_result，不触发 doc/89。</li>
+<li>此时才允许通知用户。</li>
+</ol>
+<h3 id="64-停止与放弃">6.4 停止与放弃</h3>
+<ul>
+<li>stop 受理 queued/running/settling。queued 在同一事务调用 supervisor 收敛助手，直接写 <code>status=stopped, finished_at=now()</code> 并清空 <code>stop_intent</code>，因为尚无 execution、调用或进程组，不存在可恢复现场；不写通知、不创建 execution。running/settling 则写 <code>status=stopping, stop_intent=recover</code>，清空尚未被 supervisor 接受的 final_result/final_result_path，把所有非终态 call 写取消投影，<code>kill_after=now()+10s</code>（<code>-flow-stop-grace</code> 可配）。</li>
+<li>宿主收到 cancel 后不再发新 call。子代理在每轮模型/工具前检查取消；长 bash 不被心跳杀死，超过 kill_after 后 Driver 杀调用组。</li>
+<li>若当前 execution 仍运行，按实际收尾结果记 <code>stopped</code>（无 interrupted 分支）或 <code>interrupted</code>；若 execution 已终态则保留其历史结局，不再改写。supervisor 确认空后按 stop_intent=recover 写 waiting_user；停止窗口内已写好但尚未被 supervisor 接受的 Flow final_result 清空，execution 的 result_path 仍留作历史，不发布、不插成功通知。</li>
+<li>queued 停止没有进程组，也没有 execution；stop API 在同一事务调用 supervisor 收敛助手，由它确认空组并写 stopped、清空 stop_intent，不进入 stopping，也不写 waiting_user。</li>
+<li>abandon 只受理 waiting_user。事务写 stopping/abandon 并销等待通知；supervisor 确认空后 stopped。</li>
+<li>stopping 上重复 stop 返回当前状态，不重新计时；重复 abandon 返回 409 <code>120103</code>。</li>
+</ul>
+<h2 id="7-driver脚本宿主控制协议">7. Driver↔︎脚本宿主控制协议</h2>
+<h3 id="71-传输">7.1 传输</h3>
+<ul>
+<li>Driver 启动宿主时使用两根匿名 pipe：Driver→Host stdin，Host→Driver stdout；stderr 单独落 <code>runtime/flows/&lt;flow&gt;/&lt;exec&gt;/host.log</code>。</li>
+<li>每行一个 JSON 对象，UTF-8，单行 ≤1 MiB；<code>bufio.Scanner</code> 必须显式放大 buffer。</li>
+<li>首帧 Driver→Host：</li>
+</ul>
+<div class="sourceCode" id="cb6"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;execute&quot;</span><span class="fu">,</span><span class="dt">&quot;flowId&quot;</span><span class="fu">:</span><span class="st">&quot;fl_…&quot;</span><span class="fu">,</span><span class="dt">&quot;executionId&quot;</span><span class="fu">:</span><span class="st">&quot;fe_…&quot;</span><span class="fu">,</span><span class="dt">&quot;attemptId&quot;</span><span class="fu">:</span><span class="st">&quot;fa_…&quot;</span><span class="fu">,</span><span class="dt">&quot;script&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;args&quot;</span><span class="fu">:{},</span><span class="dt">&quot;maxConcurrentCalls&quot;</span><span class="fu">:</span><span class="dv">8</span><span class="fu">}</span></span></code></pre></div>
+<ul>
+<li>Host 成功解析后回 <code>{"v":1,"op":"ready","pid":123,"scriptSha256":"…"}</code>。</li>
+<li>未知 op、版本、超长行、坏 JSON 都使 Driver 结束 execution；不得忽略坏帧继续。</li>
+</ul>
+<h3 id="72-帧集合">7.2 帧集合</h3>
+<p>Host→Driver：</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;phase&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span><span class="st">&quot;collect&quot;</span><span class="fu">}</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;log&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;text&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">}</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;call&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;seq&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;agent&quot;</span><span class="fu">:</span><span class="st">&quot;researcher&quot;</span><span class="fu">,</span><span class="dt">&quot;prompt&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;key&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;label&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;schema&quot;</span><span class="fu">:{},</span><span class="dt">&quot;concurrency&quot;</span><span class="fu">:</span><span class="dv">4</span><span class="fu">}</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;settled&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;succeeded&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPath&quot;</span><span class="fu">:</span><span class="st">&quot;runtime/flows/fl_…/fe_…/final.json&quot;</span><span class="fu">,</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;cancel_ack&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">}</span></span></code></pre></div>
+<p>Driver→Host：</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;accepted&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;callId&quot;</span><span class="fu">:</span><span class="st">&quot;fc_…&quot;</span><span class="fu">,</span><span class="dt">&quot;seq&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">}</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;call_result&quot;</span><span class="fu">,</span><span class="dt">&quot;requestId&quot;</span><span class="fu">:</span><span class="st">&quot;hr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;callId&quot;</span><span class="fu">:</span><span class="st">&quot;fc_…&quot;</span><span class="fu">,</span><span class="dt">&quot;seq&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;succeeded&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPath&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;value&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;v&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;cancel&quot;</span><span class="fu">,</span><span class="dt">&quot;reason&quot;</span><span class="fu">:</span><span class="st">&quot;user_stop&quot;</span><span class="fu">}</span></span></code></pre></div>
+<p><code>settled.status</code> 只允许 <code>succeeded/failed</code>：succeeded 必须带本 execution 的 final.json；failed 必须带 <code>{code,message}</code> 且不带成功结果。Driver 不得把 Host 的 failed 直接当 Flow failed，仍须收尾 call、写 execution 与 result.md，再由 supervisor 收敛。<code>call_result</code> 的 <code>value</code> 只允许 null；真实值由 Host 按相对项目根读 <code>resultPath</code>，Driver 必须校验路径属于该 call。Host 不发子代理业务帧。<code>log/phase</code> 由 Driver 写 <code>flow_events</code>，文本截断到 4 KiB。</p>
+<h3 id="73-map_agent">7.3 map_agent</h3>
+<ul>
+<li>Host 先收齐整个 prompts 列表，再发一个 <code>call</code> 帧；Driver 事务内创建整组 call 行，任一行创建失败则整组不启动。</li>
+<li><code>concurrency</code> 1–8，且 Driver 当前活动 call + 本组 ≤8。</li>
+<li>Driver 按输入顺序持有 callId；每次完成向 Host 发对应 <code>call_result</code>。</li>
+<li>任一失败/中断后，queued 项取消，running 项继续收尾；Host 不再执行后续脚本。</li>
+<li>全部成功才按输入顺序读值返回；结果数组顺序不按完成顺序。</li>
+</ul>
+<h3 id="74-starlark-方言与最终值">7.4 Starlark 方言与最终值</h3>
+<ul>
+<li>开跑前只做 parse/resolve/静态检查，不执行脚本。<code>start_flow</code> 创建事务前就完成解析、名字解析、宿主参数与唯一 <code>result</code> 赋值检查；Driver Claim 后按冻结脚本重做一次。允许顶层 <code>for/if</code>、变量重新赋值与 <code>def</code>；禁止 <code>while/load</code>，解释器关闭递归。</li>
+<li>只注入 <code>agent/map_agent/phase/log/print/len/range/json.encode/json.decode</code> 与 <code>args</code>；不注入 time、random、文件、网络、MCP、技能或 Flow 工具。</li>
+<li>脚本必须恰好有一个顶层 <code>result = ...</code> 赋值，不能重新赋值 result；<code>agent/map_agent</code> 的名字只能来自 allowAgents，prompt≤32 KiB，map concurrency 1–8。</li>
+<li><code>schema</code> 在使用前冻结到 call 的 <code>output_schema_json</code>，保持 doc/86 的有界子集，不借此次改版扩成完整 JSON Schema：只认 <code>type</code>（单个字符串，不接受类型数组/联合类型）、<code>properties/required/additionalProperties/items/enum/const</code>、长度与数量边界、数值范围；<code>additionalProperties</code> 只接受布尔。拒绝所有 <code>$ref</code>（本地与远程）、<code>format</code>、<code>pattern</code>、组合关键字、自定义函数和未知关键字，不静默忽略、不联网解析。用 <code>github.com/google/jsonschema-go</code>（已在 go.mod，提为直接依赖）编译，并额外拒绝超过 64 KiB、重复键、嵌套超过 32 层、超过 256 个 schema 节点与无法编译的 schema。非法 schema 在模型调用前把该 call 落 <code>failed/output_schema_invalid</code>，宿主收到明确错误，不启动进程。子代理写 succeeded 后，Driver 读结果文件、严格解析 JSON 并验证 schema；不匹配则把 call 条件改为 <code>interrupted/result_invalid</code>，Host 收到失败，后续脚本不执行。</li>
+<li>Host 写最终值：非字符串用 <code>json.encode</code>；字符串按原始 UTF-8 文本写。Driver 读取后，空串视为失败；合法 JSON（包括 JSON <code>null</code>）原样存 <code>final_result</code>；非 JSON 包成 <code>{"report_md":"原文"}</code>；超过 256 KiB 失败。SQL NULL 只表示没有终值，文本 <code>null</code> 是合法终值。严格解析沿用现有契约：只允许一个 JSON 值、拒绝尾随内容、拒绝重复键、嵌套不超过 32 层；通过后才保留原文，不先解成 map 再序列化。</li>
+<li><code>resultPath</code> 文件必须先原子写盘再交回 settled；Host 退出但没有合法 settled/result 文件时，execution 不得 succeeded。Driver 无论成功或失败都写执行级 <code>result.md</code>；失败时列出已落定 call 的结局与“后续脚本未执行”。</li>
+</ul>
+<h2 id="8-出生行李pg-黑板与模型代理">8. 出生行李、PG 黑板与模型代理</h2>
+<h3 id="81-子代理出生行李">8.1 子代理出生行李</h3>
+<p>只通过 env 传以下值，不进 argv：</p>
+<pre class="text"><code>TAKO_FLOW_CALL_ID
+TAKO_FLOW_EXECUTION_ID
+TAKO_FLOW_BOOTSTRAP_DSN       # 每 call 独立 role，host 指向本机 PG 转发入口
+TAKO_FLOW_WORKSPACE_ROOT     # 项目容器根；实际读写由 §9.5 沙箱限权
+TAKO_FLOW_CALL_ROOT          # 本 call 可写目录
+TAKO_FLOW_PROXY_SOCKET       # 本 call UDS
+TAKO_FLOW_CALL_TICKET        # 不透明 call 票
+TAKO_FLOW_AGENT_NAME</code></pre>
+<p>不包含 <code>DEEPSEEK_API_KEY</code>、任何 <code>*_API_KEY</code>、MCP env、其他 tenant/call 信息。Driver 从 PG 读取 prompt、Agent 规格、非密钥工具配置，不塞进 argv。出生行李中的 DSN 密码与 call ticket 在写入 progress、transcript、error_message、事件和 Driver 日志前必须由程序脱敏；不能只靠模型“不要复述”。</p>
+<h3 id="82-启动顺序">8.2 启动顺序</h3>
+<ol type="1">
+<li>Driver 在受理事务里查日额度、预留存储、读取并冻结本 call 当前 Agent 规格、分配窄 PG 角色与网络租约，创建整组 <code>queued</code> call 并增加根行 chain_process_reserved，提交后才启动进程。</li>
+<li>Driver 建立本 call PG TCP 转发入口与 UDS 模型代理，生成 call 票。</li>
+<li>Driver 在启动前把 call 条件更新为 <code>running</code>，然后 <code>fork/exec</code> 子代理；<code>Start()</code> 成功后同一身份事务把根行 reserved-1/count+1 并置 process_counted=true，再记录 PID/cgroup/processStart。fork/exec 失败则 call=<code>interrupted</code>、释放预留并扣回未真实启动的链名额；Start 成功后立即崩溃的窗口由启动对账按 PID/cgroup 现场补记，不能既扣 reserved 又漏 count。</li>
+<li>子代理用 bootstrap DSN 调 <code>flow_bootstrap()</code>，校验返回的 callId/executionId 与环境一致。</li>
+<li>子代理装配 Eino Agent；模型客户端 base URL 指向 UDS，Authorization 使用 call 票。</li>
+<li>每轮模型前 <code>flow_check_cancel(callId)</code>；每枪 usage 回执后立即调 §5.3 函数，Driver 侧同时直接入账。</li>
+<li>子代理退出前原子写结果文件，再调 <code>flow_complete_call</code>；业务 succeeded/failed 与 reservation 释放同事务。Driver wait 后再核对文件/schema/进程退出，Driver 不把“进程退出”当业务成功。</li>
+</ol>
+<h3 id="83-文件布局">8.3 文件布局</h3>
+<pre class="text"><code>&lt;workspace&gt;/runtime/flows/&lt;flowId&gt;/
+  &lt;executionId&gt;/
+    host.log
+    result.md                         # Driver 写；成功/失败都有
+    final.json                       # Host 写成功终值；失败可不存在
+    .control/                         # Driver 拥有；只放回执 spool，沙箱内只读
+      receipts/&lt;callId&gt;-&lt;roundNo&gt;-&lt;receiptId&gt;.json  # 签名回执，不含 prompt/响应正文
+    calls/&lt;callId&gt;/
+      model.sock                      # 只连本 call 的模型代理；票与 PID 仍双重校验
+      transcript.md
+      progress.md
+      result.json
+      home/
+      tmp/
+      .tako/bash/...</code></pre>
+<p>所有控制帧与 API 中的 runtime 路径都相对项目根，统一以 <code>runtime/flows/</code> 开头；不再混用 <code>flows/</code> 或 <code>executions/</code> 前缀。项目 content 根由文件工具显式写入，最终发布仍由 doc/89 完成。子代理默认工作目录是本 call 目录；文件工具允许读当前项目 content 与整个 <code>runtime/flows/</code>（含恢复要引用的旧结果和其他 call 的过程文件），只允许写本 call 目录和 content。<code>.control</code>、其他 call、其他 execution、租户 secrets 不可写；整个 runtime 在 OS 沙箱中只读，读写规则由 §9.5 的工具面和 bwrap/seatbelt 同时保证。</p>
+<h3 id="84-模型代理与票">8.4 模型代理与票</h3>
+<ul>
+<li>UDS 使用 HTTP/1.1。当前两种模型协议分别只接受 <code>/v1/chat/completions</code>（openai 兼容）与 <code>/v1/messages</code>（anthropic）；其他路径一律 404。代理按本 call 冻结的 model ref 选择厂商路由，不接受子代理指定上游 host。</li>
+<li>代理在 Driver 内，按 callId 找已解封的模型连接；子代理永远不直连厂商。</li>
+<li>票格式为 <code>v1.&lt;base64url(payload)&gt;.&lt;base64url(HMAC-SHA256)&gt;</code>。payload 含 tenantId/callId/executionId/pgid/nonce；Driver 每 call 生成随机 32 字节票密钥，只在 Driver 内存。真实 agentPid 不采信 env/argv：代理从 UDS peer credential 第一次取得宿主命名空间 PID，核对该 PID 属于本 call 进程组后绑定到票据路由，后续连接必须来自同一 PID。</li>
+<li>一个 call 只发一次票；该 call 内最多 50 轮模型请求可复用同一票。票不设固定墙钟过期，避免长 bash 后下一轮模型被误拒；call 进入终态后 Driver 立即撤销内存路由，后续请求拒绝。</li>
+<li>代理每次请求核对票、callId、PID、call 仍 running，并在转发前检查日额度；第 51 个模型请求直接拒绝，不依赖客户端自觉。请求计数在 Driver 内存，完整响应回执再写 call.model_rounds。任何模型 key 都不写入响应、日志或 PG。</li>
+<li>代理透传普通 JSON 与 SSE，响应正文不改写。OpenAI 流式请求若未显式设置，代理补 <code>stream_options.include_usage=true</code>；非流式读响应 JSON 的 <code>usage.prompt_tokens/completion_tokens</code>，流式读最终带 usage 的 data 帧，<code>cached_tokens</code> 不重复加。Anthropic 非流式读 <code>usage</code>；流式合并 <code>message_start</code> 的输入与 <code>message_delta</code> 的最终输出，<code>inputTokens=input_tokens+cache_creation_input_tokens+cache_read_input_tokens</code>，<code>outputTokens=output_tokens</code>，不把累计 output 再求和。</li>
+<li>完整响应在 EOF 时签 usage 回执。提供商未给 usage 时签 <code>usagePresent=false/input=0/output=0</code> 的回执。代理先原子写 <code>.control/receipts/&lt;callId&gt;-&lt;roundNo&gt;-&lt;receiptId&gt;.json</code>（含规范回执和 signature），再直接调 Driver 管理函数入账；子代理读 HTTP 响应尾部后也可重复提交，PG 去重。上游中途断开且没有完整响应时不签回执；上游已完整而子代理断开时，Driver 的直接入账仍保留。</li>
+<li>回执传输：响应头先声明 <code>Trailer: X-Tako-Flow-Receipt, X-Tako-Flow-Receipt-Signature</code>，EOF 后填这两个 HTTP trailer。值为 <code>base64url(JSON receipt)</code> 与 <code>base64(HMAC-SHA256 signature)</code>。Go 模型包装器必须把 body 读到 EOF 后读 <code>Response.Trailer</code> 并调用 <code>flow_record_model_receipt</code>；普通 JSON 也使用同一 trailer 形状。trailer 缺失不阻塞已由 Driver 入账的响应，但模型包装器要记一条本地诊断。</li>
+<li>回执签名使用 Driver 启动时生成、登记到 <code>flow_model_usage_keys</code> 的 HMAC 密钥。密钥是 64 字符小写 hex（32 字节），以 ASCII 存进 <code>secret_bytea</code>。签名原文固定为十段换行连接：<code>receiptId、tenantId、callId、roundNo、model、inputTokens、outputTokens、usagePresent(true/false)、providerRequestId、finishedAt</code>；<code>finishedAt</code> 是 RFC3339Nano UTC；任何一段含换行都拒绝。签名是原文 HMAC-SHA256 的标准 base64。PG 用 <code>convert_from(secret_bytea,'UTF8')</code> 取同一密钥验签，避免 jsonb 重排键序影响签名。</li>
+</ul>
+<p>规范回执的 JSON 字段与形状固定如下；<code>keyId</code> 与 <code>signature</code> 不在 receipt 内，keyId 由提交入口附带，signature 单独传输。数字用十进制，boolean 用 true/false。</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;receiptId&quot;</span><span class="fu">:</span><span class="st">&quot;mr_…&quot;</span><span class="fu">,</span><span class="dt">&quot;tenantId&quot;</span><span class="fu">:</span><span class="st">&quot;t_…&quot;</span><span class="fu">,</span><span class="dt">&quot;callId&quot;</span><span class="fu">:</span><span class="st">&quot;fc_…&quot;</span><span class="fu">,</span><span class="dt">&quot;roundNo&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;model&quot;</span><span class="fu">:</span><span class="st">&quot;vendor/model&quot;</span><span class="fu">,</span><span class="dt">&quot;inputTokens&quot;</span><span class="fu">:</span><span class="dv">123</span><span class="fu">,</span><span class="dt">&quot;outputTokens&quot;</span><span class="fu">:</span><span class="dv">45</span><span class="fu">,</span><span class="dt">&quot;usagePresent&quot;</span><span class="fu">:</span><span class="kw">true</span><span class="fu">,</span><span class="dt">&quot;providerRequestId&quot;</span><span class="fu">:</span><span class="st">&quot;req_…&quot;</span><span class="fu">,</span><span class="dt">&quot;finishedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T12:34:56.123456789Z&quot;</span><span class="fu">}</span></span></code></pre></div>
+<p>spool 文件是 <code>{"receipt":{上述十个字段},"signature":"&lt;base64&gt;"}</code>；<code>flow_model_receipts.payload_sha256</code> 存上述十段规范签名原文的 SHA-256 小写 hex。子代理入口按 session_user 找本 call 当前唯一有效 key，不接收调用方自选 keyId；Driver 入口显式传 keyId，两条入口最后调用同一验签事务。</p>
+<ul>
+<li>PG 函数验签后按 receiptId 去重；重复同一规范回执返回 duplicate，不改账；同 id 不同规范回执拒绝。spool 只收签名回执，不收模型 key、prompt 或响应正文；启动对账按文件名中的 callId/roundNo 补扫未入账 spool。</li>
+</ul>
+<h3 id="85-用量事务">8.5 用量事务</h3>
+<p>每枪完整模型回执到达时，Driver 先写 spool，再由 Driver 管理入口或子代理入口二选一先到者执行；另一个入口重复提交时走同一事务：</p>
+<ol type="1">
+<li>验 key、签名、call、round≤50；</li>
+<li>插入 <code>flow_model_receipts</code>；</li>
+<li><code>tenant_usage_daily.tokens += input+output</code>；</li>
+<li>call 的 <code>model_rounds/input_tokens/output_tokens/last_progress</code> 累加；</li>
+<li>写最近进度摘要。</li>
+</ol>
+<p>终态事务不再次加 usage。PG 在模型请求期间不可用时，该枪不能继续转发；已经完整返回的在途枪由 spool 等 PG 恢复后补账。call 准入时若日额度检查失败（PG 不可用、quota 行不存在），不启动进程；PG 可用但配置行缺失时同事务写 call=<code>failed/quota_unavailable</code>（无 reservation），PG 整体不可用时宿主收到 <code>quota_unavailable</code> 且不落半套受理状态。模型请求前检查失败则由代理拒绝该枪并返回 <code>quota_unavailable</code>，由子代理按模型调用失败收尾，Driver 不越权代写业务 failed。<code>daily_limit=0</code> 保持“无限额”的既有含义。</p>
+<h2 id="9-沙箱网络与资源保护">9. 沙箱、网络与资源保护</h2>
+<h3 id="91-linux-网络">9.1 Linux 网络</h3>
+<p>每个 call 使用独立网络命名空间与 Veth：</p>
+<ol type="1">
+<li>从 <code>flow_network_leases</code> 分配一个 <code>/30</code>，默认网段 <code>10.253.0.0/16</code>，可配 <code>-flow-netns-prefix</code>。</li>
+<li>宿主侧 Veth 名 <code>tf&lt;8位hash&gt;</code>，netns 名 <code>tfn&lt;8位hash&gt;</code>；内侧地址 <code>.2/30</code>，外侧 <code>.1/30</code>。</li>
+<li>Driver 在外侧 <code>.1</code> 上启动 TCP 转发，随机端口，只接受来源 <code>.2</code>，字节透传到真实 PG；子代理 bootstrap DSN 指向 <code>.1:&lt;port&gt;</code>。</li>
+<li>netns 内禁用 IPv6，nft 默认 drop input/output/forward，只允许 loopback、ARP、已建立连接和 <code>destination .1 port &lt;relayPort&gt;</code>；不配默认路由，不启用 IP forward，不做 NAT。</li>
+<li>模型走 UDS，不需要网络。公网、DNS、其他宿主端口全部拒绝。</li>
+<li>进程退出且 Driver 确认组空后，释放网络租约、删 Veth/netns、关闭转发入口。</li>
+</ol>
+<p>Linux 文件边界由 bwrap 强制：启动器先加入上述 netns 并进入调用 cgroup，再 bwrap <code>--unshare-mnt --unshare-pid --proc /proc</code>，不指定 <code>--unshare-net</code>。以最小只读根启动，只挂 <code>/usr</code>、<code>/bin</code>、<code>/lib</code> 等解释器依赖、固定租户工具只读根、本 call 的 agent 二进制、<code>/dev/null</code> 与 <code>/dev/urandom</code>；不挂引擎仓库、<code>.env</code>、Docker socket、其他项目/租户。项目 content 以 rw 绑定，<code>runtime/flows</code> 整棵 ro 绑定，本 call 目录 rw 绑定；HOME/TMPDIR 指向本 call 的 home/tmp。PID namespace 使子代理看不到宿主 <code>/proc</code>；UDS peer credential 仍给 Driver 提供宿主命名空间 PID。</p>
+<p>需要 <code>bwrap</code>、<code>nsenter</code>（通常由 util-linux 提供）、<code>ip</code>、<code>nft</code>、可写 cgroup v2 和创建 netns 的权限。预检先逐个定位这些可执行文件，再真实创建一个临时 netns/Veth/nft 规则、连通本机 TCP 回声服务，并用 bwrap 探针验证 content 可写、runtime 只读、其他项目不可见、公网不可达，最后删除规则与临时资源。任一步失败，Flow 创建回 503 <code>120105</code>，不退回宿主网络。</p>
+<p>子代理自身常态保持 1 条 PG 连接；持文件锁时额外占用 1 条钉锁连接。Driver 的 TCP 转发每个 call 额外占用 1 条后端连接，三条都使用本 call 角色，因此角色 <code>CONNECTION LIMIT</code> 必须为 3；单 call 容量按最多 3 条计算，而不是沿用 doc/92 的 1 条粗算。第 4 条连接必须被 PG 拒绝，不能靠连接池重试绕过。</p>
+<h3 id="92-macos-网络">9.2 macOS 网络</h3>
+<ul>
+<li>Driver 同样在 <code>127.0.0.1:0</code> 起 PG TCP 转发；seatbelt 动态规则只允许 <code>remote ip "localhost:&lt;port&gt;"</code>。</li>
+<li>profile 保留执行、fork、项目读写所需权限，但默认拒绝网络，再按上述单端口放行。</li>
+<li>文件 profile 同样从 deny default 开始：只允许读固定系统/租户工具、agent 二进制、当前项目 content 与整个 <code>runtime/flows</code>；只允许写 content、本 call 目录及其 home/tmp；拒绝写 <code>.control</code>、其他 call/execution、引擎仓库、<code>.env</code>、其他项目/租户。路径先 <code>realpath</code> 展开 macOS 的 <code>/tmp → /private/tmp</code>，禁止用字符串前缀代替规范化路径。</li>
+<li>实现前必须完成最小探针：在 deny default 下既能执行子进程，又能连指定 localhost 端口，同时连接另一个 localhost 端口失败，并验证 content 可写、runtime 只读、其他项目不可读。当前只验证了 <code>allow default</code> 下 localhost 规则可解析，<code>deny default</code> 探针曾退出 134，不能把未通过探针写进“已支持”。</li>
+<li>若本机 seatbelt 无法同时满足功能与隔离，预检失败，Flow 不可用；不降级为整段 <code>(allow network-outbound)</code>。</li>
+</ul>
+<h3 id="93-linux-cgroup">9.3 Linux cgroup</h3>
+<p>执行根、Driver 叶子、宿主叶子、每 call 叶子默认值：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>叶子</th>
+<th style="text-align: right;">memory.max</th>
+<th style="text-align: right;">pids.max</th>
+<th>cpu.max</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>宿主</td>
+<td style="text-align: right;">256 MiB</td>
+<td style="text-align: right;">32</td>
+<td>25000 100000</td>
+</tr>
+<tr>
+<td>Driver</td>
+<td style="text-align: right;">512 MiB</td>
+<td style="text-align: right;">128</td>
+<td>不单独节流</td>
+</tr>
+<tr>
+<td>call</td>
+<td style="text-align: right;">1 GiB</td>
+<td style="text-align: right;">256</td>
+<td>100000 100000</td>
+</tr>
+<tr>
+<td>执行根</td>
+<td style="text-align: right;">各叶子上限之和</td>
+<td style="text-align: right;">各叶子之和加 32</td>
+<td>不另设</td>
+</tr>
+</tbody>
+</table></div>
+<p>全部叶子 <code>memory.swap.max=0</code>、<code>memory.oom.group=1</code>。Driver 启动后先创建执行根与自己的 driver 叶子并把自己写入 <code>driver/cgroup.procs</code>；宿主启动器写入 host 叶子，调用启动器写入 call 叶子，执行根最终只含子 cgroup、不直接住进程。沙箱启动器在 exec 子代理前先把自己写入调用 <code>cgroup.procs</code>，之后每个后代由 cgroup 自动继承；Driver 的 <code>Start()</code> 只证明启动器已创建，随后用 UDS peer credential 核实真实 agent PID 在同一 cgroup。杀组使用 cgroup.kill；先确认没有非本 execution 的 PID。</p>
+<p>资源快照每秒最多写一次：读 <code>memory.current</code>、<code>pids.current</code>、<code>cpu.stat</code> 的 usage_usec 增量，写 call/execution 的 <code>resource_json</code>。快照写失败不影响业务，但连续失败写一条错误事件。</p>
+<h3 id="94-macos-资源">9.4 macOS 资源</h3>
+<ul>
+<li>每个 call 独立 PGID，Driver 保存 PID+processStart 名册；宿主独立 PGID。</li>
+<li>RSS 软阈值：宿主 256 MiB、Driver 512 MiB、call 1 GiB。Driver 每秒采样；连续 3 次超阈值先发取消，5 秒后仍未下降则杀本组。</li>
+<li>pids 软阈值 32/128/256，CPU 不另设累计上限；墙钟不设上限。</li>
+<li>macOS 没有 cgroup 硬限制，UI 必须显示 <code>source=soft</code>，不得显示成硬上限。能主动 setsid 逃出 PGID 的进程是已知平台边界，活体验收不把它说成已解决。</li>
+</ul>
+<h3 id="95-工具-ctx-逐项清单">9.5 工具 ctx 逐项清单</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>能力</th>
+<th>必给/禁给</th>
+<th>缺省行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fileLocker</code></td>
+<td>必给 PG 实现；key=`&lt;tenantId字节数&gt;:<tenantId></td>
+<td>&lt;Clean(absPath)&gt;`，move 对源/目标排序后取两把</td>
+</tr>
+<tr>
+<td><code>fileBaseline</code> + <code>agentName</code></td>
+<td>必给；每个子代理进程一份内存基准，read_file 记整文件指纹，write_file 写前比对，edit_file 以 old_text 为锚</td>
+<td>缺基准时覆盖已有文件按“未读过”拒绝，不放宽为盲写</td>
+</tr>
+<tr>
+<td>原子写</td>
+<td>必给现有 <code>atomicWriteFile</code>；同目录临时文件写完再 rename</td>
+<td>不让读者看到半截文件；不把原子替换冒充并发冲突解决</td>
+</tr>
+<tr>
+<td><code>ReserveStorage</code></td>
+<td>必给；Driver 受理时预留，文件工具经 <code>flow_consume_call_storage</code> 消耗，bash 命令结束后补记</td>
+<td>缺预留不启动 call；超额拒绝，不静默放宽</td>
+</tr>
+<tr>
+<td>项目根/call 根</td>
+<td>必给；content 与整个 runtime 可读，本 call+content 可写</td>
+<td>路径越界直接工具错误；OS 沙箱同步拒绝</td>
+</tr>
+<tr>
+<td><code>workspaceRef</code></td>
+<td>必给 <code>tenantId/workspaceId/contentRoot/callRoot</code>，供锁键、路径解析与存储归属使用</td>
+<td>缺 tenant/workspace 身份时拒绝文件工具，不从路径或 env 猜租户</td>
+</tr>
+<tr>
+<td><code>read_file/read_text_file/list_directory/directory_tree/search_files/get_file_info/read_media_file/read_pdf_text</code></td>
+<td>必给，再与 Agent allow 策略求交</td>
+<td>Agent 未 allow 则不声明；runtime 只读</td>
+</tr>
+<tr>
+<td><code>write_file/edit_file/move_file/create_directory</code></td>
+<td>必给，再与 Agent allow 策略求交；源与目标都只允许 content/本 call</td>
+<td>越界拒绝，不静默重定向；move 不得跨出可写集</td>
+</tr>
+<tr>
+<td><code>get_time</code></td>
+<td>必给</td>
+<td>无外部依赖</td>
+</tr>
+<tr>
+<td>前台 <code>bash</code></td>
+<td>必给；直接在本 call 已应用的沙箱内执行，不再套普通 run 的放行网络 sandbox；等命令自然退出，无固定墙钟</td>
+<td>不转后台 job；不提供 bash_output/stop_bash；停止/资源超限由 Driver 杀组</td>
+</tr>
+<tr>
+<td>bash 输出留存</td>
+<td>必给现有尾部 64,000 字节回传与全文落盘行为；全文写本 call 的 <code>.tako/bash/</code>，回执带路径</td>
+<td>缺留存实现不开放 bash，不把长输出全塞模型上下文</td>
+</tr>
+<tr>
+<td><code>memory/search_memory</code></td>
+<td>禁给</td>
+<td>不注入记忆正文，不装配工具</td>
+</tr>
+<tr>
+<td><code>search_history</code></td>
+<td>禁给</td>
+<td>无会话历史访问</td>
+</tr>
+<tr>
+<td><code>read_skill/use_skill/read_skill_file/skill_install</code></td>
+<td>禁给</td>
+<td>不注入技能目录，不执行技能脚本</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>全部禁给</td>
+<td>不启动 stdio，不注入 secret/env</td>
+</tr>
+<tr>
+<td><code>web_search/web_fetch</code></td>
+<td>禁给</td>
+<td>不注入 DeepSeek key；无公网兜底</td>
+</tr>
+<tr>
+<td><code>delegate_task/create_orchestration/resume_subagent/start_flow</code></td>
+<td>禁给</td>
+<td>防嵌套与恢复逃逸</td>
+</tr>
+<tr>
+<td><code>ask_user/enter_plan_mode/submit_plan/wait_task</code></td>
+<td>禁给</td>
+<td>宿主接口不提供这些能力</td>
+</tr>
+<tr>
+<td>模型客户端</td>
+<td>必给 UDS 代理客户端；包装器读取 §8.4 响应 trailer 并提交回执</td>
+<td>无票/无代理拒绝模型调用；不读取厂商 key</td>
+</tr>
+</tbody>
+</table></div>
+<p>Agent 原策略与安全允许集取交集，不能因为 Agent allow 了禁给工具就恢复它。工具 schema 与具体执行对象必须来自同一个最终集合，schema 的路径描述同步改成“content 与 runtime 可读、本 call 与 content 可写”，不能沿用普通 run 的全 workspace 文案。文件工具的 PG 锁只覆盖文件工具；bash 直接写 content 不经过 fileLocker，同项目并发 call 对同一路径仍是“后写覆盖”，不承诺语义合并。发布准入会等所有活 call 退出，因此这条边界不会漏进发布窗口。</p>
+<h2 id="10-配额用量与存储">10. 配额、用量与存储</h2>
+<h3 id="101-日额度">10.1 日额度</h3>
+<p>Driver 受理 call 的事务内执行：</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">SELECT</span> <span class="fu">COALESCE</span>(<span class="fu">SUM</span>(tokens), <span class="dv">0</span>) <span class="kw">FROM</span> tenant_usage_daily</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> tenant_id<span class="op">=</span>? <span class="kw">AND</span> <span class="dt">day</span><span class="op">=</span>UTC当前日</span></code></pre></div>
+<p>与 <code>tenants.daily_tokens</code> 合并判断；受理事务先 <code>SELECT daily_tokens FROM tenants WHERE id=? FOR UPDATE</code>，串行化 Flow call 的起手额度检查。<code>used &gt;= limit</code> 且 limit&gt;0 时 call=<code>failed/quota_exceeded</code>。检查与 call 创建在同一事务，但不预占未来 token；已知边界是多个 call 同时越过日限额，最后一枪仍可能超用。本期不新增 token 预留，不把 run 的起手检查当 Flow 保证。</p>
+<h3 id="102-存储">10.2 存储</h3>
+<p>这是 PG 里的逻辑配额，不是云服务器那种文件系统硬磁盘上限：call/execution 的预留与工具写入由数据库同步拒绝，tenant 实际字节在受理时按目录扫描；bash 后代不经过文件工具，单次命令仍可能短暂越界，命令结束后扫描本 call 目录补记并判 <code>storage_limit</code>。OS 层不做跨平台文件系统 quota，也不把逻辑预留说成硬限制。</p>
+<ul>
+<li>默认 <code>-flow-call-storage-bytes=33554432</code>（32 MiB），允许 1–256 MiB。</li>
+<li>默认 <code>-flow-execution-storage-bytes=268435456</code>（256 MiB），不得小于单 call 预留。execution 的 <code>storage_allocated_bytes + 本组新增预留 ≤ 上限</code>；allocated 已包含当前未释放预留，不再另加 reserved。整组 map_agent 在同一事务检查。历史 call 即使已结束并释放 tenant/execution reserved，也仍计入 execution allocated，避免多个小 call 累积绕过；8 个 32 MiB call 恰好达到 256 MiB，第 9 个才拒绝。</li>
+<li>受理事务按 Flow → execution → tenant 的顺序锁定；<code>max_storage_bytes&lt;=0</code> 保持既有“不限租户总字节”语义，但仍写 reservation 与执行级 256 MiB 上限。大于 0 时在 tenant 行锁保护下扫描<strong>该租户全部 workspace</strong> 的实际字节 <code>actualUsed = directoryBytes(tenantStorageRoot(workspaceRoot, tenantId))</code>，与现有 <code>workspaceReserve()</code> 的 <code>used</code> 回调逐字同范围，不能只数当前项目；并计算 <code>outstanding = tenant_storage.reserved - COALESCE(SUM(materialized_bytes),0)</code>，其中 SUM 只取本租户 <code>released_at IS NULL</code> 的 Flow reservation。其他 Provider/上传若同时持预留，其尚未落盘字节也保守留在 outstanding，不因扫描 workspace 目录而漏算或重复减免。检查 <code>actualUsed + outstanding + adding &lt;= max</code>。已成功落盘的字节在 actualUsed 里，只把尚未落盘的 outstanding 再加一次；<code>materialized_sum&gt;reserved</code> 是账本损坏，拒绝受理而不是 clamp 成 0。整组 map_agent 的预留要么全部写入，要么全部不写；不足时同事务把该组已创建 call 全写成 <code>failed/storage_limit</code>、不写 reservation、不启动任何进程，控制通道向宿主返回整组错误，成功项结果不假装存在。</li>
+<li>写 reservation 行、增加 <code>tenant_storage.reserved</code> 与 execution.storage_reserved_bytes/storage_allocated_bytes，然后才启动进程。</li>
+<li>文件工具在写/编辑/move 前调 <code>flow_consume_call_storage</code>，把本次新增字节计入 call.storage_used_bytes；edit 传 <code>max(0,新字节-旧字节)</code>，同一 workspace 内 move 传 0，create_directory 传 0。超过本 call 预留直接拒绝，负数 adding 由函数拒绝。写失败不退款，避免并发写入把已用额度算小；写成功后调 <code>flow_materialize_call_storage</code> 登记实际新增字节，把等量字节从 outstanding 转给目录 actualUsed，不能把同一字节同时算在两边。bash 在命令结束后只按本 call 目录的 <code>max(0,新字节-旧字节)</code> 登记 materialized；content 的 bash 写入无法可靠归属单 call，终态前保守保留整份 outstanding，只做 tenant 目录复查，不冒充精确 per-call 硬计量。</li>
+<li>业务 <code>succeeded/failed</code> 的 <code>flow_complete_call</code> 条件终态更新与 <code>released_at=now()</code>、tenant reserved/execution reserved 减除在同一事务；SQL 必须要求 <code>released_at IS NULL</code>，防止双击误减。此时子代理可能还没退出，但 doc/92 已明确由业务写入者释放，Driver 不能推迟到 wait 后。已登记边界是：若 shell 故意留下 <code>cmd &amp;</code> 后代，业务终态到组空之间仍可能继续写 content；Driver 必须在组空后复查实际字节，tenant 下次受理也重新扫描，不把 reservation 当作这段窗口的硬保证。</li>
+<li><code>interrupted/cancelled</code> 由 Driver 在 wait 并确认进程组已空后调 <code>flow_tenant_storage_release(callId)</code>；启动对账同样必须先证明组空。释放函数按 callId 条件更新 <code>released_at IS NULL</code>，重复调用不再减额。</li>
+<li>启动对账对终态 execution 的所有未释放 reservation 逐条补偿；先补扫 usage spool，再释放，重复执行不影响其他 call。Driver 收尾若发现本 execution 的 runtime 实际字节超过上限，execution 记 <code>interrupted/storage_limit</code>，不写成功；本 call 目录的超限文件可在组空后隔离，content 中已写入文件不自动删除。</li>
+<li>reservation 释放不代表删除结果文件；实际磁盘占用仍由项目目录计入租户存储使用量。</li>
+</ul>
+<h2 id="11-调度排空与启动对账">11. 调度、排空与启动对账</h2>
+<h3 id="111-claim">11.1 Claim</h3>
+<p>调度循环默认每 1 秒扫一次（<code>-flow-interval</code>，负数关闭）。一个事务：</p>
+<ol type="1">
+<li><code>SELECT binary_build_id FROM flow_draining_builds WHERE released_at IS NULL AND binary_build_id=?</code>；有则不领。</li>
+<li>只取候选 id：<code>status='queued' AND deleted_at IS NULL</code>，<code>ORDER BY created_at,id LIMIT 8</code>，先不加行锁。逐个候选先 <code>SELECT ... FOR UPDATE NOWAIT</code> 锁 workspace 行，再 try 既有 workspace publication advisory lock，两者任一竞争就跳过；然后 <code>SELECT ... FOR UPDATE SKIP LOCKED</code> 复查 Flow，发布标记非空或行已被别的 Claim 锁住也跳过，保证 queued Flow 不会在发布窗口内被领走。这把锁与 <code>workspace_publish.go</code> 的 <code>lockWorkspacePublicationTx</code> 共用精确 key：<code>pg_advisory_xact_lock(hashtextextended('workspace-pub:' || workspaceId, 0))</code>，不得另造 Flow 专用 key。</li>
+<li>对每个仍 queued 的候选，在同一事务锁 tenant 的统计行：</li>
+</ol>
+<div class="sourceCode" id="cb13"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">SELECT</span> pg_advisory_xact_lock(hashtextextended(?, <span class="dv">0</span>))</span></code></pre></div>
+<p>其中 key 为 <code>flow-tenant:&lt;tenantId&gt;</code>。这是<strong>引擎管理员连接</strong>的操作，不是子代理权限。</p>
+<ol start="4" type="1">
+<li>统计：</li>
+</ol>
+<div class="sourceCode" id="cb14"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">SELECT</span> <span class="fu">COUNT</span>(<span class="op">*</span>) <span class="kw">FROM</span> flow_executions e</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="kw">JOIN</span> flow_runs f <span class="kw">ON</span> f.<span class="kw">id</span><span class="op">=</span>e.flow_id</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> f.tenant_id<span class="op">=</span>? <span class="kw">AND</span> e.status<span class="op">=</span><span class="st">&#39;running&#39;</span></span></code></pre></div>
+<p><code>-flow-max-drivers</code> 默认 8；计数满则跳过，Flow 保持 queued。 5. 生成 execution/instance id，冻结脚本后先启动一个<strong>阻塞式 launcher</strong>：它是本二进制，拿到 PID 与 processStart 后只在匿名 pipe 上等一个释放字节，尚未 exec Driver、尚未读脚本或模型配置。launcher 独立进程组；父进程只持 pipe 写端，子进程不继承写端。启动失败则保留 Flow=queued、不写 execution/instance，记日志后退避重试。 6. 在同一 Claim 事务写 Flow=queued→running、首次 <code>started_at=now()</code>、递增 <code>attempt_no</code>、插入 execution=running，并把 <code>flow_driver_instances</code> 注册为 active，<code>pid/process_start</code> 使用刚启动的 launcher 身份，<code>owner_pid/owner_process_start</code> 使用当前普通引擎身份。提交后先写 instance.released_at，再向 pipe 写释放字节并关闭写端；released_at 写入失败就关闭 pipe，让 launcher 退出。launcher 随即 <code>exec</code> 同二进制 <code>-flow-driver</code>，PID 与 processStart 不变，父进程继续持有该 <code>exec.Cmd</code> 并 <code>Wait()</code>。事务回滚或父引擎在释放前死亡，pipe 写端消失，launcher 因 EOF 退出，绝不会在 execution 未提交时先跑业务；提交后释放失败也按 launcher 退出交 supervisor 收口。Claim 为每个候选保存独立写端；候选失败或整笔事务回滚时，在返回事务前关闭本轮<strong>全部</strong> launcher pipe 写端并 <code>Wait()</code> 回收，launcher 未退出则按已核实的 PID+start 杀后等待，不得留下可能稍后读到释放字节的进程。</p>
+<p>同一 Flow 只能一个 Claim 成功；同一租户的 advisory xact lock 串行化“统计再插入”，避免两个副本各看到 7 个后同时开第 8、9 个。Claim 的锁序固定为 workspace 行 → workspace publication advisory → Flow 行 → tenant advisory，不能先锁 Flow 再回头拿 workspace 锁。execution 与 driver instance 必须同事务提交，instance 的 PID+start 来自释放前已存在的 launcher，因此不存在“Claim 已提交、Driver 身份尚未登记”的对账空窗。</p>
+<h3 id="112-driver-心跳与退出">11.2 Driver 心跳与退出</h3>
+<p>Driver 默认 5 秒更新 execution 与 instance 心跳；租约默认 30 秒。心跳只用于健康展示。普通引擎持有 Driver 的 <code>exec.Cmd</code>，<code>Wait()</code> 返回才是本副本的退出通知。Driver 每次心跳还按 PID+processStart 核对 owner_pid；owner 已不存在或身份变化时停止接新 call、杀自己的调用组与宿主组后退出，不继续烧模型额度。Driver 正常退出前必须等待自己启动的所有调用组与宿主组退出；对 <code>wait()</code> 后仍为 running 的 call 才补 interrupted。仍有组未清时不得宣称正常退出，以非零退出交给 supervisor/启动对账按现场处理，不能靠补一行 interrupted 掩盖活进程。</p>
+<h3 id="113-发版排空">11.3 发版排空</h3>
+<ul>
+<li><code>binary_build_id</code> 默认取可执行文件内容 SHA-256；部署可用 <code>TAKO_BUILD_ID</code> 指定发布号。</li>
+<li>收到 SIGTERM 或执行 <code>yktako -flow-drain</code> 时，在 PG 插当前 build 的排空行，默认 <code>drain_after=now(), force_after=now()+10m</code>。</li>
+<li>当前 build 不再 Claim；已 running Driver 继续执行脚本，包括尚未发出的后续调用。</li>
+<li>当前 build 在排空表时，受理端拒绝新建：<code>/flow</code> 创建与 <code>start_flow</code>（含 recoveryOf）返回 409 <code>120206</code>，message=<code>Flow 正在发版排空，请稍后重试</code>；新活交给新 build 受理与 Claim（doc/92 §2.13「停接新 Flow」）。</li>
+<li>新 build 不在排空表，可立即 Claim queued Flow；无需等旧 build 全部退出。</li>
+<li>到 force_after：Driver 给宿主 cancel，10 秒后杀本执行所有叶子；未完整完成的 call=interrupted。仍 running 的 execution 由 Driver/本副本 supervisor 收为 interrupted，已终态 execution 不改；supervisor 写 waiting_user。</li>
+<li>排空行在 build 所有 execution 终态且本 build 无 Driver 后标 released。重复命令幂等。</li>
+</ul>
+<h3 id="114-启动对账">11.4 启动对账</h3>
+<p>新引擎启动时只处理自己能证明死亡的 Driver：</p>
+<ol type="1">
+<li>读 <code>flow_driver_instances</code> 与 execution。</li>
+<li>同一 <code>host_id+boot_id</code>：重新读 instance PID 的 processStart；进程不存在或 start 不一致才标 instance=dead。Driver PID 仍存在且身份一致时，再核对 <code>owner_pid/owner_process_start</code>；owner 已死亡或 PID 被复用则标 instance=orphaned，认定它是失去属主实例的孤儿执行。两种证据都来自 OS 的 PID+start，不靠心跳超时推断。</li>
+<li>Driver 被释放后必须先创建并持久化 execution.root_cgroup（macOS 先持久化 PGID/PID 名册），再启动宿主或任何 call；没有这一步就不准出现子进程。因此 dead launcher 且 <code>released_at IS NULL</code> 时直接证明未 exec；dead Driver 且 root_cgroup/名册为空时直接证明尚未启动子进程。Linux 同机对已证实 dead/orphaned 且 root_cgroup 非空的 instance，先按 Driver/PID+start/cgroup 身份校验，再 <code>cgroup.kill</code> 杀整棵执行树，等待为空。<strong>仍存活的 orphaned Driver 即使 root_cgroup 为空，也不能把空目录当作清场证明</strong>：它仍可能继续创建子进程，必须先按已核实的 Driver PID+start/PGID 杀死，等待并复查同一 PID+start 已消失（只有本进程的直接子进程才能 <code>Wait()</code> 回收），再检查 cgroup 与名册；若身份无法确认则保持 stopping，不得猜 PID。只有 PID+start 已消失且 cgroup/名册为空才允许写 Flow 终态；清理不了就保持 <code>stopping/stop_intent=recover</code>，health=<code>cleaning</code>。instance 与其 owner 都仍存活的 execution 不因新引擎启动而被杀。</li>
+<li>macOS 同机按 PGID/PID+start 名册清理；仍活的 orphaned Driver 先杀并确认其 PID+start 消失，再确认整组名册为空。不能确认时同样保持 stopping，空名册不能替代对活 Driver 的终止证明。</li>
+<li>对确认 dead/orphaned 的 execution：先补扫该 call 目录的签名 usage spool；只有仍为 running 的 execution 才补收尾——按 PG 与已有文件补写执行级 <code>result.md</code>（已落定 call 结局与「后续脚本未执行」，doc/92 §4.1），未终态 call 补 interrupted，确认组空后补偿 reservation，无停止意图时 execution=interrupted，有停止意图且无 interrupted 分支时 execution=stopped。已 succeeded/failed/interrupted/stopped 的 execution 原样保留。supervisor 再按 execution 结局与 stop_intent 写 succeeded（须 execution=succeeded 且无停止意图）、waiting_user 或 stopped，写 finished_at，并在同一事务清空 stop_intent。</li>
+<li>异机实例只标记 lease 过期/不健康，不自动杀进程、不写 Flow 终态，并把 Flow 保持 stopping/cleaning。<code>yktako -flow-mark-driver-dead &lt;instanceId&gt;</code> 只写 driver_death_reported_at/by，明确表示“据报死亡”，不表示进程树已清空。所有 supervisor/启动对账写 waiting_user/succeeded/stopped 的事务都同时清空 stop_intent；重复对账不得把已清空意图再写回。</li>
+<li>异机永久故障且旧主机无法恢复时，运维必须先由部署层确认旧主机及整棵进程树已终止，再执行 <code>yktako -flow-attest-host-cleared &lt;executionId&gt; -host &lt;hostId&gt; -boot &lt;bootId&gt; -pgid &lt;pgid&gt; -reason &lt;原因&gt; -confirm</code>。命令核对 execution 身份，写 host_clearance_attested_at/by/reason 与审计事件；只有这份显式证明可以代替异机的组空检查。没有证明就只能显示不健康/正在清理，不能推进 waiting_user/succeeded/stopped。</li>
+</ol>
+<p>因此“另一副本心跳超时”永远不会单独触发清扫或 Flow 成功/失败；清场证明也不能由普通 API 或子代理角色写入。</p>
+<h2 id="12-http-契约">12. HTTP 契约</h2>
+<h3 id="121-通用规则">12.1 通用规则</h3>
+<ul>
+<li>全部使用 <code>{code,message,data}</code>，键序固定。</li>
+<li>读面登录 + 项目/来源会话可见性；写面 member 起。</li>
+<li>不存在、跨租户、不可见、已删除统一 404 <code>120001</code>，不泄露存在性。</li>
+<li>cursor 是 opaque base64；默认 limit=50，最大 200；非法 cursor 400 <code>120101</code>。</li>
+<li>下列 JSON 是目标形状。开发第一步必须在隔离实例 curl 现有端点，迁移后逐路径实跑，再把真实字节抄入 <code>expected.json</code> 与 <code>contract_test.go</code>。</li>
+</ul>
+<h3 id="122-列表">12.2 列表</h3>
+<p><code>GET /api/workspaces/:id/flows?sessionId=&amp;cursor=&amp;limit=</code></p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;flows&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;flowId&quot;</span><span class="fu">:</span><span class="st">&quot;fl_…&quot;</span><span class="fu">,</span><span class="dt">&quot;goal&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;running&quot;</span><span class="fu">,</span><span class="dt">&quot;currentPhase&quot;</span><span class="fu">:</span><span class="st">&quot;collect&quot;</span><span class="fu">,</span><span class="dt">&quot;counts&quot;</span><span class="fu">:{</span><span class="dt">&quot;total&quot;</span><span class="fu">:</span><span class="dv">3</span><span class="fu">,</span><span class="dt">&quot;queued&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;running&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;succeeded&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;failed&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;interrupted&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;cancelled&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;attention&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">},</span><span class="dt">&quot;sourceSessionId&quot;</span><span class="fu">:</span><span class="st">&quot;ses_…&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceRunId&quot;</span><span class="fu">:</span><span class="st">&quot;run_…&quot;</span><span class="fu">,</span><span class="dt">&quot;recoveryOf&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;recoveryDepth&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;chainProcessCount&quot;</span><span class="fu">:</span><span class="dv">2</span><span class="fu">,</span><span class="dt">&quot;resultPath&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPublishStatus&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;createdAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;updatedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;nextCursor&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">}}</span></span></code></pre></div>
+<p><code>counts</code> 统计该 Flow 全部 execution 的 call；<code>attention</code> 在 waiting_user 时为 1，其他为 0。sessionId 只过滤，不改变可见性校验。</p>
+<h3 id="123-详情">12.3 详情</h3>
+<p><code>GET /api/flows/:id</code></p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;flowId&quot;</span><span class="fu">:</span><span class="st">&quot;fl_…&quot;</span><span class="fu">,</span><span class="dt">&quot;workspaceId&quot;</span><span class="fu">:</span><span class="st">&quot;ws_…&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceSessionId&quot;</span><span class="fu">:</span><span class="st">&quot;ses_…&quot;</span><span class="fu">,</span><span class="dt">&quot;sourceRunId&quot;</span><span class="fu">:</span><span class="st">&quot;run_…&quot;</span><span class="fu">,</span><span class="dt">&quot;goal&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;running&quot;</span><span class="fu">,</span><span class="dt">&quot;health&quot;</span><span class="fu">:</span><span class="st">&quot;normal&quot;</span><span class="fu">,</span><span class="dt">&quot;currentPhase&quot;</span><span class="fu">:</span><span class="st">&quot;collect&quot;</span><span class="fu">,</span><span class="dt">&quot;script&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;args&quot;</span><span class="fu">:{},</span><span class="dt">&quot;allowAgents&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="st">&quot;researcher&quot;</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;stopIntent&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;calls&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;callId&quot;</span><span class="fu">:</span><span class="st">&quot;fc_…&quot;</span><span class="fu">,</span><span class="dt">&quot;callSeq&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;executionId&quot;</span><span class="fu">:</span><span class="st">&quot;fe_…&quot;</span><span class="fu">,</span><span class="dt">&quot;attemptNo&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;key&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;label&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;phase&quot;</span><span class="fu">:</span><span class="st">&quot;collect&quot;</span><span class="fu">,</span><span class="dt">&quot;agent&quot;</span><span class="fu">:</span><span class="st">&quot;researcher&quot;</span><span class="fu">,</span><span class="dt">&quot;prompt&quot;</span><span class="fu">:</span><span class="st">&quot;…&quot;</span><span class="fu">,</span><span class="dt">&quot;outputSchema&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;running&quot;</span><span class="fu">,</span><span class="dt">&quot;modelRounds&quot;</span><span class="fu">:</span><span class="dv">2</span><span class="fu">,</span><span class="dt">&quot;inputTokens&quot;</span><span class="fu">:</span><span class="dv">100</span><span class="fu">,</span><span class="dt">&quot;outputTokens&quot;</span><span class="fu">:</span><span class="dv">20</span><span class="fu">,</span><span class="dt">&quot;lastProgress&quot;</span><span class="fu">:</span><span class="st">&quot;正在读取材料&quot;</span><span class="fu">,</span><span class="dt">&quot;activeCommand&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;activeCommandCount&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;activeCommandStartedAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;activeCommandOutputPath&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;resource&quot;</span><span class="fu">:{</span><span class="dt">&quot;memoryBytes&quot;</span><span class="fu">:</span><span class="dv">1048576</span><span class="fu">,</span><span class="dt">&quot;cpuPercent&quot;</span><span class="fu">:</span><span class="fl">12.5</span><span class="fu">,</span><span class="dt">&quot;pids&quot;</span><span class="fu">:</span><span class="dv">4</span><span class="fu">,</span><span class="dt">&quot;limit&quot;</span><span class="fu">:{</span><span class="dt">&quot;memoryBytes&quot;</span><span class="fu">:</span><span class="dv">1073741824</span><span class="fu">,</span><span class="dt">&quot;pids&quot;</span><span class="fu">:</span><span class="dv">256</span><span class="fu">},</span><span class="dt">&quot;source&quot;</span><span class="fu">:</span><span class="st">&quot;hard&quot;</span><span class="fu">},</span><span class="dt">&quot;resultPath&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;createdAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;startedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;finishedAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;executions&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;executionId&quot;</span><span class="fu">:</span><span class="st">&quot;fe_…&quot;</span><span class="fu">,</span><span class="dt">&quot;attemptNo&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;status&quot;</span><span class="fu">:</span><span class="st">&quot;running&quot;</span><span class="fu">,</span><span class="dt">&quot;binaryBuildId&quot;</span><span class="fu">:</span><span class="st">&quot;build_…&quot;</span><span class="fu">,</span><span class="dt">&quot;driverInstanceId&quot;</span><span class="fu">:</span><span class="st">&quot;fdi_…&quot;</span><span class="fu">,</span><span class="dt">&quot;health&quot;</span><span class="fu">:</span><span class="st">&quot;normal&quot;</span><span class="fu">,</span><span class="dt">&quot;resource&quot;</span><span class="fu">:{</span><span class="dt">&quot;memoryBytes&quot;</span><span class="fu">:</span><span class="dv">2097152</span><span class="fu">,</span><span class="dt">&quot;cpuPercent&quot;</span><span class="fu">:</span><span class="dv">20</span><span class="fu">,</span><span class="dt">&quot;pids&quot;</span><span class="fu">:</span><span class="dv">8</span><span class="fu">,</span><span class="dt">&quot;limit&quot;</span><span class="fu">:{</span><span class="dt">&quot;memoryBytes&quot;</span><span class="fu">:</span><span class="dv">9663676416</span><span class="fu">,</span><span class="dt">&quot;pids&quot;</span><span class="fu">:</span><span class="dv">1312</span><span class="fu">},</span><span class="dt">&quot;source&quot;</span><span class="fu">:</span><span class="st">&quot;hard&quot;</span><span class="fu">},</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;startedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;finishedAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;hasResult&quot;</span><span class="fu">:</span><span class="kw">false</span><span class="fu">,</span><span class="dt">&quot;result&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;settleError&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;recoveryOf&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;recoveryDepth&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;chainProcessCount&quot;</span><span class="fu">:</span><span class="dv">2</span><span class="fu">,</span><span class="dt">&quot;chainProcessReserved&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;linkedTaskIds&quot;</span><span class="fu">:</span><span class="ot">[]</span><span class="fu">,</span><span class="dt">&quot;handoffFlowId&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;lastHeartbeatAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;createdAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;startedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;finishedAt&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;updatedAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPath&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPublishStatus&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;resultPublishError&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">}}</span></span></code></pre></div>
+<p>删除旧 <code>runId/incident/driverEpoch</code>。密码、role DSN、call 票、模型 key、host/boot 安全信息不出 API。详情 <code>result</code> 用严格校验后的 <code>json.RawMessage</code> 注入响应，不先解成 <code>map[string]any</code>；这样 JSON <code>null</code> 与 <code>hasResult=true</code> 可同时表达，已接受 JSON 的键序也不会在 API 层被 map 重排。</p>
+<p><code>health</code> 是读侧派生值，不另存状态机：<code>normal</code>=当前执行/Driver 心跳未超过 15 秒或已终态；<code>unresponsive</code>=非终态且心跳超过 15 秒；<code>cleaning</code>=stopping 且组未空、正在杀组或等待异机清场证明。<code>hasResult</code> 只在 Flow=succeeded 且 final_result 非空时为 true；Driver 已写但 supervisor 尚未接受的 final_result 不对外冒充成功结果。<code>resultPublishStatus</code> 只取 <code>''/pending/publishing/published/blocked</code>。<code>chainProcessCount</code> 与 <code>chainProcessReserved</code> 都读恢复链根行；UI 可显示“已启动/已预留”，不能把 queued 未启动项说成真实进程。<code>handoffFlowId</code> 是 recoveryOf 接手写入的新 FlowId，handed_off 详情据此提供恢复入口；Task 接手不写该列，入口走 <code>linkedTaskIds</code>。</p>
+<h3 id="124-历史">12.4 历史</h3>
+<p><code>GET /api/flows/:id/history?cursor=&amp;limit=</code></p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;events&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;eventSeq&quot;</span><span class="fu">:</span><span class="dv">1</span><span class="fu">,</span><span class="dt">&quot;kind&quot;</span><span class="fu">:</span><span class="st">&quot;execution_started&quot;</span><span class="fu">,</span><span class="dt">&quot;executionId&quot;</span><span class="fu">:</span><span class="st">&quot;fe_…&quot;</span><span class="fu">,</span><span class="dt">&quot;callId&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;text&quot;</span><span class="fu">:</span><span class="st">&quot;开始执行&quot;</span><span class="fu">,</span><span class="dt">&quot;payload&quot;</span><span class="fu">:{},</span><span class="dt">&quot;createdAt&quot;</span><span class="fu">:</span><span class="st">&quot;2026-11-26T00:00:00Z&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;nextCursor&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">}}</span></span></code></pre></div>
+<p>kind 词表与 §5.2 一致：<code>flow_created/execution_started/execution_finished/call_started/call_finished/call_progress/call_tool/phase_changed/log/stop_requested/abandon_requested/handed_off/driver_dead_reported/host_clearance_attested/result_publish_started/result_published/result_publish_blocked</code>。payload 必须可 JSON 序列化且 ≤8 KiB；Flow 级事件 executionId 返回空串，execution/call 事件返回真实 id。</p>
+<h3 id="125-写口">12.5 写口</h3>
+<ul>
+<li><code>POST /api/flows/:id/stop</code>：无 body。queued 直接终态化返回 HTTP 200；running/settling 受理返回 HTTP 202；重复请求幂等返回 200。data=<code>{"flowId":"fl_…","status":"stopped"}</code>（queued/已终态）或 <code>{"flowId":"fl_…","status":"stopping"}</code>（running/settling）。</li>
+<li><code>POST /api/flows/:id/abandon</code>：无 body。data 同上；只受理 waiting_user，否则 409 <code>120103</code>。</li>
+<li><code>POST /api/flows/:id/republish</code>：保持 doc/89 的请求与 data；仅 blocked。事务按 workspace 行 NOWAIT → workspace advisory try → 发布 flock try → Flow 的顺序加锁；锁忙返回 117113，不改变状态。取得 flock 即证明没有旧发布者仍在写盘；若 workspace 标记仍是本 Flow 则清掉，再置 pending、清空 <code>publication_epoch/result_publish_error</code>，下一次 reconcile 按 §13.1 重新准入。别人的标记不清，也不能在旧发布者仍持锁时抢先 republish。</li>
+<li>旧 <code>GET /api/flows/:id/steps</code>、<code>POST .../pause</code>、<code>.../resume</code>、<code>.../calls/:callId/resolve</code>、<code>POST .../continue</code> 全部返回 HTTP 410 与 <code>120204</code>，message=<code>这个 Flow 操作已下线</code>。</li>
+</ul>
+<p>状态翻转与通知在同一事务提交后发 <code>flows_changed</code>；通知变化发 <code>flow_notifications_changed</code>。HTTP 请求不直接杀进程。</p>
+<h3 id="126-通知">12.6 通知</h3>
+<ul>
+<li><code>GET /api/flow-notifications?cursor=&amp;limit=</code> → <code>{items,nextCursor,pendingCount}</code>。</li>
+<li>item：<code>{notificationId,flowId,relatedFlowId,taskId,kind,status,executionId,title,createdAt,updatedAt,resolvedAt}</code>；不含正文，类别文案前端按 kind 派生。</li>
+<li><code>POST /api/flow-notifications/:id/dismiss</code> → <code>{notificationId,status:"dismissed"}</code>。</li>
+<li>waiting 与 succeeded 与 Flow 状态同事务写入；succeeded 同时按 §6.2 保留既有 <code>agent_notifications.flow_finished</code> 交付。</li>
+<li>点击“去会话处理”只跳 sourceSessionId，不 dismiss、不 resolved。</li>
+<li>Task 关联/recoveryOf/abandon 把 pending waiting 置 resolved；recoveryOf 同时写 relatedFlowId，Task 关联写 taskId。stopped/handed_off 不新增通知。</li>
+<li><code>flow_succeeded</code> 不因重新发布、页面刷新或通知已读而重复插。</li>
+</ul>
+<h3 id="127-start_flow-与-read_flow">12.7 start_flow 与 read_flow</h3>
+<p><code>start_flow</code> 增加可选 <code>recoveryOf</code>：</p>
+<ul>
+<li>flow 规划 run：<code>recoveryOf</code> 必须空；保持当前完整创建能力。</li>
+<li>普通主 Agent：<code>assembleRun</code> 查询当前用户、当前 sourceSessionId 下是否存在 waiting_user Flow；有则声明 <code>start_flow(recoveryOf)</code> 与 <code>read_flow</code>，否则不声明。<code>start_flow</code> 的 recoveryOf 必填；普通无 recoveryOf 创建仍拒绝。工具声明是起手快照，创建事务仍重新校验状态，避免 run 开始后旧 Flow 已被接手。</li>
+<li><code>read_flow(flowId)</code> 只读 Flow 详情、execution/call 错误、结果路径与关联 Task；不返回秘密。</li>
+<li>recoveryOf 创建事务校验旧 Flow 属于同一 tenant/user/sourceSessionId 且 waiting_user，链深度 &lt;8、根行 <code>chain_process_count+chain_process_reserved&lt;64</code>；创建新 queued Flow 后旧 Flow=handed_off、行内 <code>handoff_flow_id</code> 写新 FlowId（doc/92 §6.3(b)「记下 newFlowId」）、waiting 通知 resolved，三者同事务。实际 call 受理还会再按整组数量检查一次，创建时不预占未发生的进程。</li>
+<li>同一规划 run 最多提交 3 次脚本；第 4 次返回工具错误，不创建 Flow。</li>
+<li>创建幂等仍用 <code>(source_run_id, create_idempotency_key)</code>；同键同内容返回旧 Flow，同键不同内容 409 <code>120102</code>。</li>
+</ul>
+<h2 id="13-发布删除与接手">13. 发布、删除与接手</h2>
+<h3 id="131-项目发布准入">13.1 项目发布准入</h3>
+<p>把“项目正在被谁写”定义为一个谓词：</p>
+<ul>
+<li>活 run：现有 <code>runs.status='running' AND lease_until&gt;now()</code>；</li>
+<li>活 Flow：Flow 属于 workspace、未删除，且 execution 存在 running，或 Flow 状态为 <code>queued/running/settling/stopping</code>；</li>
+<li><code>waiting_user/handed_off</code> 没有活写入者，不阻止发布，但仍阻止删除。</li>
+</ul>
+<p>Claim 与新 run 按 workspace 行 → workspace advisory lock 的顺序加锁并检查标记；发布、删除与 republish 在同一顺序后再 try 共享 workspace 的发布 <code>flock</code>，不能形成 Flow→workspace 的反序。发布器在准入事务内先取得 PG 锁，再取得 <code>&lt;workspaceRoot&gt;/runtime/workspace-publish.lock</code> 的 OS <code>flock</code>，随后提交 <code>publishing</code>+workspace 标记，但<strong>提交不释放 flock</strong>；它跨过整个 ≤256 KiB 的文件写入，最后用新短事务按 epoch 条件收尾并提交后才释放。flock 必须在准入事务提交前取得，不能提交后再补取，否则删除或另一个发布者能插入空窗。PG 标记在提交后对 Claim/新 run 可见，flock 则保证 PG 连接中途断开时旧写者仍占着文件互斥；两者缺一不可。部署必须确认多副本共享同一 workspace 且该文件系统支持跨主机 <code>flock</code>，预检不通过就不启用发布，不能退回单进程锁。竞争时 pending 保持 pending，republish/删除返回 117113。doc/89 的 reconcile 候选同时包含 pending 与 publishing，但 publishing 只能按下面的同标记同 epoch 续跑：</p>
+<ol type="1">
+<li>取得锁后复查没有活 run/活 Flow，再读 workspace 的 <code>publication_orchestration_id/publication_epoch</code> 与 Flow 的发布状态、epoch。标记为空则继续。非 <code>flow:</code> 命名空间的既有标记属于其他发布链，保留 pending 后退出。<code>flow:&lt;id&gt;</code> 标记指向的 Flow 不存在、已非 publishing 或 epoch 不一致时，它是上次已收尾/冲突留下的陈旧标记，在本事务清掉后继续；标记属于另一个仍 publishing 且 epoch 一致的 Flow 时，当前候选保留 pending 后退出。</li>
+<li>新领取只允许 <code>pending→publishing</code>：锁 Flow 行，条件更新状态并写 <code>publication_epoch=workspace.publication_epoch+1</code>；RowsAffected=0 时重读 Flow，不直接当成“别人已领”。若 Flow 已 published/blocked 则退出；若仍是 publishing 且 workspace 标记为空，说明发布标记丢失，条件更新 <code>publishing→blocked</code> 并写 <code>result_publish_error='发布标记丢失，请重新发布'</code>；若 publishing 但标记不是本 Flow 或 epoch 不一致，条件更新 <code>publishing→blocked</code> 并写 <code>result_publish_error='发布标记冲突，请重新发布'</code>。因为能持有发布 flock 就证明没有仍守约的旧发布者正在写盘；两种异常都保留别人的标记，不清空。</li>
+<li>新领取成功的同事务写 workspace 标记：orchestration 列用命名空间值 <code>flow:&lt;flowId&gt;</code>，epoch 与 Flow 行一致。提交这个准入事务后标记才对 Claim/新 run 可见；flock 不随事务提交释放，继续守住文件写入。新的普通 run 与 Flow Claim 都会拒绝，不存在“检查后放锁”的空窗。</li>
+<li>活写者存在时保留 pending，不写 blocked。若 workspace 标记已是 <code>flow:&lt;flowId&gt;</code>、Flow 仍是 publishing 且两者 epoch 相同，说明是同一发布者崩溃后的续跑：沿用原 epoch，不新建文件时复用文件头幂等。标记为空但 Flow=publishing 不走续跑路径，按第 2 步落 blocked。</li>
+<li>文件写完后另起短事务，重新按 workspace 行 → advisory 顺序加锁（flock 仍由本发布者持有），更新 Flow 时带 <code>WHERE id=? AND status='publishing' AND publication_epoch=&lt;本场&gt;</code>；成功落 published，I/O 失败落 blocked 与错误摘要。只有这个条件更新成功，才在 workspace 标记仍等于 <code>flow:&lt;flowId&gt;</code> 且 epoch 一致时清标记，提交后才释放 flock。条件更新影响 0 行时不得清标记，下次 reconcile 重查；旧发布者既不能清新标记，也不能把新 publishing/blocked 改回自己的 published。I/O 失败同样按本场 epoch 条件落 blocked 并清自己的标记，等显式 republish。</li>
+<li>成功交付的 <code>agent_notifications.flow_finished</code> 可以先生成；协调 worker 若因发布标记拿不到新 run，保留 pending 并重试，不能把一次锁竞争记成交付失败。任何提前退出都在回滚或提交后释放 flock；只有成功提交最终 published/blocked 更新并清掉本人标记后才算发布者收尾。</li>
+</ol>
+<p><code>flow:&lt;flowId&gt;</code> 与现有 orchestration id 不会同名；<code>workspace_publish.go</code> 必须复用同一把 workspace PG 锁与同一个 runtime flock 文件，并改为在 Flow 状态与 epoch 条件同时满足时才清标记，不新增第二把项目锁。flock 只保护文件写入互斥，不是业务状态真源；进程崩溃后 OS 自动释放，PG 的 publishing+标记仍在，下一轮 reconcile 按同 epoch 续跑。</p>
+<h3 id="132-删除">13.2 删除</h3>
+<p>删除事务在现有检查中增加。事务必须先按 workspace 行 NOWAIT → workspace publication advisory try → 发布 flock try 的顺序加锁，再做下面计数与软删，和 Claim/新 run 准入共用同一把 PG 锁，并和发布器共用同一文件锁；不能无锁 COUNT 后另开事务删除。</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">SELECT</span> <span class="fu">COUNT</span>(<span class="op">*</span>) <span class="kw">FROM</span> flow_runs</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> workspace_id<span class="op">=</span>? <span class="kw">AND</span> deleted_at <span class="kw">IS</span> <span class="kw">NULL</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">AND</span> (status <span class="kw">IN</span> (<span class="st">&#39;queued&#39;</span>,<span class="st">&#39;running&#39;</span>,<span class="st">&#39;settling&#39;</span>,<span class="st">&#39;waiting_user&#39;</span>,<span class="st">&#39;handed_off&#39;</span>,<span class="st">&#39;stopping&#39;</span>)</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>       <span class="kw">OR</span> result_publish_status <span class="kw">IN</span> (<span class="st">&#39;pending&#39;</span>,<span class="st">&#39;publishing&#39;</span>))</span></code></pre></div>
+<p>非 0 返回 409 <code>120205</code>，message 为 doc/40 同批登记的“项目还有未完成的工作”。workspace 行锁 NOWAIT、publication advisory try 或发布 flock try 失败返回既有 117113，不绕过发布写锁。现有 <code>117113</code> 仍只表示“项目正在发布结果”，不扩成删除忙保护，避免改变 <code>POST /api/runs</code> 的既有文案。stopped、published、blocked 的 succeeded 可删，但 blocked 也必须先取得同一发布锁，证明没有旧发布者仍在写盘；<code>succeeded+pending/publishing</code> 仍挡，直到发布器领取并收尾。删除仍先软删 Flow/停后台任务，再按项目清理队列删目录；不得先删文件。</p>
+<h3 id="133-task-关联">13.3 Task 关联</h3>
+<ul>
+<li><code>RunTask</code> 增加 <code>source_flow_id text NULL</code>，索引 <code>(tenant_id,source_flow_id)</code>。</li>
+<li><code>CreateTask</code> 工具入参增加可选 <code>sourceFlowId</code>；不提供时保持旧行为。</li>
+<li>提供时事务锁 Flow，校验 tenant/user/sourceSessionId 与当前 run 一致，状态必须为 <code>waiting_user</code>。<code>handed_off/stopped</code> 不是可接手现场，第二个及后续关联 Task 明确拒绝，避免重复派发与重复模型费用。</li>
+<li>第一条关联：Flow→handed_off、pending waiting→resolved、写 handed_off 事件。同一 Flow 只允许一条关联 Task；<code>linkedTaskIds</code> 至多包含该 TaskId，不因重复请求增长。</li>
+<li>Task 成功只结束 Task，不改旧 Flow 结果、不自动发布。Flow 详情 <code>linkedTaskIds</code> 按 TaskNo 升序返回。</li>
+<li>Task 创建失败则整笔回滚，不出现“Task 有了、Flow 未接手”。</li>
+</ul>
+<h3 id="134-recoveryof">13.4 recoveryOf</h3>
+<ul>
+<li>recoveryRoot 为根 FlowId；depth 为父 depth+1；新 Flow 不继承旧 allowAgents、预算或脚本，必须重新明确。创建事务锁旧 Flow 与根 Flow，根行计数是并发恢复分支共享的唯一真源。</li>
+<li>depth=8 再创建返回工具错误“这条恢复链已经达到上限”，不创建 Flow；该错误不占用 HTTP 业务码。</li>
+<li>真实子代理启动前在同一事务预占链进程名额；根行 <code>chain_process_count+chain_process_reserved+n&gt;64</code> 时整组拒绝，对应 call=<code>failed/recovery_process_limit</code>，不发模型请求。<code>Start()</code> 成功才把 reserved 转 count；启动前取消/fork 失败只扣 reserved。整组 map_agent 必须原子预占，禁止并发 call 各自读到 63 后同时启动。</li>
+<li>会话 Task 不计入 64。</li>
+<li>新 Flow 的 sourceSessionId 必须是当前用户处理旧 Flow 的父会话，不能把 recovery 挂到别的会话。</li>
+</ul>
+<h2 id="14-配置与错误码">14. 配置与错误码</h2>
+<h3 id="141-flags--环境">14.1 Flags / 环境</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>名称</th>
+<th style="text-align: right;">默认</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-flow-interval</code></td>
+<td style="text-align: right;">1s</td>
+<td>Claim 轮询；负数关闭</td>
+</tr>
+<tr>
+<td><code>-flow-max-drivers</code></td>
+<td style="text-align: right;">8</td>
+<td>每租户 running execution 上限</td>
+</tr>
+<tr>
+<td><code>-flow-heartbeat</code></td>
+<td style="text-align: right;">5s</td>
+<td>Driver/资源观测周期</td>
+</tr>
+<tr>
+<td><code>-flow-lease</code></td>
+<td style="text-align: right;">30s</td>
+<td>健康/排空参考租约，不用于自动接管</td>
+</tr>
+<tr>
+<td><code>-flow-drain-timeout</code></td>
+<td style="text-align: right;">10m</td>
+<td>同 build 排空上限</td>
+</tr>
+<tr>
+<td><code>-flow-stop-grace</code></td>
+<td style="text-align: right;">10s</td>
+<td>用户停止后杀组宽限</td>
+</tr>
+<tr>
+<td><code>-flow-call-storage-bytes</code></td>
+<td style="text-align: right;">32 MiB</td>
+<td>每 call 预留</td>
+</tr>
+<tr>
+<td><code>-flow-execution-storage-bytes</code></td>
+<td style="text-align: right;">256 MiB</td>
+<td>每 execution 预留总上限</td>
+</tr>
+<tr>
+<td><code>-flow-netns-prefix</code></td>
+<td style="text-align: right;">10.253.0.0/16</td>
+<td>Linux call 网络租约</td>
+</tr>
+<tr>
+<td><code>TAKO_FLOW_ROLE_ADMIN_DSN</code></td>
+<td style="text-align: right;">无</td>
+<td>建每 call PG role；无则预检失败</td>
+</tr>
+<tr>
+<td><code>TAKO_BUILD_ID</code></td>
+<td style="text-align: right;">二进制 SHA-256</td>
+<td>排空分组</td>
+</tr>
+<tr>
+<td><code>TAKO_FLOW_WORKSPACE_ROOT</code></td>
+<td style="text-align: right;">现有 workspace</td>
+<td>必须与引擎 <code>-workspace</code> 对齐</td>
+</tr>
+</tbody>
+</table></div>
+<p>删除 <code>-flow-lease</code> 的旧 goroutine 接管语义、<code>-flow-runner</code>、Node 版本旗标与 QuickJS WASM 路径。<code>-flow-lease</code> 只保留为健康展示和排空参考。</p>
+<h3 id="142-业务码">14.2 业务码</h3>
+<p>实现同批登记 doc/40，不能只留在施工包：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align: right;">code</th>
+<th style="text-align: right;">HTTP</th>
+<th>message</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">120201</td>
+<td style="text-align: right;">404</td>
+<td>找不到这条 Flow 通知</td>
+<td>通知不存在/不可见</td>
+</tr>
+<tr>
+<td style="text-align: right;">120202</td>
+<td style="text-align: right;">409</td>
+<td>这条 Flow 通知当前状态不能这样处理</td>
+<td>dismiss 状态冲突</td>
+</tr>
+<tr>
+<td style="text-align: right;">120204</td>
+<td style="text-align: right;">410</td>
+<td>这个 Flow 操作已下线</td>
+<td>steps/pause/resume/resolve/continue</td>
+</tr>
+<tr>
+<td style="text-align: right;">120205</td>
+<td style="text-align: right;">409</td>
+<td>项目还有未完成的工作</td>
+<td>删除项目时存在未终态 Flow 或正在发布结果的 Flow</td>
+</tr>
+<tr>
+<td style="text-align: right;">120206</td>
+<td style="text-align: right;">409</td>
+<td>Flow 正在发版排空，请稍后重试</td>
+<td>排空 build 的受理端拒绝新建 Flow</td>
+</tr>
+</tbody>
+</table></div>
+<p>保留 120001/120002/120101/120102/120103/120106。120105 文案改为“Flow 运行环境不可用”，doc/40 去掉 Node/QuickJS 描述。120104 incident stale 随 resolve 删除。复用 117113、111408、111901、114001、112001、112003。</p>
+<p>调用/execution 的 <code>error.code</code> 是机器分类，不进 message：<code>script_error/host_protocol/agent_unavailable/agent_error/quota_exceeded/quota_unavailable/storage_limit/recovery_process_limit/process_limit/resource_memory/resource_pids/driver_down/drain_timeout/output_schema_invalid/result_missing/result_too_large/result_invalid/cancelled/upstream_failure</code>。</p>
+<h2 id="15-前端完成线">15. 前端完成线</h2>
+<ul>
+<li><code>flowApi.ts</code> 使用判别联合描述 call/execution/Flow 状态；删除 step、incident、driverEpoch、runId 和 pause/resume/resolve。</li>
+<li>Flow 列表卡显示状态、当前阶段、call counts、recovery 链与发布状态。</li>
+<li>Flow 详情显示 execution 列表、call 列表、错误、最近心跳、活动命令数/开始时间/输出路径、资源 current/limit/source、链已启动/已预留数；不再显示求值 step 抽屉。</li>
+<li>queued/running/settling 显示停止；stopping 显示清理中；waiting_user 显示去会话处理与放弃；handed_off 显示 linkedTaskIds、recoveryOf 与 <code>handoffFlowId</code> 的恢复入口；succeeded 显示结果与 republish；stopped 只显示历史与重新发起独立 <code>/flow</code> 的入口。</li>
+<li>导航栏增加铃铛与 pending 角标；点击打开完整通知列表页/面板，列表全展开，不做内部滚动条。通知可 dismiss，等待项可跳来源会话。</li>
+<li>普通主 Agent 收到 waiting 通知后，在父会话输入区展示“去处理”的轻量入口，不自动发消息、不自动起 run。</li>
+<li><code>flows_changed</code> 与 <code>flow_notifications_changed</code> 都触发所属列表/详情/角标重拉；重连先全量拉，再按游标续读。</li>
+<li>≤860px：Flow 详情改为单列，资源卡换行；通知入口保留，操作按钮不挤成图标缩写。</li>
+</ul>
+<h2 id="16-测试与活体验收">16. 测试与活体验收</h2>
+<h3 id="161-确定性单测">16.1 确定性单测</h3>
+<p>至少覆盖：</p>
+<ol type="1">
+<li>A/B/C：B 失败无 C 行；A 成功结果保留；settling 只在 Driver 写。</li>
+<li>call 业务失败=failed，进程被杀=interrupted；用户停止且无 interrupted 分支时 execution=stopped，有中断分支时 execution=interrupted；queued Flow 无 execution 时由 stop API 同事务调用 supervisor 助手直接写 Flow=stopped，不卡 stopping；所有 Flow 终态收敛清空 stop_intent；三者不混写。</li>
+<li>Driver 不写 Flow 终态；supervisor 组非空时拒绝 waiting/succeeded/stopped；finished_at 只在终态收敛写。</li>
+<li>Claim 两并发只一个 execution；同租户第 9 个留 queued；不同租户不受影响；发布标记存在时 queued 也不被 Claim。launcher 释放前崩溃不得产生 Driver 业务；Claim 提交后、释放前崩溃能按已登记 PID+start 证明 launcher 死亡并收敛；释放后 exec 保持 PID/start，注册不存在空窗。另造“释放字节已写、launcher 尚未 exec、owner 已死、root_cgroup 仍为空”的窗口：必须先杀活 launcher 并确认 PID+start 消失，才可写终态；只凭空 cgroup 收敛判红。</li>
+<li>排空：同 build 不 Claim，新 build 可 Claim；排空 build 的受理端拒新建（120206）；超时按 interrupted 收口。</li>
+<li>usage：普通 JSON/SSE trailer、OpenAI/Anthropic 用量口径、签名错、key 错、call 错、超 50 轮、重复 receipt、同 id 不同字节；Driver/child 双提交只加一次，事务 rollback 时 token 不增加，spool 可补账。</li>
+<li>存储：业务 succeeded/failed 在进程退出前释放；interrupted/cancelled 必须等组空才补偿；双击完成、重复补偿、并发补偿只释放一次；终态回滚时 reservation 不释放；execution 历史 allocated 不被后续 call 重置；8 个 32 MiB call 可占满 256 MiB、第 9 个拒绝；负数 adding 与 bash 净减字节不得退还已用额度。文件工具成功写入后 actualUsed 与 outstanding 之和只算一次，失败写入仍占 outstanding；materialized_sum&gt;reserved 拒绝受理；content bash 无法归属的字节明确保持保守占用。</li>
+<li>角色越权：邻行、secret、advisory lock、其他 call、其他数据库连接全部真实拒绝。同一 call 的中继后端、状态连接、持锁连接三条可同时存在，第 4 条被 <code>CONNECTION LIMIT 3</code> 拒绝。</li>
+<li>final_result：空串失败、JSON <code>null</code> 成功、合法 JSON 原文保留键序、重复键/尾随内容/超 32 层拒绝、非 JSON report_md、256 KiB 边界；失败不写 final_result；output schema 不匹配落 result_invalid。schema 保持 doc/86 子集：所有 <code>$ref</code>/format/pattern/组合/未知关键字在模型调用前拒绝并落 output_schema_invalid；64 KiB、32 层、256 节点三个边界分别实测。</li>
+<li>Task 关联/abandon/recoveryOf/通知 resolved 同事务；任一失败整体回滚；recoveryOf 同事务写旧 Flow <code>handoff_flow_id</code>；成功仍生成既有 flow_finished 交付，失败/等待不生成；同一 Flow 的第二个关联 Task 在 handed_off 上被拒，不重复派发。</li>
+<li>depth=9 与根行 count+reserved 超 64 被拒；整组原子预留；Start 成功 reserved 转 count，启动前取消只扣 reserved；Task 不增加链进程数。</li>
+<li>发布：活 run、活 Flow 都挡；waiting/handed_off 不挡发布但挡删除；succeeded+pending/publishing 挡删除，blocked/published 在取得发布锁后可删；准入事务提交前取得共享 workspace 的 flock，提交 PG 标记后继续持锁跨文件写入，锁忙留 pending，republish/删除锁忙回 117113；准入提交后断 PG 连接仍由 flock 挡住第二个发布者；<code>flow:&lt;id&gt;</code>+epoch 标记保留，陈旧其他 Flow 标记按归属/epoch 清理，别人的有效标记不清；publishing+标记丢失/冲突落 blocked，republish 重新领取，同标记同 epoch 才续跑；最终 published/blocked 更新带本场 epoch，旧发布者不能清新标记或覆盖新状态。</li>
+<li>旧端点全部 410；DTO 不含 password/ticket/key/incident/runId；health 三值与 publish status 词表固定。</li>
+<li>Host 坏帧、超长帧、PID 复用、退出无终态、重复 call_result；Host/脚本自身错误且零业务失败 call 时 execution=failed，不因“没有 failed call”卡死；本地 supervisor 仅在 Wait+组空后补 interrupted/stopped。普通引擎死亡但 Driver 仍活时按 owner PID+start 判 orphan；Driver 自停或重启对账按 cgroup/名册清组，owner 仍活的 Driver 不被新引擎误杀。</li>
+<li>文件沙箱：Linux bwrap 与 macOS seatbelt 都允许 content/本 call 写、runtime 只读，拒绝其他项目与 <code>.control</code> 写；工具面与 OS 面结论一致。</li>
+<li>前台 bash 无固定墙钟；stop/resource kill 才终止；最小环境不含 Driver secret，沙箱内公网/DNS/其他 localhost 端口失败。</li>
+<li>异机心跳超时不写终态；mark-driver-dead 只记录；缺 host-clearance attestation 不收敛，有审计证明后才允许 waiting/stopped。</li>
+<li>每次新 call 冻结当时 Agent 规格；Flow 创建时没有 agentSnapshot；Agent 在受理时已禁用则 agent_unavailable，不起进程。</li>
+</ol>
+<h3 id="162-活体脚本">16.2 活体脚本</h3>
+<p>所有脚本参数化 <code>TAKO_BASE/TAKO_ENV/TAKO_PG_DSN/TAKO_WS_ROOT</code>，使用隔离库与隔离 workspace；禁止调用 <code>/api/dev/reset</code>。本地 fake model 提供确定性工具调用与 usage，不让网络供应商行为决定红绿。当前平台确实无法执行的检查必须在 <code>expected.json</code> 的 <code>declared_not_asserted</code> 登记原因，或保留红灯；自动 skip 不算通过，也不口头降级完成线。</p>
+<ul>
+<li><code>flow_lifecycle_live.sh</code>：创建 A→B→C 成功；最终结果与发布；核对既有 flow_finished 父会话交付与 file_ref；stop；waiting→abandon；确认失败/等待无自动协调 run；旧端点；分页/不可见。</li>
+<li><code>flow_crash_live.sh</code>：kill -9 子代理、Host、Driver、普通引擎；分别覆盖 launcher 释放前、Claim 提交后释放前、释放后尚未 exec/root-ready、Driver exec 后四个窗口。杀普通引擎后必须在同一主机、同一 workspace 与 PG 上重启一个隔离引擎，由启动对账按 owner/Driver PID+start 与执行根 cgroup/进程名册清 orphan，再核对 usage 已落部分、签名 spool 补账、reservation 释放、waiting_user、无自动续跑。释放后空 cgroup 场景必须实际验证活 launcher 被终止且 PID+start 消失后才写终态；若不重启，只能断言 Flow 保持 stopping/cleaning，不得把孤儿仍活着写成已收敛。异机只标不健康，缺清场证明不收敛。</li>
+<li><code>flow_multireplica_live.sh</code>：两引擎共享 PG/Redis/workspace；争领、租户上限、排空、发布/删除锁、异机心跳超时不误清扫。</li>
+<li><code>flow_sandbox_live.sh</code>：PG 邻行越权、secret 读取、公网/DNS/其他 localhost 端口、runtime 可读但不可写、其他 call 可读不可写、content/本 call 可写、其他项目不可见、UDS 无票；Linux cgroup OOM/pids；macOS deny-default 功能/文件探针与 RSS 软限制。</li>
+<li><code>flow_notifications_live.sh</code>：waiting/succeeded 同事务、双击、 dismiss、跳转不销账、Task/recovery/abandon 销账、重连不重复。</li>
+</ul>
+<p>机器验收命令：</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> test ./internal/runengine</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> vet ./internal/runengine</span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> build ./cmd/yktako</span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../web</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run typecheck</span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run build</span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ..</span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/check-expected.sh</span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/acceptance/assert_contract.py</span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_lifecycle_live.sh</span>
+<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_crash_live.sh</span>
+<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_multireplica_live.sh</span>
+<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_sandbox_live.sh</span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_notifications_live.sh</span>
+<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/spotcheck.sh</span>
+<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/build-doc-html.py <span class="at">--check</span></span>
+<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/check-master-plan.sh</span>
+<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/check-doc-layout.sh</span></code></pre></div>
+<h3 id="163-浏览器活体">16.3 浏览器活体</h3>
+<p>必须用真实 dev UI 走：</p>
+<ol type="1">
+<li><code>/flow</code> 成功 A/B/C，面板出现 execution/call/资源，不出现在会话运行列表，结果可预览。</li>
+<li>B 失败后 A 收尾、无 C、铃铛等待项；“去会话处理”只跳转。</li>
+<li>父会话 Task 关联后 handed_off、通知 resolved、旧 Flow 不成功不发布。</li>
+<li>新开父会话恢复，<code>start_flow(recoveryOf)</code> 生成新 Flow；旧 Flow 显示恢复链接。</li>
+<li>stop→waiting_user→abandon→stopped；双击不重复。</li>
+<li>活 Flow 时发布/删项目被挡；等待/接手后发布可继续、删除仍挡。</li>
+<li>桌面与 ≤860px；页面刷新、SSE 重连、角标与列表一致。</li>
+</ol>
+<h2 id="17-文档同批收口">17. 文档同批收口</h2>
+<p>实现与验收同批修改：</p>
+<ul>
+<li>doc/92：头注改“方案已点头、已落地/部分落地”，状态以代码与验收为准；补本施工包钉死的发布、删除、Driver 上限、工具 ctx、存储补偿、网络实现；明确 queued 停止由 supervisor 助手直接收敛 stopped 并清 stop_intent，以及 launcher 释放握手与 owner 死亡证据。</li>
+<li>doc/93：删除 continue、Flow failed、预算耗尽分支；按 §12.6 重写销账。</li>
+<li>doc/85：v1 产品入口与历史状态保留，施工设计标为已由 doc/92 取代；删除“点击继续才判断 Todo／新 Flow”等旧模型。</li>
+<li>doc/90：明确历史实验，不再作为现行施工真源；清理当前状态表述中的 Todo Driver/旧重跑模型。</li>
+<li>doc/89：补项目静默、活 run∪活 Flow、<code>flow:&lt;flowId&gt;</code>+epoch 发布标记、准入事务提交前取得共享 workspace flock、提交 PG 标记后持续持锁跨文件写入、锁忙留 pending、republish/删除同锁，并保留既有成功父会话交付。</li>
+<li>doc/40：登记 §14.2 业务码与 120105 新含义；在 117113 用途中补 Flow republish/删除项目时发布 PG 锁或 flock 忙，保留原 message。</li>
+<li>doc/19-v6/19v6-04 与 <code>scripts/acceptance/expected.json</code>：人读版与机器真源同批。</li>
+<li>doc/README、doc/16：只保留当前结论，不把旧的“用户点击继续”“预算耗尽 failed”堆在最新基线里；更新 #9c 与 §2c Flow 行。</li>
+<li>根 README：删除 Node/QuickJS 启动依赖，补 Linux <code>bwrap</code>、<code>nsenter</code>（util-linux）、<code>ip</code>、<code>nft</code>、cgroup v2 与 macOS seatbelt 前置；明确 Flow 预检失败时不可用，不静默降级；发布额外要求多副本共享 workspace 且 runtime 发布锁支持跨主机 flock。</li>
+<li>重跑 <code>scripts/build-doc-html.py</code> 生成网页版，不手改 HTML。</li>
+</ul>
+<h2 id="18-禁止事项与交付证据">18. 禁止事项与交付证据</h2>
+<h3 id="禁止">禁止</h3>
+<ul>
+<li>不自动 commit/push/deploy。</li>
+<li>不在创建 Flow 的 HTTP 路径直接起 Driver。</li>
+<li>不把子代理做成 run/session，不恢复 Flow 聊天。</li>
+<li>不直连厂商模型，不把 API key 放 env/argv/PG 普通表/日志；内部进程不继承普通引擎环境。</li>
+<li>不让子代理拥有裸表 DML 或任意 advisory lock。</li>
+<li>不因沙箱、nft、cgroup、seatbelt 不可用而退回公网或宿主网络。</li>
+<li>不用心跳超时单独证明进程死亡，不跨副本杀组；不用运维未确认的清场证明写终态。</li>
+<li>不在终态事务之外重复记 token，不用终态汇总替代逐枪账。</li>
+<li>不把逻辑存储预留说成文件系统硬配额，不给 Flow bash 加固定墙钟。</li>
+<li>不用 <code>/api/dev/reset</code> 清测试数据，不杀端口占用者，换隔离端口。</li>
+<li>不保留 Node/QuickJS/flowsup 旧入口，不做 v1 兼容双读。</li>
+<li>不把未跑的 curl、未跑的 Linux、未探针通过的 macOS 写成已验收。</li>
+</ul>
+<h3 id="开发完成后必须交付">开发完成后必须交付</h3>
+<ol type="1">
+<li>代码 diff 与删除文件清单，尤其 Node/QuickJS/flowsup 全链删除。</li>
+<li>v2 SQL 在空库与 v1 废弃迁移的真实执行输出。</li>
+<li>每个新端点的 curl 请求/原始响应，及抄入 expected.json/contract_test.go 的对应位置。</li>
+<li>Go test/vet/build、前端 typecheck/build 的原始结果。</li>
+<li>五个活体脚本的逐场景绿/红计数与日志路径；红项不得口头降级。</li>
+<li>kill -9 前后 PG 的 execution/call/usage/reservation 快照。</li>
+<li>双副本 Claim、上限、排空与误清扫防护输出。</li>
+<li>Linux/macOS 网络与资源负路径输出；当前 macOS deny-default 未通过探针属于实现前置，不算既有通过。</li>
+<li>浏览器走查的截图/录像或可复现步骤与观察点。</li>
+<li>doc/README、doc/16、doc/40、doc/93、19v6-04、expected.json 同批 diff 与文档检查结果。</li>
+</ol>
+<h2 id="19-内部施工顺序不需用户逐拍确认">19. 内部施工顺序（不需用户逐拍确认）</h2>
+<ol type="1">
+<li>起隔离当前引擎，curl 旧 Flow 端点并保存原始字节；确认真实 PG schema。</li>
+<li>写 v2 SQL、状态机与角色函数，在隔离库迁移；先跑 schema/权限测试。</li>
+<li>实现内部进程模式、Host 协议与 fake model，跑 A/B/C 确定性测试。</li>
+<li>实现 Driver、子代理 PG 黑板、模型代理、逐枪 usage 与存储事务。</li>
+<li>实现 Linux/macOS 网络、cgroup/进程组、资源快照与崩溃对账。</li>
+<li>接 Claim、排空、发布/删除、Task/recoveryOf、通知与 API。</li>
+<li>改前端并跑 typecheck/build；启动 dev UI 走浏览器活体。</li>
+<li>跑全部机器/活体/文档检查，修到全绿；如有平台阻塞，明确保留红灯并报告，不缩小完成线。</li>
+</ol>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-27-92-Flow%E9%A1%B9%E7%9B%AE%E8%BF%9B%E7%A8%8B%E4%B8%8E%E7%94%A8%E6%88%B7%E8%A7%A6%E5%8F%91%E6%81%A2%E5%A4%8D/build.md"><code>doc/log/2026-11-27-92-Flow项目进程与用户触发恢复/build.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

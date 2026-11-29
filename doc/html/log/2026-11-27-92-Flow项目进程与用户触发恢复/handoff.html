@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Flow v2 / doc/92 评审交接 · tako 文档</title>
+<meta name="description" content="最新后台任务 b8yff99t9 已结束，退出码 1。日志：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-27-92-Flow项目进程与用户触发恢复/handoff.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="Flow v2 / doc/92 评审交接 · tako 文档" />
+<meta property="og:description" content="最新后台任务 b8yff99t9 已结束，退出码 1。日志：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-27-92-Flow项目进程与用户触发恢复/handoff.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Flow v2 / doc/92 评审交接 · tako 文档" />
+<meta name="twitter:description" content="最新后台任务 b8yff99t9 已结束，退出码 1。日志：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="flow-v2--doc92-评审交接">Flow v2 / doc/92 评审交接</h1>
+<blockquote>
+<p>性质：执行期 handoff，不是方案真源，也不是验收通过报告。 日期：2026-11-27。 当前结论：<strong>doc/92 已收口。</strong> 本文第 1 节记录的是交接当时的失败现场；此后缺陷已修复，最终二进制 <code>flow92-debug-10</code> 的 macOS 全量契约与活体验收通过。Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑（当前机器为 macOS）。最终证据见文末「后续处理与最终验收」。 没有 commit、push、deploy，没有代替另一 chat 宣布 doc/93 通知中心前端收口。</p>
+</blockquote>
+<h2 id="1-先看这里当前精确停点">1. 先看这里：当前精确停点</h2>
+<p>最新后台任务 <code>b8yff99t9</code> 已结束，退出码 1。日志：</p>
+<ul>
+<li><code>tmp/92-Flow项目进程与用户触发恢复/crash-final.log</code></li>
+<li>证据目录：<code>/var/folders/82/_5f1bvvx5s91thhtjc2dl26m0000gn/T/tako-flow-v2-live.RdzDlk</code></li>
+</ul>
+<p>实际输出：</p>
+<pre class="text"><code>PASS HTTP/PG/fake-model preflight
+PASS create workspace
+PASS configure deterministic model
+PASS registered isolated tenant ...
+PASS start_flow created ... (abc)
+PASS ... status=succeeded
+FLOW_V2_ASSERTION_FAILED: crash probe did not finish arming launcher_before_release/launcher
+FLOW_V2_EVIDENCE_DIR=/var/folders/.../tako-flow-v2-live.RdzDlk</code></pre>
+<p>这次失败<strong>不是</strong>此前已经修过的三个调度/探针问题，而是验收脚本自身新增的路径规范化错误：</p>
+<ol type="1">
+<li><code>flow_crash_live.sh</code> 的 <code>FV_TMP</code> 使用 <code>/var/folders/...</code>，把它原样作为 <code>--output</code> 和 <code>arm-ready.json</code> 的比较值。</li>
+<li><code>flow_crash_probe.py:_prepare_output</code> 对 output 父目录调用 <code>os.path.realpath</code>，在 macOS 上写成 <code>/private/var/folders/...</code>。</li>
+<li>probe 实际已生成 <code>arm-ready.json</code>，但 shell 比较 <code>.output==$output</code> 时两边字符串不同，10 秒后误判未 arm。</li>
+<li>cleanup 调用 abort，probe 才记录 <code>arm was aborted before an identity arrived</code>。因此不能把 probe 日志这句话单独当作根因。</li>
+</ol>
+<p>直接证据是本次 <code>control/probe.json</code> 的 <code>output</code> 为 <code>/private/var/folders/.../before-release.json</code>，而 shell 等待的是 <code>/var/folders/.../before-release.json</code>。</p>
+<p>最小修复方向尚未实施：在 shell 侧先规范化 <code>FV_TMP</code>/<code>output</code>，或让两边按同一规则比较；不要放宽身份、nonce 或私有目录校验。修后必须重新跑完整 crash suite，不能只跑第一个场景就宣布通过。</p>
+<h2 id="2-已批准范围与当前实现形态">2. 已批准范围与当前实现形态</h2>
+<p>真源：</p>
+<ul>
+<li><code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md</code></li>
+<li><code>doc/93-Flow通知中心-等待与终态的应用内通知.md</code></li>
+<li><code>tmp/92-Flow项目进程与用户触发恢复/施工包.md</code></li>
+</ul>
+<p>doc/92 的核心约束：</p>
+<ul>
+<li>创建 Flow 只写 PG 并 Wake；普通引擎调度循环只 Claim <code>queued</code>。</li>
+<li>当前实现为了消除“Claim 已提交但进程身份未登记”的空窗，在 Claim 前先启动同二进制阻塞 launcher；Claim 事务提交 execution/instance 身份与 <code>released_at</code> 后才释放启动字节。</li>
+<li>Driver 执行不可变 Starlark，启动真实 Host 与子代理进程；Host 发 <code>call</code>/<code>call-group</code>。</li>
+<li>子代理通过窄 PG 角色写业务状态，模型流量经 Driver 内 call 级代理访问厂商。</li>
+<li>Flow 级 <code>waiting_user/succeeded/stopped</code> 只由 supervisor 在证明完整进程树清空后写；Driver 不写这些状态。</li>
+<li>失败后不自动重启、不重试、不重放脚本、不自动创建恢复执行。人回父会话后，由主 Agent 选择现有 Task、<code>start_flow(recoveryOf=...)</code> 或 abandon。</li>
+<li>用户停止写 <code>stop_intent=recover</code>，清场后收敛 <code>waiting_user</code>；abandon 只受理 <code>waiting_user</code>，写 <code>stop_intent=abandon</code>，清场后收敛 <code>stopped</code>。</li>
+<li><code>waiting_user</code> 与 pending <code>flow_waiting</code>、<code>succeeded</code> 与 pending <code>flow_succeeded</code> 同事务写入；Task/recoveryOf/abandon 在各自受理事务解决等待通知。</li>
+<li>不保留 Node、QuickJS、step replay 或 v1 兼容路径。</li>
+</ul>
+<h2 id="3-三个未修缺陷请其他模型重点评审">3. 三个未修缺陷：请其他模型重点评审</h2>
+<p>这三项均由静态代码审查发现，本文核对过对应代码；<strong>尚未做针对性活体复现，也没有修复</strong>。不要把它们写成已通过或已解决。</p>
+<h3 id="31-长-goal-会让通知-insert-失败并回滚-flow-状态收敛">3.1 长 goal 会让通知 INSERT 失败，并回滚 Flow 状态收敛</h3>
+<p>代码位置：</p>
+<ul>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_store.go:1567-1570</code>：成功通知把完整 <code>f.Goal</code> 写入 <code>flow_notifications.title</code>。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_store.go:1585-1588</code>：等待通知同样传完整 goal。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_store.go:1435-1441</code>：waiting upsert 的 title 来自调用方。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_schema.sql:352</code>：<code>octet_length(title) BETWEEN 1 AND 512</code>。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_tools.go:318-319</code>：goal 准入只限制到 <code>FlowMaxGoalBytes=8192</code>。</li>
+</ul>
+<p>触发与后果：</p>
+<ol type="1">
+<li>用户提交一个合法但较长的 goal，例如 201 个中文字符，UTF-8 为 603 字节，小于 8192，可以创建 Flow。</li>
+<li>Flow 成功或进入 <code>waiting_user</code> 时，supervisor 在同一个事务里写状态和通知。</li>
+<li>通知 title 超过 512 字节，PG check 约束拒绝 INSERT/UPDATE。</li>
+<li><code>ConvergeFlowV2</code> 返回错误，整个事务回滚，Flow 状态也没有翻转。</li>
+<li>后续 reconcile 会重复同一条失败路径，Flow 可能长期卡在 <code>settling/stopping/running</code> 等非终态。</li>
+</ol>
+<p>需要评审的选择：</p>
+<ul>
+<li>在通知写入处按 UTF-8 字节安全截断 title，同时不改变 <code>flow_runs.goal</code> 原值；</li>
+<li>或扩大 title 的 schema 上限以匹配 goal；</li>
+<li>或其他仍符合 doc/93“title 是创建时目标快照”的处理。</li>
+</ul>
+<p>不能只截断等待路径而漏掉成功路径；还要决定截断是否带省略标记、上限按字节还是字符，并补成功/等待两条回归。若改 schema，要同步机器真源、人读契约和迁移方式。</p>
+<h3 id="32-macos-组长死后普通后台-descendant-无法清理">3.2 macOS 组长死后，普通后台 descendant 无法清理</h3>
+<p>代码位置：</p>
+<ul>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_process.go:1557-1579</code>：macOS <code>Kill</code> 枚举 PGID 成员，只有找到 PID+start 仍匹配的原 leader 才 <code>kill(-pgid, SIGKILL)</code>；否则返回 <code>ErrFlowGroupNotClear</code>。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_process.go:728-736</code>：<code>Clear</code> 发现组内仍有成员时调用同一个 <code>Kill</code>。</li>
+<li>doc/92 的进程组与清理要求见 <code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md:166-171</code>、<code>:198-203</code>。</li>
+</ul>
+<p>触发与后果：</p>
+<ol type="1">
+<li>子代理启动一个没有 <code>setsid</code> 的普通后台命令，例如 <code>cmd &amp;</code>， descendant 与子代理同 PGID。</li>
+<li>子代理 leader 先退出，或被杀；后台 descendant 仍留在组内。</li>
+<li><code>Members</code> 看得见 descendant，但 <code>Kill</code> 因原 leader 已死而拒绝发送组信号。</li>
+<li>调用组无法证明为空，call 不能完成；supervisor 可能停在 <code>stopping</code>。</li>
+</ol>
+<p>设计冲突：</p>
+<ul>
+<li>当前 fail-closed 是为了避免 leader 死后 PGID 被复用，盲杀旧 PGID 会杀到无关进程。</li>
+<li>doc/92 又明确承诺普通后台命令和孙进程可由调用组清扫。</li>
+<li>因此不能简单恢复成“leader 不在也直接 kill(-pgid)”。</li>
+</ul>
+<p>可评估方向：使用持久 roster 中每个 descendant 的 PID+start 做逐进程身份核验后精确清理，或其他能同时满足“普通后台子孙可清”和“PGID 复用不误杀”的机制。需补 leader 已死、descendant 仍在、PGID 未复用与已复用两类测试。主动 <code>setsid</code> 超出组归属仍是 doc/92 已登记的开发边界，不和本缺陷混为一谈。</p>
+<h3 id="33-七天-usage-key-过期会破坏长任务与崩溃恢复">3.3 七天 usage key 过期会破坏长任务与崩溃恢复</h3>
+<p>代码位置：</p>
+<ul>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_driver.go:287-293</code>：每个 Driver 启动时注册一个 HMAC usage key，<code>expires_at = now + 7*24h</code>，没有续期或轮换。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_role.sql:268-271</code>：receipt ingestion 要求 <code>created_at &lt;= finished &lt;= expires_at</code>。</li>
+<li><code>yk-tako-eino/internal/runengine/flow_v2_runtime.go:1639-1645</code>：恢复时先重放 receipt spool，任一验签/有效期/PG 错误都会阻止后续 execution recovery/convergence。</li>
+<li>doc/92 对长命令的承诺见 <code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md:345-349</code>。</li>
+</ul>
+<p>触发与后果：</p>
+<ol type="1">
+<li>一个 Flow 或长 bash 调用运行超过七天。</li>
+<li>Driver 仍在运行，但此时发起的模型请求使用已过期的 usage key。</li>
+<li>上游模型可能已经计费，receipt 却因 <code>finished &gt; expires_at</code> 被拒绝，token 不入账。</li>
+<li>如果随后崩溃，spool 仍保留，但恢复在重放阶段失败，execution/Flow 无法继续收敛。</li>
+</ol>
+<p>需要评审的选择：按 execution 生命周期绑定 key、长任务续期、安全轮换，或明确约束并让 Driver 在过期前停止接新模型调用。无论选哪种，都要同时考虑“仍在跑的 Driver”和“崩溃后由另一个 supervisor 重放旧 spool”两条路径，不能只修写入侧而让旧 receipt 永久无法重放。</p>
+<h2 id="4-本段已经修过的问题">4. 本段已经修过的问题</h2>
+<p>以下修复已在工作树中；是否已在最新二进制上完整回归，见第 6 节。</p>
+<h3 id="41-生产运行时问题">4.1 生产/运行时问题</h3>
+<ol type="1">
+<li><p><strong>成功 call 错误取消同组 queued 兄弟</strong></p>
+<ul>
+<li>位置：<code>flow_v2_driver.go</code>。</li>
+<li>原问题：<code>concurrency=1</code> 的 <code>map_agent</code> 第一项成功后，把同组尚未启动的后续项取消。</li>
+<li>修复：只有当前 call 非 succeeded 时才取消该组 pending calls。</li>
+<li>回归：<code>TestFlowDriverSuccessfulCallKeepsQueuedGroupItem</code>，以及真实 <code>serialmap</code> 场景。</li>
+</ul></li>
+<li><p><strong>stop/failure 后 call-group wait set 泄漏</strong></p>
+<ul>
+<li><code>cancelPending</code> 先快照 groups，取消 pending calls，再补 <code>maybeCompleteGroup</code>。</li>
+<li><code>maybeCompleteGroup</code> 先移除 group 再向 Host 发结果，避免 Host Send 失败时 group 遗留。</li>
+<li>不在 range <code>s.groups</code> 时删除元素。</li>
+</ul></li>
+<li><p><strong><code>stopping</code> 被 <code>MarkFlowSettling</code> 回退成 <code>settling</code></strong></p>
+<ul>
+<li><code>stopping</code> 下 <code>MarkFlowSettling</code> 改为幂等 no-op。</li>
+<li><code>stopping</code> 下允许 execution 的非成功终态，拒绝 execution <code>succeeded</code>。</li>
+</ul></li>
+<li><p><strong>stop 与 call-start 竞争</strong></p>
+<ul>
+<li><code>AcceptCallGroup</code> 先提交 queued calls，再启动成员；stop 可能先写 <code>stop_intent</code>。</li>
+<li><code>MarkCallRunning</code> 返回 <code>false,nil</code> 时，Driver 同步把内存 call 标 cancelled 并完成 group。</li>
+<li>第二个 accepted-but-unstarted group 的同类窗口也已处理。</li>
+<li>两副本批量停止场景曾验证十个 Flow 全部收敛。</li>
+</ul></li>
+<li><p><strong>Linux cgroup 只检查 root，漏掉 descendant-only 叶子</strong></p>
+<ul>
+<li>位置：<code>flow_v2_process.go</code>、<code>flow_v2_runtime.go</code>。</li>
+<li>修复：递归检查整棵 cgroup；root <code>cgroup.procs</code> 为空但更深目录有 PID 时，在 root 写 <code>cgroup.kill=1</code>。</li>
+<li>回归：Linux-only <code>TestFlowProcessPlatformKillReachesDescendantOnlyCgroup</code>。</li>
+<li>限制：Linux 活体未跑。</li>
+</ul></li>
+<li><p><strong>空队列也启动 pre-Claim launcher，导致 crash probe 抓错进程</strong></p>
+<ul>
+<li>位置：<code>flow_v2_runtime.go:655-665</code>、<code>flow_v2_store.go:574</code>。</li>
+<li>修复：新增 <code>HasQueuedFlowV2</code>；空队列不启动 launcher，有队列仍保持 launcher 先于 Claim。</li>
+<li>预检与 Claim 之间队列可能变化，因此原 abort/reclaim 路径保留。</li>
+<li>回归：<code>TestFlowRuntimeLauncherWithoutQueuedFlowDoesNotStart</code>、<code>TestFlowRuntimeLauncherReclaimsWhenQueueDrainsBeforeClaim</code>。</li>
+</ul></li>
+<li><p><strong>项目删除错误映射</strong></p>
+<ul>
+<li><code>ErrWorkspaceUnfinishedFlow</code> 映射 HTTP 409 / <code>120205</code>。</li>
+<li><code>errWorkspacePublishing</code> 映射 HTTP 409 / <code>117113</code>。</li>
+<li><code>ErrWorkspaceUnfinishedFlow</code> wrap <code>ErrWorkspaceBusy</code>，API 先匹配更具体错误。</li>
+<li>contract tests 覆盖 120205、117113；doc/40 删除 120104、收窄 120103。</li>
+</ul></li>
+<li><p><strong>模型路由没有使用租户配置</strong></p>
+<ul>
+<li><code>NewModelRegistry(env)</code> 只快照非 secret 连接信息；<code>GetFor</code> 从 tenant env 构造 client。</li>
+<li>移除平台 <code>*_API_KEY</code> 回退，保留非 secret BaseURL，再覆盖 tenant secrets。</li>
+<li>tenant <code>runtimeConfig.ModelRef</code> 覆盖根 <code>TAKO_MODEL</code>。</li>
+</ul></li>
+<li><p><strong>恢复/Task handoff 被历史 tool result 提前结束</strong></p>
+<ul>
+<li>fake model 原先看到旧 tool result 就结束当前 user turn。</li>
+<li>修复为使用 latest relevant user marker；recovery/Task 分支先于 generic early return，并按 current turn 判断完成。</li>
+<li>四个 Python tests + 真实 HTTP probes。</li>
+</ul></li>
+<li><p><strong>final 文件发布权限不适合沙箱</strong></p>
+<ul>
+<li>两阶段发布：Host 写 execution 私有 staged <code>host/tmp/final.json</code>；Host 退出后 Driver 校验并原子发布 canonical <code>final.json</code>。</li>
+<li>原因是 macOS seatbelt/Linux bwrap 可能允许 Host 写文件，却不允许在同目录创建 rename 临时文件。</li>
+<li>final 必须非空、≤262144 bytes、合法 JSON；纯文本包成 <code>{"report_md":"..."}</code>。</li>
+</ul></li>
+<li><p><strong>chunked receipt body 读取不完整</strong></p>
+<ul>
+<li>Go decoder 可能在 body EOF 前返回，trailer 只在 EOF 后进入 <code>resp.Trailer</code>。</li>
+<li><code>flowAgentReceiptBody.Close</code> 增加有界 drain。</li>
+</ul></li>
+<li><p><strong>success notification 错用 waiting-only 导航模式</strong></p>
+<ul>
+<li>已修；success navigation 不 dismiss，dismiss 走显式操作。</li>
+</ul></li>
+</ol>
+<h3 id="42-验收脚本环境问题">4.2 验收脚本/环境问题</h3>
+<ol type="1">
+<li><p><strong>异机 attestation helper 缺环境变量</strong></p>
+<ul>
+<li>原错误：<code>TAKO_FLOW_ROLE_ADMIN_DSN: TAKO_FLOW_ROLE_ADMIN_DSN is required</code>。</li>
+<li><code>set -u</code> 在参数展开阶段失败，helper 二进制根本没有执行；手动 shell 成功是因为手动导出了变量。</li>
+<li>修复：crash 环境显式 export，并加入 preflight。未削弱身份或 attestation 校验。</li>
+</ul></li>
+<li><p><strong>probe arm 尚未完成就创建 Flow</strong></p>
+<ul>
+<li>原问题：后台启动 probe 后立即返回，shell 在 <code>armed.json</code> 发布前创建 Flow。</li>
+<li>第一轮修复：<code>fv_arm</code> 等待 arm 标记。</li>
+</ul></li>
+<li><p><strong><code>armed.json</code> 被 probe 命中后删除，shell 误判 probe 提前退出</strong></p>
+<ul>
+<li>新增 <code>arm-ready.json</code>：在 <code>armed.json</code> 后发布；probe 验证并发布 identity 后才删除；abort/failure cleanup 也按 nonce 删除。</li>
+<li>shell 改为等待 <code>arm-ready.json</code>。</li>
+</ul></li>
+<li><p><strong>本次新失败：<code>/var</code> 与 <code>/private/var</code> 路径比较不一致</strong></p>
+<ul>
+<li>详见第 1 节。尚未修复。</li>
+</ul></li>
+<li><p><strong>其他已处理的环境/诊断问题</strong></p>
+<ul>
+<li>fake model readiness 错期待 <code>GET /v1/models</code> 200；该 server 只实现 OpenAI-compatible POST，501 不代表未启动。</li>
+<li><code>psql</code> 不在 PATH，改用绝对路径。</li>
+<li>zsh 的 <code>status</code> 是 readonly，诊断命令失败不代表 helper 失败。</li>
+<li>重启前 <code>ps</code> 输出中文路径被转义，导致 argv 校验失败；用 <code>LC_ALL=en_US.UTF-8</code> + <code>ps -ww</code> 后重新核验才停止任务自有引擎。</li>
+<li>SQL 诊断列名写错：<code>flow_driver_instances</code> 主键是 <code>instance_id</code>；<code>flow_executions</code> 没有 <code>released_at</code>；实例主机列是 <code>host_id</code>，attestation reason 列是 <code>host_clearance_reason</code>。</li>
+<li>一次 fixture 复制查询使用不存在的 <code>flow_runs.script_sha256</code>，事务 abort，未提交 fixture。</li>
+<li>Node 22 路径显式加入 <code>PATH</code>；默认 Node 18 的前端 build 不可靠。</li>
+<li>sandbox 重跑缺 control dir、缺 probe executable 等已按 fail-closed 补齐，而不是跳过。</li>
+<li><code>spotcheck.sh</code> 固定真实 <code>deepseek/deepseek-flash</code>，不能套 fake-model 的 provider 假设。</li>
+</ul></li>
+</ol>
+<h2 id="5-隔离环境与当前进程">5. 隔离环境与当前进程</h2>
+<p>所有值均为本地验收环境，不含凭据：</p>
+<ul>
+<li>仓库：<code>/Users/yuweikang/dev/ykcode/learn/yk-tako</code></li>
+<li>二进制：<code>tmp/yktako-flow92-debug</code></li>
+<li>SHA-256：<code>473406a135ff18e2f5a33b4764115ed1b9dc3b5184c91a3275594d4d5d6af877</code></li>
+<li>Build ID：<code>flow92-debug-5</code></li>
+<li>Engine：<code>127.0.0.1:8943</code></li>
+<li>PG：<code>host=127.0.0.1 port=5433 dbname=tako_flow92_debug user=yuweikang sslmode=disable</code></li>
+<li>Redis：<code>127.0.0.1:6390</code></li>
+<li>Fake model：<code>127.0.0.1:8950</code>，模型 <code>flowfake/fake-model</code>，OpenAI 协议</li>
+<li>Workspace：<code>tmp/92-Flow项目进程与用户触发恢复/debug-workspace</code></li>
+<li>Crash control：<code>tmp/92-Flow项目进程与用户触发恢复/control</code></li>
+<li>启动脚本：<code>tmp/92-Flow项目进程与用户触发恢复/start-debug.sh</code></li>
+<li>凭据文件：<code>tmp/92-Flow项目进程与用户触发恢复/live.env</code>，只能 source，不能 Read/cat/echo。</li>
+</ul>
+<p>2026-11-27 本次检查时仍在运行：</p>
+<ul>
+<li>Engine PID <code>98550</code>，监听 8943。</li>
+<li>Fake model PID <code>65107</code>，监听 8950。</li>
+<li>Vite PID <code>94045</code>，监听 5173。</li>
+</ul>
+<p>这些是任务启动的本地验收实例，不是生产服务。crash suite 会故意杀并重启 Engine A；后续任何操作都要重新读 <code>debug-engine.pid</code>、PID+start 和完整 argv，不能沿用本文 PID。终止前只允许针对任务自有且身份重新核验的进程；不要杀 PG、Redis、用户 dev 实例或无关 Vite。</p>
+<p>fake model 不是 mock 掉 Agent 循环：真实 Agent、工具调用、Host、Driver、子进程、PG、模型代理和签名回执都执行。它只把厂商回复变成确定性 HTTP 响应，固定 usage 为 17 prompt + 9 completion = 26 tokens。</p>
+<h2 id="6-验收结果已过失败未跑要分开">6. 验收结果：已过、失败、未跑要分开</h2>
+<h3 id="61-当前-debug-5-二进制">6.1 当前 debug-5 二进制</h3>
+<p>已确认：</p>
+<ul>
+<li>新二进制 build 成功，SHA-256 如上。</li>
+<li>引擎 readiness 通过（未认证请求 401）。</li>
+<li>最新 targeted Go tests：<code>ok yk-tako-eino/internal/runengine 1.094s</code>。</li>
+<li><code>python3 -m py_compile scripts/acceptance/flow_crash_probe.py</code> 通过。</li>
+<li><code>bash -n scripts/acceptance/flow_crash_live.sh</code> 通过。</li>
+<li><code>git diff --check</code> 通过。</li>
+</ul>
+<p>失败：</p>
+<ul>
+<li><code>flow_crash_live.sh</code> 在 <code>launcher_before_release</code> arm 阶段失败，退出码 1；后续 crash 场景没有执行。</li>
+<li>根因是第 1 节的 <code>/var</code> vs <code>/private/var</code> 比较错误。</li>
+</ul>
+<p>尚未在 debug-5 上重跑：</p>
+<ul>
+<li>完整 <code>go test ./internal/runengine ./internal/flowhost</code></li>
+<li><code>go vet ./internal/runengine ./internal/flowhost</code></li>
+<li>multireplica</li>
+<li>完整 <code>assert_contract.py</code></li>
+<li>真实模型 <code>spotcheck.sh</code></li>
+<li>lifecycle/notifications/sandbox 全量回归</li>
+<li>Linux cgroup 活体</li>
+</ul>
+<h3 id="62-此前版本留下的历史全绿证据">6.2 此前版本留下的历史全绿证据</h3>
+<p>这些证据对应<strong>此前二进制/代码状态</strong>，不能冒充 debug-5 的回归结果：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>套件</th>
+<th>结果</th>
+<th>日志</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>runengine 全量 Go test</td>
+<td><code>ok ... 178.009s</code></td>
+<td><code>go-test-final.log</code></td>
+</tr>
+<tr>
+<td>lifecycle + browser</td>
+<td><code>FLOW_V2_LIFECYCLE_PASS assertions=66</code></td>
+<td><code>lifecycle-node22.log</code></td>
+</tr>
+<tr>
+<td>notifications + browser</td>
+<td><code>FLOW_V2_NOTIFICATIONS_PASS assertions=59</code></td>
+<td><code>notifications-node22.log</code></td>
+</tr>
+<tr>
+<td>sandbox</td>
+<td><code>FLOW_V2_SANDBOX_COMPLETE assertions=32</code></td>
+<td><code>sandbox-node22-rerun.log</code></td>
+</tr>
+<tr>
+<td>multireplica</td>
+<td><code>FLOW_V2_MULTIREPLICA_COMPLETE assertions=44</code></td>
+<td><code>multireplica-model-fixed.log</code></td>
+</tr>
+<tr>
+<td>crash</td>
+<td><code>FLOW_V2_CRASH_STATIC_COMPLETE assertions=151</code></td>
+<td><code>crash-final-18.log</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>此前还通过：</p>
+<ul>
+<li><code>go vet ./internal/runengine ./internal/flowhost</code></li>
+<li>前端 Node 22 <code>npm run typecheck</code> 与 <code>npm run build</code>；Vite 7.3.6，89 modules，1.35s，只有 chunk-size warning。</li>
+<li><code>scripts/acceptance/check-expected.sh</code></li>
+<li>四个 Flow Python 文件的 <code>py_compile</code>。</li>
+</ul>
+<p>限制：</p>
+<ul>
+<li>Linux-only cgroup 单测存在，但 Linux 活体未跑。</li>
+<li><code>spotcheck.sh</code> 使用真实模型，本轮未重跑。</li>
+<li>历史全绿没有覆盖第 3 节三个新发现缺陷。</li>
+</ul>
+<h2 id="7-文档与交付状态仍然-stale">7. 文档与交付状态仍然 stale</h2>
+<p>以下都不能当作已收口：</p>
+<ul>
+<li><code>doc/92-动态工作流Flow-项目进程与用户触发恢复.md</code>
+<ul>
+<li>头注仍为 <code>⬜ 未施工</code>。</li>
+<li>代码落点仍为 <code>—（未施工。预计落点见第 10 节）</code>。</li>
+<li>仍有“v1 已施工但验收未收口”等过期表述。</li>
+</ul></li>
+<li><code>doc/README.md</code>
+<ul>
+<li>92 仍写已点头、未施工；93 仍写待点头、未施工。</li>
+<li>93 的核心/完成线仍有 <code>failed/flow_failed/continue</code> 旧词。</li>
+</ul></li>
+<li><code>doc/16-能力复刻总规划.md</code>
+<ul>
+<li>基线仍 2026-11-26；#9c、§2c Flow 行仍 ⬜。</li>
+<li>§5.1、§6 仍含 doc/92 未施工及旧恢复模型。</li>
+</ul></li>
+<li><code>doc/93-Flow通知中心-等待与终态的应用内通知.md</code>
+<ul>
+<li>本任务未改正文；头注与“待点头”状态 stale，由负责 93 的 chat 在自己施工时按真实状态更新。</li>
+</ul></li>
+<li><code>.smyw/20261126-flow-v2/spec.json</code>
+<ul>
+<li>仍 <code>stage=implementing</code>，不能改为 done。</li>
+<li>组件名与真实文件不一致：spec 写 <code>FlowNotificationBell.vue</code>/<code>FlowNotificationItem.vue</code>，实际是 <code>FlowNotifications.vue</code>；Flow 主体实际主要在 <code>FlowView.vue</code> 与 <code>flowApi.ts</code>。</li>
+</ul></li>
+</ul>
+<p>工作树同时包含其他会话/既有未提交改动，尤其 doc/91、doc/96、doc/97 等，不要覆盖或顺手提交。<code>git status</code> 本次显示 doc/92、doc/93 及 Flow v2 的多个 Go 文件仍是未跟踪文件；<code>flow_crash_live.sh</code> 是已跟踪修改文件。</p>
+<h2 id="8-复现与回归入口">8. 复现与回归入口</h2>
+<p>不要直接照抄本文环境变量；从任务目录 source <code>live.env</code>，并显式设置 crash preflight 要求的变量。完整启动环境参考后台任务命令：</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">set</span> <span class="at">-euo</span> pipefail</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/.nvm/versions/node/v22.23.2/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">set</span> <span class="at">-a</span><span class="kw">;</span> <span class="bu">source</span> tmp/92-Flow项目进程与用户触发恢复/live.env<span class="kw">;</span> <span class="bu">set</span> +a</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_BASE</span><span class="op">=</span>http://127.0.0.1:8943</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_PG_DSN</span><span class="op">=</span><span class="st">&#39;host=127.0.0.1 port=5433 dbname=tako_flow92_debug user=yuweikang sslmode=disable&#39;</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_FLOW_ROLE_ADMIN_DSN</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$TAKO_PG_DSN</span><span class="st">&quot;</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_PSQL</span><span class="op">=</span>/Users/yuweikang/dev/ykcode/learn-golang/otel-ch-native/bin/postgres/bin/psql</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_WS_ROOT</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/tmp/92-Flow项目进程与用户触发恢复/debug-workspace&quot;</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_MODEL</span><span class="op">=</span>flowfake/fake-model</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_FLOW_FAKE_BASE</span><span class="op">=</span>http://127.0.0.1:8950</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">FV_FAKE_KEY</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$TAKO_FLOW_FAKE_KEY</span><span class="st">&quot;</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_FLOW_CRASH_CONTROL</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/tmp/92-Flow项目进程与用户触发恢复/control&quot;</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_FLOW_CRASH_PROBE</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/scripts/acceptance/flow_crash_probe.py&quot;</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_ENGINE_PID</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$(</span><span class="fu">cat</span> tmp/92-Flow项目进程与用户触发恢复/debug-engine.pid<span class="va">)</span><span class="st">&quot;</span></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_ENGINE_START</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$(</span><span class="fu">ps</span> <span class="at">-o</span> lstart= <span class="at">-p</span> <span class="st">&quot;</span><span class="va">$TAKO_ENGINE_PID</span><span class="st">&quot;</span> <span class="kw">|</span> <span class="fu">xargs</span><span class="va">)</span><span class="st">&quot;</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_ENGINE_BIN</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/tmp/yktako-flow92-debug&quot;</span></span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_ENGINE_RESTART</span><span class="op">=</span><span class="st">&#39;zsh /Users/yuweikang/dev/ykcode/learn/yk-tako/tmp/92-Flow项目进程与用户触发恢复/start-debug.sh&#39;</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_ENGINE_RESTART_PID_FILE</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/tmp/92-Flow项目进程与用户触发恢复/debug-engine.pid&quot;</span></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">TAKO_FLOW_ATTEST_HELPER</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$PWD</span><span class="st">/scripts/acceptance/flow_attest_helper.sh&quot;</span></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">FV_KEEP_TMP</span><span class="op">=</span>1</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/flow_crash_live.sh</span></code></pre></div>
+<p>关键机器命令：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> test ./internal/runengine ./internal/flowhost</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> vet ./internal/runengine ./internal/flowhost</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> build ./cmd/yktako</span></code></pre></div>
+<p>契约验收：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="va">TAKO_BASE</span><span class="op">=</span>http://127.0.0.1:8943 <span class="va">TAKO_ENV</span><span class="op">=</span>yk-tako-eino/.env <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="ex">python3</span> scripts/acceptance/assert_contract.py</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/check-expected.sh</span></code></pre></div>
+<p>若改存储形态、游标语义或多租户可见性，还要跑 <code>scripts/acceptance/spotcheck.sh</code>。其模型与 fake-model 环境不同，必须按脚本自己的前提准备。</p>
+<h2 id="9-安全与操作红线">9. 安全与操作红线</h2>
+<ul>
+<li>不自动 commit、push、deploy，不自行宣布版本。</li>
+<li>禁止调用 <code>DELETE /api/dev/reset</code>；它会 TRUNCATE 全库并清 Redis，不是单租户清理。</li>
+<li>不打印 <code>.env</code>、<code>live.env</code>、模型 key、MCP secret 或 access token。<code>live.env</code> 只能 source。</li>
+<li><code>TAKO_FLOW_FAKE_KEY</code> 只经环境传递。</li>
+<li>Flow 子进程不得继承普通引擎环境；密钥只能经私有启动握手进入 Driver 侧。</li>
+<li>只能杀任务自有且重新核验 PID/start/argv 的进程；端口被占先 <code>lsof</code> 查 owner。</li>
+<li>沙箱/网络初始化失败必须 fail closed，不回退宿主执行或公网。</li>
+<li>Flow 子调用不得创建 <code>sessions</code> 或 <code>runs</code>。</li>
+<li>心跳超时不能单独证明进程死亡。</li>
+<li><code>chain_process_count</code> 不得下降；token 账目必须有签名回执。</li>
+<li>未实际运行的 curl、browser、crash、Linux/macOS 验收不得报通过。</li>
+<li>此前 <code>live.env</code> 曾意外出现在工具输出中。应提醒用户轮换本地测试凭据，尤其是 JWT、数据密钥与 fake-model key；不要在 handoff 或日志中重复那些值。</li>
+</ul>
+<h2 id="10-请其他模型返回的评审结果">10. 请其他模型返回的评审结果</h2>
+<p>建议按这个顺序，先判断再施工：</p>
+<ol type="1">
+<li>第 3.1 节 title 长度：选截断还是扩 schema，明确 UTF-8 字节边界与成功/等待两条路径。</li>
+<li>第 3.2 节 macOS 清理：给出同时防止 PGID 复用误杀、又能清普通后台 descendant 的机制和测试矩阵。</li>
+<li>第 3.3 节 usage key：给出运行中续期/轮换与旧 spool 恢复都成立的策略。</li>
+<li>第 1 节 crash 脚本路径：给出最小修复与回归范围。</li>
+<li>根据以上结论重跑 debug-5 的完整验收，再决定 doc/92 是否能收口。</li>
+</ol>
+<p>在以上问题解决且完整验收通过前，保留 <code>.smyw</code> 的 <code>implementing</code>，不更新 doc/92 为已落地，也不宣布“93 可开工”。</p>
+<h2 id="11-后续处理与最终验收2026-11-27">11. 后续处理与最终验收（2026-11-27）</h2>
+<p>第 1 节与第 3 节记录的是交接当时状态，现已全部处理：</p>
+<ul>
+<li>通知标题按 512 UTF-8 字节截断，保留 rune 边界并追加 <code>…</code>，Flow goal 本身不改。</li>
+<li>macOS 孤儿进程组清理先核 <code>PID == PGID</code> 与 leader 启动时间，拒绝 PGID 复用误杀，再对确认仍存在的组发 <code>kill(-pgid, SIGKILL)</code>；验收独立证明整组为空。</li>
+<li>usage key 在到期前 24 小时续期 7 天；spool 写 <code>keyId</code>，恢复支持多 key 与旧 spool；重复回执幂等。</li>
+<li>crash 脚本统一规范化 output 路径；外部沙箱探针补 <code>TAKO_FLOW_CRASH_CONTROL</code>。</li>
+<li>Driver 存活但子代理异常退出时，<code>waitCall</code> 在进程树清空后、调用恢复前回放签名回执；回放失败 fail closed。</li>
+<li>bash 与 probe 的 cwd 统一为 <code>CallRoot</code>，同时收紧 macOS seatbelt／Linux bwrap 的项目根暴露。</li>
+<li>Linux launcher handoff 改用 <code>unix.Dup2</code>，修复 <code>syscall.Dup2</code> 的 Linux 交叉编译错误。</li>
+</ul>
+<p>最终二进制 <code>flow92-debug-10</code> 的验收结果：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>验收</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go 测试 + vet</td>
+<td>通过</td>
+</tr>
+<tr>
+<td>前端 typecheck/build</td>
+<td>通过</td>
+</tr>
+<tr>
+<td>Linux 交叉编译与测试二进制编译</td>
+<td>通过</td>
+</tr>
+<tr>
+<td>沙箱与安全</td>
+<td>32 条断言通过</td>
+</tr>
+<tr>
+<td>崩溃／孤儿／用量回执与恢复</td>
+<td>203 条断言通过</td>
+</tr>
+<tr>
+<td>双副本 Claim 与对账</td>
+<td>55 条断言通过</td>
+</tr>
+<tr>
+<td>通知与浏览器</td>
+<td>72 条断言通过</td>
+</tr>
+<tr>
+<td>Flow 生命周期</td>
+<td>66 条断言通过</td>
+</tr>
+<tr>
+<td>全量契约</td>
+<td>626 通过／0 失败／5 跳过</td>
+</tr>
+<tr>
+<td>真实模型活体抽验</td>
+<td>37 通过／0 失败</td>
+</tr>
+</tbody>
+</table></div>
+<p>macOS 二进制 SHA-256：<code>91db463a1a70a64a28094a574dc9226541ba0ff009c12ed42236852fb9bfc72c</code>。Linux 交叉编译产物 SHA-256：<code>9662b3dc0e71fd008ac959d0f2b9a35c4d2456764c1ab476e295bdb30ac77254</code>。</p>
+<p><strong>未跑项</strong>：Linux 真机 cgroup 活体。当前验收机为 macOS，只能完成引擎与测试二进制的交叉编译，不能把 Linux 专用单测或真机 cgroup 活体写成已通过。doc/93 通知中心前端的最终收口仍由另一 chat 负责。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-27-92-Flow%E9%A1%B9%E7%9B%AE%E8%BF%9B%E7%A8%8B%E4%B8%8E%E7%94%A8%E6%88%B7%E8%A7%A6%E5%8F%91%E6%81%A2%E5%A4%8D/handoff.md"><code>doc/log/2026-11-27-92-Flow项目进程与用户触发恢复/handoff.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

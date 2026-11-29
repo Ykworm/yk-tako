@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>95 · Flow 联网 HITL 与输出约束 · tako 文档</title>
+<meta name="description" content="用户用 /flow 起一场并行调研时，三件事会同时坏：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/95-Flow联网HITL与输出约束.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="95 · Flow 联网 HITL 与输出约束 · tako 文档" />
+<meta property="og:description" content="用户用 /flow 起一场并行调研时，三件事会同时坏：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/95-Flow联网HITL与输出约束.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="95 · Flow 联网 HITL 与输出约束 · tako 文档" />
+<meta name="twitter:description" content="用户用 /flow 起一场并行调研时，三件事会同时坏：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="95--flow-联网-hitl-与输出约束">95 · Flow 联网 HITL 与输出约束</h1>
+<blockquote>
+<p>性质：现行真源。状态：<strong>已落地</strong>（联网 HITL 各拍 2026-11-27 落地，活体 PASS=65；接手拍修订——§2 收尾拍、§3「接手」行、§8——2026-11-28 施工落地：恢复轮活体 PASS=47／FAIL=0、浏览器终审 20 断言 0 红、快闸/vet/构建全绿，主 Agent 终审通过）。 承接 <a href="92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 的 Flow 执行面与 <a href="93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a> 的通知层。 业务码登记在 <a href="40-响应信封统一.html">doc/40</a> 第 4.2／第 4.2f 节（<code>111006</code>、<code>120301</code>–<code>120303</code>）。 验收：快闸 <code>TestContractBusinessCodes</code>；活体 <code>scripts/acceptance/flow_net_hitl_live.sh</code>（PASS=65）；契约用例 99。</p>
+</blockquote>
+<h2 id="1-背景与病灶">1. 背景与病灶</h2>
+<p>用户用 <code>/flow</code> 起一场并行调研时，三件事会同时坏：</p>
+<ol type="1">
+<li>Flow 子代理工具面没有 <code>web_search</code>／<code>web_fetch</code>，researcher 在沙箱里只能凭记忆写报告；</li>
+<li><code>outputSchema</code> 只写在提示词里，模型回 <code>json … </code> 围栏时 schema 校验直接整场报废；</li>
+<li>通知「去会话处理」只跳转、不打开接手面板，用户点完不知道下一步。</li>
+</ol>
+<h2 id="2-改后链路端到端">2. 改后链路（端到端）</h2>
+<pre><code>用户选联网策略 chip（联网前确认 / 自主模式 / 完全访问，默认自主）
+  → POST /api/runs 带 networkMode
+  → 规划 run 的 start_flow 把策略写入 flow_runs.net_policy
+  → Driver 起 call；web_search／web_fetch 经 unix 出站代理
+      full → 直接放行
+      autonomous → 查 PG 24h 内已决定的 autonomous 行；无记录则挂起审批
+      ask_each → 每个 call 首次出网单独审（不写 session 记忆）
+  → 用户 POST /api/flows/net-approval；引擎旁路把 pending 推到 SSE
+  → outputSchema 非空时模型请求带 response_format=json_object；上游拒绝则降档；
+      校验前 stripJSONFence 兜底
+  → waiting_user 时「去会话处理」（面板／通知）跳来源会话并代发**指针种子**，触发一轮主 Agent 恢复轮（doc/92 §6.2 本钉顺序）；主 Agent 先 read_flow 读现场、向用户解释，再用 ask_user 问方向；答后才走会话 Task／recoveryOf（既有同事务 handed_off＋销账），放弃走 abandon</code></pre>
+<h2 id="3-已拍定选择">3. 已拍定选择</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>选择</th>
+<th>没它会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>策略入口</td>
+<td>composer 三档 chip，随 run 传 <code>networkMode</code></td>
+<td>模型感知审批参数，或每次都弹满屏</td>
+</tr>
+<tr>
+<td>记忆落点</td>
+<td>autonomous 的 session 记忆 = <code>flow_net_approvals</code> 已决定行（PG，24h）</td>
+<td>Driver 是 PG-only，另开 Redis 会扩凭据面</td>
+</tr>
+<tr>
+<td>审批粒度</td>
+<td>call 级（不是每个 HTTP 请求）</td>
+<td>12 个并行 researcher 会弹几十张卡</td>
+</tr>
+<tr>
+<td>输出约束</td>
+<td>只接 Flow call（有 schema 的地方）；普通 run 不动</td>
+<td>无 schema 的文本围栏不致命，改普通 run 会波及面过大</td>
+</tr>
+<tr>
+<td>接手</td>
+<td>「去会话处理」＝跳会话＋代发<strong>指针种子</strong>起主 Agent 恢复轮；方向（Task／recoveryOf／放弃／暂不接手）由主 Agent ask_user 问用户，答后才动；复用既有同事务 handed_off＋销账，不新开端点</td>
+<td>2026-11-27 修订：原「前端代发接手指令直接重跑」跳过问人，违反 doc/92 §6.2 的钉死顺序（见 §8）</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="4-契约要点">4. 契约要点</h2>
+<ul>
+<li><code>POST /api/runs</code>：可选 <code>networkMode</code> ∈ <code>full|autonomous|ask_each</code>，缺省 <code>autonomous</code>；非法 → 400 <code>111006</code>。</li>
+<li><code>flow_runs.net_policy</code>：CHECK 三值；<code>start_flow</code> 从 run profile 带入。</li>
+<li><code>flow_net_approvals</code>：pending 部分唯一索引 <code>(session_id, call_id)</code>；超时删 pending（迟到决定 404）。</li>
+<li><code>POST/GET /api/flows/net-approval</code>：信封；决定码 <code>120301</code>／<code>120302</code>／<code>120303</code>。</li>
+<li>SSE：<code>flow_net_approval_requested</code>／<code>flow_net_approval_resolved</code>（引擎旁路轮询 pending → Redis）。</li>
+<li><code>response_format</code>：OpenAI 协议 + 非空 schema 时注入；上游 400 提到 <code>response_format</code>/<code>json_object</code> 时降档（always → noTools → off）；校验前剥围栏。</li>
+</ul>
+<h2 id="5-活体验收结论2026-11-27">5. 活体验收结论（2026-11-27）</h2>
+<p>隔离引擎 <code>8943</code> + fake model <code>8951</code>，库 <code>tako_acc_95</code>，命令见 <code>scripts/acceptance/flow_net_hitl_live.sh</code>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 自主允许</td>
+<td>绿：pending → allow → call succeeded</td>
+</tr>
+<tr>
+<td>2 自主拒绝 + session 记忆</td>
+<td>绿：同 session 第二次出网不再弹卡</td>
+</tr>
+<tr>
+<td>3 联网前确认两 call</td>
+<td>绿：串行两张卡，一张 allow 一张 deny</td>
+</tr>
+<tr>
+<td>4 完全访问</td>
+<td>绿：零审批行</td>
+</tr>
+<tr>
+<td>5 pending 落 PG</td>
+<td>绿：GET 仍可见；硬重启助手可选</td>
+</tr>
+<tr>
+<td>6 围栏剥离</td>
+<td>绿：假模型回带围栏 JSON，call succeeded</td>
+</tr>
+<tr>
+<td>7 response_format + tools</td>
+<td>真接口对本机密钥回 HTTP 404 → <strong>登记回退路径生效</strong>（降档注入 + 围栏剥离已在代码）</td>
+</tr>
+<tr>
+<td>8 接手／放弃 API</td>
+<td>绿：abandon → stopped；<code>recoveryOf</code> 新 Flow succeeded</td>
+</tr>
+</tbody>
+</table></div>
+<p>证据目录：<code>doc/log/2026-11-27-95-flow-net-hitl/evidence/</code>（原 <code>tmp/95-flow-net-hitl/evidence/</code>，2026-11-29 按施工包留档规矩搬入）。</p>
+<h2 id="6-代码落点">6. 代码落点</h2>
+<ul>
+<li>后端：<code>flow_net_gate.go</code>／<code>flow_net_api.go</code>／<code>flow_net_outbound.go</code>／<code>flow_v2_proxy.go</code>／<code>flow_v2_agent.go</code>／<code>flow_tools.go</code>／<code>server.go</code>／<code>flow_v2_schema.go</code></li>
+<li>前端：<code>web/src/{chat,api,mutation,flowApi}.ts</code>、<code>App.vue</code>、<code>FlowView.vue</code>、<code>FlowNotifications.vue</code></li>
+<li>验收：<code>scripts/acceptance/flow_net_hitl_live.sh</code>、<code>flow_v2_fake_model.py</code>（netsearch／netsearch2／fence）</li>
+</ul>
+<h2 id="7-非目标不变">7. 非目标（不变）</h2>
+<p>脚本中途 <code>ask_user</code>、按域名审批、跨 session 记忆、普通 run 的网络策略、Flow v1 兼容。</p>
+<h2 id="8-2026-11-27-修订接手拍改恢复轮已落地2026-11-28">8. 2026-11-27 修订：接手拍改「恢复轮」（已落地，2026-11-28）</h2>
+<p><strong>病灶</strong>：施工时把接手做成面板按钮「接手处理」——前端塞死一句接手指令（<code>App.vue takeoverFlow</code>）并立刻发送，模型朝预设方向（修好重跑）开跑，人被跳过。这违反 doc/92 §6.2 已钉死的顺序（「用户打开父会话并发送消息（或等价地触发一轮主 Agent）→ 主 Agent 本轮才运行…主 Agent 决定分支」），也交不出「先解释错误、给选择、可自由写」的问卡。</p>
+<p><strong>改后链路</strong>（doc/92 §6.2 的逐字落地；无新端点、帧 kind、业务码、存储形态）：</p>
+<pre><code>Flow → waiting_user（现场收齐、通知已落）
+  → 「去会话处理」（FlowView 两处）与「去来源会话」（通知中心）＝同一动作：
+      跳来源会话 → 会话空闲则代发一条指针种子（普通 POST /api/runs 消息，不含方向指令）；
+      会话已在跑或已有 pending 问卡 → 只聚焦、不重发（幂等）
+  → 主 Agent 恢复轮：profile 已按「会话有 waiting Flow」注入 read_flow／start_flow 与恢复指引
+      （指引串改写：先读现场 → 向用户解释 → ask_user 问方向（2–4 选项＋自由写）→ 未答不动手）
+  → 用户在 doc/47 问卡里答方向；答「先不处理」＝本轮不接手，Flow 保持 waiting_user
+  → 主 Agent 按回答走既有分支：TaskCreate(source_flow_id) 或 start_flow(recoveryOf)
+      ——两者同事务 handed_off＋销 flow_waiting 已落地，不动；放弃仍是面板直通 abandon</code></pre>
+<p><strong>拍面</strong>：后端唯一方案内改动是 <code>profile.go</code> 恢复指引串（行为约束，非 API 字节）；另有 <code>flow_v2_proxy.go</code> 两处<strong>既有红修复</strong>（超轮上限先于配额校验短路——<code>TestFlowHTTPProxyRoundLimitAndPeerBinding</code> 钉的行为；vet lostcancel 收进 <code>flowUpstreamCtx</code>，成功路径不 cancel 的既定取舍不变），属联网 HITL 批次收尾，不属恢复轮拍面；前端三处——<code>App.vue</code>（takeoverFlow → gotoFlowRecovery：跳＋种＋幂等）、<code>FlowView.vue</code>（删「接手处理」，两处「去会话处理」走 gotoFlowRecovery，文案改）、<code>FlowNotifications.vue</code>（「去来源会话」走 gotoFlowRecovery，fn-note 改）。放弃不进通知行（FlowView 面板是唯一危险入口）；通知行保留「关闭通知」（dismiss 通知元操作，不触碰 Flow）。恢复轮的 ask_user 是主 Agent 既有工具（doc/47），不改 §7「脚本中途 ask_user」的非目标。</p>
+<p><strong>验收（2026-11-28）</strong>：<code>flow_takeover_recovery_live.sh</code> PASS=47／FAIL=0（fake model 四场景：种子 → read_flow → ask_user → 分 recoveryOf／Task／暂不接手，另放弃回归；主 Agent 终审独立重跑同数）；浏览器终审 <code>flow_takeover_ui_live.sh</code> 20 断言 0 红（「接手处理」按钮消失、种子恰一条、问卡 pending 时重发被幂等挡、通知入口同、新文案）；快闸／vet／<code>npm run typecheck</code>／<code>build</code> 全绿；<code>profile.go</code> 指引串与种子文本逐字符合施工包。施工期证据 <code>doc/log/2026-11-28-95-flow-takeover-recovery/evidence/</code>（原 <code>tmp/95-flow-takeover-recovery/evidence/</code>，2026-11-29 搬入；终审抽样在 <code>evidence/final-review-live/</code>）。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/95-Flow%E8%81%94%E7%BD%91HITL%E4%B8%8E%E8%BE%93%E5%87%BA%E7%BA%A6%E6%9D%9F.md"><code>doc/95-Flow联网HITL与输出约束.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

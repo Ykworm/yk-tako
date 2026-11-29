@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>95 · Flow 恢复轮（去会话处理）拍（施工留档） · tako 文档</title>
+<meta name="description" content="waiting_user 后用户点通知/面板进详情，旧交互是「接手处理」按钮直接在引擎侧种恢复种子——按钮语义模糊、重复点会种出多颗种子、问卡 pending 时重发没有幂等保护；跳转后也不一定落在来源会话。不做的后果是恢复入口三处（通知、面板、会话）行为不一致，用户不知道点了…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-95-flow-takeover-recovery/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="95 · Flow 恢复轮（去会话处理）拍（施工留档） · tako 文档" />
+<meta property="og:description" content="waiting_user 后用户点通知/面板进详情，旧交互是「接手处理」按钮直接在引擎侧种恢复种子——按钮语义模糊、重复点会种出多颗种子、问卡 pending 时重发没有幂等保护；跳转后也不一定落在来源会话。不做的后果是恢复入口三处（通知、面板、会话）行为不一致，用户不知道点了…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-95-flow-takeover-recovery/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="95 · Flow 恢复轮（去会话处理）拍（施工留档） · tako 文档" />
+<meta name="twitter:description" content="waiting_user 后用户点通知/面板进详情，旧交互是「接手处理」按钮直接在引擎侧种恢复种子——按钮语义模糊、重复点会种出多颗种子、问卡 pending 时重发没有幂等保护；跳转后也不一定落在来源会话。不做的后果是恢复入口三处（通知、面板、会话）行为不一致，用户不知道点了…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="95--flow-恢复轮去会话处理拍施工留档">95 · Flow 恢复轮（去会话处理）拍（施工留档）</h1>
+<blockquote>
+<p>性质：施工留档结论提炼；施工包原样见同目录 <a href="build.html">build.md</a>，验收证据见 evidence/。 状态：✅ 已落地（2026-11-28）；现行真源 <a href="../../95-Flow联网HITL与输出约束.html">doc/95</a> 第 8 节。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p><code>waiting_user</code> 后用户点通知/面板进详情，旧交互是「接手处理」按钮直接在引擎侧种恢复种子——按钮语义模糊、重复点会种出多颗种子、问卡 pending 时重发没有幂等保护；跳转后也不一定落在来源会话。不做的后果是恢复入口三处（通知、面板、会话）行为不一致，用户不知道点了会发生什么。</p>
+<h2 id="完成线与做法">完成线与做法</h2>
+<p>「接手处理」整体改为<strong>去会话处理</strong>：跳来源会话 + 种一颗恢复种子 + 幂等挡重发，由会话里的主 Agent 走恢复轮（<code>read_flow</code> → <code>ask_user</code> → 分 <code>recoveryOf</code>／看板 Task／暂不接手）；通知「查看 Flow」先切来源会话再钉详情；放弃不进通知行（FlowView 面板是唯一危险入口）。后端唯一方案内改动是 <code>profile.go</code> 恢复指引串。</p>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li>前端：<code>App.vue</code>（takeoverFlow → gotoFlowRecovery：跳＋种＋幂等）、<code>FlowView.vue</code>（删「接手处理」）、<code>FlowNotifications.vue</code>（「去来源会话」走 gotoFlowRecovery）。</li>
+<li>后端：<code>profile.go</code> 指引串；<code>flow_v2_proxy.go</code> 两处既有红修复（超轮上限先于配额短路、vet lostcancel），属联网批次收尾非本拍面。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p>恢复轮活体 PASS=47／FAIL=0（<code>scripts/acceptance/flow_takeover_recovery_live.sh</code>：种子 → read_flow → ask_user → 分 recoveryOf/Task/暂不接手 + 放弃回归，主 Agent 终审独立重跑同数）；浏览器终审 <code>flow_takeover_ui_live.sh</code> 20 断言 0 红；快闸／vet／typecheck／build 全绿。证据见 evidence/（终审抽样在 <code>evidence/final-review-live/</code>）。</p>
+<h2 id="关联真源">关联真源</h2>
+<ul>
+<li>现行方案：<a href="../../95-Flow联网HITL与输出约束.html">doc/95</a> §8</li>
+<li>联网拍留档：<a href="../2026-11-27-95-flow-net-hitl/README.html">2026-11-27-95-flow-net-hitl</a></li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-95-flow-takeover-recovery/README.md"><code>doc/log/2026-11-28-95-flow-takeover-recovery/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

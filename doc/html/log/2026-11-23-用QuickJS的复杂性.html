@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>2026-11-23 · 用 QuickJS 的复杂性 · tako 文档</title>
+<meta name="description" content="Flow 要一段模型写的 JavaScript 能「崩溃后逐步重放核对、未处理的 Promise 失败程序可见」； 为这两条，执行引擎从「裸 Node」换成了「QuickJS-WASM 装在 Node 里」，由此新增一条自维护的 WASM 构建链、一层要下到 C 的补丁、一套整…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-23-用QuickJS的复杂性.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="2026-11-23 · 用 QuickJS 的复杂性 · tako 文档" />
+<meta property="og:description" content="Flow 要一段模型写的 JavaScript 能「崩溃后逐步重放核对、未处理的 Promise 失败程序可见」； 为这两条，执行引擎从「裸 Node」换成了「QuickJS-WASM 装在 Node 里」，由此新增一条自维护的 WASM 构建链、一层要下到 C 的补丁、一套整…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-23-用QuickJS的复杂性.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="2026-11-23 · 用 QuickJS 的复杂性 · tako 文档" />
+<meta name="twitter:description" content="Flow 要一段模型写的 JavaScript 能「崩溃后逐步重放核对、未处理的 Promise 失败程序可见」； 为这两条，执行引擎从「裸 Node」换成了「QuickJS-WASM 装在 Node 里」，由此新增一条自维护的 WASM 构建链、一层要下到 C 的补丁、一套整…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../index.html">tako 文档</a>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="2026-11-23--用-quickjs-的复杂性">2026-11-23 · 用 QuickJS 的复杂性</h1>
+<blockquote>
+<p>性质：<strong>文章（记录）</strong>，不是方案、不作施工真源。回答「选了 QuickJS-WASM 之后我们多付了哪些复杂性、每一笔买到了什么」； 「现在该怎么做」以 <a href="../85-动态工作流Flow.html">doc/85</a> §6/§7/§14 与 <code>yk-tako-eino/flow-runner/</code> 源码为准。 关联：<a href="2026-11-20-Flow-Arena最终综合.html">Flow arena 最终综合记录</a>（三方案选型）、<a href="../89-Flow结果发布.html">doc/89</a>。 日期：2026-11-23。事实均标注代码或文档出处；未实跑的不写成已验证。</p>
+</blockquote>
+<h2 id="0-一句话">0. 一句话</h2>
+<p>Flow 要一段模型写的 JavaScript 能「崩溃后逐步重放核对、未处理的 Promise 失败程序可见」； 为这两条，执行引擎从「裸 Node」换成了「QuickJS-WASM 装在 Node 里」，由此新增一条自维护的 WASM 构建链、一层要下到 C 的补丁、一套整批求值协议和三层内存预算——<strong>每一笔复杂性都能指回 它挡掉的那个具体故障，但它们叠加起来构成了 Flow 维护成本的大头</strong>。</p>
+<h2 id="1-背景为什么不能就用-node-跑">1. 背景：为什么不能就用 Node 跑</h2>
+<p>先演一场会真实发生的戏。脚本作者写：</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> r <span class="op">=</span> <span class="cf">await</span> <span class="fu">agent</span>(<span class="st">&quot;审查这批文件&quot;</span><span class="op">,</span> { <span class="dt">agent</span><span class="op">:</span> <span class="st">&quot;researcher&quot;</span><span class="op">,</span> <span class="dt">key</span><span class="op">:</span> <span class="st">&quot;review&quot;</span> })</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> { <span class="dt">done</span><span class="op">:</span> <span class="kw">true</span> }</span></code></pre></div>
+<p>其中 <code>agent()</code> 返回的 Promise 在某个分支上被拒绝了，但脚本没接住。如果引擎「跑完就宣布成功」， Flow 表里是 <code>succeeded</code>，页面绿勾——而实际上那批审查根本没拿到结果。doc/85 §13 第 12 条把这钉成 不变量：<strong>未收拢调用与未处理 rejection 不能让 <code>return</code> 变成成功</strong>。裸 Node 要看见「未处理 rejection」 得靠 <code>unhandledRejection</code> 事件，而它触发时机和脚本的求值边界对不上；更要命的是第二件事：</p>
+<p>同样按 B→A 顺序把两个子代理结果交回脚本，<strong>同一检查点和分检查点会产生不同的后续调用顺序</strong> （2026-11-20 在 Node v22.23.2 上实测的最小反例：得到 <code>repairA→repairB</code> 与 <code>repairB→repairA</code> 两种结果，见 <a href="2026-11-20-Flow-Arena最终综合.html">arena 记录 §5</a>）。这意味着「按投递顺序记账」在裸 Node 上不足以重建脚本实际经历的路径——崩溃恢复时逐步重放就比对不了，已执行的 30 个子代理可能被重做。</p>
+<p>三个候选的裁决（arena 2026-11-20 §4 曾把「QuickJS-WASM + 六表」作为整包列入拒绝； doc/85 头注随后拍定<strong>采用 QuickJS-WASM 执行</strong>、存储收窄为四表——执行器留下，六表没留）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>候选</th>
+<th>引擎</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>85 原稿</td>
+<td>裸 Node 执行模型脚本</td>
+<td>求值边界不可判定、rejection 不够可见，被反例判红</td>
+</tr>
+<tr>
+<td>86-ds 稿</td>
+<td>纯 Go 内嵌 JS 引擎</td>
+<td>拒：async 挂起/恢复与宿主微任务泵未证实，语法子集会逼模型改写</td>
+</tr>
+<tr>
+<td>86-GPT 稿</td>
+<td><strong>QuickJS-WASM（Node 只做宿主通信）</strong></td>
+<td><strong>采用</strong>；六表收窄为四表（doc/85 头注「同日拍定」）</td>
+</tr>
+</tbody>
+</table></div>
+<p>选 QuickJS 的直接理由：它是个<strong>没有宿主事件循环的库</strong>——脚本的 Promise 作业全部排在引擎自己的 作业队列里，宿主可以 <code>executePendingJobs(-1)</code> 主动排空到队空（runner.mjs:232）， 「队空 = 当前无可运行 JS」是一个<strong>可判定的边界</strong>；而 rejection 跟踪在 C 层有现成钩子 <code>JS_SetHostPromiseRejectionTracker</code>，打补丁就能暴露。<strong>确定性和失败可见性，都是结构上给的，不是时序上猜的。</strong></p>
+<h2 id="2-复杂性清单每一笔是什么没它会怎样">2. 复杂性清单：每一笔是什么、没它会怎样</h2>
+<h3 id="21-一条自维护的-wasm-构建链">2.1 一条自维护的 WASM 构建链</h3>
+<p><strong>是什么</strong>：产物不是 npm 装来的，是仓库里自己编的。build.sh 用 emscripten 5.0.1 把 C 源码编成 <code>vendor/quickjs-patched/dist/emscripten-module.wasm</code>（约 503KB，已入库）， 三个输入逐项钉版并由脚本校验，对不上直接退出：</p>
+<ul>
+<li>quickjs-emscripten v0.32.0（commit <code>df4efb9ef2cb2…</code>）</li>
+<li>其内置 quickjs 2025-09-13+f1139494（未改动）</li>
+<li>emscripten 5.0.1（上游 Makefile 同版）</li>
+</ul>
+<p><strong>踩过的坑（真身）</strong>：补丁用 EM_JS 往 JS 侧转发计数，属性访问写的是引号键 <code>globalThis['takoRejectionCount']</code>——不带引号时被 <code>--closure 1</code> 改名（实测 <code>__takoRejectionCount</code> 被改成 <code>Ra</code>），这是第一次构建失败的原因，当时记录在已随 v1 实现删除的 <code>REPRODUCE.md</code>。</p>
+<p><strong>没它会怎样</strong>：上游 FFI 只绑 75 个 <code>QTS_*</code> 函数，不暴露 rejection tracker（见下节）——不自己编就 拿不到这个能力；钉版松了则任何一次依赖漂移都可能改变脚本可观察行为，<strong>崩溃重放的「同输入同输出」前提 在升级那天静默失效</strong>，而且是到下一次崩溃恢复时才爆。</p>
+<h3 id="22-rejection-追踪必须下到-c-层js-垫片接不住">2.2 rejection 追踪必须下到 C 层，JS 垫片接不住</h3>
+<p><strong>是什么</strong>：唯一补丁 interface.c.patch 给每个 runtime 装 <code>JS_SetHostPromiseRejectionTracker</code>，只把 <code>is_handled</code> 一个整数经 EM_JS 交给宿主 （原始指针不进 JS）。宿主侧当前未处理数 = <code>Σ(is_handled=0) − Σ(is_handled=1)</code>，runner 启动时先装好 <code>globalThis.takoRejectionCount</code> 再实例化模块（runner.mjs:27）。</p>
+<p><strong>没它会怎样</strong>：REPRODUCE.md 记了实验证明——纯 JS 垫片覆盖不了「未 await 的 async 函数 throw」： QuickJS 的 async 结果 Promise <strong>不经 <code>globalThis.Promise</code> 构造器创建</strong>，<code>await</code> 原生 Promise 是 C 层 reaction，JS 层全部不可见。没有这层，第 1 节那场戏就会发生：脚本带着没接住的失败 <code>return</code>，页面显示成功。</p>
+<h3 id="23-求值边界只能主动排空由此背上整批-step-协议">2.3 求值边界只能「主动排空」，由此背上整批 step 协议</h3>
+<p><strong>是什么</strong>：每轮的固定序列（runner.mjs executeStep、doc/85 §7）：</p>
+<pre class="text"><code>注入一个结果(__takoInject) → for{executePendingJobs(-1)} 排空到队空
+  → __takoSnapshot 整批快照 {agent/phase/log, pendingCount, state}
+  → 发 step → 等 Go 整批校验+事务提交 → 回 committed → 才准下一轮</code></pre>
+<p>不能用 <code>setImmediate</code>/定时器「等它跑完」——那只是猜时机，猜错就是半批行为被记成整批。</p>
+<p><strong>没它会怎样</strong>：恢复重放时同一输入可能走出不同批次，doc/85 §7 的整批比较失效，回到「重跑一遍赌它一样」。 <strong>连带的复杂性</strong>：Go 侧必须有 <code>flow_steps</code> 的 evaluating→accepted 状态机、committed 握手、 重放时「accepted 行只比较不重写」的规则——这些表和协议的状态多，根子都在「边界要可判定」这一个需求上。</p>
+<h3 id="24-三层内存预算各管一段">2.4 三层内存预算，各管一段</h3>
+<p><strong>是什么</strong>（数值是契约，见 <a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/flow_types.go">flow_types.go:119-120</a>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>限额</th>
+<th>管什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Node V8 堆</td>
+<td><code>--max-old-space-size=128</code>（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/internal/runengine/flow_service.go">flow_service.go:698</a>）</td>
+<td>宿主协议、NDJSON 缓冲、WASM 实例本身的 JS 侧</td>
+</tr>
+<tr>
+<td>QuickJS 堆</td>
+<td><code>setMemoryLimit(64MiB)</code></td>
+<td>模型脚本的对象与闭包</td>
+</tr>
+<tr>
+<td>QuickJS 栈</td>
+<td><code>setMaxStackSize(1MiB)</code></td>
+<td>脚本递归深度</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>没它会怎样</strong>：没有 QuickJS 层限额时，一个脚本内循环拼接就能把宿主 Node 打到 OOM——死的是整个 runner 进程，连「报资源故障再退出」的余地都没有（可能直接被内核 OOM kill，fd3 来不及报）。三层分开后， 脚本 OOM 表现为 QuickJS 分配失败 → 脚本 thrown → 正常走失败路径；宿主层超限才有监督进程杀组兜底。 代价是<strong>排障要先定位是哪一层炸的</strong>：同一句「内存不足」有三个来源。</p>
+<h3 id="25-错误与诊断跨两层运行时">2.5 错误与诊断跨两层运行时</h3>
+<p><strong>是什么</strong>：模型脚本的异常发生在 QuickJS 里，<code>evalCode</code> 的文件名是注入的 <code>flow-script.js</code>； 宿主 Go 只看到 step 消息里的 <code>state: thrown</code> + error 文本。runner 自己崩了，靠 stderr 尾部 （<code>limitedBuffer</code> 64KB）回传。两层的堆栈对不上是常态。</p>
+<p><strong>没它会怎样</strong>：如果模型脚本直接跑在 Node 里，堆栈一行到底，诊断容易——但那正是被反例判红的方案。 <strong>这是用确定性换来的代价</strong>：接受「堆栈两截」，用测试把两层的错误翻译钉住（runner.test.mjs 765 行 覆盖协议、排空、rejection、prelude 禁令；另有 flow_schema_test / flow_state_test / flow_sandbox_test）。</p>
+<h3 id="26-quickjs-不是安全边界所以三层防护一层都不能省">2.6 QuickJS 不是安全边界，所以三层防护一层都不能省</h3>
+<p><strong>是什么</strong>：脚本环境删掉 <code>Date/eval/Function/Math.random</code>、无定时器无 fetch（runner.mjs:161 删全局 + GUEST_PRELUDE）—— 这些首先是<strong>确定性</strong>手段（时间与随机不能改变重放路径），不是隔离手段。doc/85 §6.3 明说： 「QuickJS-WASM 或删除全局变量<strong>不能单独当安全边界</strong>」，runner 还必须进 seatbelt/bwrap（无网络、只读、 最小 env），外面再套监督进程限资源。</p>
+<p><strong>没它会怎样</strong>：三层的分工是——QuickJS 管「脚本能执行什么语言能力」，沙箱管「进程能碰什么」， 监督管「吃多少资源、怎么被强制停」。省掉任何一层，另外两层都补不上它的空：沙箱挡不住死循环占满 CPU， 监督挡不住脚本读 <code>~/.ssh</code>，QuickJS 挡不住自己 WASM 实现的 bug。<strong>复杂性是乘法不是加法。</strong></p>
+<h3 id="27-升级即回归钉版是纪律不是建议">2.7 升级即回归，钉版是纪律不是建议</h3>
+<p><strong>是什么</strong>：doc/85 §6.3「部署固定 Node、QuickJS-WASM 与 runner 协议版本，升级走完整回归，不在不同 副本间各自选择运行时版本」。协议还有 <code>protocolVersion</code> 字段，版本不符立即失败。</p>
+<p><strong>没它会怎样</strong>：两个副本一个旧 WASM 一个新 WASM，同一脚本在 A 上排空出两批、在 B 上一批—— 双副本驱动同一 Flow 时重放比较随机失败，且失败现象是「偶发 replay_mismatch」，极难归因。</p>
+<h2 id="3-这笔复杂性买到了什么对照表">3. 这笔复杂性买到了什么（对照表）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>复杂性</th>
+<th>挡掉的具体故障</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>自维护构建链 + 钉版</td>
+<td>依赖漂移让「同输入同输出」在某次升级后静默失效</td>
+</tr>
+<tr>
+<td>C 层 rejection tracker</td>
+<td>脚本带着未接住的失败 return，页面显示成功</td>
+</tr>
+<tr>
+<td>executePendingJobs 主动排空 + 整批 step 协议</td>
+<td>恢复重放比对不了，30 个已完成子代理被重做</td>
+</tr>
+<tr>
+<td>三层内存预算</td>
+<td>脚本 OOM 打死宿主 runner，来不及报资源故障</td>
+</tr>
+<tr>
+<td>三层防护（QuickJS/沙箱/监督）</td>
+<td>脚本绕过「一切工作经子代理与现有权限」的不变量</td>
+</tr>
+<tr>
+<td>钉版 + protocolVersion</td>
+<td>双副本行为不一致，偶发且难归因的 replay_mismatch</td>
+</tr>
+</tbody>
+</table></div>
+<p>同时对照被拒的两个候选：裸 Node 省掉以上全部，但换来「边界靠猜、rejection 靠事件」； 纯 Go 引擎省掉 Node 依赖，但 async/微任务泵未证实且语法子集逼模型改写。<strong>QuickJS 的复杂性不是 标新立异，是两个更便宜的方案各自撞死之后剩下的那条能走的路。</strong></p>
+<h2 id="4-什么时候这笔复杂性不值换方案的信号">4. 什么时候这笔复杂性不值（换方案的信号）</h2>
+<ol type="1">
+<li><strong>前置能力验证失败</strong>：doc/85 §14.0 是开工第一道门槛——async/Promise 桥接、排空可判定性、 未处理 rejection 跟踪任一关键假设不成立，回方案修订，而不是静默换执行器或无沙箱降级。</li>
+<li><strong>上游原生补上能力</strong>：若 quickjs-emscripten 某版 FFI 原生暴露 <code>JS_SetHostPromiseRejectionTracker</code>， 自维护补丁与重编链可整条退役（钉版与 REPRODUCE 验证仍保留）。</li>
+<li><strong>需求撑不起 Flow 本身</strong>：doc/85 §16 的裁决——拿不出「规则明确、重复、规模大」的真实协调场景， 整套复杂性（不止 QuickJS）都不必付；这是比换引擎更根本的止损线。</li>
+</ol>
+<h2 id="5-所以这解决了什么">5. 所以这解决了什么</h2>
+<p>它解决的不是「让 JS 跑起来」——裸 Node 一行就能让 JS 跑起来。它解决的是：<strong>让一段模型写的、 会崩溃的协调程序，其执行路径变成可判定、可比对、可恢复的持久事实</strong>——每一步输入排空到队空才记账， 每个没接住的失败程序可见，每次崩溃恢复逐批比对而不重做已完成的工作。为此付出的是一条自维护 WASM 构建链、一个 C 层补丁、一套整批求值协议和三层防护；每一笔都能指回一个具体的故障故事， 而这份清单本身就是今后评估「继续用 QuickJS 还是换」时的账本。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-23-%E7%94%A8QuickJS%E7%9A%84%E5%A4%8D%E6%9D%82%E6%80%A7.md"><code>doc/log/2026-11-23-用QuickJS的复杂性.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

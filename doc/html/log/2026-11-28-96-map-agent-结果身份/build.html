@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>施工包：map_agent 结果带调用身份 + 组内序号校验修复 · tako 文档</title>
+<meta name="description" content="用户写 /flow 脚本：先 agent() 规划主题，再 map_agent(prompts, …) 并行调研。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-96-map-agent-结果身份/build.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="施工包：map_agent 结果带调用身份 + 组内序号校验修复 · tako 文档" />
+<meta property="og:description" content="用户写 /flow 脚本：先 agent() 规划主题，再 map_agent(prompts, …) 并行调研。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-96-map-agent-结果身份/build.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="施工包：map_agent 结果带调用身份 + 组内序号校验修复 · tako 文档" />
+<meta name="twitter:description" content="用户写 /flow 脚本：先 agent() 规划主题，再 map_agent(prompts, …) 并行调研。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<blockquote>
+<p>性质：<strong>施工记录</strong>（施工包原样归档，冻结；只回答「当时怎么施工的」，与 <code>doc/NN</code> 冲突以 <code>doc/NN</code> 为准）。 状态：以同目录 <code>README.md</code> 与代码为准；结论提炼见 <a href="README.html">README.md</a>。 结果：✅ 已落地（2026-11-28）：doc/92 §8 修订 + 校验修复入 commit <code>5848add</code>；<code>flowhost</code>／<code>runengine</code> 单测绿；主库 <code>flow_agent_calls</code> 可见同日 map 组（call_seq 2–5，seq 1 为规划 agent）。 未做项：施工包 §8 活体的独立取证文件未单独留档（tmp/96 仅含施工包本身）；上述主库行可作旁证。 归档：2026-11-29 自 <code>tmp/96-map-agent-结果身份</code> 搬入；相对链接已按新位置校正。</p>
+</blockquote>
+<hr />
+<h1 id="施工包map_agent-结果带调用身份--组内序号校验修复">施工包：map_agent 结果带调用身份 + 组内序号校验修复</h1>
+<blockquote>
+<p>性质：施工材料（不入库）。点头后一次施工；验收后按 AGENTS.md「施工包与留档」搬进 <code>doc/log/</code>。 日期：2026-11-28 关联真源：现行 <a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 第 8 节（将被本任务修订）；病灶复现 flow <code>fl_01M8GB9NE18AQ5D0PBKEVZK485</code> / <code>fl_01M8G7KA9R93QX0VCJ8XJBTRJ2</code></p>
+</blockquote>
+<h2 id="1-背景与完整业务链路">1. 背景与完整业务链路</h2>
+<p>用户写 <code>/flow</code> 脚本：先 <code>agent()</code> 规划主题，再 <code>map_agent(prompts, …)</code> 并行调研。</p>
+<p>期望链路：</p>
+<pre class="text"><code>用户发 /flow 目标
+  → 规划 run 写出 Starlark 并 start_flow
+  → Driver 起 Host
+  → Host：agent() 规划（execution 序号 1）成功
+  → Host：map_agent 发整组 call（序号 2,3,4）
+  → Driver 受理、并发跑 researcher
+  → Host 按输入下标拿到每项结果（每项能认出是哪一次调用）
+  → 脚本汇总，写 result</code></pre>
+<p>现状：规划成功后，Host 发出 <code>items.seq = 2,3,4</code> 的 call 帧；读帧校验误要求 <code>items.seq = 1,2,3</code>，判非法并杀 Host；Driver 异常退出；监督器只留下 <code>driver_exited_abnormally</code>。并行调研一行都建不出来。</p>
+<h2 id="2-病灶具体失败故事">2. 病灶（具体失败故事）</h2>
+<ol type="1">
+<li><p><strong>序号校验与生成规则打架（必挂）</strong></p>
+<ul>
+<li>生成（<code>flowhost.mapAgentBuiltin</code>）：<code>startSeq = totalCalls+1</code>，items 为 execution 连续号。</li>
+<li>校验（<code>validateFlowHostOutputFrame</code>）：写死 <code>item.Seq == i+1</code>（组内从 1 数）。</li>
+<li>受理（<code>acceptFrame</code>）：正确要求 <code>item.Seq == frame.Seq+i</code>。</li>
+<li>结果：开场就是 <code>map_agent</code> 能过；<strong>先 agent 再 map_agent 必挂</strong>——用户两次实跑都是这条路径。</li>
+</ul></li>
+<li><p><strong>返回值没有调用身份（产品选择）</strong><br />
+现行 doc/92 第 8 节：<code>map_agent -&gt; [值, …]</code>，纯内容列表。协议层有 <code>callId/seq</code>，进 Starlark 前被剥掉。脚本只能靠下标认人。用户要求改成「结果自带身份」，与「并发完成用身份认人」的自然逻辑一致。<br />
+（doc/90 曾写过带身份的结果对象，但已被 doc/92 整篇取代且从未落地；本次是在 doc/92 上显式修订，不是偷偷复活 doc/90 的 <code>strict</code>／多版本复用。）</p></li>
+</ol>
+<h2 id="3-范围与非目标">3. 范围与非目标</h2>
+<p><strong>做：</strong></p>
+<ol type="1">
+<li>修复组内 call 帧校验：与 <code>acceptFrame</code> 一致，<code>item.Seq == frame.Seq + i</code>（且 <code>frame.Seq &gt;= 1</code>，组内递增无空洞）。</li>
+<li>修订 doc/92 第 8 节与规划提示词：<code>map_agent</code> 成功时返回<strong>结果对象列表</strong>（仍按输入顺序排列，下标可继续用；身份字段可打印／对账）。</li>
+<li>Host 实现按新契约组装返回值；单测覆盖「先 agent 再 map_agent」。</li>
+<li>协议错误杀 Host 时，尽量把真实原因写进 execution（避免再只剩 <code>driver_exited_abnormally</code> 空壳）——能做则做，作为同包观测修补，不另开产品能力。</li>
+</ol>
+<p><strong>不做：</strong></p>
+<ul>
+<li>不引入 doc/90 的 <code>strict</code>／<code>optional</code>／跨版本 <code>originCallId</code>／<code>rev</code>。</li>
+<li>不改「任一项失败即停脚本、后续调用不创建」的 doc/92 失败语义。</li>
+<li>不改 <code>agent()</code> 默认仍返回纯值（与现行 doc/92 一致）；只有 <code>map_agent</code> 改对象列表。</li>
+<li>不改 Driver↔︎Host 帧字段集合（仍用现有 <code>callId</code>／<code>seq</code>）；只改 Host 交给 Starlark 的值形状。</li>
+<li>不自动重跑用户已失败的 Flow；修复后用户新开或从恢复路径再跑。</li>
+</ul>
+<h2 id="4-已拍定的设计选择">4. 已拍定的设计选择</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>选择</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>校验公式</td>
+<td><code>item.Seq == frame.Seq + i</code></td>
+<td>与 <code>acceptFrame</code>、Host 生成一致；复现证据</td>
+</tr>
+<tr>
+<td><code>map_agent</code> 返回</td>
+<td><code>[结果对象, …]</code>，长度 = <code>len(prompts)</code>，<strong>按下标与输入对齐</strong></td>
+<td>用户要身份认人；保留下标方便写汇总</td>
+</tr>
+<tr>
+<td>结果对象字段（成功）</td>
+<td><code>callId</code>（字符串）、<code>callSeq</code>（int）、<code>agent</code>、<code>key</code>、<code>label</code>、<code>value</code>（原纯值）</td>
+<td>身份够用；<code>value</code> 仍是业务结果</td>
+</tr>
+<tr>
+<td>任一项失败</td>
+<td>仍抛错停脚本，不返回部分列表</td>
+<td>doc/92 第 8 节失败即停，本包不改</td>
+</tr>
+<tr>
+<td><code>agent()</code></td>
+<td>仍返回纯值</td>
+<td>本包只改 map；避免无必要扩大面</td>
+</tr>
+</tbody>
+</table></div>
+<p>成功项在 Starlark 里的形状（示意，非已验收字节）：</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>{</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;callId&quot;</span>: <span class="st">&quot;fc_…&quot;</span>,</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;callSeq&quot;</span>: <span class="dv">2</span>,</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;agent&quot;</span>: <span class="st">&quot;researcher&quot;</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;key&quot;</span>: <span class="st">&quot;&quot;</span>,</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;label&quot;</span>: <span class="st">&quot;&quot;</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;value&quot;</span>: <span class="op">&lt;</span>原子代理输出的原值<span class="op">&gt;</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<p>脚本迁移：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 旧（纯值）</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>drafts <span class="op">=</span> map_agent(prompts, agent<span class="op">=</span><span class="st">&quot;researcher&quot;</span>, concurrency<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>summaries.append(drafts[i])</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 新</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>drafts <span class="op">=</span> map_agent(prompts, agent<span class="op">=</span><span class="st">&quot;researcher&quot;</span>, concurrency<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>summaries.append(drafts[i][<span class="st">&quot;value&quot;</span>])</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="co"># 需要认人时：drafts[i][&quot;callId&quot;] / drafts[i][&quot;callSeq&quot;]</span></span></code></pre></div>
+<h2 id="5-现有代码接缝与施工面">5. 现有代码接缝与施工面</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>面</th>
+<th>路径</th>
+<th>改什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>校验</td>
+<td><code>internal/runengine/flow_v2_process.go</code> <code>validateFlowHostOutputFrame</code></td>
+<td>组 item：<code>Seq == frame.Seq+i</code>；禁止组内 <code>Prompt</code> 非空等既有规则保留</td>
+</tr>
+<tr>
+<td>返回组装</td>
+<td><code>internal/flowhost/runtime.go</code> <code>mapAgentBuiltin</code> / <code>performCall</code></td>
+<td>成功项打成 dict（含 callId：来自 Accepted／CallResult 帧）</td>
+</tr>
+<tr>
+<td>规划提示</td>
+<td><code>internal/runengine/flow_tools.go</code> <code>flowPlanningPrompt</code></td>
+<td>写明返回对象、用 <code>["value"]</code> 取正文</td>
+</tr>
+<tr>
+<td>真源</td>
+<td><code>doc/92</code> 第 8 节；同批 <code>doc/README.md</code> + <code>doc/16</code></td>
+<td>契约与能力表</td>
+</tr>
+<tr>
+<td>测试</td>
+<td><code>flow_v2_process_test.go</code>、<code>flowhost</code>／<code>flow_v2_host_test.go</code></td>
+<td>① agent 后再 map_agent 帧能通过 Decode；② 返回对象字段；③ 下标与 callSeq 对齐</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>performCall</code> 今日只把 <code>Value</code> 放进 <code>pending.values[seq]</code>。需要同时记住该 seq 的 <code>callId</code>（Accepted 或 CallResult 已有），在 <code>mapAgentBuiltin</code> 组装对象；<code>agent()</code> 路径仍只返回 <code>value</code>。</p>
+<h2 id="6-契约必须保持变更">6. 契约（必须保持／变更）</h2>
+<p><strong>保持：</strong></p>
+<ul>
+<li>Driver↔︎Host 控制帧：<code>call</code> / <code>accepted</code> / <code>call_result</code> 字段不改。</li>
+<li>失败即停；全组落定才返回。</li>
+<li>列表顺序 = 输入 <code>prompts</code> 顺序。</li>
+</ul>
+<p><strong>变更：</strong></p>
+<ul>
+<li><code>map_agent</code> 的 Starlark 返回类型：<code>[值]</code> → <code>[结果对象]</code>。</li>
+<li>doc/92 第 8 节签名与说明文案；规划模型系统提示同步。</li>
+</ul>
+<p><strong>HTTP／帧对外 API：</strong> 无变更（脚本结果形状变了，但 Flow HTTP 信封与 execution 帧 kind 词表不变）。</p>
+<h2 id="7-临时实现">7. 临时实现</h2>
+<p>无。</p>
+<h2 id="8-测试与活体完成线">8. 测试与活体完成线</h2>
+<p><strong>确定性：</strong></p>
+<ol type="1">
+<li><code>DecodeFlowHostOutputFrame</code>：先占用 seq=1 的语义下，组帧 <code>frame.Seq=2, items.seq=2,3,4</code> 必须成功；<code>items.seq=1,2,3</code> 且 <code>frame.Seq=2</code> 必须失败。</li>
+<li>Host 会话：<code>agent</code> 一次成功后再 <code>map_agent</code> 三项，返回 3 个对象，<code>callSeq</code> 为 2/3/4，<code>value</code> 与输入顺序一致，<code>callId</code> 非空。</li>
+<li>既有「开场即 map_agent」用例仍绿（seq 1..n）。</li>
+<li><code>go test ./internal/runengine</code>、<code>go test ./internal/flowhost</code>；改了提示词相关则含 flow tools 侧测试若有。</li>
+</ol>
+<p><strong>活体（开发库或隔离实例）：</strong></p>
+<ol type="1">
+<li>与用户同构脚本：先规划 3 主题再 <code>map_agent(..., concurrency=4)</code>，执行进入并行调研且 <code>flow_agent_calls</code> 出现 seq 2/3/4，不再在 phase「动态轮2」后立刻 <code>driver_exited_abnormally</code>。</li>
+<li>跑通或明确失败在子代理业务／模型层（有 <code>error_code</code>／<code>error_message</code> 真文案），而不是空壳 driver_exited。</li>
+</ol>
+<p><strong>机器验收命令（交付证据）：</strong></p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> test ./internal/flowhost ./internal/runengine <span class="at">-count</span><span class="op">=</span>1</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> vet ./internal/runengine ./internal/flowhost</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 活体：记录 flowId、events 中 call_started≥4（1 规划 + 3 调研）或等价证据</span></span></code></pre></div>
+<p><strong>文档收尾：</strong> 改 doc/92 第 8 节；同批更新 <code>doc/README.md</code> 与 <code>doc/16</code>；跑 <code>scripts/check-master-plan.sh</code>。</p>
+<h2 id="9-禁止事项">9. 禁止事项</h2>
+<ul>
+<li>不许只改校验、不改返回契约却声称「已按身份模型交付」。</li>
+<li>不许把 doc/90 的 strict／复用／rev 整包搬回。</li>
+<li>不许用假数据 UI 验收；以 PG events／calls 与 Host 单测为准。</li>
+<li>不许调 <code>DELETE /api/dev/reset</code> 清开发库。</li>
+<li>不自动 commit／push。</li>
+</ul>
+<h2 id="10-开发完成后必须交付的证据">10. 开发完成后必须交付的证据</h2>
+<ol type="1">
+<li>上述 <code>go test</code>／<code>go vet</code> 输出。</li>
+<li>活体：flowId + <code>flow_events</code>／<code>flow_agent_calls</code> 摘要（证明 map 组已受理）。</li>
+<li>doc/92、README、doc/16 diff 说明。</li>
+<li>若观测修补未做：在汇报里写明仍可能在其它路径看到 <code>driver_exited_abnormally</code>，并给出条件。</li>
+</ol>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-96-map-agent-%E7%BB%93%E6%9E%9C%E8%BA%AB%E4%BB%BD/build.md"><code>doc/log/2026-11-28-96-map-agent-结果身份/build.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

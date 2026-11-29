@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>交接：95-flow-net-hitl（Flow 联网 HITL 与输出约束） · tako 文档</title>
+<meta name="description" content="性质：交接记录。写于 2026-11-27（活体绿后收口文档／契约）。 任务真源：施工包（原施工包.md）。本文件只回答「现在到哪了」，不替代施工包。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-27-95-flow-net-hitl/handoff.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="交接：95-flow-net-hitl（Flow 联网 HITL 与输出约束） · tako 文档" />
+<meta property="og:description" content="性质：交接记录。写于 2026-11-27（活体绿后收口文档／契约）。 任务真源：施工包（原施工包.md）。本文件只回答「现在到哪了」，不替代施工包。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-27-95-flow-net-hitl/handoff.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="交接：95-flow-net-hitl（Flow 联网 HITL 与输出约束） · tako 文档" />
+<meta name="twitter:description" content="性质：交接记录。写于 2026-11-27（活体绿后收口文档／契约）。 任务真源：施工包（原施工包.md）。本文件只回答「现在到哪了」，不替代施工包。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="交接95-flow-net-hitlflow-联网-hitl-与输出约束">交接：95-flow-net-hitl（Flow 联网 HITL 与输出约束）</h1>
+<p>性质：交接记录。写于 2026-11-27（活体绿后收口文档／契约）。 任务真源：<a href="build.html">施工包（原施工包.md）</a>。本文件只回答「现在到哪了」，不替代施工包。</p>
+<hr />
+<h2 id="0-一句话状态">0. 一句话状态</h2>
+<p><strong>活体 1–8 全绿（PASS=65 FAIL=0）</strong>；<code>doc/95</code>／<code>doc/40</code>／<code>doc/README</code>／<code>doc/16</code>／契约用例 99／<code>contract_test</code> 业务码已同批落。 剩余可选：硬重启 live5、浏览器接手面板走查；用户验收后按规矩搬 <code>doc/log/</code> 并清 <code>tmp/95-flow-net-hitl/</code>。</p>
+<p>8901 仍是旧构建——别 restart 开发库；验收走隔离 8943。</p>
+<h2 id="1-已完成">1. 已完成</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>隔离实例</td>
+<td><code>8943</code> + fake <code>8951</code>，库 <code>tako_acc_95</code>；<code>TAKO_FLOW_ROLE_ADMIN_DSN</code> 必须指向同一库</td>
+</tr>
+<tr>
+<td>活体 1–8</td>
+<td><code>scripts/acceptance/flow_net_hitl_live.sh</code> PASS=65；证据 <code>tmp/95-flow-net-hitl/evidence/</code></td>
+</tr>
+<tr>
+<td>live7</td>
+<td>真接口对本机密钥回 HTTP 404 → 登记回退（降档 + 围栏剥离）</td>
+</tr>
+<tr>
+<td>业务码</td>
+<td><code>111006</code>／<code>120301</code>–<code>120303</code> 进 <code>auth.go</code> + <code>contract_test</code> + <code>doc/40</code></td>
+</tr>
+<tr>
+<td>契约</td>
+<td><code>expected.json</code> 用例 99（core／pg）；<code>declared_not_asserted</code> 登记活体；<code>19v6-04</code> 散文同批</td>
+</tr>
+<tr>
+<td>真源文档</td>
+<td><code>doc/95</code> 已落地；README + doc/16 基线已回填</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="2-三条红线不变">2. 三条红线（不变）</h2>
+<ol type="1">
+<li>工作树是 Flow v2 引擎<strong>唯一副本</strong>——禁止 <code>git checkout/restore/clean</code> 这些未入库文件</li>
+<li>8901 旧构建；验收走隔离实例</li>
+<li><code>/api/dev/reset</code> 封禁</li>
+</ol>
+<h2 id="3-可选下一步">3. 可选下一步</h2>
+<pre><code>1. （可选）硬重启 live5：kill 8943 引擎后 GET pending 仍在
+2. （可选）浏览器走查接手面板
+3. 用户验收 → 施工包原样搬 doc/log/&lt;日&gt;-95-flow-net-hitl/build.md + README；删 tmp/95-flow-net-hitl/
+4. 要不要 commit／push 由用户定</code></pre>
+<h2 id="4-go-vet-已知噪声">4. go vet 已知噪声</h2>
+<p><code>flow_v2_proxy.go</code> <code>sendUpstream</code> 成功路径故意不 <code>cancelUpstream</code>（取消会掐流式 body），与同文件 <code>ingestCtx</code> 同款；vet 会报 context leak。降档重试路径已 cancel。</p>
+<h2 id="5-派工环境">5. 派工环境</h2>
+<ul>
+<li>cwd <code>yk-tako-eino/</code>，Go：<code>PATH="$HOME/sdk/go1.27.0/bin:$PATH"</code></li>
+<li>禁 commit/push、禁 <code>/api/dev/reset</code>、禁改 <code>mcp.json</code></li>
+<li>活体重跑：见 <code>tmp/95-flow-net-hitl/start-isolation.sh</code> + <code>scripts/acceptance/flow_net_hitl_live.sh</code></li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-27-95-flow-net-hitl/handoff.md"><code>doc/log/2026-11-27-95-flow-net-hitl/handoff.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

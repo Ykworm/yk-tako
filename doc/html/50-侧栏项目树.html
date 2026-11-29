@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="50--侧栏项目树项目--对话二级">50 · 侧栏项目树（项目 → 对话二级）</h1>
 <blockquote>
-<p>性质：<strong>方案（2026-10-24 立项）</strong>。 状态：✅ <strong>已落地</strong>——A1（数据层：会话按项目分组、默认项目第一、未归项目殿后）、A2（二级树与空态）、A3（展示更多 +10 / 收起）、A4（整栏 10 条 + 项目内 10 条双层上限、文件夹图标）均已施工并浏览器验收；<strong>A5 于 2026-11-15 收口</strong>：<code>workspace_renamed</code> / <code>workspace_deleted</code> 触发侧栏树重拉（<code>App.vue</code> 的 <code>onMutation</code>），窄屏一项由 doc/51 U6 覆盖。验收：<code>web/e2e/sidebar-events.spec.ts</code> 三条（同窗口改名、跨窗口改名、跨窗口删项目），先红后绿；<code>npm run typecheck</code> / <code>npm run build</code> 通过。commit <code>cba0339</code>。台账 <code>tmp/50-侧栏项目树/</code>（不入库）。 真源关系：侧栏现状来自 <a href="48-前端可用性欠账.html">doc/48</a> A2（「最近会话」快捷回跳）；会话与项目的归属规则是 <a href="42-产品形态收窄与共享项目退役.html">doc/42</a>、<a href="44-前端三处欠账.html">doc/44</a>；跨窗口失效逻辑是 <a href="46-变更同步与事件通道.html">doc/46</a>。 <strong>呈现层已重排（2026-10-24）</strong>：<a href="51-UI视觉重做.html">doc/51</a> U2/U6 把侧栏改成三段式，并在 ≤860px 收成 52px 顶栏 + 280px 抽屉——<strong>树本身的结构与交互（折叠、整栏 10 条 / 项目内 10 条、「展示全部」）仍是本文真源</strong>。A5 的「窄屏」一项已由 doc/51 U6 实测覆盖（390×844 聊天列表 699px、抽屉遮罩 / <code>Esc</code> / 开会话三法关闭）；<strong>A5 的 <code>workspace_renamed</code> / <code>workspace_deleted</code> 事件重载已于 2026-11-15 落地</strong>。 <strong>不改后端契约</strong>：<code>GET /api/workspaces</code> + <code>GET /api/sessions</code> 的现有字段已经够拼出这棵树。</p>
+<p>性质：<strong>方案（2026-10-24 立项）</strong>。 状态：✅ <strong>已落地</strong>——A1（数据层：会话按项目分组、默认项目第一、未归项目殿后）、A2（二级树与空态）、A3（展示更多 +10 / 收起）、A4（整栏 10 条 + 项目内 10 条双层上限、文件夹图标）均已施工并浏览器验收；<strong>A5 于 2026-11-15 收口</strong>：<code>workspace_renamed</code> / <code>workspace_deleted</code> 触发侧栏树重拉（<code>App.vue</code> 的 <code>onMutation</code>），窄屏一项由 doc/51 U6 覆盖。验收：<code>web/e2e/sidebar-events.spec.ts</code> 三条（同窗口改名、跨窗口改名、跨窗口删项目），先红后绿；<code>npm run typecheck</code> / <code>npm run build</code> 通过。commit <code>cba0339</code>。台账 <code>tmp/50-侧栏项目树/</code>（不入库）。 <strong>A6（2026-11-28 落地）</strong>：项目行与对话行右键菜单——「更换图标 / 删除」。图标是固定 emoji 白名单（服务端 <code>internal/runengine/icons.go</code>，前端 <code>TreeContextMenu.vue</code> 镜像同集合），两个子资源端点 <code>PATCH /api/sessions/:id/icon</code>、<code>PATCH /api/workspaces/:id/icon</code>（会话与项目列表响应加 <code>icon</code> 字段；契约验收用例 101–102 + 快闸字节钉）；删除复用既有 DELETE 端点 + ConfirmDialog，语义与项目页同一套。<strong>本拍翻了 §6 的旧拍</strong>：「不在侧栏做项目增删改」由用户 2026-11-28 点名加右键菜单取代；「不做后端分组端点」维持。 <strong>A7（2026-11-29 已落地、待用户验收）</strong>：<code>-dev</code> 引擎中，项目创建者的右键菜单新增「对话检索诊断」，在<strong>新标签页</strong>打开 <code>/dialogue-retrieval?workspaceId=&lt;id&gt;</code>；页面与三路查询契约见 <a href="101-对话检索诊断页.html">doc/101</a>。菜单项由前端后台探测 dev status 端点控制，非 dev 不显示；服务端仍逐请求校验项目可见性。 真源关系：侧栏现状来自 <a href="48-前端可用性欠账.html">doc/48</a> A2（「最近会话」快捷回跳）；会话与项目的归属规则是 <a href="42-产品形态收窄与共享项目退役.html">doc/42</a>、<a href="44-前端三处欠账.html">doc/44</a>；跨窗口失效逻辑是 <a href="46-变更同步与事件通道.html">doc/46</a>；icon 端点的信封与错误码登记在 <a href="40-响应信封统一.html">doc/40</a> 端点映射表。 <strong>呈现层已重排（2026-10-24）</strong>：<a href="51-UI视觉重做.html">doc/51</a> U2/U6 把侧栏改成三段式，并在 ≤860px 收成 52px 顶栏 + 280px 抽屉——<strong>树本身的结构与交互（折叠、整栏 10 条 / 项目内 10 条、「展示全部」）仍是本文真源</strong>。A5 的「窄屏」一项已由 doc/51 U6 实测覆盖（390×844 聊天列表 699px、抽屉遮罩 / <code>Esc</code> / 开会话三法关闭）；<strong>A5 的 <code>workspace_renamed</code> / <code>workspace_deleted</code> 事件重载已于 2026-11-15 落地</strong>。 <del><strong>不改后端契约</strong></del>（A1–A5 时点的结论，A6 已翻）：树本身仍由 <code>GET /api/workspaces</code> + <code>GET /api/sessions</code> 拼出；A6 新增的只有 <code>icon</code> 字段与两个 <code>/icon</code> 端点，见头注与 §7。</p>
 </blockquote>
 <hr />
 <h2 id="0-病灶侧栏找不到那个项目里的那个对话">0. 病灶：侧栏找不到「那个项目里的那个对话」</h2>
@@ -89,6 +89,7 @@
 <li><code>session_deleted</code>：从对应项目组里剪掉（现有逻辑是过滤扁平列表，改成过滤分组）。</li>
 <li><code>workspace_renamed</code>：<strong>重拉一次树</strong>（<code>loadSidebarTree()</code>）。侧栏常驻项目名，不重拉就会一直显示旧名——改名当事 tab 也一样：<code>broadcastMutation</code> 的自回声被 <code>sourceId</code> 挡掉，兑现它的是服务端事件流（SSE 按租户扇出，不排除发起连接）。</li>
 <li><code>workspace_deleted</code>：先沿用现有 <code>onWorkspaceDeleted</code>（丢弃该项目下的会话实例、把落点清回默认项目），<strong>再重拉树</strong>——侧栏自己存着项目行，只清实例不重拉会留下一个点进去 404 的死项目。磁盘清理补偿完成时还会再发一次同 id 事件，重拉是幂等的。</li>
+<li><code>session_icon_changed</code> / <code>workspace_icon_changed</code>（A6）：<strong>重拉树</strong>（App.vue）；项目页（ProjectsView）就地小拉取，不落进整表重拉的兜底——那会把展开态冲掉。事件不带图标值（doc/46 §3.1：拉是正确性），当事 tab 在 PATCH 成功回调里本地先改。</li>
 <li>新会话出现：沿用现有重拉点（切换会话、一轮收口）。<strong>不新增</strong> <code>session_created</code> 事件——那是事件通道的另一个方案。</li>
 </ul>
 <h2 id="5-验收">5. 验收</h2>
@@ -97,13 +98,23 @@
 <li>交互（浏览器）：项目可收起/展开；空项目显示「还没有对话」；超过 10 条时出现「展示更多」，点击就地 +10，全部展开后变「收起」；<code>document.querySelector('.recent-list').scrollHeight === clientHeight</code>（无内部滚动）；打开老会话时侧栏高亮且该项目展开。</li>
 <li>回归：<code>npm run typecheck</code>、<code>npm test</code>；窄屏 700/380 两档侧栏不溢出。</li>
 <li>事件重载（A5，<code>cd web &amp;&amp; npx playwright test e2e/sidebar-events.spec.ts</code>）：造一个时间戳命名的项目、收尾删掉，不碰开发库既有项目。三条都先在未改代码时跑成红（红停在最终断言）：①同一窗口在项目页改名后侧栏当场换名；②另一个窗口经 API 改名，本窗口不刷新就换名；③别处删项目，两个窗口的侧栏那一行自己消失。</li>
+<li>A6 的契约与活体验收：<code>scripts/acceptance/expected.json</code> 用例 101（会话图标：404 112001 / 非白名单 400 111002 / owner 改·清·列表回读 / tenant 可见非 owner 403 111204，会话行由 SQL 种）与用例 102（项目图标：404 114001 / 400 111002 / 创建者改·清·列表回读 / viewer 打同形 404 不透露存在性）；字节序由 <code>contract_test.go</code> 的 <code>TestContractSessionListRowAndIconBytes</code>、<code>TestContractWorkspaceBodyBytes</code> 钉住；浏览器走查见 §7。</li>
 </ul>
 <h2 id="6-明确不做">6. 明确不做</h2>
 <ul>
 <li><strong>不做后端分组端点</strong>：两次现有请求在客户端合并不值得动契约。</li>
 <li><strong>不做折叠状态持久化</strong>：刷新后回到「全部展开」，少一处存储与一处不一致。</li>
-<li><strong>不在侧栏做项目增删改</strong>：那是项目页的职责（doc/44）。</li>
+<li><del><strong>不在侧栏做项目增删改</strong>：那是项目页的职责（doc/44）。</del> <strong>2026-11-28 用户翻案</strong>：点名要侧栏右键菜单带「删除」，遂落地 A6——删除走 ConfirmDialog 确认（级联文案、忙 409 文案与项目页同一套），不是悄悄删；改名仍只在项目页。</li>
 <li><strong>不解决「别的窗口新建会话不实时出现」</strong>：事件通道没有 <code>session_created</code>，本次只在切会话/收口时重拉。</li>
+</ul>
+<h2 id="7-a6右键菜单更换图标--删除2026-11-28-落地">7. A6：右键菜单（更换图标 / 删除，2026-11-28 落地）</h2>
+<p><strong>病灶</strong>：侧栏的行只能「点开」。想删一场废弃对话、给正在用的项目做个视觉标记，都得先跳去项目页找按钮——侧栏作为「全量目录」，对目录里的条目却没有任何管理动作。</p>
+<p><strong>链路</strong>：右键行（<code>@contextmenu.prevent</code>）→ <code>TreeContextMenu.vue</code> 弹在光标处（Teleport 到 body，外点 / Esc / 滚动关闭）→ 点「更换图标」同一弹层切成 emoji 网格（24 个 + 「无图标」复位）→ 选中即 <code>PATCH …/icon</code> → 响应回 <code>{"icon":…}</code> → 本地先改、广播 + SSE 让别的 tab 重拉 → 侧栏行首、项目页行首同步显示；点「删除」→ ConfirmDialog（文案与项目页同一套：软删可找回、项目级联 N 场对话、忙 409 文案留在弹窗）→ 既有 <code>DELETE</code> 端点 → 树里摘除 + 正在看的会话收口（<code>onSessionDeleted</code> / <code>onWorkspaceDeleted</code> 复用）。</p>
+<p><strong>契约</strong>（字节真源 = <code>contract_test.go</code> + <code>expected.json</code> 用例 101/102）：</p>
+<ul>
+<li>图标 = 固定 emoji 白名单（<code>internal/runengine/icons.go</code>，空串 = 清除）；<code>PATCH /api/sessions/:id/icon</code>（400 111002 / 404 112001 / 403 111204）与 <code>PATCH /api/workspaces/:id/icon</code>（400 111002 / 404 114001，非创建者与不存在同形不透露存在性）。默认项目可改图标、不渲染「删除」菜单项。</li>
+<li>列表响应加 <code>icon</code>：<code>sessionListItem</code> 在 <code>title</code> 后、<code>workspaceBody</code> 在 <code>name</code> 后；<strong>详情响应 <code>GET /api/sessions/:id</code> 不带</strong>（验收用例 1/2 钉死五键，icon 是列表展示关注点）。</li>
+<li>成功发 <code>session_icon_changed</code> / <code>workspace_icon_changed</code> 事件（§4）。</li>
 </ul>
 
 </main>

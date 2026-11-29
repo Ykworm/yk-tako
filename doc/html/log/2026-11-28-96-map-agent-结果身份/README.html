@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>96 · map_agent 结果身份 + 组内序号校验修复（施工留档） · tako 文档</title>
+<meta name="description" content="用户写「先 agent() 规划、再 map_agent(prompts, …) 并行调研」的脚本必挂：Host 发出的组帧 items.seq 是 execution 连续号（2,3,4），而读帧校验写死 item.Seq == i+1（组内从 1 重数），判非法 → 杀 H…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-96-map-agent-结果身份/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="96 · map_agent 结果身份 + 组内序号校验修复（施工留档） · tako 文档" />
+<meta property="og:description" content="用户写「先 agent() 规划、再 map_agent(prompts, …) 并行调研」的脚本必挂：Host 发出的组帧 items.seq 是 execution 连续号（2,3,4），而读帧校验写死 item.Seq == i+1（组内从 1 重数），判非法 → 杀 H…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-96-map-agent-结果身份/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="96 · map_agent 结果身份 + 组内序号校验修复（施工留档） · tako 文档" />
+<meta name="twitter:description" content="用户写「先 agent() 规划、再 map_agent(prompts, …) 并行调研」的脚本必挂：Host 发出的组帧 items.seq 是 execution 连续号（2,3,4），而读帧校验写死 item.Seq == i+1（组内从 1 重数），判非法 → 杀 H…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="96--map_agent-结果身份--组内序号校验修复施工留档">96 · map_agent 结果身份 + 组内序号校验修复（施工留档）</h1>
+<blockquote>
+<p>性质：施工留档结论提炼；施工包原样见同目录 <a href="build.html">build.md</a>。 状态：✅ 已落地（2026-11-28）；现行真源 <a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 第 8 节。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p>用户写「先 <code>agent()</code> 规划、再 <code>map_agent(prompts, …)</code> 并行调研」的脚本必挂：Host 发出的组帧 <code>items.seq</code> 是 execution 连续号（2,3,4），而读帧校验写死 <code>item.Seq == i+1</code>（组内从 1 重数），判非法 → 杀 Host → Driver 异常退出 → 监督器只留 <code>driver_exited_abnormally</code>，并行调研一行都建不出来。同时 map 返回值是裸值数组，脚本认不出「哪个值是哪次调用」。不做的后果是「先规划再扇出」这个最常用的调研形态在 Flow 里跑不通。</p>
+<h2 id="完成线与做法">完成线与做法</h2>
+<p>两处一起改，缺一不算交付：</p>
+<ol type="1">
+<li><strong>校验对齐生成规则</strong>：组内 call 帧校验改 <code>items[i].seq == frame.seq + i</code>（与 <code>flowhost</code> 生成、acceptFrame 一致），「先 agent 再 map_agent」不再被误杀；失败即停语义不变。</li>
+<li><strong>返回值带身份</strong>：<code>map_agent</code> 成功返回由 <code>[值, …]</code> 改为结果对象列表（<code>callId</code>／<code>callSeq</code>／<code>agent</code>／<code>key</code>／<code>label</code>／<code>value</code>，仍按输入顺序；<code>callSeq</code> 是整场 execution 连续序号，不是组内从 1 重数），脚本用 <code>drafts[i]["value"]</code> 取正文、要认人时用 <code>callId</code>／<code>callSeq</code>。不引入 <code>strict</code>／跨版本复用。</li>
+</ol>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li>代码：<code>internal/runengine/flow_v2_driver.go</code>（组帧校验）、<code>internal/flowhost/runtime.go</code>（返回值组装）+ 对应单测；doc/92 §8 修订同批。</li>
+<li>提交：修复入 commit <code>5848add</code>（doc/92/93 施工线入库）。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p><code>go test ./internal/flowhost ./internal/runengine</code> 绿（含「先 agent 再 map_agent」seq 断言与 callSeq 断言）；<code>flowhost</code> 单独复跑 ok。活体旁证：主库 <code>tako.flow_agent_calls</code> 可见 2026-11-28 的 map 组 call_seq 2–5（seq 1 为规划 agent，即本修复的目标形态）。施工包 §8 要求的独立取证文件未单独留档（未做项，见 build.md 头）。</p>
+<h2 id="关联真源">关联真源</h2>
+<ul>
+<li>现行方案：<a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 第 8 节（2026-11-28 修订）</li>
+<li>前置：<a href="../../90-动态工作流Flow-执行引擎与脚本版本.html">doc/90</a>（已取代，Starlark 实验数字只作历史证据）</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-96-map-agent-%E7%BB%93%E6%9E%9C%E8%BA%AB%E4%BB%BD/README.md"><code>doc/log/2026-11-28-96-map-agent-结果身份/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

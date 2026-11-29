@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>93 · Flow 通知中心（施工留档） · tako 文档</title>
+<meta name="description" content="Flow 进入 waiting_user／succeeded 后用户不知道——面板不主动弹，人不盯 PG 就错过「等你处理」的窗口；处理完（接手／放弃）后通知还挂着，列表越积越像未读。不做的后果是恢复链断在「没人看见」这一环。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-27-93-Flow通知中心/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="93 · Flow 通知中心（施工留档） · tako 文档" />
+<meta property="og:description" content="Flow 进入 waiting_user／succeeded 后用户不知道——面板不主动弹，人不盯 PG 就错过「等你处理」的窗口；处理完（接手／放弃）后通知还挂着，列表越积越像未读。不做的后果是恢复链断在「没人看见」这一环。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-27-93-Flow通知中心/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="93 · Flow 通知中心（施工留档） · tako 文档" />
+<meta name="twitter:description" content="Flow 进入 waiting_user／succeeded 后用户不知道——面板不主动弹，人不盯 PG 就错过「等你处理」的窗口；处理完（接手／放弃）后通知还挂着，列表越积越像未读。不做的后果是恢复链断在「没人看见」这一环。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="93--flow-通知中心施工留档">93 · Flow 通知中心（施工留档）</h1>
+<blockquote>
+<p>性质：施工留档结论提炼；本任务无独立施工包，执行期交接见同目录 <a href="handoff.html">handoff.md</a>（通知层随 doc/92 施工落地，本目录记录收口前的交接状态）。 状态：✅ 已落地（2026-11-27 收口）；现行真源 <a href="../../93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a>。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p>Flow 进入 <code>waiting_user</code>／<code>succeeded</code> 后用户不知道——面板不主动弹，人不盯 PG 就错过「等你处理」的窗口；处理完（接手／放弃）后通知还挂着，列表越积越像未读。不做的后果是恢复链断在「没人看见」这一环。</p>
+<h2 id="完成线与做法">完成线与做法</h2>
+<p>状态翻转与通知<strong>同一笔事务</strong>写入/销账（新表 <code>flow_notifications</code>，不复用内部投递队列）；只挂 <code>waiting_user</code>／<code>succeeded</code>；销账 = 接手（看板 Task 关联或 <code>recoveryOf</code> 成功）／<code>abandon</code>，「去会话处理」只跳不销；导航铃铛角标 + 列表 + SSE 实时亮，点击直达 Flow 面板。只管 Flow（TaskAttention 五类照旧），只做应用内（不做浏览器推送/邮件）。</p>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li>代码：<code>flow_v2_store.go</code>（同事务通知行）、<code>flow_api.go</code>、<code>server.go</code>（<code>/api/flow-notifications</code>）、<code>web/src/FlowNotifications.vue</code>、<code>App.vue</code> 铃铛。</li>
+<li>验收：<code>scripts/acceptance/flow_notifications_live.sh</code>、<code>flow_notification_ui_live.sh</code>。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p>通知活体 72 条断言 + 浏览器终审 53 条断言全绿（实时角标、重开补拉、账号/租户切换、223 条跨页游标、移动端 390px、viewer 无 dismiss 且 API 403）；终审修复长列表面板底部不可达（改面板压视口内、列表内部滚动）。已知另案：<code>flow_notification_ui_live.sh</code> mobile 模式为 5848add 起的既有回归（非本批引入）。</p>
+<h2 id="关联真源">关联真源</h2>
+<ul>
+<li>现行方案：<a href="../../93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a>（状态机与单写者规则以 <a href="../../92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 为准）</li>
+<li>业务码：<a href="../../40-响应信封统一.html">doc/40</a> 第 4.2 节（<code>120201</code>／<code>120202</code>）</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-27-93-Flow%E9%80%9A%E7%9F%A5%E4%B8%AD%E5%BF%83/README.md"><code>doc/log/2026-11-27-93-Flow通知中心/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

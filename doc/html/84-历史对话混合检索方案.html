@@ -312,8 +312,9 @@ TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH</code></pre>
 <h3 id="82-保持不变的接口">8.2 保持不变的接口</h3>
 <p><code>GET /api/memory/recall</code> 仍返回 <code>{block,dialogueHits,injectedRunes,memoryHits}</code> 的信封数据。<code>memoryHits</code> 仍来自 active 记忆，不与对话命中混算。无新增帧 kind、无 SSE 字节变化、无前端假数据改造。</p>
 <h3 id="83-新增-dev-接口">8.3 新增 dev 接口</h3>
-<p><code>POST /api/dev/dialogue-retrieval/query</code>：输入 <code>{query,workspaceId,limit}</code>，limit 缺省 10、最大 20。成功 data 键序为 <code>mode → lexical → vector → merged</code>，分别返回词法候选、向量候选和 RRF 结果。</p>
+<p><code>POST /api/dev/dialogue-retrieval/query</code>：输入 <code>{query,workspaceId,sessionId?,limit}</code>，limit 缺省 10、最大 20。成功 data 键序为 <code>mode → binding → lexical → vector → merged</code>。<code>binding=ready/stale</code> 表示当前客户端是否绑定活跃指针；stale 不是零命中。两臂返回 <code>runId/sessionId/passage/score/finishedAt/indexedAt</code>，merged 返回融合分与来源。可选 <code>sessionId</code> 进入 ES term 过滤与 Milvus 标量过滤，先过滤再取 Top-K；生产召回仍只消费 fused 结果。doc/101 的项目诊断页传 <code>?scope=project</code>，创建者可查整个项目（含成员私人会话），服务端仍先校验项目可见性。</p>
 <p><code>GET /api/dev/dialogue-retrieval/status</code>：返回模式、活跃指针、索引健康、embedding 模型与维度，以及 <code>pending/running/retry/failed</code> 任务数、最老未完成任务时间、消费 lag 和覆盖水位。不得只显示服务健康而隐藏数据缺口。</p>
+<p>doc/101 另加 <code>GET /api/dev/dialogue-retrieval/project?workspaceId=</code>（只读返回项目容器、content、runtime 的绝对路径与布局状态，不创建目录）和 <code>GET /api/dev/dialogue-retrieval/chunks?workspaceId=&amp;sessionId=&amp;q=&amp;limit=</code>（PG 原文块诊断）。PG 块的项目归属取 <code>runs.workspace_id</code>，不取 <code>dialogue_chunks.workspace</code>（该列是 worker 根路径）；<code>q</code> 为转义后的字面子串匹配，limit 缺省 10、最大 20。非 hybrid 时 PG 端点仍可用并明确返回 <code>mode=pg_search</code>，ES/Milvus 两臂不可用。</p>
 <p>错误码：</p>
 <div class="table-wrap"><table>
 <thead>

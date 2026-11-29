@@ -144,6 +144,18 @@
 <td>404 <code>session_not_found</code></td>
 </tr>
 <tr>
+<td><code>server.go</code></td>
+<td><code>PATCH /api/sessions/:id/icon</code>（2026-11-28，doc/50 A6）</td>
+<td>200 <code>{"icon":"…"}</code>（空串 = 清除）</td>
+<td>400 <code>111002</code> 不在白名单 / 404 <code>session_not_found</code> / 403 <code>111204</code></td>
+</tr>
+<tr>
+<td><code>product_api.go</code></td>
+<td><code>PATCH /api/workspaces/:id/icon</code>（2026-11-28，doc/50 A6）</td>
+<td>200 <code>{"icon":"…"}</code></td>
+<td>400 <code>111002</code> / 404 <code>114001</code>（非创建者与不存在同形）</td>
+</tr>
+<tr>
 <td><code>product_api.go:253</code></td>
 <td><code>DELETE /api/sessions/:id</code></td>
 <td>已是信封</td>
@@ -373,6 +385,13 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td>这个问题已经过期</td>
 <td>与 <code>115101</code> 分开：超时收口先赢时迟到的回答回这个码，前端提示「已超时」而不是「已答过」；回答端 CAS 只认 <code>pending</code> 且未过期</td>
 </tr>
+<tr>
+<td>—（doc/95 新增，2026-11-27）</td>
+<td><code>111006</code></td>
+<td>400</td>
+<td>联网方式只支持 联网前确认、自主模式 或 完全访问</td>
+<td><code>POST /api/runs</code> 的 <code>networkMode</code> 不在 <code>full</code>／<code>autonomous</code>／<code>ask_each</code>；抢闸前拒收，零痕迹</td>
+</tr>
 </tbody>
 </table></div>
 <h3 id="42a-技能面doc52a1b4-已用到的码">4.2a 技能面（doc/52，A1–B4 已用到的码）</h3>
@@ -442,7 +461,7 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td><code>118001</code></td>
 <td>409</td>
 <td>当前记忆模式不提供这个观测口</td>
-<td><code>GET /api/memory/items</code>、<code>/jobs</code>、<code>/recall</code> 在 markdown 模式下统一 409——<strong>不返回空数组</strong>假装文件里没有记忆（doc/65 §6.5）；<code>/dialogue</code> 不过这道守卫</td>
+<td><code>GET /api/memory/items</code>、<code>/jobs</code>、<code>/recall</code> 在 markdown 模式下统一 409——<strong>不返回空数组</strong>假装文件里没有记忆（doc/65 §6.5）；<code>GET /api/dev/memory/items</code> 同样适用（doc/102）；<code>/dialogue</code> 不过这道守卫</td>
 </tr>
 </tbody>
 </table></div>
@@ -653,8 +672,8 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 </tr>
 </tbody>
 </table></div>
-<h3 id="42f-flow-面doc852026-11-21-随-dynamic-workflowflow-新增">4.2f Flow 面（doc/85，2026-11-21 随 Dynamic Workflow/Flow 新增）</h3>
-<p><code>120001</code>–<code>120002</code> 归资源缺失，<code>1201xx</code> 归输入与状态冲突。端点真源在 doc/85 §12.1 与施工包 §5.3–§5.8（列表/详情/step/history/pause/resume/stop/resolve）。</p>
+<h3 id="42f-flow-面doc92doc93doc952026-11-27-更新">4.2f Flow 面（doc/92／doc/93／doc/95，2026-11-27 更新）</h3>
+<p><code>120001</code>–<code>120002</code> 归资源缺失，<code>1201xx</code> 归输入与状态冲突，<code>1202xx</code> 归通知、下线操作和项目／Flow 准入，<code>1203xx</code> 归联网审批（doc/95）。Flow v2 端点真源在 doc/92；通知中心真源在 doc/93；联网 HITL 真源在 doc/95。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -678,14 +697,14 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td><code>120002</code></td>
 <td>404</td>
 <td>找不到这次调用</td>
-<td><code>POST /api/flows/:id/calls/:callId/resolve</code>：callId 不属于可见 Flow 或不存在</td>
+<td>Flow call 读端点：callId 不属于可见 Flow 或不存在</td>
 </tr>
 <tr>
 <td>—</td>
 <td><code>120101</code></td>
 <td>400</td>
 <td>Flow 请求不合法</td>
-<td>executionMode 之外的 Flow 输入、分页游标（格式错误／跨 Flow／跨过滤条件／字段不完整）、resolve 的决定或证据形状错误；具体原因进 <code>data.reason</code></td>
+<td>Flow 输入、分页游标（格式错误／跨 Flow／跨过滤条件／字段不完整）；具体原因进 <code>data.reason</code></td>
 </tr>
 <tr>
 <td>—</td>
@@ -699,21 +718,14 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td><code>120103</code></td>
 <td>409</td>
 <td>这个 Flow 现在不能执行这个操作</td>
-<td>pause/resume/stop 的状态闸（终态操作、重复控制回当前态不报错）、resume 遇 pending incident、<code>POST /api/runs/:runId/resume</code> 打到 flow_agent 执行会话、resolve 在无 pending 项或错误状态上</td>
-</tr>
-<tr>
-<td>—</td>
-<td><code>120104</code></td>
-<td>409</td>
-<td>这个处理项已经更新，请重新读取后再试</td>
-<td>resolve 的 incidentVersion 过期（CAS 落后）</td>
+<td>stop／abandon／republish 的状态条件不满足；<code>POST /api/runs/:runId/resume</code> 打到 flow_agent 执行会话</td>
 </tr>
 <tr>
 <td>—</td>
 <td><code>120105</code></td>
 <td>503</td>
 <td>Flow 运行环境不可用</td>
-<td><code>/flow</code> 创建前预检失败：Node、QuickJS-WASM 补丁构建、runner 或沙箱任一不可用（fail fast，不创建永远停在 queued 的 Flow）</td>
+<td><code>/flow</code> 创建前预检失败：Starlark Host、Driver 或沙箱任一不可用（fail fast，不创建永远停在 queued 的 Flow）</td>
 </tr>
 <tr>
 <td>—</td>
@@ -722,9 +734,65 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td>Flow 结果当前状态不可重新发布</td>
 <td><code>POST /api/flows/:id/republish</code>：结果发布状态不是 <code>blocked</code>（published/publishing/pending/空都不可重发；blocked → pending 由 reconcile 领走实际发布，doc/89 §2.4）</td>
 </tr>
+<tr>
+<td>—（doc/93 新增，无旧体）</td>
+<td><code>120201</code></td>
+<td>404</td>
+<td>找不到这条 Flow 通知</td>
+<td>Flow 通知不存在、不可见或跨租户</td>
+</tr>
+<tr>
+<td>—（doc/93 新增，无旧体）</td>
+<td><code>120202</code></td>
+<td>409</td>
+<td>这条 Flow 通知当前状态不能这样处理</td>
+<td>Flow 通知 dismiss 时状态已变化，要求重新读取</td>
+</tr>
+<tr>
+<td>—（doc/92 新增，无旧体）</td>
+<td><code>120204</code></td>
+<td>410</td>
+<td>这个 Flow 操作已下线</td>
+<td>steps／pause／resume／resolve／continue 旧操作；不保留兼容路径</td>
+</tr>
+<tr>
+<td>—（doc/92 新增，无旧体）</td>
+<td><code>120205</code></td>
+<td>409</td>
+<td>项目还有未完成的工作</td>
+<td>删除项目时仍有未终态 Flow，或 Flow 结果处于 pending／publishing</td>
+</tr>
+<tr>
+<td>—（doc/92 新增，无旧体）</td>
+<td><code>120206</code></td>
+<td>409</td>
+<td>Flow 正在发版排空，请稍后重试</td>
+<td>排空 build 的受理端拒绝新建 Flow</td>
+</tr>
+<tr>
+<td>—（doc/95 新增，无旧体）</td>
+<td><code>120301</code></td>
+<td>404</td>
+<td>找不到这条联网审批</td>
+<td><code>POST /api/flows/net-approval</code>：审批不存在、跨租户不可见或已超时删除；同形 404</td>
+</tr>
+<tr>
+<td>—（doc/95 新增，无旧体）</td>
+<td><code>120302</code></td>
+<td>400</td>
+<td>decision 只能是 allow 或 deny</td>
+<td><code>POST /api/flows/net-approval</code> 的 <code>decision</code> 词表外</td>
+</tr>
+<tr>
+<td>—（doc/95 新增，无旧体）</td>
+<td><code>120303</code></td>
+<td>409</td>
+<td>这条联网审批已经决定了</td>
+<td>同一审批 CAS 已收口后迟到的第二次决定</td>
+</tr>
 </tbody>
 </table></div>
-<p><code>POST /api/runs</code> 的 <code>executionMode</code> 非法值回既有 <code>111002</code>（通用输入），不占用 Flow 码段。</p>
+<p><code>POST /api/runs</code> 的 <code>executionMode</code> 非法值回既有 <code>111002</code>（通用输入），不占用 Flow 码段。<code>networkMode</code> 非法值回 <code>111006</code>（见第 4.2 节），也不占用 <code>120xxx</code>。</p>
 <h3 id="43-media-那个-not_found-拆成三种语义">4.3 media 那个 <code>not_found</code> 拆成三种语义</h3>
 <p>旧的 media 404 有四个出口都写同一个 <code>{"error":"not_found"}</code>，前端分不出「你根本没权限看这个项目」和「这个文件真的没有」：</p>
 <div class="table-wrap"><table>
@@ -872,6 +940,11 @@ POST /api/runs 超长   413 {&quot;code&quot;:113003,&quot;message&quot;:&quot;�
 <td><code>GET /api/memory/recall</code></td>
 <td>200 <code>{block,memoryHits,dialogueHits,injectedRunes}</code>／400 <code>bad_request</code>／500 <code>internal</code></td>
 <td>200 <code>{code:0,message:"",data:{…}}</code>（键序 block→dialogueHits→injectedRunes→memoryHits）／400 <code>111001</code>（缺 q）／409 <code>118001</code>（markdown 模式）／500 <code>111901</code></td>
+</tr>
+<tr>
+<td><code>GET /api/dev/memory/items</code>（<code>-dev</code> only，doc/102）</td>
+<td>—（新增）</td>
+<td>200 <code>{code:0,message:"",data:{workspaceId,mode,items,total}}</code>／401 <code>111102</code>／400 <code>111002</code>（项目参数与筛选词表／分页边界）／404 <code>114001</code>／409 <code>118001</code>（markdown 模式）／500 <code>111901</code>；<strong>旧 <code>/api/memory/items</code> 不变</strong></td>
 </tr>
 <tr>
 <td><code>POST /api/dev/clean-sweep</code>（<code>-dev</code> only）</td>

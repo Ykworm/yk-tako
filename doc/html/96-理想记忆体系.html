@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>96 · 理想记忆体系（能力优先 · 多载体 · 可独立） · tako 文档</title>
+<meta name="description" content="机制活体（scripts/acceptance/memory_*.sh、dialogue_hybrid_*.sh）主要断「行有没有、崩了会不会补」。能力故事——尤其记忆链六问、迟到 postrun 盖新结论——还没有整条可亲手信任的金样。验收条件必须先变成第 3 节的能力 ID…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/96-理想记忆体系.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="96 · 理想记忆体系（能力优先 · 多载体 · 可独立） · tako 文档" />
+<meta property="og:description" content="机制活体（scripts/acceptance/memory_*.sh、dialogue_hybrid_*.sh）主要断「行有没有、崩了会不会补」。能力故事——尤其记忆链六问、迟到 postrun 盖新结论——还没有整条可亲手信任的金样。验收条件必须先变成第 3 节的能力 ID…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/96-理想记忆体系.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="96 · 理想记忆体系（能力优先 · 多载体 · 可独立） · tako 文档" />
+<meta name="twitter:description" content="机制活体（scripts/acceptance/memory_*.sh、dialogue_hybrid_*.sh）主要断「行有没有、崩了会不会补」。能力故事——尤其记忆链六问、迟到 postrun 盖新结论——还没有整条可亲手信任的金样。验收条件必须先变成第 3 节的能力 ID…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="96--理想记忆体系能力优先--多载体--可独立">96 · 理想记忆体系（能力优先 · 多载体 · 可独立）</h1>
+<blockquote>
+<p>性质：<strong>方案（待点头）</strong> 状态：⬜ 未施工。本文是下一代记忆的<strong>能力与架构真源</strong>；现行实现真源仍是 <a href="65-记忆两层方案.html">doc/65</a>（active 双模式）与 <a href="84-历史对话混合检索方案.html">doc/84</a>（对话原文 ES + Milvus）。能力驱动的验收真源见同批 <a href="97-记忆能力Eval.html">doc/97</a>。 日期：2026-11-26 成文；<strong>2026-11-28 修订</strong>（推进优先级：Personal 切片优先——交互／沟通偏好先于 coding／多模态加厚，不追逐 AML Coding 榜作发布闸，不把 tako 改成个人助理产品线）；同日登记第 7.1 节临时不确定项（多模态、Episode 可纯 Milvus 装配），未拍默认、不授权施工 代码落点：—（未施工）。目标态包边界见第 5 节；现行代码仍在 <code>yk-tako-eino/internal/runengine/memory_*.go</code> 与 <code>dialogue_*.go</code>。 编号说明：不复用已删除的旧 doc/94（曾为 Flow 数据面稿，已并入 doc/92）。</p>
+</blockquote>
+<h2 id="0-结论">0. 结论</h2>
+<ol type="1">
+<li><strong>能力要求先于载体。</strong> 「记对没有、改口有没有效、换说法能不能找回、旧 job 会不会盖新结论」是契约；PG、Markdown、ES、Milvus、图库是实现这些契约的插件。</li>
+<li><strong>现行仓库不是「MD 一种、ES+Milvus 另一种」。</strong> 是三分职责：active <code>pipeline</code>、active <code>markdown</code>、对话原文混合检索。前两者整实例互斥；第三者横切两种 active 模式。记忆链（supersede / <code>as_of</code> / <code>include_history</code>）只属于 <code>pipeline</code>。</li>
+<li><strong>理想形态是 Memory Kernel + 多 Store / Index 装配</strong>，按宿主 profile（tako 工作伙伴 / 个人助理 / 经典 RAG / 多媒体）开关能力，而不是再分叉三套记忆产品。长期形状是 Kernel；第一刀仍是契约 + 正确性，不是先抽完整包。</li>
+<li><strong>tako 产品仍不是知识库站</strong>（<a href="16-能力复刻总规划.html">doc/16</a> 护栏）：召回进 agent 上下文，不进「搜索框 + 文档列表」主流程。Kernel 可以嵌进别的产品做 RAG；边界在宿主，不在内核。</li>
+<li><strong>推进优先加厚 Personal 切片（在记忆层内，不是换产品）。</strong> 交互／沟通偏好进 user-scope resident 或 <code>USER.md</code>，带 revise／forget；轻量 Procedure 可选。Episode（ES+Milvus）继续管「当时怎么说的」，不是「怎么协助我」的主仓。Coding／多模态记忆等 Personal 可评后再排。</li>
+<li><strong>不先追 AML Coding 公开榜当发布闸</strong>；能力金样与正确性（含 C4 等）仍是发布门槛，公开榜最多作可选 L3 对照。</li>
+<li><strong>不把 tako 产品线拐成 Personal Assistant 产品</strong>；M4 仍是默认宿主 profile，Personal 加厚是 M4 下的能力切片。</li>
+<li><strong>doc/65 + doc/84 仍是现行实现子集</strong>：演进补齐，不推倒重来。本轮只钉方案与优先级；改代码另开施工包（见第 7 节）。</li>
+</ol>
+<h2 id="1-现行地图读错这张表后面全拧">1. 现行地图（读错这张表，后面全拧）</h2>
+<pre class="text"><code>                    memory.mode
+                         │
+         ┌───────────────┴───────────────┐
+         ▼                               ▼
+   pipeline（PG）                    markdown（文件）
+   memory_items                    USER.md + MEMORY.md
+   resident / recall               同步直写
+   supersede 链 · search_memory    无版本链 · 无场后抽取
+   BM25 信念召回                   全量常驻快照
+         │                               │
+         └───────────┬───────────────────┘
+                     ▼
+            对话原文（两模式共用）
+            runlog → dialogue_chunks
+            → ES 词法 + Milvus 向量 + RRF
+            「当时具体怎么说的」· 带来源引用</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>口头说法</th>
+<th>仓库真身</th>
+<th>真源</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>「ES+Milvus 是记忆载体」</td>
+<td><strong>历史对话原文</strong>的派生索引，不是 active 结论库</td>
+<td>doc/84</td>
+</tr>
+<tr>
+<td>「记忆链」</td>
+<td><code>pipeline</code> 行状态机：<code>supersede</code> / <code>removed</code> / <code>as_of</code> / <code>include_history</code></td>
+<td>doc/65；故事 <a href="68-记忆检索的故事演示.html">doc/68</a></td>
+</tr>
+<tr>
+<td>「md 模式」</td>
+<td>另一套 active 读写；与 pipeline <strong>整实例互斥</strong>；<strong>没有</strong>记忆链</td>
+<td>doc/65</td>
+</tr>
+<tr>
+<td>「有没有混合」</td>
+<td><strong>有横切、无融合</strong>：对话检索两种 active 都可用；<strong>active 正文刻意不进 Milvus</strong></td>
+<td>doc/84 边界</td>
+</tr>
+</tbody>
+</table></div>
+<p>机制活体（<code>scripts/acceptance/memory_*.sh</code>、<code>dialogue_hybrid_*.sh</code>）主要断「行有没有、崩了会不会补」。能力故事——尤其记忆链六问、迟到 postrun 盖新结论——还没有整条可亲手信任的金样。验收条件必须先变成第 3 节的能力 ID，再由 doc/97 挂 case。</p>
+<h2 id="2-背景与病灶">2. 背景与病灶</h2>
+<p>用户跨会话靠「记住的规矩」和「当时说过的原话」干活。现行实现把这两件事拆开是对的，但产品叙事容易收成「有没有记忆」一个开关：机制绿了，体感仍可能「记了等于没记」。</p>
+<p>具体失败戏（已有证据，不是抽象风险）：</p>
+<ul>
+<li><strong>迟到旧证据写赢新结论</strong>（doc/84 第 9.3 节，2026-11-21 真 run 两次复现）：较早 run 的 postrun 晚到，把较晚 run 改口后的 active 结论 supersede 回旧说法。</li>
+<li><strong>近义双活</strong>（doc/65 头注 redpanda 挂账）：退避重试与新 inrun 各写一版措辞，「喝茶」两条 active 并存；BM25 合并不了语义同一。</li>
+<li><strong>换说法断在信念层</strong>：对话侧已有「周六 / 周末」向量臂；信念层仍纯词面——日常提问大量落在这一缝。</li>
+<li><strong>conflict 写了不渲染、tidy 无生产者、dialogue 空格假阳未跟进记忆侧修复</strong>：能力表上写得出，实现与文档未闭环。</li>
+</ul>
+<p>不做理想体系的后果：继续在「模式二选一」和「再堆一个向量库」之间摇摆，Eval 只会重复机制活体，前沿对照无从下手，Memory 也无法独立给助理 / RAG / 多媒体复用。</p>
+<h2 id="3-能力要求真源与载体无关">3. 能力要求真源（与载体无关）</h2>
+<p>每条 = 一场戏 + 必须保证。Eval 按 ID 挂 case（doc/97），不按形容词。</p>
+<h3 id="31-结论层-working-beliefsc我现在该信什么">3.1 结论层 Working Beliefs（C）——「我现在该信什么」</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+<th>失败戏</th>
+<th>必须保证</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>选择性写入</td>
+<td>闲聊 / 猜测进库</td>
+<td>只记可复用事实；闲聊零写入</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>改口链</td>
+<td>伦敦→柏林，下场仍答伦敦</td>
+<td>新结论 active；旧行留痕可追</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>删除抑制</td>
+<td>「别记了」后场后抽取又写回</td>
+<td><code>removed</code> 抑制后续自动抽取</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>证据时间胜出</td>
+<td>早 run 迟到 postrun 盖晚 run 新结论</td>
+<td><strong>旧证据永不写赢新证据</strong>（现行 P0）</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>近义合并</td>
+<td>「喝茶」「偏好茶」双 active</td>
+<td>同一信念一条当前态</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>冲突显式</td>
+<td>make test vs npm test</td>
+<td>成对标冲突，不暗裁赢家；<strong>读侧必须渲染冲突标记</strong></td>
+</tr>
+<tr>
+<td>C7</td>
+<td>双时间查询</td>
+<td>「二月住哪」</td>
+<td>现实轴 <code>as_of</code>；认知轴可后续开放</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>过期退场</td>
+<td>京都行程过期仍当现行</td>
+<td>读侧不可见 + 可归档（tidy 需有生产者）</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>权威不越权</td>
+<td>旧记忆覆盖当前文件 / 权限 / 本轮指令</td>
+<td>记忆永远参考态，不继承权限</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>常驻 vs 召回</td>
+<td>每场必见规矩 vs 用到才见事实</td>
+<td>两套读契约，预算分开</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="32-情节--原文层-episodic-evidencee当时具体怎么说的">3.2 情节 / 原文层 Episodic Evidence（E）——「当时具体怎么说的」</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+<th>失败戏</th>
+<th>必须保证</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>换说法命中原文</td>
+<td>库里「周六」，问「周末」</td>
+<td>词法 + 向量混合；带来源引用</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>零命中诚实</td>
+<td>向量空仍硬塞噪声</td>
+<td>零命中不注入</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>与结论分离</td>
+<td>原文与 active 互相覆盖</td>
+<td>原文只作证，不改写信念</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>可重建</td>
+<td>外部索引丢了</td>
+<td>从正本全量重建并切活跃指针</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="33-透明可编辑层-human-readable-surfaceh">3.3 透明可编辑层 Human-Readable Surface（H）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+<th>必须保证</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H1</td>
+<td>人打开就懂</td>
+<td>导出 / 投影为 Markdown（或等价）可读可改</td>
+</tr>
+<tr>
+<td>H2</td>
+<td>合作写正确</td>
+<td>锁 + 版本；坏格式拒写不毁档</td>
+</tr>
+<tr>
+<td>H3</td>
+<td>投影可逆边界</td>
+<td>MD 是视图或一种 store；<strong>底层没有双时间链时，不得假装有</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="34-结构--关系层-graphg理想预留">3.4 结构 / 关系层 Graph（G，理想预留）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+<th>借鉴</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1</td>
+<td>实体-关系图</td>
+<td>Graphiti / HippoRAG</td>
+<td>独立评测必须<strong>固定检索预算</strong>；靠灌上下文刷分不算赢</td>
+</tr>
+<tr>
+<td>G2</td>
+<td>笔记演化链接</td>
+<td>A-MEM Zettelkasten</td>
+<td>适合研究助理；首版接口预留</td>
+</tr>
+<tr>
+<td>G3</td>
+<td>过程记忆</td>
+<td>skill / 工具用法沉淀</td>
+<td>与事实记忆分仓，防污染</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="35-多模态与跨产品-profilem">3.5 多模态与跨产品 profile（M）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+<th>场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td>媒体附着</td>
+<td>图 / 音 / 视频：描述 + embedding + blob 指针；信念层只存可引用结论</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>文档 RAG profile</td>
+<td>同一 Kernel 的只读语料库模式：弱化或关闭改口链，强调引用与预算</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>个人助理 profile</td>
+<td>强 C + 轻 E + 日常可编辑 H</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>Agent 工作伙伴 profile（tako 默认）</td>
+<td>C + E + 权限围栏 + 与 run / Task 证据时间绑定</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="36-系统正确性s">3.6 系统正确性（S）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td>多租户 / 项目隔离与删除传播</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>at-least-once 投递 + 幂等 + 对账 + 死信</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Memory Off / 无治理召回 / 受治理记忆可配对消融</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>候选过滤可归因（权限 / 预算 / 过期 / supersede）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>与 doc/68 六问的映射</strong>：问题 1→C2 当前态；问题 2→C7 <code>as_of</code>；问题 3→C2 <code>include_history</code>；问题 4→C3 删除；问题 5→C6 冲突；问题 6→C8 过期。这些是人手信任记忆链的最低金样，必须进 doc/97 第一批。</p>
+<h2 id="4-理想架构多载体装配">4. 理想架构：多载体装配</h2>
+<p>核心命题：<strong>一种 Memory Kernel，多种 Store 与 Index，按 profile 装配；MD / PG / ES / Milvus / Graph 是插件，不是产品二选一。</strong></p>
+<pre class="text"><code>宿主（tako / 助理 / RAG 应用）
+        │
+        ▼
+ Memory Kernel API
+ Remember · Revise · Forget · Search · AsOf
+ Export · Import · Explain
+        │
+        ▼
+ 治理（证据时间 · 去重 · 冲突 · PII · 权限 · 预算）
+        │
+   ┌────┼────┬────────┬────────┐
+   ▼    ▼    ▼        ▼        ▼
+ Belief  Surface  Episode   Media    Graph
+ Store   Store    Store     Store    Store
+ (PG…)   (MD…)   (块/文档)  (描述+)  (可选)
+   │              │
+   ▼              ├─→ 词法 Index（ES / pg_search）
+ 信念检索         └─→ 向量 Index（Milvus / pgvector）
+ (BM25 / 混合)</code></pre>
+<h3 id="41-现行部件在理想图里的位置">4.1 现行部件在理想图里的位置</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>现行</th>
+<th>理想角色</th>
+<th>缺口相对能力表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pipeline</code> <code>memory_items</code></td>
+<td>BeliefStore 第一实现</td>
+<td>补 C4 / C5 / C6 渲染 / C8 tidy 生产者</td>
+</tr>
+<tr>
+<td><code>markdown</code> USER.md / MEMORY.md</td>
+<td>SurfaceStore；可与 PG <strong>同时存在</strong>（投影），终极态不再整实例互斥</td>
+<td>H3：无链时不得谎称有链</td>
+</tr>
+<tr>
+<td>ES + Milvus <code>dialogue_chunks</code></td>
+<td>EpisodeStore 索引臂</td>
+<td>E 已较强；信念摘要是否建向量按 profile 打开（今日刻意关）</td>
+</tr>
+<tr>
+<td>Redpanda + <code>memory_jobs</code> / outbox</td>
+<td>内核异步执行面（抽取 / 索引 / tidy）</td>
+<td>与宿主 run 解耦；tidy 需真登记</td>
+</tr>
+<tr>
+<td>外接 Mem0 / Graphiti 等</td>
+<td>Adapter 实现同一 Kernel API</td>
+<td>只用同一 Eval 对照；不默认生产依赖</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="42-读路径理想">4.2 读路径（理想）</h3>
+<ol type="1">
+<li>宿主给出身份（tenant / user / workspace）与本轮用户文本、检索预算。</li>
+<li>Kernel 并行取：常驻 Belief 快照（冻结）、按需 Belief 召回、Episode 混合检索、可选 Graph / Media。</li>
+<li>治理层过滤：权限、过期、removed 抑制、预算裁剪；产出带归因的候选清单（S4）。</li>
+<li>宿主把块注入模型输入；<strong>不得</strong>把命中当成「不存在」的反证或完整事实。</li>
+</ol>
+<h3 id="43-写路径理想">4.3 写路径（理想）</h3>
+<ol type="1">
+<li>宿主或抽取器提交候选信念，必须带证据指针（来源 session / run / seq 或外部文档 ID）。</li>
+<li>治理：PII、证据时间、近义合并、冲突、删除抑制、常驻预算。</li>
+<li><strong>C4 硬规则</strong>：写库前比较证据时间；旧证据相对已 active 的更新证据 → 拒绝或只记历史，不得把当前态打回旧结论。</li>
+<li>成功后按需投影 Surface、投递 Episode / 信念索引任务。</li>
+</ol>
+<h2 id="5-memory-kernel可独立的代码形状">5. Memory Kernel：可独立的代码形状</h2>
+<h3 id="51-包边界目标态">5.1 包边界（目标态）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>包</th>
+<th>职责</th>
+<th>禁止</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memorykernel/</code>（名可再定）</td>
+<td>类型、治理、Store / Index 接口、job 语义、Explain</td>
+<td>依赖 Gin、具体 run 帧、Vue</td>
+</tr>
+<tr>
+<td><code>yk-tako-eino</code> 宿主适配</td>
+<td>runlog 证据、租户、注入 system / user、工具挂载、观测 API</td>
+<td>直写底层表绕过 Kernel API</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="52-稳定-api-面">5.2 稳定 API 面</h3>
+<pre class="text"><code>Remember(scope, content, evidence, opts) → id
+Revise(target|query, content, evidence) → id   // 建立 supersede
+Forget(target|query, evidence) → tombstone
+Search(query, budget, filters) → hits + attributions
+AsOf(query, instant, axis=reality|cognition) → hits
+Explain(id|query) → 链 / 为何未召回
+ExportMarkdown(scope) / ImportMarkdown(scope, bytes, cas)</code></pre>
+<p>宿主与对照 Adapter（<code>pg-belief</code>、<code>md-surface</code>、<code>es-lexical</code>、<code>milvus-vector</code>；预留 <code>graphiti-adapter</code>、<code>mem0-adapter</code>）只通过这组面说话。</p>
+<h3 id="53-宿主-profile">5.3 宿主 profile</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>默认打开</th>
+<th>默认关闭或弱化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M4 tako 工作伙伴</td>
+<td>C + E + S + 证据时间绑 run</td>
+<td>不把 UI 改成知识库；信念向量按需</td>
+</tr>
+<tr>
+<td>M3 个人助理</td>
+<td>C + H + 轻 E</td>
+<td>重图遍历、大语料 RAG</td>
+</tr>
+<tr>
+<td>M2 经典 RAG</td>
+<td>E + 引用预算 + 可重建</td>
+<td>强改口链（语料多为只读）</td>
+</tr>
+<tr>
+<td>M1 多媒体</td>
+<td>MediaStore + 描述向量 + 信念指针</td>
+<td>把二进制塞进信念正文</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>产品默认仍是 M4。</strong> 2026-11-28 拍定的 Personal 加厚，是 <strong>tako（M4）记忆层里的能力切片</strong>：交互／沟通偏好进 user-scope resident 或 H／<code>USER.md</code>，支持 revise／forget，轻量 Procedure 可选——不是把产品宿主切成 M3。M3 仍留给「别的宿主嵌同一 Kernel」；tako 不为此新开个人助理产品线或主 UI。</p>
+<p>Episode（ES+Milvus）继续回答「当时具体怎么说的」；「怎么协助我」（偏好、沟通规矩）以 Belief／Surface 为主仓，不把原文检索当成偏好真源。</p>
+<h2 id="6-明确不做的平庸形态">6. 明确不做的平庸形态</h2>
+<ul>
+<li>再堆「什么都进同一个向量库」的伪记忆。</li>
+<li>用 LLM-as-judge 替代库态 / 文件态 / 注入块断言。</li>
+<li>用公开记忆榜（LoCoMo 等）当发布闸——可作 L3 对照，协议必须固定模型、预算、裁判。</li>
+<li><strong>用 AML Coding 赛道／公开 coding 记忆榜当发布闸</strong>——能力金样与 P0 正确性先过；Coding 榜最多可选 L3。</li>
+<li>把 tako 主界面改成「搜索框 + 文档列表」。</li>
+<li><strong>把 tako 拐成 Personal Assistant 产品线</strong>（另开助理主 UI／产品叙事）；Personal 只加厚记忆层切片，宿主仍是 agent 工作伙伴。</li>
+<li>在 Kernel 未抽离前，用「再写一套助理记忆」分叉仓库。</li>
+</ul>
+<h2 id="7-与-doc65doc84-的关系与推进顺序">7. 与 doc/65、doc/84 的关系与推进顺序</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>文档</th>
+<th>角色</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本文 doc/96</td>
+<td>理想能力与架构；<strong>待点头</strong>（2026-11-28 已钉推进优先级）</td>
+</tr>
+<tr>
+<td><a href="97-记忆能力Eval.html">doc/97</a></td>
+<td>能力 ID → case / 判定层；<strong>待点头</strong></td>
+</tr>
+<tr>
+<td>doc/65</td>
+<td>现行 active 实现真源，直到 Kernel 施工取代对应段落</td>
+</tr>
+<tr>
+<td>doc/84</td>
+<td>现行 Episode 索引实现真源；边界「不改 active」在理想态按 profile 松绑时单独立项</td>
+</tr>
+<tr>
+<td>doc/68</td>
+<td>记忆链故事演示；六问迁入 doc/97 金样后，本文与 68 冲突以能力表为准</td>
+</tr>
+<tr>
+<td>doc/83</td>
+<td>场景化 Eval 总框架仍待重对齐；记忆能力 Eval 以 doc/97 为准，不阻塞在 83 README</td>
+</tr>
+</tbody>
+</table></div>
+<p>实现分轨（点头后，另开施工包，<strong>本文不授权直接改代码</strong>）。顺序是贪心加厚，不是「先把 Kernel 抽完再谈偏好」：</p>
+<ol type="1">
+<li><strong>P0 正确性</strong>：C4 证据时间；C5 近义合并策略；C6 读侧渲染；dialogue match 假阳与记忆侧对齐——与 Personal 加厚并行／前置，不让错误记忆先「变厚」。</li>
+<li><strong>能力 Eval 金样（doc/97 第一批）</strong>：E1–E4 + 记忆链六问 + C4 复现，机器可重跑；发布闸靠能力金样，不靠公开榜。</li>
+<li><strong>Personal 切片（优先加厚）</strong>：交互／沟通偏好 → user-scope resident 或 <code>USER.md</code>；revise／forget；轻量 Procedure 可选；Eval 补「偏好生效／改口／遗忘」用例。Episode 仍管原文，不承担「怎么协助我」主仓。</li>
+<li><strong>Kernel 抽离</strong>：接口 + pg-belief／md-surface／es／milvus adapter；宿主改走 API。长期形状，不挡第 1–3 轨先交付可评能力。</li>
+<li><strong>其后</strong>：coding 记忆、多模态、Graph 装配；AML Coding 等公开榜仅可选 L3，不作发布红灯。</li>
+</ol>
+<h3 id="71-临时不确定项2026-11-28-登记未拍默认">7.1 临时不确定项（2026-11-28 登记，未拍默认）</h3>
+<p>下列只作讨论备案，<strong>不是</strong>施工授权，也<strong>不</strong>改变上面第 1–5 轨顺序：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>倾向讨论</th>
+<th>未拍之前的默认</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>多模态记忆（M1）</strong></td>
+<td>MediaStore：描述 + embedding + blob path；信念层只存可引用短结论；与 Personal 分轨</td>
+<td>排在第 5 轨「其后」；不为此改产品线</td>
+</tr>
+<tr>
+<td><strong>Episode 是否可只用 Milvus（稀疏 BM25 + 稠密）</strong></td>
+<td>作为与「ES 词法 + Milvus 稠密」并列的装配选项；同一套 E1–E4 Eval 选臂</td>
+<td>现行仍 doc/84（ES + Milvus）；不口头砍 ES</td>
+</tr>
+<tr>
+<td><strong>公开榜（AML 文本／多模态等）</strong></td>
+<td>最多可选 L3 对照</td>
+<td>不作发布闸（Coding 榜已明示禁止当闸）</td>
+</tr>
+</tbody>
+</table></div>
+<p>拍板前不扩施工包范围。能力有没有可测 case，见 <a href="97-记忆能力Eval.html">doc/97</a> 第 4 节与第 4.4 节缺口表。</p>
+<h2 id="8-所以这解决了什么">8. 所以这解决了什么</h2>
+<p>把「记忆有没有」从机制活体绿，提升为可陈述的能力契约；把「MD 或 ES」的误解收成多载体装配；把可独立 Memory Kernel 定为长期代码形状，使个人助理 / RAG / 多媒体成为同一内核上的 profile，而不是三套分叉实现。推进上先钉正确性与能力金样，再在 M4 里加厚 Personal 偏好切片——不追 coding 榜、不改产品线。验收条件见 doc/97。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/96-%E7%90%86%E6%83%B3%E8%AE%B0%E5%BF%86%E4%BD%93%E7%B3%BB.md"><code>doc/96-理想记忆体系.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

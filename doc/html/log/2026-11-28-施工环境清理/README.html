@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>施工环境清理：测试残留进程、任务库与 tmp 施工包留档 · tako 文档</title>
+<meta name="description" content="doc/92/93/95/96/98 与「父会话可见性」六批施工在 11-26～11-28 连续落地，每批都在 tmp/&amp;lt;方案名&amp;gt;/ 下起隔离引擎、fake model、vite 与独立 workspace。任务收口后这些进程与目录没人收：4 个测试引擎 + 3 个…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-28-施工环境清理/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="施工环境清理：测试残留进程、任务库与 tmp 施工包留档 · tako 文档" />
+<meta property="og:description" content="doc/92/93/95/96/98 与「父会话可见性」六批施工在 11-26～11-28 连续落地，每批都在 tmp/&amp;lt;方案名&amp;gt;/ 下起隔离引擎、fake model、vite 与独立 workspace。任务收口后这些进程与目录没人收：4 个测试引擎 + 3 个…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-28-施工环境清理/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="施工环境清理：测试残留进程、任务库与 tmp 施工包留档 · tako 文档" />
+<meta name="twitter:description" content="doc/92/93/95/96/98 与「父会话可见性」六批施工在 11-26～11-28 连续落地，每批都在 tmp/&amp;lt;方案名&amp;gt;/ 下起隔离引擎、fake model、vite 与独立 workspace。任务收口后这些进程与目录没人收：4 个测试引擎 + 3 个…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="施工环境清理测试残留进程任务库与-tmp-施工包留档">施工环境清理：测试残留进程、任务库与 tmp 施工包留档</h1>
+<blockquote>
+<p>性质：执行台账（记录某时刻清了什么、为什么），不是方案真源。 日期：2026-11-28 夜 ～ 2026-11-29 凌晨（用户点头三档范围后执行）。 结果：测试残留进程首轮全清、4 个任务库已删、7 份施工包已留档、约 0.8G tmp 死件删除（5.8G → 5.0G）；开发底座（PG 5433 + <code>tako</code> 主库、Redis 6390 db0）保留运行。 <strong>并发改写（2026-11-29 01:15 记）</strong>：清理期间另一会话重建了 <code>tako_flow92_debug</code> 并三度重启 formal 引擎 8946 + vite 5173，正用于 doc/93 UI 终审（详见 §4）。故 tmp/92、tmp/93、<code>tmp/yktako-main</code>、<code>tmp/yktako-flow92-debug</code> 与重建库<strong>本轮保留未删</strong>，待其收工后二次清理。</p>
+</blockquote>
+<h2 id="1-背景与动机">1. 背景与动机</h2>
+<p>doc/92/93/95/96/98 与「父会话可见性」六批施工在 11-26～11-28 连续落地，每批都在 <code>tmp/&lt;方案名&gt;/</code> 下起隔离引擎、fake model、vite 与独立 workspace。任务收口后这些进程与目录没人收：4 个测试引擎 + 3 个 fake model + 6 个 vite 常驻内存（最老的 vite 从 10 月 6 日挂到现在），5433 上积着 4 个正被死引擎占着连接的任务库，<code>tmp/</code> 涨到 5.8G（其中 <code>pg-5433</code> 3.8G 是活的开发库数据）。不清理的后果是：下次起端口撞车、<code>ps</code> 里分不清哪个是活的开发引擎、磁盘被 789M 陈旧引擎二进制和历史日志占满，且 26 份已验收施工包散在 <code>tmp/</code> 里随时可能被误删——它们按 AGENTS「施工包与留档」本就该进 <code>doc/log/</code>。</p>
+<h2 id="2-用户点头的三档范围2026-11-28">2. 用户点头的三档范围（2026-11-28）</h2>
+<ol type="1">
+<li><strong>进程</strong>：全杀测试残留（4 引擎 + 3 fake model + 6 vite，含 wt-menu worktree 的 5174）；PG 5433 / Redis 6390 开发底座保留。</li>
+<li><strong>数据库</strong>：删 4 个任务库（删前复查连接数=0）；停 55432 隔离 PG 并删其数据目录；Redis 清任务 db（1–15）留 db0。</li>
+<li><strong>tmp</strong>：已验收的 7 批施工包按 AGENTS 留档进 <code>doc/log/</code>（含 19v6-04／doc/95 引用的 evidence），更新引用后删这些 tmp 目录；同时删 789M 死二进制 <code>yktako-*</code> 与孤儿日志；活的 <code>pg-5433</code> 不动。</li>
+</ol>
+<h2 id="3-实际执行与证据">3. 实际执行与证据</h2>
+<h3 id="31-进程全部为-nohup-孤儿非-devsh-本体devsh-无-pidfile未在跑">3.1 进程（全部为 nohup 孤儿，非 dev.sh 本体——dev.sh 无 pidfile、未在跑）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>进程</th>
+<th>端口</th>
+<th>施工目录</th>
+<th>处置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yktako-main</code></td>
+<td>8946</td>
+<td><code>tmp/93-Flow通知中心</code>（formal 引擎，workspace 指向 tmp/92/debug-workspace）</td>
+<td>kill（先 SIGTERM 后补 SIGKILL）</td>
+</tr>
+<tr>
+<td><code>yktako-95</code></td>
+<td>8943</td>
+<td><code>tmp/95-flow-net-hitl</code></td>
+<td>kill</td>
+</tr>
+<tr>
+<td><code>yktako-tk95</code></td>
+<td>8947</td>
+<td><code>tmp/95-flow-takeover-recovery</code></td>
+<td>kill</td>
+</tr>
+<tr>
+<td><code>yktako-parentvis</code></td>
+<td>8960</td>
+<td><code>tmp/Flow父会话可见性与spill诚实</code></td>
+<td>kill</td>
+</tr>
+<tr>
+<td>fake model ×3</td>
+<td>8951/8958/8961</td>
+<td>各施工目录</td>
+<td>kill</td>
+</tr>
+<tr>
+<td>vite ×6</td>
+<td>5173/5174/5175/5176/5177/5214</td>
+<td>本仓库 web + wt-menu worktree</td>
+<td>kill（5175→8901、5214→8914 目标引擎早已不存在）</td>
+</tr>
+</tbody>
+</table></div>
+<p>杀前核验：四引擎日志只剩 clean-sweep 心跳与前端轮询，无在跑活；<code>tako_flow92_debug</code> 里那条 <code>running</code> flow 是 11-27 的陈旧测试夹具。杀后端口全空。</p>
+<h3 id="32-数据库5433">3.2 数据库（5433）</h3>
+<p>删前复查四库连接数均为 0，<code>DROP DATABASE</code>：</p>
+<ul>
+<li><code>tako_flow92_debug</code>（30 MB，收尾时有 2 条 idle 残留连接，<code>pg_terminate_backend</code> 后删成）</li>
+<li><code>tako_acc_95</code>（19 MB）、<code>tako_tk95</code>（13 MB）、<code>tako_parentvis</code>（13 MB）</li>
+</ul>
+<p>保留：<code>postgres</code>、<code>tako</code>（主开发库 49 MB）。<strong>删库台账全量清单见 <a href="../../../log/2026-11-28-施工环境清理/evidence/dropped-databases-20261128.txt">evidence/dropped-databases-20261128.txt</a></strong>——同日更早一轮（22:13，用户授权）已删 170 个历史无用库，本批追加第 4 节的 4 个任务库；两轮合计约 480 MB。</p>
+<p>另：停 55432 隔离 PG（<code>tmp/flow-v2-role-isolated-pg</code>，doc/92 角色隔离测试实例，<code>pg_ctl stop -m fast</code> 干净退出）并删除其数据目录（64 MB）。</p>
+<h3 id="33-redis-6390">3.3 Redis 6390</h3>
+<p><code>FLUSHDB</code> db1–15（任务残留事件键，清前共 813 键），保留 db0（159 键，开发底座）。<strong>绕开</strong>：<code>tmp/redis-6390-b1b3.log</code> 被 redis 持有 stdout/stderr 句柄、<code>tmp/redis-6390/</code> 是其 cwd——两者未删。</p>
+<h3 id="34-施工包留档agents施工包与留档">3.4 施工包留档（AGENTS「施工包与留档」）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>留档目录</th>
+<th>源 tmp 目录</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doc/log/2026-11-27-92-Flow项目进程与用户触发恢复/</code></td>
+<td><code>tmp/92-…</code></td>
+<td>build.md + handoff.md + README.md + evidence/（19v6-04 引用的 curl 取证）</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-27-93-Flow通知中心/</code></td>
+<td><code>tmp/93-…</code></td>
+<td>handoff.md + README.md（该批无独立施工包，通知层随 92 施工）</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-27-95-flow-net-hitl/</code></td>
+<td><code>tmp/95-flow-net-hitl</code></td>
+<td>build.md + handoff.md + README.md + evidence/（doc/95 §5 引用）</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-28-95-flow-takeover-recovery/</code></td>
+<td><code>tmp/95-flow-takeover-recovery</code></td>
+<td>build.md + README.md + evidence/（doc/95 §8 引用）</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-28-96-map-agent-结果身份/</code></td>
+<td><code>tmp/96-…</code></td>
+<td>build.md + README.md</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-28-98-Flow收尾超时与结果可见性/</code></td>
+<td><code>tmp/98-…</code></td>
+<td>build.md + README.md</td>
+</tr>
+<tr>
+<td><code>doc/log/2026-11-28-Flow父会话可见性与spill诚实/</code></td>
+<td><code>tmp/Flow父会话…</code></td>
+<td>build.md + README.md</td>
+</tr>
+</tbody>
+</table></div>
+<p>每份 build.md 顶部加状态头（性质／状态／结果／未做项／归档来源），此后冻结。<code>96</code> 的落地证据：修复在 commit <code>5848add</code>（<code>flow_v2_driver.go</code> 组帧校验 <code>frame.Seq+i</code> + 病灶注释），<code>flowhost</code> 单测绿，主库 <code>flow_agent_calls</code> 可见同日 map 组 call_seq 2–5。</p>
+<p><strong>检查器同批对齐</strong>：<code>scripts/check-doc-layout.sh</code> 规则 4 的子目录白名单原为 <code>README.md|tasks.md</code>（2026-11-05），落后于 AGENTS（2026-11-10）「施工包搬 build.md」与 doc/95「evidence 搬 doc/log/」两条规则——本批扩为 <code>README.md|tasks.md|build.md|handoff.md|evidence/**</code>。不改检查器，留档本身就是红。</p>
+<h3 id="35-删除的-tmp-死件">3.5 删除的 tmp 死件</h3>
+<ul>
+<li>7 个已留档施工目录（上表左列对应的 tmp 源）。</li>
+<li>8 个死引擎二进制 <code>tmp/yktako-{58,72,a6,acc,acc82,flow92-debug,main,tk95}</code> 共 789 MB（含 95-net 目录内 <code>yktako-95</code> 105 MB）+ <code>tmp/Flow父会话…/yktako-parentvis</code>。</li>
+<li>两个死引擎 workspace：<code>tmp/workspace-acc-95</code>（920K）、<code>tmp/workspace-tk95</code>（276K）。</li>
+<li><code>tmp/flow-v2-role-isolated-pg/</code>（64 MB，见 3.2）。</li>
+<li>tmp 根下孤儿日志/.pid 约 50 个（<code>d1-engine.log</code>、<code>acc82-engine.log</code>、各 <code>a4/a5/a7/c2/c5*</code> 引擎日志、<code>vite-5174.log</code> 等），<strong>绕开</strong> 3.3 所列两个 redis 文件。</li>
+</ul>
+<p><strong>实际执行（2026-11-29 00:40～01:40）</strong>：上列 6 个批次目录 + 2 个死 workspace + 隔离 PG 数据目录 + 6 个死二进制（<code>yktako-{58,72,a6,acc,acc82,tk95}</code>，577 MB）+ tmp 根 47 个孤儿日志/.pid 已全部删除；tmp 总量 5.8G → 5.0G（剩余大头是活的 <code>pg-5433</code> 3.9G）。</p>
+<p><strong>保留（并发占用，见 §4）</strong>：<code>tmp/92-Flow项目进程与用户触发恢复/</code>、<code>tmp/93-Flow通知中心/</code>、<code>tmp/yktako-main</code>（被 8946 引擎执行）、<code>tmp/yktako-flow92-debug</code>（tmp/92 启动脚本引用）、重建的 <code>tako_flow92_debug</code> 库、8946 引擎与 5173 vite 进程。</p>
+<p><strong>未动（不在本批点头范围）</strong>：<code>tmp/pg-5433/</code>（3.9G 活开发库）、<code>tmp/redis-6390*</code>、<code>tmp/dev/</code>（dev.sh 日志目录）、<code>tmp/d1-engine.log</code>（doc/56 引用）、<code>tmp/</code> 下其余历史任务目录（72-多Agent编排 292M、bench-dsh 281M、bench-engine 88M、workspace-acc 63M 等）。</p>
+<h3 id="36-引用同批更新">3.6 引用同批更新</h3>
+<ul>
+<li><code>doc/19-v6/19v6-04-验收-curl.md</code>：curl 取证路径 → <code>doc/log/2026-11-27-92-…/evidence/</code>；<code>TAKO_WS_ROOT</code> 示例改指可复现的临时目录写法。</li>
+<li><code>doc/95</code>：两处 evidence 路径 → 对应 <code>doc/log/</code> 留档目录。</li>
+<li><code>scripts/acceptance/flow_notification_ui_live.sh</code>：注释里 handoff 路径 → 留档位置。</li>
+<li><code>doc/log/README.md</code> 索引：新增 8 条（7 施工留档 + 本记录）。</li>
+</ul>
+<h2 id="4-并发撞车清理期间环境被另一会话重建并投入现用">4. 并发撞车：清理期间环境被另一会话重建并投入现用</h2>
+<p>时间线（2026-11-29 凌晨）：</p>
+<ol type="1">
+<li><strong>00:31</strong> 本清理把 95-net／95-takeover 的 evidence 搬入 doc/log（目录 mtime 留痕）。</li>
+<li><strong>01:15:11</strong> 另一操作方执行 <code>start-real-model.sh</code>：重启 formal 引擎 8946（PID 60272）与 vite 5173（PID 60343），并<strong>重建了 <code>tako_flow92_debug</code> 库</strong>（<code>users</code> 最早行 01:16:28，用 <code>.env</code> 测试账号 <code>a7-envelope-test@example.com</code> 注册）。</li>
+<li><strong>01:16–01:20</strong> 该环境跑了一场真实 run（<code>r_01M8HJNFRRDXRFF1CCMD4G6PGS</code>，已 complete），浏览器经 ZCode 面板轮询会话日志；01:20 后无新请求。</li>
+<li><strong>并行会话 <code>sess_2508748d</code>（标题 "hi"）</strong> 正在做 doc/93 通知中心的 UI 终审：已静态核完接线与后端语义，通知活体基线 72 PASS/0 FAIL，当前在写浏览器补验 runner + bash 驱动。它读的 <code>tmp/93-Flow通知中心/handoff.md</code> 已由本清理搬入 <code>doc/log/2026-11-27-93-Flow通知中心/</code>（其会话早期已读过原文，不受影响）。</li>
+</ol>
+<p><strong>处置（按 AGENTS「不要杀别人的实例」）</strong>：</p>
+<ul>
+<li>引擎 8946、vite 5173、<code>tmp/yktako-main</code>、<code>tmp/93</code>（日志句柄）、<code>tmp/92</code>（引擎 <code>-workspace</code> 参数）、重建的 <code>tako_flow92_debug</code> —— <strong>全部保留，不杀不删</strong>。</li>
+<li>首轮我杀掉的 23:16 重启实例（PID 22751）当时连不上已删的库、每秒 FATAL，属坏死进程，已杀；01:15 的第三实例健康，保留。</li>
+<li><code>tmp/yktako-flow92-debug</code>（105M）保留：tmp/92 内 9 个启动脚本以 <code>TAKO_ENGINE_BIN</code> 引用它，且另一会话可能用它按 handoff §4 起 8943 隔离环境。</li>
+<li><strong>二次清理待办</strong>：等 <code>hi</code> 会话收工、8946/5173 停止后，再删 tmp/92、tmp/93、两个 yktako 二进制、重建的 <code>tako_flow92_debug</code>，并核对 <code>start-real-model.sh</code> 是否还被引用。</li>
+</ul>
+<h2 id="5-所以这解决了什么">5. 所以这解决了什么</h2>
+<p>下一场会话 <code>ps</code> 里只剩开发底座与 §4 记录的在用 formal 环境，<code>tmp/</code> 从 5.8G 降到 5.0G 且不再有「分不清死活」的孤儿引擎与端口占用；六批已验收施工的 build.md/README/evidence 在 <code>doc/log/</code> 可按日期检索、与 <code>doc/NN</code> 冲突时以 <code>doc/NN</code> 为准；删掉的 4 个任务库与 170 个历史库有完整台账可查。开发主线（<code>tako</code> 主库 + 5433 + Redis 6390 + <code>./scripts/dev.sh</code>）不受影响。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-28-%E6%96%BD%E5%B7%A5%E7%8E%AF%E5%A2%83%E6%B8%85%E7%90%86/README.md"><code>doc/log/2026-11-28-施工环境清理/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

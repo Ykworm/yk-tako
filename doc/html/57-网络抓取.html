@@ -107,7 +107,7 @@ content-type: application/json
 
 &lt;Markdown 正文&gt;</code></pre>
 <p>文件内容是外部原文，除上述包头外不改写、不摘要、不截断（2026-11-01 用户拍：正文不设上限）。 响应体不走 <code>postJSON</code> 的 1 MiB 信封上限，而是把响应流直接 <code>json.Decode</code> 进结构——不截断也就 不需要一个会撞上正文大小的中间字节缓冲；代价是极端大页会占与之相当的内存，一次抓取一份。</p>
-<p>落盘路径 <code>resolveInWorkspace</code> 圈内校验、<code>O_EXCL</code> 一次一写、失败不报错（沿用 spill 的退化规则）： 写失败或旁路调用没有 <code>noteBox</code> 时，描述段降级为 <code>抓取 https://…：N token，内容仅本次可见（未能写入文件）</code>。</p>
+<p>落盘路径 <code>resolveInWorkspace</code> 圈内校验、<code>O_EXCL</code> 一次一写、失败不报错（沿用 spill 的退化规则）： 写失败或旁路调用没有 <code>noteBox</code> 时，描述段降级为 <code>抓取 https://…：N token，落盘失败，本次回执不含正文；请照实写未能查证</code>（2026-11-28 修订：不再写「仅本次可见」——回执里本来就没有正文，那句话是谎，见 doc/98 §4）。</p>
 <h2 id="5-装配与生效范围">5. 装配与生效范围</h2>
 <p><code>worker.go</code> 父池：<code>web_search</code> 之后、任务看板四把之前 append。</p>
 <div class="table-wrap"><table>

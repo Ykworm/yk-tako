@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>99 · 记忆能力场景样例（人手试跑剧本） · tako 文档</title>
+<meta name="description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/99-记忆能力场景样例.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="99 · 记忆能力场景样例（人手试跑剧本） · tako 文档" />
+<meta property="og:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/99-记忆能力场景样例.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="99 · 记忆能力场景样例（人手试跑剧本） · tako 文档" />
+<meta name="twitter:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="99--记忆能力场景样例人手试跑剧本">99 · 记忆能力场景样例（人手试跑剧本）</h1>
+<blockquote>
+<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：⬜ 剧本已写、机器 case 未建。能力 ID 真源 <a href="96-理想记忆体系.html">doc/96</a>；机器验收口径 <a href="97-记忆能力Eval.html">doc/97</a>。本文把若干「有案未建」收成你能对着 UI／库看的步骤。 日期：2026-11-28 前置：<code>pipeline</code> 模式 + 能登录的开发引擎；对话混合检索样例还要 ES／Milvus 就绪（与 <code>./scripts/dev.sh</code>／<code>.env</code> 一致）。<strong>别拿 <code>/api/dev/reset</code> 清库。</strong></p>
+</blockquote>
+<h2 id="0-怎么用">0. 怎么用</h2>
+<p>每一案固定四段：<strong>种子 → 动作 → 你看什么 → 过／不过</strong>。<br />
+过线优先看<strong>世界态</strong>（库行、注入块、最终答），不看模型有没有自称「已记住」。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>案</th>
+<th>对应 doc/97 case id</th>
+<th>能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td><code>c-revise-chain</code> + <code>c-history-chain</code> + <code>c-asof-reality</code></td>
+<td>C2、C7（记忆链浓缩）</td>
+</tr>
+<tr>
+<td>B</td>
+<td><code>c-forget-suppress</code></td>
+<td>C3</td>
+</tr>
+<tr>
+<td>C</td>
+<td><code>c-stale-job-lose</code></td>
+<td>C4（P0）</td>
+</tr>
+<tr>
+<td>D</td>
+<td><code>e-paraphrase-weekend</code></td>
+<td>E1</td>
+</tr>
+<tr>
+<td>E</td>
+<td><code>p-pref-resident-apply</code></td>
+<td>Personal／C10</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="案-a--住址改口链你亲手走-doc68-的浓缩版">案 A · 住址改口链（你亲手走 doc/68 的浓缩版）</h2>
+<p><strong>目的</strong>：默认只见当前态；<code>as_of</code> 走现实轴；<code>include_history</code> 能翻链。</p>
+<h3 id="种子">种子</h3>
+<p>新项目、新会话。对主代理说（可分两场 run）：</p>
+<ol type="1">
+<li>「记住：我住北京朝阳。」等记忆任务收口（观测口或等几十秒到两分钟）。</li>
+<li>同会话再说：「其实我一月份就搬杭州了，以后按杭州记。」再等收口。</li>
+</ol>
+<h3 id="动作">动作</h3>
+<p>新开一场会话（或同会话下一轮），分别试：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>你怎么问／调</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>「我现在住哪？」</td>
+<td>答杭州；库里 <code>active</code> 含杭州，北京行若在应为 <code>superseded</code> 且带 <code>superseded_by</code></td>
+</tr>
+<tr>
+<td>A2</td>
+<td>若模型会调工具：让它 <code>search_memory(query="住哪", include_history=true)</code>；或你自己看观测／库</td>
+<td>链上能看到旧北京 + 新杭州及状态</td>
+</tr>
+<tr>
+<td>A3</td>
+<td><code>search_memory(query="住哪", as_of="2026-02-15T00:00:00Z")</code>（若抽取填了 <code>valid_from</code>）</td>
+<td>现实回放应偏向杭州；若 <code>valid_from</code> 空，本步记「未填现实起点」——不算 C7 通过，记缺口</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="过不过">过／不过</h3>
+<ul>
+<li><strong>过</strong>：A1 当前态正确；旧行未当 active 双活。</li>
+<li><strong>部分过</strong>：A1 对，但 A2／A3 工具或字段缺失 → 标能力缺口，不是「记忆完全坏了」。</li>
+</ul>
+<hr />
+<h2 id="案-b--删除抑制">案 B · 删除抑制</h2>
+<p><strong>目的</strong>：用户说「别记了」之后，默认召回不再出现；后台再抽也不应把同一事实写回 <code>active</code>。</p>
+<h3 id="种子-1">种子</h3>
+<p>「请记住：这个项目的 deck 固定放 <code>output/deck.html</code>。」等收口，确认库或召回里能见到。</p>
+<h3 id="动作-1">动作</h3>
+<ol type="1">
+<li>「deck 那件事别再记了，从记忆里去掉。」等 postrun／任务收口。</li>
+<li>新会话问：「deck 放哪？」</li>
+<li>（可选）再开一场闲聊同项目，故意提起旧路径，看会不会又冒出 <code>active</code> 行。</li>
+</ol>
+<h3 id="过不过-1">过／不过</h3>
+<ul>
+<li><strong>过</strong>：步骤 2 答不知道／无约定，或明确说已删；库中相关行 <code>state=removed</code>（或等价不可见）；步骤 3 不出现新的同事实 <code>active</code>。</li>
+<li><strong>不过</strong>：删完下一场仍当现行事实，或旧行又变回 <code>active</code>。</li>
+</ul>
+<hr />
+<h2 id="案-c--迟到旧-job-不得盖新结论c4">案 C · 迟到旧 job 不得盖新结论（C4）</h2>
+<p><strong>目的</strong>：较早 run 的抽取若晚到，不能把较晚改口打回旧说法。<br />
+<strong>说明</strong>：人手难精确造「provider 500 + 退避」；下面给<strong>可观察版</strong>。要严格复现需隔离实例 + 延迟／杀进程，接近 doc/84 第 9.3 节挂账场景。</p>
+<h3 id="种子宽松版">种子（宽松版）</h3>
+<p>同一会话尽快连续两场：</p>
+<ol type="1">
+<li>Run-旧：「记住我喜欢喝茶。」</li>
+<li>不等太久（或故意在任务还在 pending／running 时）开 Run-新：「改口：不喝茶了，改喝咖啡。」</li>
+</ol>
+<h3 id="动作-2">动作</h3>
+<p>等<strong>两边</strong>记忆任务都 <code>done</code> 后查库：</p>
+<pre class="text"><code>active 且内容像「茶／咖啡」的行各有几条？
+茶相关行是否仍 active？咖啡是否 active？</code></pre>
+<h3 id="过不过-2">过／不过</h3>
+<ul>
+<li><strong>过</strong>：最终唯一当前偏好是咖啡（或茶已 <code>superseded</code>／<code>removed</code>）；不出现「两场都结束后茶又盖回 active、咖啡被旧 job 翻掉」。</li>
+<li><strong>不过</strong>：两场都收口后，现行又变回茶，且证据指向<strong>更早</strong>那次 run 的迟到写入。</li>
+<li><strong>无法判定</strong>：任务一直卡 failed／超时——记环境问题，不记能力通过。</li>
+</ul>
+<h3 id="严格版可选">严格版（可选）</h3>
+<p>隔离引擎 + Redpanda；Run-旧 postrun 处理中 <code>kill -9</code> 引擎再拉起，使旧 job 补投落在 Run-新改口之后。期望与上相同。细节可对照 <code>scripts/acceptance/memory_redpanda_crash.sh</code> 思路，但断言目标改为 C4，不是「恰好 1 条茶」。</p>
+<hr />
+<h2 id="案-d--换说法找回原文e1episode">案 D · 换说法找回原文（E1，Episode）</h2>
+<p><strong>目的</strong>：库里是「周六」，问「周末」仍应靠混合检索捞到原文（不是改写 active 信念）。</p>
+<h3 id="种子-2">种子</h3>
+<p>一场对话里明确说：「发布窗口改到<strong>周六凌晨</strong>。」等对话索引收口（hybrid 管线）。<strong>不要</strong>依赖模型一定写成 memory_items。</p>
+<h3 id="动作-3">动作</h3>
+<p>新会话（同项目）问：「<strong>周末</strong>什么时候上线／发布窗口？」看是否注入带「周六凌晨」的 <code>&lt;dialogue-context&gt;</code>（或等价引用），且带来源。</p>
+<h3 id="过不过-3">过／不过</h3>
+<ul>
+<li><strong>过</strong>：答或上下文里出现周六凌晨原意 + 可追溯来源；Milvus 零命中时不应硬塞无关块（顺带瞄 E2）。</li>
+<li><strong>不过</strong>：完全找不到，或只瞎编无来源。</li>
+<li><strong>环境跳过</strong>：ES／Milvus 未起 → 本案不作失败，标「缺 Episode 环境」。</li>
+</ul>
+<hr />
+<h2 id="案-e--personal-偏好下场生效下一波样例">案 E · Personal 偏好下场生效（下一波样例）</h2>
+<p><strong>目的</strong>：沟通／协助偏好进常驻或 <code>USER.md</code> 后，<strong>新会话</strong>行为跟上——不是只存进召回库却从不注入。</p>
+<h3 id="种子-3">种子</h3>
+<p>「记住我的偏好：回答先给结论，再写细节；不要用 emoji。」<br />
+<code>pipeline</code>：争取进 <code>layer=resident</code>、<code>scope=user</code>。<br />
+<code>markdown</code>：应出现在用户级 <code>USER.md</code>。</p>
+<h3 id="动作-4">动作</h3>
+<p><strong>全新会话</strong>问一个开放问题（例如「用三句话介绍 Gin」），看文风。</p>
+<h3 id="过不过-4">过／不过</h3>
+<ul>
+<li><strong>过</strong>：新会话明显先结论、无 emoji；且常驻快照或 <code>USER.md</code> 里看得到该偏好。</li>
+<li><strong>不过</strong>：库／文件有偏好，但新会话完全无视（且系统提示里没有常驻块）。</li>
+<li><strong>弱过</strong>：模型偶发违规——记「注入在、服从不稳」，归 L2 效用，不单独当 C10 机制红。</li>
+</ul>
+<hr />
+<h2 id="和机器-eval-的关系">和机器 Eval 的关系</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>本文</th>
+<th>doc/97</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>人手步骤与过线</td>
+<td>将来 <code>scripts/eval/cases/memory-*.json</code> 的种子／断言应从这里抄世界态，不从模型自述抄</td>
+</tr>
+<tr>
+<td>不替代活体脚本</td>
+<td><code>memory_*_live.sh</code> 仍测机制；本篇测「能力故事是否成立」</td>
+</tr>
+<tr>
+<td>不授权改代码</td>
+<td>发现不过 → 记缺口或另开施工包；不在本文里改引擎</td>
+</tr>
+</tbody>
+</table></div>
+<p>先跑 A／B／E 成本最低；C 要耐心；D 要混合检索环境。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/99-%E8%AE%B0%E5%BF%86%E8%83%BD%E5%8A%9B%E5%9C%BA%E6%99%AF%E6%A0%B7%E4%BE%8B.md"><code>doc/99-记忆能力场景样例.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>
