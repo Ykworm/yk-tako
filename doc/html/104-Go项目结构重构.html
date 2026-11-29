@@ -28,19 +28,19 @@
 <main class="doc">
 <h1 id="104--go-项目结构重构主循环留在一包旁边四套系统拆出去">104 · Go 项目结构重构：主循环留在一包，旁边四套系统拆出去</h1>
 <blockquote>
-<p>性质：方案（待点头），不是施工包，不授权改代码。 状态：⬜ 未施工；2026-11-30 立项，同日修订完成线。 修订：完成线从 15 个包、六批，改为四套旁边的系统。执行循环、技能、登录和项目 HTTP 留在 <code>runengine</code>。不建 <code>agent</code>、<code>tooling</code>、<code>skills</code>、<code>persistence</code>、<code>eventing</code>。 当前施工面：<code>yk-tako-eino/internal/runengine/</code>、<code>yk-tako-eino/cmd/yktako/</code>。 目标施工面：<code>yk-tako-eino/internal/{app,httpapi,runengine,dialogue,memory,flow,orchestration}/</code>，外加已经存在的 <code>config</code>、<code>observability</code>、<code>flowhost</code>、<code>flowdriver</code>。 约束：单一 Go module、单一引擎二进制、多副本部署、既有 HTTP／SSE／帧／数据库契约全部不变。 与 doc/53 的分工：doc/53 记录当前代码在哪里；本文定义目标结构、迁移顺序和完成线。施工后同批重写 doc/53，不把目标树冒充现状。</p>
+<p>性质：方案（待点头），不是施工包，不授权改代码。 状态：⬜ 未施工；2026-11-30 立项，同日修订完成线。 修订：完成线从 15 个包、六批，改为四套旁边的系统。执行循环、技能、登录和项目 HTTP 留在 <code>runengine</code>。不建 <code>agent</code>、<code>tooling</code>、<code>skills</code>、<code>persistence</code>、<code>eventing</code>。同日复核补齐召回组合器，以及项目删除、会话移动、<code>EndRun</code> 的跨域事务端口。 当前施工面：<code>yk-tako-eino/internal/runengine/</code>、<code>yk-tako-eino/cmd/yktako/</code>。 目标施工面：<code>yk-tako-eino/internal/{app,httpapi,runengine,dialogue,memory,flow,orchestration}/</code>，外加已经存在的 <code>config</code>、<code>observability</code>、<code>flowhost</code>、<code>flowdriver</code>。 约束：单一 Go module、单一引擎二进制、多副本部署、既有 HTTP／SSE／帧／数据库契约全部不变。 与 doc/53 的分工：doc/53 记录当前代码在哪里；本文定义目标结构、迁移顺序和完成线。施工后同批重写 doc/53，不把目标树冒充现状。</p>
 </blockquote>
 <h2 id="1-背景">1. 背景</h2>
 <h3 id="11-两件要同时避免的事">1.1 两件要同时避免的事</h3>
 <p>开发者要改历史对话召回的权限。他打开 <code>internal/runengine/</code>，对话检索、记忆、Flow、Task、技能、登录和 run 存储的 Go 文件平铺在一起。对话检索的方法挂在 <code>Server</code> 上，数据方法挂在 <code>Store</code> 上，这两个类型也被其他文件共享。同一个包里的未导出函数谁都能调。他改完一个共享方法，本域测试是绿的，另一个域在活体里才出错。</p>
-<p>若为了让目录变短，把 <code>NewWorker</code> 里的工具清单拆进多个包，会碰上另一件失败。这份清单的顺序是产品行为：文件工具在 bash 前面，因为要先写脚本再跑；bash 在记忆工具前面；<code>search_history</code> 在 <code>web_search</code> 前面；<code>web_fetch</code> 又在 <code>web_search</code> 后面。清单现在就写在 <code>NewWorker</code> 一个函数里。拆走之后，改顺序的人要到装配根去拼，现有注释里的顺序约定失去落点。</p>
+<p>若为了让目录变短，把 <code>NewWorker</code> 里的工具清单拆进多个包，会碰上另一件失败。这份清单的相对顺序是现有装配约定，也决定模型看到的工具声明顺序；文件工具、bash、记忆、<code>search_history</code>、<code>web_search</code>、<code>web_fetch</code> 的排列都写在 <code>NewWorker</code> 一个函数里。它不是运行时调用顺序的保证——模型仍可能先调 bash，也可能并发调工具。拆走之后，核对声明顺序的人要到装配根去拼，现有注释里的顺序约定失去落点。</p>
 <p>这次重构要让对话检索、记忆、Flow、编排各自成为一个包，让编译器挡住它们互相调用内部函数。主循环的工具清单和 handler 链留在 <code>NewWorker</code> 这一个函数里。</p>
 <h3 id="12-用户需求与完成目标">1.2 用户需求与完成目标</h3>
 <p>用户原话：</p>
 <blockquote>
 <p>我建议 你出一份 项目重构文档，现在挺乱的；我看到很多go文件都在一个目录</p>
 </blockquote>
-<p>完成之后，改 Flow 的人进入 <code>internal/flow/</code>，改持久 Task 的人进入 <code>internal/orchestration/</code>，改对话检索或记忆的人进入对应的包。这四个包只能从主循环清单上原来的那一格进来。<code>runengine</code> 仍包含执行循环、文件和 bash、网页工具、追问、技能、登录、项目 HTTP，以及 run 的存储。</p>
+<p>完成之后，改 Flow 的人进入 <code>internal/flow/</code>，改持久 Task 的人进入 <code>internal/orchestration/</code>，改对话检索或记忆的人进入对应的包。工具清单只替换原来的位置；召回、<code>EndRun</code>、项目删除、<code>assembleRun</code>、内部进程等既有接入点必须逐条登记，不能用「只从一格进入」漏掉它们。<code>runengine</code> 仍包含执行循环、文件和 bash、网页工具、追问、技能、登录、项目 HTTP，以及 run 的存储。</p>
 <p>包按「另一套生命周期」来画。这是本次修订的判断：自己有表、自己有后台循环、主循环只在清单的一个位置碰到它，才单独成包。执行循环内部继续用类型和文件名区分，不再各建一个包。</p>
 <h3 id="13-承重前提">1.3 承重前提</h3>
 <p>当前结构事实来自 doc/53 第 0.2 节：</p>
@@ -227,7 +227,7 @@
 <tr>
 <td>核心文件 → <code>memory</code></td>
 <td style="text-align: right;">121</td>
-<td>主循环在清单的固定位置挂记忆工具</td>
+<td>主循环在工具清单、快照、召回和 <code>EndRun</code> 的既有位置接记忆</td>
 </tr>
 <tr>
 <td><code>memory</code> → 其余核心文件</td>
@@ -240,7 +240,7 @@
 <h2 id="3-原则">3. 原则</h2>
 <ul>
 <li><strong>先在同一个包里把方法挪到域自己的类型上，再移动目录。</strong> Go 的方法必须和接收者类型在同一个包。<code>func (s *Store)</code> 还挂在旧类型上时，文件不能 <code>git mv</code>。</li>
-<li><strong>主循环的两份顺序留在 <code>NewWorker</code>。</strong> 工具入池顺序和 handler 链顺序都在这个函数里。旁边的系统只替换清单上自己的那一格，不把清单搬到 <code>app</code>。</li>
+<li><strong>主循环的两份顺序留在 <code>NewWorker</code>。</strong> 工具入池顺序和 handler 链顺序都在这个函数里。在清单中有登记位置的系统只替换自己的那一格，不把清单搬到 <code>app</code>；Dialogue 没有工具格，只接召回与事务端口。</li>
 <li><strong>端口若必须拆开这两份顺序才能编译，这一批停止。</strong> 代码留在 <code>runengine</code>。可以用分析器禁止一组文件调用另一组的未导出符号，作为暂时不拆包时的检查。分析器不是新的包结构。</li>
 <li><strong><code>app</code> 只装配对外的 HTTP 进程。</strong> 它连接各域、挂中间件、按现有顺序调用迁移。它不写 SQL，不执行工具，不改 Flow 状态，不实现记忆算法。</li>
 <li><strong>内部进程不进 <code>app</code>。</strong> <code>cmd/yktako/main.go</code> 在读取 <code>.env</code>、解析旗标、连接普通引擎的 PostgreSQL 和 Redis 之前处理 <code>TAKO_INTERNAL_MODE</code>。Host、Driver、Agent 的实现随 Flow 走，由 <code>cmd</code> 直接调用。</li>
@@ -248,7 +248,7 @@
 <li><strong>不建杂物包。</strong> 不建 <code>common</code>、<code>util</code>、<code>shared</code>、<code>base</code>，也不把 DTO 堆进 <code>types</code>。本次也不建 <code>persistence</code> 和 <code>eventing</code>：数据库由 <code>app</code> 打开后把同一个 <code>*gorm.DB</code> 交下去；Redis 上的账号事件和 <code>tk:agent-task-wake</code> 仍由 <code>runengine</code> 持有，旁边的包依赖自己声明的发布接口。</li>
 <li><strong><code>httpapi</code> 只写响应信封。</strong> 各域 handler 不能 import <code>app</code>，又都要写出 <code>{code,message,data}</code>。业务码留在各域。拆开 <code>auth.go</code> 里的码表之后，用测试断言数字码不重复。</li>
 <li><strong>不为了移动而扩大公开面。</strong> 只导出对面真正调用的函数。测试随实现移动，继续用同包测试。</li>
-<li><strong>不改行为。</strong> 不改 HTTP 状态、JSON 字段与字段序、SSE、帧 kind、业务码、SQL 语义、表结构、默认值、启动开关和恢复语义。工具入池顺序和 handler 链顺序也算行为。</li>
+<li><strong>不改行为。</strong> 不改 HTTP 状态、JSON 字段与字段序、SSE、帧 kind、业务码、SQL 语义、表结构、默认值、启动开关和恢复语义。工具声明顺序和 handler 包装顺序也算行为；模型运行时的调用顺序不在本方案新增保证。</li>
 <li><strong>不拆微服务、不拆 Go module。</strong> 仍是 <code>cmd/yktako</code> 一个引擎，同一套 PostgreSQL、Redis、Redpanda。</li>
 <li><strong>不顺手删功能。</strong> 目录重构不删除 Flow、记忆或 Task 的既有路径。</li>
 </ul>
@@ -283,12 +283,12 @@
 <tbody>
 <tr>
 <td><code>dialogue</code></td>
-<td><code>dialogue.go</code>、<code>dialogue_*.go</code> 及测试</td>
+<td><code>dialogue.go</code>、<code>dialogue_*.go</code> 及测试，外加 <code>recall.go</code> 的对话查询与渲染部分</td>
 <td><code>dialogueRecallScope</code> 改为从上下文取租户和用户。RAG 开关记在 dialogue 自己的配置上，由 <code>app</code> 按现有环境变量赋值。直接读 runlog 的查询留在本包，通过 <code>runengine</code> 已导出的读方法或本包声明的接口，不拿 <code>Store.db</code></td>
 </tr>
 <tr>
 <td><code>memory</code></td>
-<td><code>memory.go</code>、<code>memory_*.go</code>、<code>recall.go</code> 及测试；<code>notes.go</code> 里的常驻记忆快照</td>
+<td><code>memory.go</code>、<code>memory_*.go</code>、<code>recall.go</code> 的记忆查询与渲染部分及测试；<code>notes.go</code> 里的常驻记忆快照</td>
 <td><code>noteBox</code> 和溢出计数留在 <code>runengine</code>。<code>NewWorker</code> 在 bash 与 <code>search_history</code> 之间改为一次 <code>memory</code> 的工具构造；markdown、pipeline、关闭三种形状仍由记忆按 <code>MemoryConfig</code> 决定</td>
 </tr>
 <tr>
@@ -313,8 +313,8 @@
 </tr>
 <tr>
 <td>留在 <code>runengine</code></td>
-<td>上表以外的生产文件，含 <code>worker.go</code>、<code>profile.go</code>、<code>tools.go</code>、文件和 bash、网页、追问、计划、技能、<code>search.go</code>、<code>notes.go</code> 的 <code>noteBox</code>、<code>archive_sweep.go</code>、<code>events.go</code>、<code>trace.go</code>、<code>trace_run.go</code>、<code>toolsearch.go</code>、<code>auth.go</code> 的其余部分、<code>product_*.go</code>、<code>scope.go</code></td>
-<td><code>search.go</code> 的 runlog 查询留在本包。档案清扫的租约和删除留在本包，<code>app</code> 只负责启动循环</td>
+<td>上表以外的生产文件，含 <code>worker.go</code>、<code>profile.go</code>、<code>tools.go</code>、文件和 bash、网页、追问、计划、技能、<code>search.go</code>、<code>recall.go</code> 的召回组合器、<code>notes.go</code> 的 <code>noteBox</code>、<code>archive_sweep.go</code>、<code>events.go</code>、<code>trace.go</code>、<code>trace_run.go</code>、<code>toolsearch.go</code>、<code>auth.go</code> 的其余部分、<code>product_*.go</code>、<code>scope.go</code></td>
+<td><code>search.go</code> 的 runlog 查询留在本包。召回组合器不执行两域查询，只按现有顺序组合 app 注入的结果。档案清扫的租约和删除留在本包，<code>app</code> 只负责启动循环</td>
 </tr>
 </tbody>
 </table></div>
@@ -330,13 +330,14 @@
 <li><code>app</code> 可以 import 各域。各域不得 import <code>app</code>。</li>
 <li><code>runengine</code> 不得 import <code>dialogue</code>、<code>memory</code>、<code>flow</code>、<code>orchestration</code>。主循环只调用 <code>app</code> 注入的函数，或在同包阶段先改成包内函数、移动目录时再换成注入。</li>
 <li>四个旁边的包在叶子包抽出之前可以 import <code>runengine</code> 的已导出类型和读方法。禁止把 <code>*Store</code>、<code>*Server</code>、<code>*Worker</code> 当作参数传来传去。需要的能力写成消费侧的小接口。</li>
-<li><code>dialogue</code>、<code>memory</code>、<code>flow</code> 互不 import。记忆和对话检索都由主循环调用，不互相调用。</li>
+<li><code>dialogue</code>、<code>memory</code>、<code>flow</code> 互不 import。召回由 <code>runengine</code> 的组合器经 <code>app</code> 注入分别调用记忆和对话检索，不让两域互相调用。</li>
 <li><code>orchestration</code> 可以调用 <code>flow</code> 那个在传入事务里读取 Flow 行的函数。<code>flow</code> 不 import <code>orchestration</code>。</li>
 <li><code>flowhost</code>、<code>flowdriver</code> 不得 import <code>runengine</code> 或 <code>app</code>。</li>
 <li>四个旁边的包可以 import <code>httpapi</code>。</li>
 </ol>
 <p>施工第一批新增 <code>scripts/check-package-boundaries.sh</code>。它用 <code>go list -test -json ./...</code> 读生产和测试的 import，按该批已经存在的包和上面的允许关系判红。允许列表随批增长，不在第一批写进尚不存在的包。</p>
 <h3 id="44-必须原样留下的顺序">4.4 必须原样留下的顺序</h3>
+<p>这里保留的是<strong>工具声明与 middleware 包装顺序</strong>，不是模型运行时的调用先后。模型可以先调任何一个已声明工具，也可以并发调用；本节约束用于防止装配变化，不给模型行为增加不存在的新保证。</p>
 <p><code>NewWorker</code> 的工具入池顺序：</p>
 <ol type="1">
 <li><code>get_time</code></li>
@@ -361,12 +362,31 @@
 <li><code>app</code> 打开并探活 PostgreSQL，把同一个 <code>*gorm.DB</code> 交给各域。</li>
 <li>各域拥有自己的模型和查询。<code>runengine.Store</code> 留下 session、run、runlog、本轮 Todo、追问、档案清扫。</li>
 <li>迁移顺序抄自当前 <code>autoMigrateLocked</code>：记忆的 expand 在前，现有那份模型列表在中，Flow 的显式 SQL 在启动锁之后。Flow 仍不用 AutoMigrate。各域不得在 <code>init</code> 里自己迁。这份顺序写成清单，由测试对照。</li>
-<li>跨域必须同一事务时，把 <code>tx *gorm.DB</code> 传给参与的函数。编排交付 Flow 终态时，Flow 行的读取由 <code>flow</code> 的函数在这个 <code>tx</code> 上完成。</li>
+<li>跨域必须同一事务时，把 <code>tx *gorm.DB</code> 传给参与的函数。当前必须逐条登记的端口是：
+<ul>
+<li><code>DeleteWorkspaceCascade</code>：记忆按 workspace 清理、Dialogue 删除索引任务登记，与项目删除保持同一事务；user 级记忆仍保留。</li>
+<li><code>MoveSessionWorkspace</code>：Dialogue 移动索引任务登记，与会话项目变更保持同一事务。</li>
+<li><code>EndRun</code>：记忆 postrun job 登记，与 run 定稿保持同一事务。</li>
+<li>编排交付 Flow 终态：Flow 行的读取由 <code>flow</code> 的函数在传入的 <code>tx</code> 上完成。 这些接口定义在调用方的 <code>runengine</code> 或 <code>orchestration</code> 中，参数使用调用方自己的规格类型；<code>app</code> 负责适配成 Dialogue、Memory、Flow 的实现。禁止把对方的 Store 传进来，也禁止复制对方的 SQL。</li>
+</ul></li>
 <li>Redis 的 runlive、runepoch、账号事件和 Task 唤醒仍由 <code>runengine</code> 管。Redpanda 仍由记忆和对话检索各自管理。</li>
 </ol>
-<h3 id="52-主循环调用旁边的系统不把清单交给-app">5.2 主循环调用旁边的系统，不把清单交给 app</h3>
-<p><code>app</code> 在构造 <code>Worker</code> 时把四个函数注入进去：记忆工具构造、常驻快照、Flow 挂载、编排工具构造。<code>NewWorker</code> 和 <code>assembleRun</code> 仍是人阅读顺序的地方。<code>newRunAgent</code> 继续只消费已经定好的 <code>RunProfile.Tools</code>。</p>
-<p>技能策略在拿到执行权之前就定死，技能工具继续留在本包，不需要为了 <code>SkillPolicy</code> 新建公共包。</p>
+<h3 id="52-主循环与召回组合清单不搬接入点逐项登记">5.2 主循环与召回组合：清单不搬，接入点逐项登记</h3>
+<p><code>app</code> 在装配对外 HTTP 进程时注入各领域端口，而不是把工具清单搬过去：</p>
+<ul>
+<li>构造 <code>Worker</code> 时注入记忆工具构造、常驻快照、编排工具构造，以及下一段的召回组合器。</li>
+<li>装配 <code>assembleRun</code> 时注入 Flow 挂载；它仍在本会话 Flow 查询与指引拼接的原位置调用，不改成 <code>NewWorker</code> 的静态工具。</li>
+<li>装配 run 存储时注入第 5.1 节列出的 <code>EndRun</code>、项目删除和会话移动事务端口。</li>
+</ul>
+<p><code>NewWorker</code> 和 <code>assembleRun</code> 仍是人阅读工具与 handler 顺序的地方。<code>newRunAgent</code> 继续只消费已经定好的 <code>RunProfile.Tools</code>。技能策略在拿到执行权之前就定死，技能工具继续留在本包，不需要为了 <code>SkillPolicy</code> 新建公共包。</p>
+<p>召回必须单独写清，因为当前 <code>Store.Recall</code> 同时做记忆查询、对话查询、两块拼接与命中统计，并同时服务主循环和 <code>GET /api/memory/recall</code> 预览：</p>
+<ol type="1">
+<li><code>runengine</code> 保留一个薄的召回组合器，以及组合结果 <code>RecallResult</code>；它不执行两域的 SQL／ES／Milvus 查询。</li>
+<li><code>memory</code> 提供记忆查询与 <code>&lt;memory-context&gt;</code> 渲染，<code>dialogue</code> 提供 pg_search／hybrid 查询与 <code>&lt;dialogue-context&gt;</code> 渲染。两域互不 import。</li>
+<li><code>app</code> 把两个查询函数注入组合器。组合器保持 memory 块在前、dialogue 块在后，保持 <code>MemoryHits</code>、<code>DialogueHits</code>、<code>InjectedRunes</code>、OTel span 和错误处理不变。</li>
+<li><code>Worker.recallBlock</code> 与召回预览调用同一个组合器，保证「页面看到的」与「模型实际注入的」仍是同一份结果；召回失败仍按现有规则降级，不变成主流程硬依赖。</li>
+</ol>
+<p>这样既不违反 <code>runengine</code> 不 import 两域，也不会把 <code>recall.go</code> 整个塞进 memory 后丢失对话半边。</p>
 <h3 id="53-http">5.3 HTTP</h3>
 <p>每个迁出的域提供 <code>RegisterRoutes</code>。<code>app</code> 负责总 Router、访问日志、Recovery、认证中间件的装配。<code>runengine</code> 注册尚未迁出的路由。</p>
 <p>路径、方法、中间件顺序、权限和响应字节逐条对照。对照清单是 <code>RouterFor</code> 的 133 条加上 <code>registerFlowRoutes</code> 的 15 条。前端不改 URL，本次不改 <code>web/</code>。</p>
@@ -377,11 +397,11 @@
 <p>每一批内部的顺序固定：在 <code>package runengine</code> 里把该域的方法和路由挪到自己的类型上，测试仍是同包；主循环只在原位置多出一次调用；然后再移动目录。</p>
 <h3 id="批次-1dialogue">批次 1：Dialogue</h3>
 <ul>
-<li><strong>做什么</strong>：建立 <code>app</code> 和 <code>httpapi</code> 的最小接缝。把 <code>dialogue.go</code>、<code>dialogue_*.go</code>、测试、路由、迁移、后台消费者和诊断端点移到 <code>dialogue</code>。<code>dialogueRecallScope</code> 改为读上下文。</li>
-<li><strong>输入 → 输出</strong>：输入是当前对话检索文件和总迁移顺序。输出是 <code>dialogue</code> 的 Store、服务和 <code>RegisterRoutes</code>，由 <code>app</code> 用共享的 <code>*gorm.DB</code> 装上。</li>
-<li><strong>为什么先做</strong>：它同时有 PostgreSQL、Redpanda、ES、Milvus、重建和双副本，能把后面每批都要再用的 Store、路由和装配走一遍。生产代码不调用记忆的类型，边界比 Flow 窄。</li>
-<li><strong>停止条件</strong>：为了编译而把 <code>*Store</code> 传入 <code>dialogue</code>，或为了它去改 <code>NewWorker</code> 的工具清单。对话检索不在那份清单里。</li>
-<li><strong>验收</strong>：对话检索的 Go 测试，混合检索的基本、崩溃、双副本、重建、真实 run 活体。<code>runengine</code> 不再含 <code>dialogue.go</code> 和 <code>dialogue_*.go</code>。</li>
+<li><strong>做什么</strong>：建立 <code>app</code> 和 <code>httpapi</code> 的最小接缝。把 <code>dialogue.go</code>、<code>dialogue_*.go</code>、<code>recall.go</code> 的对话查询与渲染、测试、路由、迁移、后台消费者和诊断端点移到 <code>dialogue</code>。<code>dialogueRecallScope</code> 改为读上下文；同时接好召回组合器、项目删除与会话移动的事务端口。</li>
+<li><strong>输入 → 输出</strong>：输入是当前对话检索文件、两线召回和总迁移顺序。输出是 <code>dialogue</code> 的 Store、查询服务、事务端口实现和 <code>RegisterRoutes</code>，由 <code>app</code> 用共享的 <code>*gorm.DB</code> 装上；runengine 的组合器经 app 调用它。</li>
+<li><strong>为什么先做</strong>：它同时有 PostgreSQL、Redpanda、ES、Milvus、重建和双副本，能把后面每批都要再用的 Store、路由、召回组合和事务装配走一遍。两域查询可以在组合器处分开，不需要 Dialogue import Memory。</li>
+<li><strong>停止条件</strong>：为了编译而把 <code>*Store</code> 传入 <code>dialogue</code>；为了它去改 <code>NewWorker</code> 的工具清单；或者必须复制 Dialogue SQL、让项目删除／会话移动失去原事务、让召回预览与主循环各走一套组合逻辑。</li>
+<li><strong>验收</strong>：对话检索与召回组合 Go 测试，混合检索的基本、崩溃、双副本、重建、真实 run 活体；项目删除与会话移动后的 outbox／ES／Milvus 元数据回归；召回预览与 run 注入一致。<code>runengine</code> 不再含 <code>dialogue.go</code> 和 <code>dialogue_*.go</code>。</li>
 </ul>
 <h3 id="批次-2flow">批次 2：Flow</h3>
 <ul>
@@ -401,11 +421,11 @@
 </ul>
 <h3 id="批次-4memory">批次 4：Memory</h3>
 <ul>
-<li><strong>做什么</strong>：迁移 <code>memory.go</code>、<code>memory_*.go</code>、<code>recall.go</code>、测试，以及 <code>notes.go</code> 的常驻快照。<code>NewWorker</code> 在原位置调用记忆的工具构造。run 结束登记和召回文本通过注入的函数接回主循环。</li>
-<li><strong>输入 → 输出</strong>：输入是 <code>MemoryConfig</code>、EndRun 登记和现有两种模式。输出是 pipeline 与 markdown 的记忆服务，工具形状仍由它决定。</li>
-<li><strong>为什么放在对话检索之后</strong>：主循环分别调用两边。记忆不 import 对话检索，对话检索也不 import 记忆。</li>
-<li><strong>停止条件</strong>：为了快照或 <code>noteBox</code> 让 <code>runengine</code> import <code>memory</code>，或把 <code>noteBox</code> 搬进记忆包。</li>
-<li><strong>验收</strong>：记忆的 pipeline、markdown、migrate、file_race、project_delete、redpanda_crash 活体。项目删除仍保留 user 行、清 workspace 行。</li>
+<li><strong>做什么</strong>：迁移 <code>memory.go</code>、<code>memory_*.go</code>、<code>recall.go</code> 的记忆查询与渲染、测试，以及 <code>notes.go</code> 的常驻快照。<code>NewWorker</code> 在原位置调用记忆的工具构造；<code>EndRun</code> 与项目删除使用第 5.1 节的事务端口，召回使用第 5.2 节的组合器。</li>
+<li><strong>输入 → 输出</strong>：输入是 <code>MemoryConfig</code>、EndRun 登记、项目删除、两线召回组合器和现有两种模式。输出是 pipeline 与 markdown 的记忆服务，工具形状仍由它决定；对话半边仍由 Dialogue 提供。</li>
+<li><strong>为什么放在对话检索之后</strong>：批次 1 已确定组合器与 Dialogue 查询口，本批只需把 Memory 查询口接上。记忆不 import 对话检索，对话检索也不 import 记忆。</li>
+<li><strong>停止条件</strong>：为了快照或 <code>noteBox</code> 让 <code>runengine</code> import <code>memory</code>；把 <code>noteBox</code> 搬进记忆包；或者把对话查询复制进 Memory、让 <code>EndRun</code> ／项目删除跨出原事务。</li>
+<li><strong>验收</strong>：记忆的 pipeline、markdown、migrate、file_race、project_delete、redpanda_crash 活体，以及 <code>EndRun</code> postrun 同事务和两线召回组合回归。项目删除仍保留 user 行、清 workspace 行。</li>
 </ul>
 <h2 id="7-叶子包有触发条件才另立项">7. 叶子包：有触发条件才另立项</h2>
 <p><code>run</code>、<code>identity</code>、<code>project</code> 不是本方案的完成线。</p>
@@ -422,6 +442,7 @@
 <li><strong>类型别名</strong>。一个批次里，<code>runengine</code> 可以暂时给本批已经移走的类型起别名。下一批开始前，上一批的别名必须已经删除。</li>
 <li><strong>装配分界</strong>。还没迁的域仍由现有 <code>Server</code> 装配，已迁的域由 <code>app</code> 装配。不增加运行时开关、双写或第二套 API。批次 4 之后，四个旁边的系统只有 <code>app</code> 这一条装配路径；<code>runengine</code> 仍装配自己留下的主循环。</li>
 </ol>
+<p>召回组合器在批次 1 就建立。批次 1–3 的记忆查询端仍由 <code>app</code> 适配 <code>runengine</code> 现有 Memory 实现，批次 4 在同一个注入位置换成 <code>memory</code> 包；组合器、主循环和预览不变，不并行运行两套召回链。</p>
 <p>不允许：新建 <code>common</code>、把符号全部导出、复制一套 Store 或 Server、用全局变量绕开循环依赖、保留两套路由、用 build tag 切换新旧实现。</p>
 <h2 id="9-验收">9. 验收</h2>
 <p>每一批：</p>
@@ -469,10 +490,10 @@
 <p>同时满足以下条件，结构重构才算完成：</p>
 <ol type="1">
 <li><code>dialogue</code>、<code>memory</code>、<code>flow</code>、<code>orchestration</code> 各有自己的包和测试。<code>dialogue.go</code>、<code>memory.go</code> 不留在 <code>runengine</code>。Flow 的 sql 和 py 随 embed 进入 <code>flow</code>。</li>
-<li><code>NewWorker</code> 的工具清单和 handler 链仍是各一个函数，第 4.4 节的相对顺序还在。四个系统只出现在自己原来的那一格。</li>
+<li><code>NewWorker</code> 的工具清单和 handler 链仍是各一个函数，第 4.4 节的相对顺序还在。四个系统在工具清单中只替换原位置；召回组合、事务、<code>assembleRun</code> 与内部进程等其余接入点按第 5.1／5.2 节逐条登记并经 <code>app</code> 注入，没有隐式直连。</li>
 <li><code>runengine</code> 不 import 这四个包。四个包不把 <code>*Store</code>、<code>*Server</code>、<code>*Worker</code> 当作跨包参数。</li>
 <li><code>go list ./...</code> 无循环依赖，包边界脚本通过。不存在 <code>common</code>，也不存在本次明确不建的那几个包。</li>
-<li>HTTP、SSE、帧、业务码、SQL、表结构、默认值和恢复行为不变。契约机器真源无差异。路由对照覆盖 133 加 15 条。</li>
+<li>HTTP、SSE、帧、业务码、SQL、表结构、默认值和恢复行为不变。契约机器真源无差异。路由对照覆盖 133 加 15 条。召回预览与主循环仍读同一组合结果；项目删除、会话移动、<code>EndRun</code> 和编排交付的跨域操作仍在原事务中。</li>
 <li>内部模式仍在 <code>cmd</code> 读取 <code>.env</code> 之前分流，不经过 <code>app</code>。</li>
 <li>技能、文件和 bash、网页、追问、登录、项目 HTTP、档案清扫、<code>noteBox</code> 仍在 <code>runengine</code>。这是本方案的结果，不是遗漏。</li>
 <li>各批规定的测试、vet、build 和活体通过。既有未验环境仍标明。临时别名已删除。</li>
@@ -493,7 +514,11 @@
 </tr>
 <tr>
 <td>工具顺序在搬家时被重排</td>
-<td>第 4.4 节是对照清单。顺序变化视同行为变化，停止</td>
+<td>第 4.4 节是对照清单。声明或包装顺序变化视同行为变化，停止；但不把它误写成模型调用顺序保证</td>
+</tr>
+<tr>
+<td>只迁走两域查询，召回块与统计不再同源</td>
+<td>runengine 只留薄组合器，app 注入两域查询；主循环与预览共用，逐字节和 hits 对账</td>
 </tr>
 <tr>
 <td>Task、workspace、job 被拆成三个包</td>
@@ -502,6 +527,10 @@
 <tr>
 <td>各域各自打开数据库，跨域事务断开</td>
 <td><code>app</code> 传入同一个 <code>*gorm.DB</code>；跨域写传入 <code>tx</code></td>
+</tr>
+<tr>
+<td>项目删除、会话移动或 <code>EndRun</code> 漏接领域事务端口</td>
+<td>第 5.1 节逐条登记；复制 SQL、传整 Store 或拆出原事务均停止本批</td>
 </tr>
 <tr>
 <td>迁移顺序变化损坏已有库</td>
@@ -524,7 +553,7 @@
 <h2 id="12-参考项目">12. 参考项目</h2>
 <p><code>cloudwego/eino-examples</code> 可借鉴的是内部包职责要小。它用多个 module 隔离不同示例的依赖，tako 不照抄成多个 Go module。<code>songjiayang/eino-agent</code> 是约 200 行的教学示例，没有这套存储、权限、恢复和多副本问题，不作为结构依据。</p>
 <h2 id="13-结论">13. 结论</h2>
-<p>这次重构把四套已经自成生命周期的系统从主循环旁边搬走：对话检索、记忆、Flow、编排。编译器负责挡住它们调用主循环的内部函数，也挡住它们彼此调用内部函数。主循环怎样按顺序把工具交给模型，仍由 <code>NewWorker</code> 和 <code>assembleRun</code> 两个函数读完。登录、技能、文件和 bash 留在 <code>runengine</code>，避免为了目录变短而拆开这份顺序。现有 API、数据库和多副本运行方式保持不变。</p>
+<p>这次重构把四套已经自成生命周期的系统从主循环旁边搬走：对话检索、记忆、Flow、编排。编译器负责挡住它们调用主循环的内部函数，也挡住它们彼此调用内部函数。主循环怎样按顺序把工具交给模型，仍由 <code>NewWorker</code> 和 <code>assembleRun</code> 两个函数读完。召回仍由一个薄组合器保证主循环与预览同源，项目删除、会话移动、<code>EndRun</code> 和编排交付仍由原事务保证。登录、技能、文件和 bash 留在 <code>runengine</code>，避免为了目录变短而拆开这份顺序。现有 API、数据库和多副本运行方式保持不变。</p>
 
 </main>
 <footer class="foot">

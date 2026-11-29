@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="doc-文档索引">doc/ 文档索引</h1>
 <blockquote>
-<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-30（<a href="104-Go项目结构重构.html">doc/104</a> <strong>方案待点头、未施工</strong>：主循环的工具清单留在 <code>runengine</code>，只把对话检索、记忆、Flow、编排拆成旁边的包；不拆执行循环，不改产品能力。此前 <a href="103-项目诊断页.html">doc/103</a> <strong>已落地、已验收</strong>：把 doc/101/102 的两个独立诊断直达页收成一页三页签 <code>/diagnostics?workspaceId=…&amp;tab=dialogue|memory|files</code>（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 <code>GET /api/dev/memory-file</code>；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 <a href="102-记忆诊断页.html">doc/102</a>、<a href="101-对话检索诊断页.html">doc/101</a> 已落地；2026-11-28：<a href="100-Flow能力场景样例.html">doc/100</a> Flow 人手四案；<a href="99-记忆能力场景样例.html">doc/99</a> 记忆人手五案；<a href="96-理想记忆体系.html">doc/96</a>／<a href="97-记忆能力Eval.html">doc/97</a> 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
+<p>性质：<strong>索引</strong>，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。 最后核对：2026-11-30（<a href="104-Go项目结构重构.html">doc/104</a> <strong>方案待点头、未施工</strong>：主循环的工具清单留在 <code>runengine</code>，只把对话检索、记忆、Flow、编排拆成旁边的包；召回组合与跨域事务由 <code>app</code> 注入；不拆执行循环，不改产品能力。此前 <a href="103-项目诊断页.html">doc/103</a> <strong>已落地、已验收</strong>：把 doc/101/102 的两个独立诊断直达页收成一页三页签 <code>/diagnostics?workspaceId=…&amp;tab=dialogue|memory|files</code>（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 <code>GET /api/dev/memory-file</code>；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 <a href="102-记忆诊断页.html">doc/102</a>、<a href="101-对话检索诊断页.html">doc/101</a> 已落地；2026-11-28：<a href="100-Flow能力场景样例.html">doc/100</a> Flow 人手四案；<a href="99-记忆能力场景样例.html">doc/99</a> 记忆人手五案；<a href="96-理想记忆体系.html">doc/96</a>／<a href="97-记忆能力Eval.html">doc/97</a> 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。 代码路径均相对 <code>yk-tako-eino/</code>。</p>
 </blockquote>
 <h2 id="0-先读哪篇">0. 先读哪篇</h2>
 <p><strong>第一次进仓库，按这个顺序：</strong></p>
@@ -589,7 +589,7 @@
 <li><p><strong>104</strong> <a href="104-Go项目结构重构.html">Go 项目结构重构：主循环留在一包，旁边四套系统拆出去</a> ⬜（<strong>方案待点头、未施工</strong>，2026-11-30 修订完成线）</p>
 <ul>
 <li>落点：—（未施工。目标为 <code>internal/{app,httpapi,runengine,dialogue,memory,flow,orchestration}/</code>；执行循环、技能、登录和项目 HTTP 留在 <code>runengine</code>。当前实现仍见 doc/53）</li>
-<li>核心：<code>NewWorker</code> 的工具清单和 handler 链保持各一个函数；对话检索、记忆、Flow、编排各自成包，只从清单上原来的那一格进入。Flow 整体一包，Task／workspace／后台 job 同归 orchestration。不建 <code>agent</code>、<code>tooling</code>、<code>skills</code>、<code>persistence</code>、<code>eventing</code></li>
+<li>核心：<code>NewWorker</code> 的工具清单和 handler 链保持各一个函数；对话检索、记忆、Flow、编排各自成包，工具清单只替换原位置，召回组合与跨域事务由 <code>app</code> 注入。Flow 整体一包，Task／workspace／后台 job 同归 orchestration。不建 <code>agent</code>、<code>tooling</code>、<code>skills</code>、<code>persistence</code>、<code>eventing</code></li>
 <li>完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构、工具顺序与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、四套系统的活体和契约矩阵通过；本文不授权改代码</li>
 </ul></li>
 </ul>
