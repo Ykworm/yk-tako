@@ -3,6 +3,7 @@ package runengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/gin-gonic/gin"
 )
 
 // RunProfile 是一场 run 在抢闸前定下来的装配结果。newRunAgent 只消费它，不再回退到进程里的模型和密钥。
@@ -156,29 +158,29 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 		closeMCP(conns)
 		return nil, aerr
 	}
-	recoveryInstruction := ""
-	if sourceSessionID != "" {
-		var waiting int64
-		if err := s.store.db.WithContext(ctx).Model(&FlowRun{}).
-			Where("tenant_id=? AND user_id=? AND source_session_id=? AND status=? AND deleted_at IS NULL", p.TenantID, p.UserID, sourceSessionID, flowStatusWaitingUser).
-			Count(&waiting).Error; err != nil {
+	// Flow 工具与短目录按「本会话有没有 Flow」挂（doc/92 第 2 节第 2/7 条）：
+	// 有任意未删 Flow 就挂 read_flow（成功态追问也能读现场）；start_flow 仍只服务
+	// waiting_user 接手（成功态再开 recoveryOf 语义不成立）。
+	mounts, aerr := s.assembleFlowMounts(ctx, p, sourceSessionID)
+	if aerr != nil {
+		closeMCP(conns)
+		return nil, aerr
+	}
+	if mounts.StartFlow {
+		st, err := newStartFlowTool(s)
+		if err != nil {
 			closeMCP(conns)
 			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
-		if waiting > 0 {
-			st, err := newStartFlowTool(s)
-			if err != nil {
-				closeMCP(conns)
-				return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-			}
-			rt, err := newReadFlowTool(s)
-			if err != nil {
-				closeMCP(conns)
-				return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-			}
-			filtered = append(filtered, st, rt)
-			recoveryInstruction = "\n\n当前会话有等待处理的 Flow。先用 read_flow 读取现场（失败调用、错误、已有产物），然后先向用户解释哪里出了问题，再用 ask_user 问下一步方向——给 2–4 个选项（例如：修好后用 start_flow(recoveryOf=旧FlowId) 重开新 Flow／转成会话 Task 在本会话做完／建议放弃），用户也可以自由写。用户回答前不要动手改任何东西。start_flow 的 recoveryOf 必填。"
+		filtered = append(filtered, st)
+	}
+	if mounts.ReadFlow {
+		rt, err := newReadFlowTool(s)
+		if err != nil {
+			closeMCP(conns)
+			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
+		filtered = append(filtered, rt)
 	}
 
 	instruction := s.worker.system
@@ -193,7 +195,7 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 	if catalog := s.skillCatalogBlock(ctx, p.TenantID, skillPolicy); catalog != "" {
 		instruction = instruction + "\n\n" + catalog
 	}
-	instruction += recoveryInstruction
+	instruction += mounts.Instruction
 	prof := &RunProfile{
 		TenantID:    p.TenantID,
 		UserID:      p.UserID,
@@ -222,6 +224,141 @@ func closeMCP(conns []*mcpServerConn) {
 			_ = c.session.Close()
 		}
 	}
+}
+
+// flowMounts 是装配期对本会话 Flow 的挂载决定：挂哪些工具、追加哪段 Instruction。
+// 真装配与 /api/dev/flow-mount 探针共用这一份，探针看到的挂载面就是下一场 run 会拿到的。
+type flowMounts struct {
+	ReadFlow    bool
+	StartFlow   bool
+	Instruction string
+}
+
+// flowCatalogGoalMax 是短目录里单个目标保留的字数（完整目标仍可用 read_flow 读到）。
+const flowCatalogGoalMax = 80
+
+// flowCatalogMax 是短目录条数上限：用户只说「什么情况」时给最近的几条做入口，
+// 不把整段历史塞进 Instruction（更老的 Flow 仍可 read_flow(flowId)）。
+const flowCatalogMax = 8
+
+// flowCatalogGeneral 是本会话有 Flow（不一定 waiting）时的通用指引（doc/92 §2 第 2/7 条）。
+// 成功态最容易出的错是「只看 content/ 里的中间笔记就判没完成」——这里点名禁止。
+// 恢复指引接在它后面（第 6 节 B），两段并存。
+const flowCatalogGeneral = "用户问进度、结果或「什么情况」时，先用 read_flow(flowId) 读现场；成功态以 status、resultPath 与已发布文件为准，不要只凭 content 里的中间笔记（如 research_note.md）判断未完成。需要正文时对 resultPath 或发布路径 read_file。"
+
+// flowRecoveryInstruction 是 waiting_user 接手指引（沿用原装配语义：先读现场、再解释、
+// 再用 ask_user 问方向；用户回答前不动手；start_flow 的 recoveryOf 必填）。
+const flowRecoveryInstruction = "当前会话有等待处理的 Flow。先用 read_flow 读取现场（失败调用、错误、已有产物），然后先向用户解释哪里出了问题，再用 ask_user 问下一步方向——给 2–4 个选项（例如：修好后用 start_flow(recoveryOf=旧FlowId) 重开新 Flow／转成会话 Task 在本会话做完／建议放弃），用户也可以自由写。用户回答前不要动手改任何东西。start_flow 的 recoveryOf 必填。"
+
+// flowCatalogRow 是短目录的一行（轻量查询，不碰 final_result 全文）。
+type flowCatalogRow struct {
+	ID              string `gorm:"column:id"`
+	Status          string `gorm:"column:status"`
+	Goal            string `gorm:"column:goal"`
+	ResultPath      string `gorm:"column:result_path"`
+	FinalResultPath string `gorm:"column:final_result_path"`
+}
+
+// assembleFlowMounts 决定本会话挂哪些 Flow 工具并拼指引（doc/92 §5.1）：
+//   - 任意未删 Flow（不限状态）→ read_flow + 短目录 + 成功态／通用指引；
+//   - waiting_user 计数 > 0 → 另挂 start_flow，并在通用指引后追加恢复指引。
+//
+// 查询失败 → failAssemble(500)，不静默少挂工具（少挂会让模型以为「本会话没有 Flow」）。
+func (s *Server) assembleFlowMounts(ctx context.Context, p principal, sourceSessionID SessionID) (flowMounts, *assembleError) {
+	mounts := flowMounts{}
+	if sourceSessionID == "" {
+		return mounts, nil
+	}
+	var rows []flowCatalogRow
+	if err := s.store.db.WithContext(ctx).Raw(
+		`SELECT id,status,goal,result_path,final_result_path FROM flow_runs
+		 WHERE tenant_id=? AND user_id=? AND source_session_id=? AND deleted_at IS NULL
+		 ORDER BY created_at DESC,id DESC LIMIT ?`,
+		p.TenantID, p.UserID, sourceSessionID, flowCatalogMax).Scan(&rows).Error; err != nil {
+		return mounts, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+	}
+	if len(rows) == 0 {
+		return mounts, nil
+	}
+	mounts.ReadFlow = true
+	mounts.Instruction = renderFlowCatalog(rows)
+	var waiting int64
+	if err := s.store.db.WithContext(ctx).Model(&FlowRun{}).
+		Where("tenant_id=? AND user_id=? AND source_session_id=? AND status=? AND deleted_at IS NULL",
+			p.TenantID, p.UserID, sourceSessionID, flowStatusWaitingUser).
+		Count(&waiting).Error; err != nil {
+		return mounts, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+	}
+	if waiting > 0 {
+		mounts.StartFlow = true
+		mounts.Instruction += "\n\n" + flowRecoveryInstruction
+	}
+	return mounts, nil
+}
+
+// renderFlowCatalog 拼「本会话有 Flow。目录（最多 8 条）：」那段（施工包 §6 A 的原句结构）。
+// resultPath 先取已发布路径；发布未成时退回本执行的最终结果路径（read_file 仍可读）。
+func renderFlowCatalog(rows []flowCatalogRow) string {
+	var b strings.Builder
+	b.WriteString("\n\n本会话有 Flow。目录（最多 8 条）：\n")
+	for _, r := range rows {
+		resultPath := r.ResultPath
+		if resultPath == "" {
+			resultPath = r.FinalResultPath
+		}
+		fmt.Fprintf(&b, "- %s %s %s resultPath=%s\n", r.ID, r.Status, clipRunes(strings.ReplaceAll(r.Goal, "\n", " "), flowCatalogGoalMax), resultPath)
+	}
+	b.WriteString(flowCatalogGeneral)
+	return b.String()
+}
+
+// devFlowMount 是 Flow 装配探针（活体验收用；只在 -dev 或 TAKO_FLOW_ACCEPTANCE 实例注册）。
+// 它走真实的 assembleRun——不是另写一份判断——所以返回的 readFlow/startFlow 就是本会话
+// 下一场 run 的工具面。禁止只靠模型聊天判「工具挂上了」。
+func (s *Server) devFlowMount(c *gin.Context) {
+	p, ok := s.requirePrincipal(c)
+	if !ok {
+		return
+	}
+	sessionID := strings.TrimSpace(c.Query("sessionId"))
+	if sessionID == "" {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "sessionId 必填", nil)
+		return
+	}
+	prof, aerr := s.assembleRun(c.Request.Context(), p, "", SessionID(sessionID))
+	if aerr != nil {
+		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+		return
+	}
+	defer prof.Close()
+	names := make([]string, 0, len(prof.Tools))
+	hasRead, hasStart := false, false
+	for _, t := range prof.Tools {
+		info, err := t.Info(c.Request.Context())
+		if err != nil || info == nil {
+			continue
+		}
+		names = append(names, info.Name)
+		switch info.Name {
+		case readFlowToolName:
+			hasRead = true
+		case startFlowToolName:
+			hasStart = true
+		}
+	}
+	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+		ReadFlow    bool     `json:"readFlow"`
+		StartFlow   bool     `json:"startFlow"`
+		Tools       []string `json:"tools"`
+		HasCatalog  bool     `json:"hasCatalog"`
+		HasGuidance bool     `json:"hasGuidance"`
+	}{
+		ReadFlow:    hasRead,
+		StartFlow:   hasStart,
+		Tools:       names,
+		HasCatalog:  strings.Contains(prof.Instruction, "本会话有 Flow。目录"),
+		HasGuidance: strings.Contains(prof.Instruction, "不要只凭 content 里的中间笔记"),
+	})
 }
 
 // connectRunMCP 把系统 mcp.json 和租户 mcpServers 合成一份。同名时租户盖住系统，盖住的那条算自定义。

@@ -942,7 +942,7 @@ const startupDDLLockKey int64 = 0x74616b6f5f64646c
 
 // withStartupDDLLock 把一轮启动期结构变更放进同一个事务，并先取一把事务级 advisory lock。
 //
-// 病灶（2026-11-12 双副本活体实测）：两个副本同时启动时都会 DROP/CREATE 同名视图、
+// 问题（2026-11-12 双副本活体实测）：两个副本同时启动时都会 DROP/CREATE 同名视图、
 // 跑 CREATE INDEX IF NOT EXISTS。PG 靠 pg_type / pg_class 上的唯一索引保证同名对象只有一个，
 // 并发 CREATE 时后到者撞 duplicate key（实测 pg_type_typname_nsp_index）→ 该副本直接启动失败。
 // 事务级锁在提交时自动释放；DDL 进一个事务还顺带消掉了「DROP 之后、CREATE 之前视图不存在」
@@ -1026,7 +1026,7 @@ func autoMigrateLocked(db *gorm.DB) error {
 		}
 	}
 	// AutoMigrate 只补「新增列」的结构、只管「同名索引在不在」；存量列后加的默认值/可空性
-	// 与形状过期的索引要在这里显式对齐（病灶见两个函数的注释）。
+	// 与形状过期的索引要在这里显式对齐（问题见两个函数的注释）。
 	if err := alignLegacyMemoryColumns(db); err != nil {
 		return err
 	}

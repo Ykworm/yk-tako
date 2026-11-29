@@ -1,6 +1,6 @@
 // 本文件是 bash 输出的「留尾 + 全文落盘」（doc/58 §4）。
 //
-// 病灶：今天 bash 的 capWriter **留头丢尾**——装依赖、跑测试的报错都在尾部，
+// 问题：今天 bash 的 capWriter **留头丢尾**——装依赖、跑测试的报错都在尾部，
 // 报错那几 KB 当场没了，模型只能原样重跑；重跑的结果可能已经变了。
 //
 // 改后照 dsh 的 subprocess-local OutputCollector

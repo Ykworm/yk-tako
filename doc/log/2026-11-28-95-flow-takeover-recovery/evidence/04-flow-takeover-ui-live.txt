@@ -1,0 +1,23 @@
+PASS HTTP/PG/fake-model preflight
+PASS create workspace
+PASS configure deterministic model
+PASS registered isolated tenant t_01M8EXCAMH96984AJZEFBSE020
+=== ui: one real waiting Flow for the takeover walkthrough ===
+PASS start_flow created fl_01M8EXCAZJADXFJWJ9PZGA0XQZ (waiting)
+PASS fl_01M8EXCAZJADXFJWJ9PZGA0XQZ status=waiting_user
+PASS notification fl_01M8EXCAZJADXFJWJ9PZGA0XQZ/flow_waiting=pending
+PASS panel fn-note carries the new wording
+PASS flow detail opened on the recovery tab (waiting_user)
+PASS no 「接手处理」 button in header
+PASS no 「接手处理」 button in the recovery tab
+PASS recovery tab copy is the new description
+PASS 「去会话处理」jumped to the source session and sent the pointer seed
+PASS exactly one seed bubble after the first click
+PASS seed run suspended on the ask_user question card
+PASS still exactly one seed bubble while the question is pending
+PASS second 「去会话处理」 click did not resend the seed
+PASS notification 「去来源会话」 did not resend the seed
+PASS takeover screenshot saved
+FLOW_TAKEOVER_UI_PASS
+PASS takeover UI finished green
+FLOW_TAKEOVER_UI_LIVE_PASS assertions=8

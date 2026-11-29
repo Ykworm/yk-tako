@@ -1,0 +1,58 @@
+PASS HTTP/PG/fake-model preflight
+evidence=/Users/yuweikang/dev/ykcode/learn/yk-tako/tmp/95-flow-takeover-recovery/evidence/live
+=== signup + deterministic tenant ===
+PASS create workspace
+PASS configure deterministic model
+PASS registered isolated tenant t_01M8EXAJMVDZTWN9341PFWKR7E
+=== live 1: recoveryOf 分支 ===
+PASS start_flow created fl_01M8EXAK1EJJNRHZZF1BTVMBPE (waiting)
+PASS fl_01M8EXAK1EJJNRHZZF1BTVMBPE status=waiting_user
+PASS notification fl_01M8EXAK1EJJNRHZZF1BTVMBPE/flow_waiting=pending
+PASS live1-question: pending question qs_01M8EXAM496XZM8X2DPX6KA1YB
+PASS live1 ask_user options 2–4 (n=3)
+PASS live1 question frame emitted
+PASS live1 answer
+PASS live1 recovery run complete
+PASS live1 first beat read_flow tool_call
+PASS live1 second beat ask_user tool_call
+PASS live1 read_flow precedes ask_user
+PASS live1 third beat start_flow tool_call
+PASS live1 start_flow recoveryOf targets old flow
+PASS live1 old flow handed_off
+PASS fl_01M8EXANPXJZVMHTMSFKSQQA8J status=succeeded
+PASS live1 recovery chain linked
+PASS notification fl_01M8EXAK1EJJNRHZZF1BTVMBPE/flow_waiting=resolved
+FLOW_TAKEOVER_LIVE1 newFlow=fl_01M8EXANPXJZVMHTMSFKSQQA8J
+=== live 2: Task 分支 ===
+PASS start_flow created fl_01M8EXAQSQ42W9DQ52QBTY9Y12 (waiting)
+PASS fl_01M8EXAQSQ42W9DQ52QBTY9Y12 status=waiting_user
+PASS live2-question: pending question qs_01M8EXASWRARFWF2RJ5W1371CK
+PASS live2 answer
+PASS live2 recovery run complete
+PASS live2 TaskCreate tool_call
+PASS live2 run_tasks row task=tk_01M8EXAVC9938JQJYRB2F6F9CK
+PASS live2 old flow handed_off
+PASS notification fl_01M8EXAQSQ42W9DQ52QBTY9Y12/flow_waiting=resolved
+PASS live2 task link
+PASS live2 detail linkedTaskIds contains the task
+=== live 3: 暂不接手 ===
+PASS start_flow created fl_01M8EXAWBHQKS60Q1NF1V98P3P (waiting)
+PASS fl_01M8EXAWBHQKS60Q1NF1V98P3P status=waiting_user
+PASS live3-question: pending question qs_01M8EXAYFB03K95VVS27X25YCZ
+PASS live3 answer
+PASS live3 recovery run complete
+PASS live3 no linked Task
+PASS live3 no recovery Flow
+PASS live3 old flow still waiting_user
+PASS notification fl_01M8EXAWBHQKS60Q1NF1V98P3P/flow_waiting=pending
+FLOW_TAKEOVER_LIVE3 deferred: flow=fl_01M8EXAWBHQKS60Q1NF1V98P3P notification stays pending
+=== live 4: 放弃回归（既有行为复跑）===
+PASS start_flow created fl_01M8EXB0X082D4R5RV3CR2K2S8 (waiting)
+PASS fl_01M8EXB0X082D4R5RV3CR2K2S8 status=waiting_user
+PASS live4 abandon accepted
+PASS fl_01M8EXB0X082D4R5RV3CR2K2S8 status=stopped
+PASS notification fl_01M8EXB0X082D4R5RV3CR2K2S8/flow_waiting=resolved
+PASS live4 abandon regression green
+FLOW_TAKEOVER_RECOVERY_LIVE_PASS=47 FAIL=0
+FLOW_TAKEOVER_EVIDENCE=/Users/yuweikang/dev/ykcode/learn/yk-tako/tmp/95-flow-takeover-recovery/evidence/live
+FLOW_V2_EVIDENCE_DIR=/private/var/folders/82/_5f1bvvx5s91thhtjc2dl26m0000gn/T/tako-flow-v2-live.yoMbcY

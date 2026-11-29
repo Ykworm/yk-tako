@@ -3,7 +3,7 @@
 # Complements flow_notifications_live.sh with the browser-only scenarios:
 #   pagination → realtime badge → mobile 390px → viewer visibility → account/tenant switch.
 # Requires the same isolated environment as the other flow_v2 suites (see
-# tmp/92-Flow项目进程与用户触发恢复/handoff.md §4): fake model on 8950, engine on
+# doc/log/2026-11-27-92-Flow项目进程与用户触发恢复/handoff.md §4, 原 tmp/92-…): fake model on 8950, engine on
 # 8943 (flow92-debug-10), Vite 5173 with /api proxied to 8943. Parameters via
 # TAKO_BASE / TAKO_WEB_BASE / TAKO_PG_DSN / TAKO_WS_ROOT, same as the shared lib.
 set -euo pipefail
@@ -63,6 +63,15 @@ run_ui realtime
 
 printf '=== ui: mobile 390px walkthrough ===\n'
 run_ui mobile --real-flow "$REAL_FLOW"
+
+printf '=== ui: succeeded notification opens the source session and returns to a non-empty list ===\n'
+fv_create_flow abc
+SUCC_UI="$FID"; SUCC_UI_SID="$SID"
+fv_wait_status "$SUCC_UI" succeeded "$FV_TIMEOUT"
+fv_wait_notification "$SUCC_UI" flow_succeeded pending 30
+SUCC_UI_GOAL=$(fv_field "$SUCC_UI" goal)
+[ -n "$SUCC_UI_GOAL" ] || fv_fail 'succeeded Flow goal missing'
+run_ui succeeded --succeeded-flow "$SUCC_UI" --succeeded-session "$SUCC_UI_SID" --succeeded-goal "$SUCC_UI_GOAL"
 
 printf '=== ui: viewer sees no dismiss write path ===\n'
 OWNER_TOK="$TOK" OWNER_TEN="$TEN" OWNER_FUID="$FUID" OWNER_WID="$WID"

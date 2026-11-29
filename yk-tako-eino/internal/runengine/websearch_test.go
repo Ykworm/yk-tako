@@ -352,7 +352,7 @@ func TestWebSearchDeepseekHTTPFailFallsBack(t *testing.T) {
 	}
 }
 
-// 无 noteBox（旁路调用）：搜索成功但无处落盘 → 描述段报「仅本次可见」，workspace 无文件。
+// 无 noteBox（旁路调用）：搜索成功但无处落盘 → 描述段声明本次回执不含正文，workspace 无文件。
 func TestWebSearchNoNoteBoxOnlyVisible(t *testing.T) {
 	var hits atomic.Int64
 	ds := countingServer(t, &hits, `{"results":[{"title":"t","url":"https://x.example/a","summary":"s"}]}`)
@@ -365,8 +365,11 @@ func TestWebSearchNoNoteBoxOnlyVisible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("invoke: %v", err)
 	}
-	if !strings.Contains(out, "结果仅本次可见（未能写入文件）。") {
-		t.Fatalf("缺仅本次可见句: %q", out)
+	if !strings.Contains(out, "落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。") {
+		t.Fatalf("缺落盘失败诚实回执: %q", out)
+	}
+	if strings.Contains(out, "仅本次可见") {
+		t.Fatalf("失败回执不得再写仅本次可见: %q", out)
 	}
 	if strings.Contains(out, "token") || strings.Contains(out, "已写入") {
 		t.Fatalf("无落盘不该报 token 或路径: %q", out)
@@ -377,7 +380,7 @@ func TestWebSearchNoNoteBoxOnlyVisible(t *testing.T) {
 	}
 }
 
-// 落盘写失败（workspace 根是一个文件，MkdirAll 必炸）→ 静默退化为「仅本次可见」，不报错。
+// 落盘写失败（workspace 根是一个文件，MkdirAll 必炸）→ 静默退化为「落盘失败」回执，不报错。
 func TestWebSearchSpillFailureDegrades(t *testing.T) {
 	var hits atomic.Int64
 	ds := countingServer(t, &hits, `{"results":[{"title":"t","url":"https://x.example/a","summary":"s"}]}`)
@@ -393,8 +396,11 @@ func TestWebSearchSpillFailureDegrades(t *testing.T) {
 	if err != nil {
 		t.Fatalf("写失败不应上抛: %v", err)
 	}
-	if !strings.Contains(out, "结果仅本次可见（未能写入文件）。") {
-		t.Fatalf("缺仅本次可见句: %q", out)
+	if !strings.Contains(out, "落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。") {
+		t.Fatalf("缺落盘失败诚实回执: %q", out)
+	}
+	if strings.Contains(out, "仅本次可见") {
+		t.Fatalf("失败回执不得再写仅本次可见: %q", out)
 	}
 }
 

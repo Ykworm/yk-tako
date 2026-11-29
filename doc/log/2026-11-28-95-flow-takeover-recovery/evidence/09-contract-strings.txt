@@ -1,0 +1,4 @@
+# 契约串逐字节比对（施工包 §6 ↔ 代码）
+seed identical: True
+instruction identical: True
+seed banned words: none

@@ -6,6 +6,8 @@ The scenario marker is carried in the user/agent prompt, never in credentials:
   FLOW_V2_DELAY=<seconds>
   FLOW_V2_PROBE=<name>
 Optional recovery requests carry FLOW_V2_RECOVERY_OF=<flowId>.
+A normal parent turn can carry FLOW_PARENT_READ=<flowId>: if read_flow is on the
+tool surface, the model calls it once and ends (no ask_user card is left behind).
 netsearch / netsearch2 exercise Flow web_search + net-approval HITL.
 fence returns fenced JSON so stripJSONFence can be live-verified.
 
@@ -35,6 +37,10 @@ DELAY_RE = re.compile(r"FLOW_V2_DELAY=([0-9]+(?:\.[0-9]+)?)")
 RECOVERY_RE = re.compile(r"FLOW_V2_RECOVERY_OF=([A-Za-z0-9_-]+)")
 PROBE_RE = re.compile(r"FLOW_V2_PROBE=([a-z0-9_-]+)")
 TASK_RE = re.compile(r"FLOW_V2_TASK_OF=([A-Za-z0-9_-]+)")
+# 父会话成功态追问探针（flow_parent_visibility_live.sh）：普通 agent run 带这个标记时，
+# 若工具面有 read_flow 就实调一次再收尾；没有 read_flow 则走通用回执，journal 里没有该调用。
+# 它不进入 ask_user，不留下挂起问卡。
+PARENT_READ_RE = re.compile(r"FLOW_PARENT_READ=([A-Za-z0-9_-]+)")
 # 恢复轮种子（doc/95 §8：前端 gotoFlowRecovery 代发的指针种子，逐字含「接手处理 Flow」）。
 # 种子本身不带 FLOW_V2_SCENARIO 标记，用 flowId 直接当恢复目标。
 TAKEOVER_RE = re.compile(r"接手处理 Flow ([A-Za-z0-9_-]+)")
@@ -133,7 +139,7 @@ def latest_marker_text(request: dict[str, Any]) -> str:
         if message.get("role") != "user":
             continue
         text = message_text(message)
-        if SCENARIO_RE.search(text) or RECOVERY_RE.search(text) or TASK_RE.search(text):
+        if SCENARIO_RE.search(text) or RECOVERY_RE.search(text) or TASK_RE.search(text) or PARENT_READ_RE.search(text):
             return text
     return text_of(request)
 
@@ -234,6 +240,13 @@ def choose(request: dict[str, Any]) -> tuple[str, dict[str, Any] | None, float]:
     seed = takeover_seed(request)
     if seed and "read_flow" in tool_names(request):
         return takeover_round(request, seed.group(1))
+    # 父会话成功态追问探针：工具面有 read_flow 就实调一次；没有则落到通用回执（journal 无该调用）。
+    parent_read = PARENT_READ_RE.search(marker_text)
+    if parent_read and "read_flow" in tool_names(request):
+        if not has_completed_call(request, PARENT_READ_RE, "read_flow"):
+            return "", {"id": "call_parent_read_" + uuid.uuid4().hex, "name": "read_flow",
+                        "arguments": {"flowId": parent_read.group(1)}}, 0
+        return '{"result":"READ_FLOW_OK"}', None, 0
     task = TASK_RE.search(marker_text)
     if task and "TaskCreate" in tool_names(request) and not has_completed_task(request):
         return "", {"id": "call_task_" + uuid.uuid4().hex, "name": "TaskCreate",

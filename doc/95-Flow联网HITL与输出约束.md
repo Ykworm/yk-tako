@@ -63,7 +63,7 @@
 | 7 response_format + tools | 真接口对本机密钥回 HTTP 404 → **登记回退路径生效**（降档注入 + 围栏剥离已在代码） |
 | 8 接手／放弃 API | 绿：abandon → stopped；`recoveryOf` 新 Flow succeeded |
 
-证据目录：施工期 `tmp/95-flow-net-hitl/evidence/`（验收后按施工包留档规矩搬 `doc/log/`）。
+证据目录：`doc/log/2026-11-27-95-flow-net-hitl/evidence/`（原 `tmp/95-flow-net-hitl/evidence/`，2026-11-29 按施工包留档规矩搬入）。
 
 ## 6. 代码落点
 
@@ -95,4 +95,4 @@ Flow → waiting_user（现场收齐、通知已落）
 
 **拍面**：后端唯一方案内改动是 `profile.go` 恢复指引串（行为约束，非 API 字节）；另有 `flow_v2_proxy.go` 两处**既有红修复**（超轮上限先于配额校验短路——`TestFlowHTTPProxyRoundLimitAndPeerBinding` 钉的行为；vet lostcancel 收进 `flowUpstreamCtx`，成功路径不 cancel 的既定取舍不变），属联网 HITL 批次收尾，不属恢复轮拍面；前端三处——`App.vue`（takeoverFlow → gotoFlowRecovery：跳＋种＋幂等）、`FlowView.vue`（删「接手处理」，两处「去会话处理」走 gotoFlowRecovery，文案改）、`FlowNotifications.vue`（「去来源会话」走 gotoFlowRecovery，fn-note 改）。放弃不进通知行（FlowView 面板是唯一危险入口）；通知行保留「关闭通知」（dismiss 通知元操作，不触碰 Flow）。恢复轮的 ask_user 是主 Agent 既有工具（doc/47），不改 §7「脚本中途 ask_user」的非目标。
 
-**验收（2026-11-28）**：`flow_takeover_recovery_live.sh` PASS=47／FAIL=0（fake model 四场景：种子 → read_flow → ask_user → 分 recoveryOf／Task／暂不接手，另放弃回归；主 Agent 终审独立重跑同数）；浏览器终审 `flow_takeover_ui_live.sh` 20 断言 0 红（「接手处理」按钮消失、种子恰一条、问卡 pending 时重发被幂等挡、通知入口同、新文案）；快闸／vet／`npm run typecheck`／`build` 全绿；`profile.go` 指引串与种子文本逐字符合施工包。施工期证据 `tmp/95-flow-takeover-recovery/evidence/`（终审抽样在 `evidence/final-review-live/`）。
+**验收（2026-11-28）**：`flow_takeover_recovery_live.sh` PASS=47／FAIL=0（fake model 四场景：种子 → read_flow → ask_user → 分 recoveryOf／Task／暂不接手，另放弃回归；主 Agent 终审独立重跑同数）；浏览器终审 `flow_takeover_ui_live.sh` 20 断言 0 红（「接手处理」按钮消失、种子恰一条、问卡 pending 时重发被幂等挡、通知入口同、新文案）；快闸／vet／`npm run typecheck`／`build` 全绿；`profile.go` 指引串与种子文本逐字符合施工包。施工期证据 `doc/log/2026-11-28-95-flow-takeover-recovery/evidence/`（原 `tmp/95-flow-takeover-recovery/evidence/`，2026-11-29 搬入；终审抽样在 `evidence/final-review-live/`）。

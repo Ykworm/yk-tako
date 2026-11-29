@@ -1,6 +1,6 @@
 // 本文件是后台命令（doc/82 §6/§7）的对账与清理循环。
 //
-// 病灶：一条后台命令由「启动它的那个副本」用租约监管（bash_job.go 的 watcher goroutine）。
+// 问题：一条后台命令由「启动它的那个副本」用租约监管（bash_job.go 的 watcher goroutine）。
 // 那个副本进程崩了、被 kill -9、或机器断电，watcher 就不再运行，行会永远停在 running——
 // 命令列表里那条命令永远「运行中」，来源会话再也收不到它的终态通知，Task 也永远提交不了
 // （submit 会一直撞 errSubmitJobsRunning）。

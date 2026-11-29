@@ -11,7 +11,11 @@ export interface FlowNotificationsProps {
 
 export interface FlowNotificationsEmits {
   (e: 'update:open', value: boolean): void
+  // open-flow 只给「继任 Flow」等明确要跳另一条 Flow 的入口（父组件只钉详情）。
   (e: 'open-flow', flowId: string): void
+  // open-flow-session 是标题／「查看 Flow」的统一入口：先解析来源会话再切过去，
+  // 与「去来源会话」同切会话、钉详情，但不代发恢复种子（成功通知更不能触发恢复轮）。
+  (e: 'open-flow-session', flowId: string, sessionId: string): void
   // goto-recovery 统一入口：跳来源会话，空闲时由父组件代发指针种子触发恢复轮（doc/92 §6.2）。
   (e: 'goto-recovery', flowId: string, sessionId: string): void
   (e: 'open-task', taskId: string): void
@@ -171,6 +175,21 @@ async function openSourceSession(notification: FlowNotification) {
   }
 }
 
+// 标题与「查看 Flow」：先解析来源会话，再交给父组件切会话并钉详情（不再裸开详情——
+// 列表按当前 sessionId 过滤，不切会话时点返回会看到空列表）。解析失败退回只钉详情。
+async function openFlowInSourceSession(notification: FlowNotification) {
+  actionError.value = ''
+  try {
+    const known = sources.value[notification.flowId]
+    const flow = known ? null : await getFlow(notification.flowId)
+    const sessionId = known?.sessionId ?? flow?.sourceSessionId ?? ''
+    emit('open-flow-session', notification.flowId, sessionId)
+  } catch (e) {
+    actionError.value = message(e, '来源会话拉取失败')
+    emit('open-flow-session', notification.flowId, '')
+  }
+}
+
 function toggleOpen() {
   emit('update:open', !props.open)
 }
@@ -248,14 +267,14 @@ onUnmounted(() => {
             <span class="fn-kind" :class="`fn-kind-${item.kind}`">{{ kindLabels[item.kind] }}</span>
             <span class="fn-status">{{ statusLabels[item.status] }}</span>
           </div>
-          <button type="button" class="fn-title" @click="emit('open-flow', item.flowId)">{{ item.title }}</button>
+          <button type="button" class="fn-title" @click="openFlowInSourceSession(item)">{{ item.title }}</button>
           <div class="fn-meta">
             <span>{{ fmtTime(item.createdAt) }}</span>
             <span>{{ item.flowId }}</span>
             <span v-if="item.status === 'resolved'">销账 {{ fmtTime(item.resolvedAt || item.updatedAt) }}</span>
           </div>
           <div class="fn-links">
-            <button type="button" @click="emit('open-flow', item.flowId)">查看 Flow</button>
+            <button type="button" @click="openFlowInSourceSession(item)">查看 Flow</button>
             <button v-if="item.kind === 'flow_waiting' && item.status === 'pending'" type="button" @click="openSourceSession(item)">去来源会话</button>
             <button v-if="item.relatedFlowId" type="button" @click="emit('open-flow', item.relatedFlowId)">继任 Flow {{ item.relatedFlowId }}</button>
             <button v-if="item.taskId" type="button" @click="emit('open-task', item.taskId)">关联 Task {{ item.taskId }}</button>

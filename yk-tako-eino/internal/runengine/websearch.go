@@ -325,8 +325,8 @@ func renderSearchFile(source, query string, hits []searchHit) string {
 
 // describeSearchResult 装配模型看见的描述段（doc/22 §3）：来源行 + 可选说明行 + 一句搜索行
 // （条数给模型不读文件也判断有没有命中；token 数与折叠链同一份 counter 口径，counter 为 nil
-// 时不报——宁缺不发明字节÷4 之类的第二套估算；路径指到落盘文件，写失败/无 noteBox 时降级为
-// 「仅本次可见」，模型必须知道内容去哪了）。
+// 时不报——宁缺不发明字节÷4 之类的第二套估算；路径指到落盘文件。落盘失败或无 noteBox 时
+// 声明本次回执不含正文——回执里确实没有标题／链接／摘要，不能再写成「仅本次可见」）。
 func describeSearchResult(source, note, query string, n int, rel string, counter TokenCounter, full string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "来源：%s", source)
@@ -335,7 +335,7 @@ func describeSearchResult(source, note, query string, n int, rel string, counter
 	}
 	fmt.Fprintf(&b, "\n搜索「%s」：%d 条结果", query, n)
 	if rel == "" {
-		b.WriteString("，结果仅本次可见（未能写入文件）。")
+		b.WriteString("，落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。")
 		return b.String()
 	}
 	if counter != nil {

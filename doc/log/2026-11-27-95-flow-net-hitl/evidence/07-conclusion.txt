@@ -1,0 +1,1 @@
+LIVE7_COMPAT: DeepSeek rejected tools+response_format HTTP 404 — fallback path (last-round inject + fence strip) remains required

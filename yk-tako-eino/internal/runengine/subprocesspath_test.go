@@ -53,7 +53,7 @@ func TestFilterSubprocessPathStableOrderAndRealPaths(t *testing.T) {
 	if got != "/usr/bin" {
 		t.Fatalf("/bin 与 /usr/bin 应收敛成一段 /usr/bin，实际 %q", got)
 	}
-	// 围栏外的段整段丢掉（HOME 下的工具链是 D39 的典型病灶）。
+	// 围栏外的段整段丢掉（HOME 下的工具链是 D39 的典型问题）。
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("取不到 HOME")

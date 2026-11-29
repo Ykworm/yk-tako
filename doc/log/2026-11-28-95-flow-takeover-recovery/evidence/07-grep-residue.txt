@@ -1,0 +1,9 @@
+# grep -rn "接手处理\|takeoverFlow" web/src
+App.vue:442:  draft.value = `接手处理 Flow ${flowId}：它已停在 waiting_user。请先 read_flow 读现场，再向我解释问题，并用 ask_user 问下一步（给选项，我也可以自己写）。`
+exit=0（0=有匹配）
+
+# grep -rn "takeoverFlow\|emit('takeover'" web/src
+exit=1（1=无匹配）
+
+# 说明：唯一匹配是施工包 §6 钉死的种子文本（核心契约，逐字含「接手处理 Flow ${flowId}」），
+# takeoverFlow 函数、emit(和「接手处理」按钮均已删除（浏览器终审断言按钮 count==0 通过）。

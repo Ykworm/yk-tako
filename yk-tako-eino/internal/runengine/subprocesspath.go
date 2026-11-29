@@ -1,6 +1,6 @@
 // subprocesspath.go 是子进程 PATH 的唯一来源（doc/52 D39）。
 //
-// 病灶：引擎原样把宿主 PATH 透传给 bash，于是 `~/.pyenv/shims/python3` 能被找到、
+// 问题：引擎原样把宿主 PATH 透传给 bash，于是 `~/.pyenv/shims/python3` 能被找到、
 // 执行时被围栏拒成 `Operation not permitted`——模型会当成路径写错，换着路径重试。
 // 这里把围栏读不到的段先丢掉：同一条命令直接报 `command not found`，模型的正确反应
 // 是「这台机器没装，请管理员上传」（D36）。
@@ -21,7 +21,7 @@ import (
 // projectRoot 是这场 run 的围栏根（项目目录）；HTTP 侧（依赖检查、安装）传的是
 // 租户根。它只影响「PATH 里落在它下面的段是否保留」，不影响系统目录。
 // toolsRoot 是 `<tenant>/tools`：它既是 PATH 的前缀（租户工具抢过宿主同名），
-// 也必须在 sandboxReadRoots 里（拼进 PATH 却执行被围栏拒，就是 D39 的老病灶）。
+// 也必须在 sandboxReadRoots 里（拼进 PATH 却执行被围栏拒，就是 D39 的老问题）。
 func subprocessPath(projectRoot, toolsRoot string) string {
 	sep := string(os.PathListSeparator)
 	parts := toolBinDirs(toolsRoot)

@@ -1,6 +1,6 @@
 // workspace_publish_test.go 钉发布互斥的根因：同一把组锁在所有调用路径上是同一个键。
 //
-// 病灶（2026-11-12 活体）：发布快路径带 run ctx（有租户）、调度慢路径带循环 ctx（无租户），
+// 问题（2026-11-12 活体）：发布快路径带 run ctx（有租户）、调度慢路径带循环 ctx（无租户），
 // 锁键若按 ctx 推导就落成两把不同的锁 → 两路同时进 Provider 半，一路 merge 失败落 blocked，
 // 项目却已被另一路写成。修复 = 租户身份钉在编排行上（groupTenantLocker）。
 // 这里用真 PG advisory lock + 真 flock 断言：跨 ctx、跨副本都必须排队。

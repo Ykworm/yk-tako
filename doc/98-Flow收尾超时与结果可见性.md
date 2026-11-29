@@ -80,8 +80,9 @@
 1. Flow agent 装配：`WorkspaceRef` 带 `RuntimeRoot` + `CallSpillRoot=CallRoot`；spill 写到 CallRoot 下 `.tako/<kind>`。
 2. 文件工具根：Flow 下 `Root` / 工具构造根改为 `content/`（读仍可通过 `runtime/…` 映射）。
 3. `spillNote` 写失败时打一条日志（仍不向模型谎称已落盘）。
+4. **失败回执诚实（2026-11-28 修订）**：回执不内联正文，落盘失败时旧文案写「仅本次可见（未能写入文件）」——回执里本来就没有标题／链接／正文，这句话是谎，模型与人都会误判成「搜到了但暂时看不见」或外网坏了。`describeSearchResult`／`describeFetchResult` 在 `rel==""` 改口：搜索回「落盘失败，本次回执不含标题／链接／摘要；请照实写未能查证。」、抓取回「落盘失败，本次回执不含正文；请照实写未能查证。」；成功路径回执形状不变。落点 `websearch.go`／`webfetch.go`，金样在同名单测。
 
-完成线：Flow call 内 `web_search` 后，call 目录下能看到落盘文件；`list_directory` 以 content 为 `.` 可列目录。
+完成线：Flow call 内 `web_search` 后，call 目录下能看到落盘文件；`list_directory` 以 content 为 `.` 可列目录；失败回执无「仅本次可见」（单测钉字节）。
 
 非目标：不放宽 seatbelt「runtime 根只读、仅 call 目录可写」；不把 spill 改回写进共享 `runtime/tmp`。
 

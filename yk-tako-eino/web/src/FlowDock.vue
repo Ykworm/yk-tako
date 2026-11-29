@@ -3,7 +3,7 @@
 // flowFocus 是父组件定位入口：通知可按 flowId 打开详情，不依赖该 Flow 已出现在当前会话列表。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import FlowView from './FlowView.vue'
-import { listWorkspaceFlows, type FlowListItem } from './flowApi'
+import { getFlow, listWorkspaceFlows, type FlowDetail, type FlowListItem } from './flowApi'
 import { onEventStreamOpen, onMutation } from './mutation'
 import { readTenant } from './auth'
 
@@ -24,6 +24,9 @@ const emit = defineEmits<{
 const flows = ref<FlowListItem[]>([])
 const openFlowId = ref('')
 const listError = ref('')
+// focusCard 是「返回时列表里没有 focus Flow」的兜底卡：从通知进详情、列表尚未对齐
+// 或竞态下切会话时，返回至少能看到当前这一条，不甩空态。服务端列表一旦含它即丢弃。
+const focusCard = ref<FlowListItem | null>(null)
 const dockOpen = ref(localStorage.getItem('tako.flowDock') !== '0')
 const dockWidth = ref(Number(localStorage.getItem('tako.flowDock.width')) || 0)
 let timer: ReturnType<typeof setInterval> | null = null
@@ -49,18 +52,70 @@ async function reload() {
   const sessionId = props.sessionId
   const version = ++requestVersion
   if (!workspaceId || !sessionId) {
-    flows.value = []
+    flows.value = mergeFocusCard([])
     listError.value = ''
     return
   }
   try {
     const d = await listWorkspaceFlows(workspaceId, sessionId)
     if (version !== requestVersion) return
-    flows.value = d.flows
+    flows.value = mergeFocusCard(d.flows)
     listError.value = ''
   } catch {
     if (version !== requestVersion) return
     listError.value = 'Flow 列表拉取失败；下次事件或轮询会重试。'
+  }
+}
+
+// 服务端列表若已包含 focus 卡同一条，兜底卡立即丢掉；focus 换了也不再挂着旧卡。
+function mergeFocusCard(list: FlowListItem[]): FlowListItem[] {
+  const card = focusCard.value
+  if (!card) return list
+  const focusId = props.flowFocus?.flowId
+  if (!focusId || focusId !== card.flowId || list.some((f) => f.flowId === card.flowId)) {
+    focusCard.value = null
+    return list
+  }
+  return [card, ...list]
+}
+
+// FlowDetail → FlowListItem：兜底卡只需要列表卡渲染的字段，counts 从 calls 归并。
+function flowCardFromDetail(detail: FlowDetail): FlowListItem {
+  const counts = { total: 0, queued: 0, running: 0, succeeded: 0, failed: 0, interrupted: 0, cancelled: 0, attention: 0 }
+  for (const call of detail.calls) {
+    counts.total += 1
+    if (call.status in counts) counts[call.status] += 1
+  }
+  if (detail.status === 'waiting_user') counts.attention = 1
+  return {
+    flowId: detail.flowId,
+    goal: detail.goal,
+    status: detail.status,
+    currentPhase: detail.currentPhase,
+    counts,
+    sourceSessionId: detail.sourceSessionId,
+    sourceRunId: detail.sourceRunId,
+    recoveryOf: detail.recoveryOf,
+    recoveryDepth: detail.recoveryDepth,
+    chainProcessCount: detail.chainProcessCount,
+    resultPath: detail.resultPath,
+    resultPublishStatus: detail.resultPublishStatus,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+  }
+}
+
+// 返回列表：先清详情；若 focus 的 Flow 不在当前列表（切会话竞态／列表尚未对齐），
+// getFlow 补一张卡插到列表头。补卡也失败才显示空态（文案指向来源会话）。
+async function closeDetail() {
+  const focusId = props.flowFocus?.flowId || openFlowId.value
+  openFlowId.value = ''
+  if (!focusId || flows.value.some((f) => f.flowId === focusId)) return
+  try {
+    focusCard.value = flowCardFromDetail(await getFlow(focusId))
+    flows.value = mergeFocusCard(flows.value)
+  } catch {
+    // 兜底失败：留空态文案，不假装列表里有东西。
   }
 }
 
@@ -157,7 +212,7 @@ const publishLabels: Record<string, string> = { published: '已发布', blocked:
       @dblclick="resetFdWidth"
     />
     <header class="fd-head">
-      <button v-if="openFlowId" type="button" class="fd-back" @click="openFlowId = ''">← 返回</button>
+      <button v-if="openFlowId" type="button" class="fd-back" @click="closeDetail">← 返回</button>
       <span class="fd-title">{{ openFlowId ? 'Dynamic Workflow' : 'Flow' }}</span>
       <button type="button" class="fd-fold" aria-label="收起 Flow 面板" aria-expanded="true" @click="setDockOpen(false)">›</button>
     </header>
@@ -179,12 +234,12 @@ const publishLabels: Record<string, string> = { published: '已发布', blocked:
           </span>
         </span>
       </button>
-      <div v-if="!flows.length && !listError" class="flow-list-empty">这个会话还没有 Flow。</div>
+      <div v-if="!flows.length && !listError" class="flow-list-empty">当前会话列表没有 Flow。若你从通知打开了别的会话的详情，请确认已切到来源会话。</div>
     </div>
 
     <div v-else class="flow-panel">
       <div class="fp-head">
-        <button type="button" class="fp-close" @click="openFlowId = ''">← 关闭</button>
+        <button type="button" class="fp-close" @click="closeDetail">← 关闭</button>
         <span class="fp-title">Dynamic Workflow</span>
       </div>
       <FlowView

@@ -453,6 +453,18 @@ function openFlowDetail(flowId: string) {
   flowFocus.value = { flowId, nonce: flowFocus.value.nonce + 1 }
 }
 
+// 通知「查看 Flow」（含成功通知）：先解析来源会话，再切过去钉详情——列表按当前
+// sessionId 过滤，只钉详情不切会话会让「← 返回」落到空列表。与「去来源会话」同切会话，
+// 但**不**代发恢复种子：gotoFlowRecovery 的种子只服务 waiting_user 接手轮。
+async function openFlowInSourceSession(flowId: string, sourceSessionId?: string) {
+  if (!sourceSessionId) {
+    // 没解析到来源会话（详情拉取失败）：退回只钉详情，看完再点。
+    openFlowDetail(flowId)
+    return
+  }
+  await openSessionFromProjects(sourceSessionId, flowId)
+}
+
 // 统一入口（doc/92 §6.2）：FlowView 两处「去会话处理」与通知的「去来源会话」都走这里——
 // 跳来源会话，目标会话空闲时代发一条指针种子（只有 flowId 与流程提醒，不含方向指令）；
 // 主 Agent 恢复轮自己读现场、解释、再用问卡问方向。人始终在回路上，程序不替用户选分支。
@@ -2345,6 +2357,7 @@ async function loadOlderFromHint() {
           :can-write="canWriteFlows"
           @waiting-change="flowWaitingNotices = $event"
           @open-flow="openFlowDetail"
+          @open-flow-session="openFlowInSourceSession"
           @goto-recovery="gotoFlowRecovery"
           @open-task="openFlowTask"
         />

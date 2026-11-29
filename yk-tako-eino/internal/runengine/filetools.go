@@ -788,7 +788,7 @@ var mediaMimeByExt = map[string]string{
 
 // newReadMediaFileTool 造 read_media_file：回执是占位行（doc/32 A3）——path/mime/size/sha
 // 一行带全，**不含媒体字节**。旧版回 data URI 单行：模型每调一次，几 MB base64 就永久抄进
-// runlog/model_history/帧三处落库面（doc/32 §1 病灶），而文本管道下模型本来就看不见图。
+// runlog/model_history/帧三处落库面（doc/32 §1 的问题），而文本管道下模型本来就看不见图。
 // 句尾措辞是「请勿重复调用」——回执的读者就是刚调完的模型，指回自己 = 死循环（与入口占位
 // mediaPlaceholder 的措辞分工见 media.go）。多模态消费随 translator 升级（19v6-08 §3 挂账）。
 // >5MB 拒读：读进来就是往上下文灌大字节（减灾档），上限与入口图同值（mediaMaxBytes）。

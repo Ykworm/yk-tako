@@ -4,6 +4,8 @@ tako 是一个多租户 Agent 运行时与 AI 工作台。你给它一个目标�
 
 例如你说：「调研两个方案，修改这个项目，跑完构建，最后给我一份报告；构建期间我还要问别的问题。」主 Agent 可以直接修改文件，让两件调研 Task 按依赖推进，把长构建留在后台；需要结果时主动等待，完成后验证并发布报告。页面能看到工具调用、任务进展和改动文件，而不是只看到一句“正在处理”。
 
+如果目标本身是一套确定的编排——「A、B 并行调研，都完成后交给 C 汇总」——可以用 `/flow`：模型把编排写成一段 Starlark 程序，引擎起独立子代理进程按程序执行，面板实时可见；某个环节失败后先收尾、再等人回会话，由主 Agent 决定修完还是重开，不会悄悄自动重试。
+
 tako **不是知识库产品**：记忆与检索只支撑 Agent 工作。它也**不是多人协同编辑产品**：一个员工一个项目，项目文件由本人的多场会话共享；团队共享账号、额度与审计，不共享文件。
 
 技术栈：**Go 1.27 + [Eino](https://github.com/cloudwego/eino) + Gin + PostgreSQL/pgvector + Redis**，前端 **Vue 3 + Vite**。`pipeline` 记忆模式另用 Redpanda 派送抽取作业。唯一服务入口是 `yk-tako-eino/cmd/yktako`。
@@ -20,7 +22,7 @@ tako **不是知识库产品**：记忆与检索只支撑 Agent 工作。它也*
 - [单场 run 生命周期](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html)：创建、模型工具循环、九种帧、定稿、等人、压缩与显式续跑。
 - [长任务与多 Agent 编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html)：持久 Task、依赖、shared/isolated、后台 bash、发布、通知与重规划。
 - [数据、状态与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html)：PostgreSQL 表、四类 Redis 临时状态、项目 content/runtime、会话 wire 与记忆双模式。
-- [Flow 求值 step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html)：driver 与 QuickJS runner 的五拍循环、flow 四表、14 步真实回放与恢复重放。
+- [Flow 求值 step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html)：**v1 历史页**（QuickJS runner 五拍循环与 step 重放）。现行 Flow 已换成 Starlark Driver + 独立子代理进程，执行与恢复真源是 [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)；本页待按 v2 重写。
 
 离线看：克隆仓库后用浏览器打开 `doc/assets/` 下的同名 HTML，无需构建或联网（GitHub 上点 HTML 文件只会显示源码，所以上面的链接指向线上站）。
 
@@ -77,6 +79,8 @@ export TAKO_MEMORY_MODE=markdown
 ```
 
 此模式同步维护用户 `USER.md` 与项目 `runtime/memory/MEMORY.md`，不启动 Redpanda 和 BM25。两种模式共用对话块召回。
+
+对话原文检索默认走 PG（`pg_search`），不依赖额外组件；要启用 ES 词法 + Milvus 向量的混合检索（doc/84），设置 `TAKO_DIALOGUE_RETRIEVAL=hybrid` 并配置 `TAKO_ES_* / TAKO_MILVUS_* / TAKO_DIALOGUE_EMBEDDING_*`，缺配置会在启动时明确拒绝而不是静默降级。
 
 **本机开发不走 docker**：Redpanda 用服务器上的 broker，配置在 `yk-tako-eino/.env` 的 `TAKO_REDPANDA_BROKERS`（引擎 godotenv 自读，连通性 2026-11-28 实测可达）；`dev.sh` 识别这份配置，本机没有 docker/podman 也能按 pipeline 模式正常启动。
 
@@ -167,10 +171,11 @@ $PG … -c "SELECT count(*) FROM flow_agent_calls WHERE flow_id='<flowId>';"
 | 多 Agent 编排 | 持久 Task、初始依赖图、有界计划修订、Task 内提问、依赖推进、失败阻断、整组交付与执行历程 | 不是 Agent 自由群聊；shared 当前同组串行，isolated 当前同组最多两件并行 |
 | 工作区与发布 | Git worktree 或普通目录副本、不可变结果、结果验证、项目级发布协调与受阻重试 | 中间结果不直接写 `content/`；不承诺外部副作用 exactly-once |
 | 重规划 | 最终节点未开始时同组修订；原组已交付后判断继任组；复用旧结果并记录 handoff | 只有 `goalAssessment.outcome == feasible` 才能创建继任组；不可行或不确定不会自动新建 |
+| Flow 工作流 | `/flow` 提交目标，模型写 Starlark 脚本，Driver 起独立子代理进程确定性执行；PG 面板与数据黑板、失败先收尾再进 `waiting_user`、人回父会话由主 Agent 用 Task 或 `recoveryOf` 接手、通知中心、联网三档 HITL、结果发布成 `content/` 可读 md | macOS 全量契约与活体通过；Linux 只完成交叉编译，真机 cgroup 未跑；不做自动重试、同脚本回放与引擎内恢复 |
 | 同步子代理 | 独立上下文、委派折叠、coder/researcher 权限边界、完整 wire 档案与 resume | 父 Agent 等待结果；它不是另一种后台 Task |
 | 项目与文件 | 项目目录树、文件预览与下载、Markdown 预览、改动文件回执、删除与过期清理 | `content/` 是用户内容，`runtime/` 是工作现场、结果、输出、媒体与项目记忆 |
 | 上下文 | compact、mid-run fold、溢出处理、图片落盘与按需重读、分页读取、长输出留尾和全文落盘 | 页面历史与模型输入分开；压缩不会把用户历史替换成摘要 |
-| 记忆 | `pipeline` / `markdown` 两种模式；常驻与按需召回；`search_memory` 时点与历史链；对话块召回 | 旧 `notes` 路径已迁移退役；`markdown` 不启动 MQ 与 BM25 |
+| 记忆 | active 结论双模式（`pipeline` / `markdown`）；常驻与按需召回；`search_memory` 时点与历史链；对话原文 ES + Milvus + RRF 混合检索（横切两种模式，默认 PG 词法） | 旧 `notes` 路径已迁移退役；`markdown` 不启动 MQ 与 BM25；对话索引是派生数据，可版本化重建 |
 | 人工参与 | `ask_user` 追问、Plan 审核、技能安装确认；问答现场落库，崩溃后可接回 | 越界命令由沙箱拒绝，不另做框架替模型拦截的审批回路 |
 | 多租户与团队 | 注册登录、租户、成员邀请、模型配置、日 token 与并发容量、存储额度 | 一个员工一个项目；不做团队共享文件、计费、SSO 与 API Key 自服务 |
 | 前端 | 多会话并行、项目会话树、任务处理提醒、右侧工作区、后台命令视图、账号事件同步 | 事件只通知失效，页面仍须重拉权威状态 |
@@ -189,6 +194,7 @@ $PG … -c "SELECT count(*) FROM flow_agent_calls WHERE flow_id='<flowId>';"
 | 同步子代理 | 父 Agent 等独立上下文的结果 | 独立模型上下文；会话 `.tako/subagents/` wire | 隔离中间过程，并立即拿结果继续 |
 | run 内 Todo | 不是独立执行单元 | PostgreSQL `run_tasks` | 展示当前 run 的步骤与结果，不参与 DAG 调度 |
 | 持久 Task | 可离开，也可 `wait_task` | PG Task/依赖/通知 + 独立 session/run | 后台推进、依赖、独立恢复与整组交付 |
+| Flow | 提交后离开，面板与通知中心看进展 | PG `flow_*` 表；Driver 与每个子代理是独立 OS 进程 | 一段 Starlark 程序确定性地编排多个子代理 |
 | 后台 bash | 等待窗口后可离开，也可 `bash_output` | PG `background_jobs` + runtime 输出 + owner 进程 | 长构建、长测试与持续输出 |
 
 ## 系统结构
@@ -206,6 +212,11 @@ flowchart LR
     TRUN --> LOOP
     SCHED --> PROVIDER[工作现场与结果发布]
     PROVIDER --> FS[(共享持久卷<br/>content / runtime / sessions / users)]
+    LOOP -->|/flow 提交脚本| FLOWENG[Flow 引擎<br/>调度 Claim 与 supervisor]
+    FLOWENG --> DRV[Driver 进程<br/>脚本宿主 + 子代理进程]
+    DRV --> PG
+    DRV --> FS
+    FLOWENG --> PG
     WORKER --> PG[(PostgreSQL<br/>权威业务记录)]
     WORKER --> REDIS[(Redis<br/>过程帧 / epoch / Streams)]
     SCHED --> PG
@@ -220,7 +231,7 @@ flowchart LR
     FS -->|最终文件与输出| WEB
 ```
 
-进程内不保存权威运行状态。PostgreSQL 负责业务事实与事务协调，Redis 负责临时过程帧、执行代次和变更通知，共享持久卷负责真实文件，Redpanda 只负责 `pipeline` 记忆派送。普通 run 崩溃后由用户显式 resume；Task、后台命令和记忆作业各有自己的恢复规则，不能统称“另一副本自动重放”。
+进程内不保存权威运行状态。PostgreSQL 负责业务事实与事务协调，Redis 负责临时过程帧、执行代次和变更通知，共享持久卷负责真实文件，Redpanda 只负责 `pipeline` 记忆派送与对话索引投递。普通 run 崩溃后由用户显式 resume；Task、Flow、后台命令和记忆作业各有自己的恢复规则，不能统称“另一副本自动重放”。
 
 ## 四个关键工程取舍
 
@@ -232,7 +243,11 @@ flowchart LR
 
 4. **中间结果与最终内容分开。** 项目 `content/` 只放用户内容与最终发布结果，`runtime/` 放工作现场、不可变结果、输出、媒体与项目记忆。短写入使用锁内版本校验、同目录临时文件和原子替换；Task 最终结果还要验证与发布。代价是多一次结果固化与发布，但用户不会把并行任务的半成品当成最终交付。详见 [doc/71](doc/71-文件写入竞争.md)、[doc/74](doc/74-并行任务工作区隔离.md) 与 [doc/76](doc/76-项目内容目录与运行资源容器.md)。
 
-## 记忆：两种独立运行模式
+## 记忆：结论与原文分开记
+
+tako 的记忆不是「有没有」一个开关，而是两层职责，各管一件事：
+
+1. **active 记忆——记住结论与偏好**（「用户喝茶不喝咖啡」「这个项目用 pnpm」）。由 `TAKO_MEMORY_MODE` 在启动时二选一，两种模式整实例互斥：
 
 | 维度 | `pipeline` | `markdown` |
 |---|---|---|
@@ -241,9 +256,10 @@ flowchart LR
 | 派送与故障 | Redpanda 正常派送，PG jobs、前置条件与对账器处理补投和崩溃 | 无 MQ；锁内重读、跨副本 advisory lock 与原子替换 |
 | 读取 | 常驻读取、BM25 召回、`search_memory` 时点与历史链 | 后续回合直接读取文件，不启动 BM25 |
 | 项目删除 | 清当前项目 workspace 范围记忆与相关 jobs，保留 user 行 | 项目 MEMORY.md 随容器清理，用户 USER.md 保留 |
-| 对话块 | 两种模式共用 `dialogue_chunks` | 两种模式共用 `dialogue_chunks` |
 
-完整设计见 [doc/65](doc/65-记忆两层方案.md)，时点查询的故事版说明见 [doc/68](doc/68-记忆检索的故事演示.md)。
+2. **对话原文检索——找回「当时具体怎么说的」**。两种 active 模式共用、横切：每轮对话落成 `dialogue_chunks`，hybrid 模式下同时建 ES 词法索引与 Milvus 向量索引，RRF 合并后按租户/用户/项目过滤，命中必须带来源与「仅供参考」说明；向量臂零命中就不注入，不硬凑。索引是派生数据，可版本化重建；默认 `pg_search` 模式不依赖 ES/Milvus。
+
+完整设计见 [doc/65](doc/65-记忆两层方案.md)（active 双模式）与 [doc/84](doc/84-历史对话混合检索方案.md)（对话原文混合检索），时点查询的故事版说明见 [doc/68](doc/68-记忆检索的故事演示.md)。下一代记忆体系（多载体 Memory Kernel、能力驱动验收）见 [doc/96](doc/96-理想记忆体系.md) 与 [doc/97](doc/97-记忆能力Eval.md)——仍是待点头方案，不是现状。
 
 ## 基准与验证边界
 
@@ -262,13 +278,31 @@ flowchart LR
 
 ## 下一步
 
-当前已确定的待做与候选：
+**已立项或已有方案的待做**：
 
 - **IM / cron 入口**：成为 Web 之外的第二个产品入口。
 - **场景化 Eval**：把“接口按约返回”推进到“任务结果真正完成”；方案见 [doc/83-场景化Eval方案](doc/83-场景化Eval方案/README.md)（原 doc/45 迁入并重写，第一版 = 阶段一·最小骨架，待点头、未施工），思路参照见 [Anthropic 思路稿](doc/83-场景化Eval方案/Anthropic思路稿.md)。
-- **待评估候选**：浏览器操作、跨子代理结构化产物黑板、run 级预算中断、Prompt 缓存边界优化、受限自修改实验。
+- **下一代记忆体系**：多载体 Memory Kernel + 能力驱动验收，方案见 [doc/96](doc/96-理想记忆体系.md) 与 [doc/97](doc/97-记忆能力Eval.md)（待点头、未施工）。
 
-多 Agent 编排、持久 Task、并行工作区和后台命令已经落地，不再列为未做。完整能力状态与排序以 [doc/16](doc/16-能力复刻总规划.md) 为准。
+**可能做（候选方向，均未拍板、不代表承诺，排序不分先后）**：
+
+质量与评测：
+
+- **记忆与 Flow 的场景化 Eval**：记忆双模式与 Flow 目前只过了机制级验收——回答的是「行有没有写进去、崩了能不能补」，还没回答「记的对不对、编排的结果好不好」。方向是把 [doc/97](doc/97-记忆能力Eval.md) 的能力 ID 挂进 [doc/83](doc/83-场景化Eval方案/README.md) 的场景框架，让这两块也有能力级金样。
+
+新方向探索（都只有问题，没有方案）：
+
+- **3D 与机器人**：tako 的编排、工具与沙箱面能不能接 3D 场景或机器人本体，完全没论证过，先当问题放着。
+- **社科 Agent**：参照清华 [AgentSociety](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/README_zh.md) 一类社会模拟框架，评估大规模多 Agent 仿真是不是 tako 值得支持的场景。
+- **类 Cursor Cloud Agent**：把 Agent 执行搬进云端沙箱、异步交付结果。动工前有个硬前置：先把现有自定义 Agent 流程（`agents/` 出厂规格、装配、权限边界）重新梳理成文档——自己的流程还没讲清，谈不上借鉴谁。
+
+学习与修炼：
+
+- **记忆方向研学**：以 [Anthropic《Components of Agent Memory》](https://www.anthropic.com/research/components-of-agent-memory) 等资料为输入，反哺 [doc/96](doc/96-理想记忆体系.md) 的演进，先读后评。
+- **开发流程成文化**：分支、评审、发布目前全靠默契，没有任何成文流程，需要补一份。
+- **早前登记的候选**：浏览器操作、跨子代理结构化产物黑板、run 级预算中断、Prompt 缓存边界优化、受限自修改实验。
+
+多 Agent 编排、持久 Task、并行工作区、后台命令、Flow 与对话混合检索已经落地，不再列为未做。完整能力状态与排序以 [doc/16](doc/16-能力复刻总规划.md) 为准。
 
 ## 项目结构
 
@@ -277,11 +311,14 @@ yk-tako-eino/                  Go 引擎 + Vue 前端
   cmd/yktako/                  唯一服务入口与工程参数
   internal/runengine/          API、worker、存储与工具
     agent_task_*.go            持久 Task、DAG、修订、通知、恢复与执行历程
+    flow_*.go                  Flow v2：API、调度 Claim、store、工具与联网 HITL
+    dialogue_*.go              对话原文块、ES/Milvus 索引、RRF 召回与重建
     workspace_*.go             Git/Directory Provider、结果验证与发布
     bash_job*.go               后台命令、owner 租约与失联对账
     project_*.go               content/runtime 布局、迁移与删除补偿
     memory_*.go                pipeline / markdown、召回与抽取
     ...                        run、compact、技能、MCP、媒体、问答等
+  internal/flowhost/           Flow Driver 进程：脚本宿主、子代理进程与进程组
   internal/config/             模型厂商目录、模型客户端与系统提示词
   internal/observability/      OTel 装配与内容序列化
   agents/                      coder / researcher 出厂规格
@@ -289,7 +326,7 @@ yk-tako-eino/                  Go 引擎 + Vue 前端
 doc/
   19-v6/                       第六代运行引擎文档集
   70-多Agent编排与Task/        持久 Task 与编排方案集
-  assets/                      四张系统说明页与总览海报
+  assets/                      五张系统说明页与总览海报
   html/                        文档网页版（由 build-doc-html.py 从 md 生成）
   robots.txt                   爬虫规则（sitemap 指向构建时生成的 sitemap.xml）
   problems/                    设计决策档案
@@ -310,7 +347,7 @@ scripts/
 ## 文档与协作
 
 - [doc/README.md](doc/README.md)：文档索引，区分现行真源、历史记录与归档。
-- [在线文档站](https://tako.docs.yktea.fun/)：四张系统说明页 + 全部文档的网页版。本地入口：`doc/index.html`（站点首页，可离线打开）、`doc/html/index.html`（全部文档索引）。
+- [在线文档站](https://tako.docs.yktea.fun/)：五张系统说明页 + 全部文档的网页版。本地入口：`doc/index.html`（站点首页，可离线打开）、`doc/html/index.html`（全部文档索引）。
 - [doc/16-能力复刻总规划.md](doc/16-能力复刻总规划.md)：产品能力、当前状态与下一步。
 - [doc/19-v6/19-运行引擎架构-v6.md](doc/19-v6/19-运行引擎架构-v6.md)：第六代运行引擎架构入口；v6 是代际编号，不是服务版本。
 - [doc/53-模块地图.md](doc/53-模块地图.md)：模块职责与真实代码落点。

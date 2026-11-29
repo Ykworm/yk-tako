@@ -26,7 +26,11 @@ for f in doc/log/*.md; do
   esac
 done
 
-# 4. doc/log/ 子目录必须是日期命名，且只放 README.md / tasks.md
+# 4. doc/log/ 子目录必须是日期命名，且只放记录类文件：
+#    README.md（结论提炼）/ tasks.md（冻结执行流水）/
+#    build.md（施工包原样，AGENTS「施工包与留档」2026-11-10）/
+#    handoff.md（施工期交接，随施工包同批搬入）/
+#    evidence/**（验收证据，doc/95「验收后按施工包留档规矩搬 doc/log/」）
 for d in doc/log/*/; do
   [ -d "$d" ] || continue
   base=$(basename "$d")
@@ -35,10 +39,10 @@ for d in doc/log/*/; do
     *) bad "doc/log/$base/ 不是日期命名" ;;
   esac
   while IFS= read -r f; do
-    name=$(basename "$f")
-    case "$name" in
-      README.md|tasks.md) ;;
-      *) bad "doc/log/$base/$name 不属于该目录（只放 README.md / tasks.md）" ;;
+    rel=${f#"$d"}
+    case "$rel" in
+      README.md|tasks.md|build.md|handoff.md|evidence/*) ;;
+      *) bad "doc/log/$base/$rel 不属于该目录（只放 README.md / tasks.md / build.md / handoff.md / evidence/**）" ;;
     esac
   done < <(find "$d" -type f)
 done

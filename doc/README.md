@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-30（[doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/95](95-Flow联网HITL与输出约束.md) **已落地**：联网三档 HITL、`response_format`／围栏剥离 2026-11-27 落地（活体 PASS=65、契约用例 99、业务码 `111006`／`120301`–`120303`）；接手拍修订——废「接手处理」代发、改「去会话处理」触发主 Agent 恢复轮——2026-11-28 落地：恢复轮活体 PASS=47／0（终审独立重跑同数）、浏览器终审 20 断言 0 红。[doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) **已落地并收口**：macOS 全量契约与活体通过；Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑。[doc/93](93-Flow通知中心-等待与终态的应用内通知.md) **已落地**：2026-11-27 前端终审与收口完成，通知活体 72 条 + 浏览器终审 53 条断言当日全绿（含实时角标、重开补拉、账号切换、223 条跨页、移动端 390px、viewer 权限；终审修复长列表面板不可达缺陷）。此前 2026-11-26 新增 [doc/96](96-理想记忆体系.md) / [doc/97](97-记忆能力Eval.md) **方案待点头、未施工**：能力优先 · 多载体 Memory Kernel · 能力驱动 Eval；编号不复用已删旧 doc/94。doc/85 v1 只留历史诊断；doc/89 已落地。其他已落地能力状态不变）。
+> 最后核对：2026-11-30（[doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -29,14 +29,14 @@
 - 改登录、租户、会话归属：`doc/28`、`doc/34`、`doc/35`。
 - 改响应信封／业务码表：`doc/40`（规则在根 `AGENTS.md`，码表在 doc/40 §4）。
 - 改契约字节、要重跑验收：`doc/19-v6/19v6-04`（人读版）、`scripts/acceptance/`（机器真源与断言器）、`yk-tako-eino/internal/runengine/contract_test.go`（快闸）。
-- 改 Eval／验收口径：`doc/83-场景化Eval方案`（场景化 Eval 方案，原 doc/45 迁入并重写；README 待重新对齐、未施工）、`doc/56`（公开基准与配对协议，已部分落地）；**记忆能力 Eval** 以 `doc/97` 为准（能力 ID 真源 `doc/96`）；思路参照在 `doc/83-场景化Eval方案/Anthropic思路稿`。
+- 改 Eval／验收口径：`doc/83-场景化Eval方案`（场景化 Eval 方案，原 doc/45 迁入并重写；README 待重新对齐、未施工）、`doc/56`（公开基准与配对协议，已部分落地）；**记忆能力 Eval** 以 `doc/97` 为准（能力 ID 真源 `doc/96`）；**记忆人手试跑**见 `doc/99`；**Flow 人手试跑**见 `doc/100`；思路参照在 `doc/83-场景化Eval方案/Anthropic思路稿`。
 - 改团队前端（切换器／成员管理／邀请落地页）：`doc/36`。
 - 改界面可用性（markdown 渲染／会话历史入口／停止按钮／文件可达／破坏性操作与文案／**md 文件按 markdown 渲染显示**，doc/48 §10）：`doc/48`。
 - 改侧栏项目树（项目 → 对话二级、10 条上限、展示全部）：`doc/50`。
 - 改视觉（配色／字阶／间距／圆角／侧栏三段／手机抽屉／气泡）：`doc/51`。
 - 加技能、改技能目录／加载／依赖／管理面：`doc/52`。
 - 改删除与档案清理（连带删会话、单场删除、保留窗口）：`doc/37`。
-- 改记忆、召回：现行实现 `doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）与 `doc/84`（对话原文 ES + Milvus，已落地）；**下一代能力与架构**见 `doc/96`（理想记忆体系，待点头），**能力驱动 Eval** 见 `doc/97`（待点头）；**对话检索诊断页（dev）**见 `doc/101`（端点契约现行）；**项目记忆诊断页（dev）**见 `doc/102`（端点契约现行）；**诊断页页面形态**以 `doc/103` 为准（三页签合一＋可收起侧栏，取代 101/102 的独立直达页形态）。`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；nanoMuse 借鉴：`doc/62`。
+- 改记忆、召回：现行实现 `doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）与 `doc/84`（对话原文 ES + Milvus，已落地）；**下一代能力与架构**见 `doc/96`（理想记忆体系，待点头），**能力驱动 Eval** 见 `doc/97`（待点头），**人手场景样例**见 `doc/99`；**对话检索诊断页（dev）**见 `doc/101`（端点契约现行）；**项目记忆诊断页（dev）**见 `doc/102`（端点契约现行）；**诊断页页面形态**以 `doc/103` 为准（三页签合一＋可收起侧栏，取代 101/102 的独立直达页形态）。`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；nanoMuse 借鉴：`doc/62`。
 - 改崩溃续跑：`doc/30`。
 - 改 Redis 临时键（移除 draft）：`doc/38`。
 - 改流式端点：`doc/31`。
@@ -50,7 +50,7 @@
 - 改对话页的工具卡（哪些工具进气泡、摘要／失败／截断口径）：`doc/59`。
 - 改多会话并发（切走保留／实例上限／空对话项目落点／侧栏运行中）：`doc/60`。
 - 改持久 Task／多 Agent 编排：`doc/70`、`doc/72`、`doc/73`；并行任务的工作区隔离、结果交接与发布恢复：`doc/74`（已落地）。
-- 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：现行方案 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md)（✅ 已落地并收口）；[doc/85](85-动态工作流Flow.md) 只用于 v1 产品入口、代码事实与既有验收状态，doc/90、doc/91 均已取代。
+- 改 Dynamic Workflow 或 `/agent`／`/flow` 执行方式：现行方案 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md)（✅ 已落地并收口）；人手场景样例 [doc/100](100-Flow能力场景样例.md)；[doc/85](85-动态工作流Flow.md) 只用于 v1 产品入口、代码事实与既有验收状态，doc/90、doc/91 均已取代。
 - 改 Flow 通知中心（铃铛／角标／等待与终态通知）：[doc/93](93-Flow通知中心-等待与终态的应用内通知.md)（✅ 已落地，2026-11-27 收口：通知活体 72 条 + 浏览器终审 53 条断言全绿；doc/92 的通知层）。
 - 改 Flow 联网 HITL／子代理出站／`outputSchema` 围栏与 `response_format`／等待时「去会话处理」恢复轮：[doc/95](95-Flow联网HITL与输出约束.md)（✅ 已落地：联网 HITL 2026-11-27，活体 PASS=65、契约用例 99；接手拍修订——废「接手处理」代发、改恢复轮——2026-11-28 落地，恢复轮活体 PASS=47／0、浏览器终审 20 断言 0 红）。
 - 改 Flow call 收尾超时、结果路径预览、Replay 与业务失败谁盖谁、终稿对质：[doc/98](98-Flow收尾超时与结果可见性.md)（✅ 已落地，2026-11-28）。
@@ -423,7 +423,7 @@
   - Flow 由独立引擎执行，每个子代理各起一个进程（Eino Agent），不再借会话引擎的 run／session；Flow 引擎只维护 `flow_runs`、`flow_executions`、`flow_agent_calls`、`flow_failures` 四张表，再跑一遍是新的「一次执行」，脚本没变时按位置自动回放，脚本变了由新脚本用 `past()` 显式取旧结果，不再有同版原地回放、脚本版本、attempt 与「已交付」分界；失败处理抽成独立组件——引擎交 `Failure`，组件回 `Rerun / Resubmit / Hold / GiveUp` 四种命令之一，策略表驱动，脚本出错交给修复 Agent；子代理的 bash 只前台运行（不登记后台任务），取代停靠与唤醒；结果由子代理进程写进调用行，driver 读行，不用 Redpanda MQ；独立 Flow 会话与暂停本期不做，改方向在父会话调 `flow_resubmit`
   - 完成线：施工包一——含 `map_agent` 的脚本从创建跑到交付、`kill -9` 引擎后点继续成功调用零重跑、发版让位自动重跑、B 起长构建时 C 等待、停止后不复活、两副本只有一个 driver、无 Node 机器可用，确定性测试含进程契约（SIGTERM 后 10 秒内退出、重复落账写不进去、不产生后台任务行）；施工包二——策略表每行一条确定性测试、第 14 行越界自动修复且前 5 个调用零重跑、换第 3 个主题只有第 3 项和汇总真跑、`Hold` 后进「待处理」并在继续后恢复。开工前须交施工包
 
-- **92** [Dynamic Workflow（Flow）：项目进程、PG 面板与用户触发恢复](92-动态工作流Flow-项目进程与用户触发恢复.md) ✅（**2026-11-27 已落地并收口**；整篇取代 doc/91 与 doc/90 的施工设计。supervisor 单写清扫态、两级进程组、停止/放弃、发版有界排空、数据面黑板、Driver 内 call 级代理、调度循环 Claim、资源保护与观测均已实现；失败后交回父会话主 Agent——看板 Task 或 `recoveryOf` 新 Flow，取消引擎内 continue／恢复规划／Todo Driver。macOS 全量契约与活体通过；Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑。**2026-11-28**：第 8 节 `map_agent` 返回带 `callId`／`callSeq`／`value` 的结果对象；组内序号校验改为 `frame.seq+i`，修复先 agent 再 map_agent 误杀）
+- **92** [Dynamic Workflow（Flow）：项目进程、PG 面板与用户触发恢复](92-动态工作流Flow-项目进程与用户触发恢复.md) ✅（**2026-11-27 已落地并收口**；整篇取代 doc/91 与 doc/90 的施工设计。supervisor 单写清扫态、两级进程组、停止/放弃、发版有界排空、数据面黑板、Driver 内 call 级代理、调度循环 Claim、资源保护与观测均已实现；失败后交回父会话主 Agent——看板 Task 或 `recoveryOf` 新 Flow，取消引擎内 continue／恢复规划／Todo Driver。macOS 全量契约与活体通过；Linux 仅完成引擎与测试二进制的交叉编译，专用单测未在 Linux 执行，真机 cgroup 活体也未跑。**2026-11-28**：第 8 节 `map_agent` 返回带 `callId`／`callSeq`／`value` 的结果对象；组内序号校验改为 `frame.seq+i`，修复先 agent 再 map_agent 误杀。同日 §6.2 工具挂载修订：本会话有任意未删 Flow 即挂 `read_flow`＋最多 8 条短目录与成功态指引（成功态追问可读现场），`start_flow` 仍仅 `waiting_user`；通知「查看 Flow」先切来源会话再钉详情、FlowDock 返回补卡；机器断言 `scripts/acceptance/flow_parent_visibility_live.sh`）
   - 落点：`internal/runengine/flow_v2_*.go`、`internal/flowhost/`、`cmd/yktako/{main,flow_runtime}.go`、`internal/runengine/flow_{api,tools,store,types}.go`、`tasktools.go`、`workspace_publish.go`、`web/src/{FlowView,FlowDock,FlowNotifications}.vue`、`flowApi.ts`、`mutation.ts`、`scripts/acceptance/flow_*_live.sh`／`flow_v2_*`
   - 核心：Starlark 同步脚本；开跑经 PG Claim（不用 MQ）；子代理独立进程连 PG 自写进度／业务终态／token 用量；Driver↔宿主保留控制通道；租户模型／MCP 密钥只在 Driver 侧解封，经 **Driver 内** call 级本机代理贴钥转发（不进子代理 env／黑板；不做独立 proxy 服务、不代聊）；整棵进程树在项目容器，Linux 两级 cgroup v2（调用／宿主／执行根各有 memory／pids／cpu 上限），macOS 进程组＋Driver RSS 软限；Driver 秒级读组写资源快照供面板；Flow bash 只前台。PG 管面板与状态，大结果落文件；`wait()`／进程组清空才完成或中断；`map_agent` 按输入顺序返回带调用身份的结果对象（正文在 `value`）
   - 恢复：A/B 失败先收尾，后续零调用，`waiting_user`；**人回父会话**后主 Agent 决定看板 Task 或 `start_flow(recoveryOf)`（旧 Flow → `handed_off`）；无引擎内 continue／恢复规划／Todo Driver。停止清扫后可回会话，放弃终态；发版有界排空（停 Claim）；意外 Driver down 只补账等人。doc/93 后端销账已对齐（接手／abandon）
@@ -439,19 +439,45 @@
   - 核心：`full` 直接放行；`autonomous` 查同 session 24h 已决定行，无则挂起；`ask_each` 每 call 首出网单独审；引擎旁路轮询 pending → Redis SSE；上游拒 `response_format` 时降档；校验前 `stripJSONFence`；接手复用 `recoveryOf`／abandon，不新开 REST
   - 完成线：三档策略活体、session 记忆不重复弹卡、围栏 JSON call succeeded、response_format 真接口结论登记、接手／放弃 API、信封四码进 expected／contract_test；2026-11-27 隔离 8943 活体全绿
 
-- **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；编号不复用已删除的旧 doc/94 Flow 数据面稿）
+- **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；**2026-11-28 钉推进优先级：Personal 切片优先**；编号不复用已删除的旧 doc/94 Flow 数据面稿）
   - 落点：—（未施工。目标态 `memorykernel/` + 宿主适配；现行实现仍见 doc/65、doc/84）
-  - 核心：能力表 C/E/H/G/M/S 先于载体；三分法澄清（pipeline / markdown / 对话 ES+Milvus）；Memory Kernel + Belief/Episode/Surface/Media/Graph 多载体装配；tako 默认 profile 仍是 agent 横切，不改成知识库站
-  - 完成线：点头后另开施工包——先 P0（证据时间 C4 等）与 doc/97 金样，再 Kernel 抽离；本文本身不授权改代码
+  - 核心：能力表 C/E/H/G/M/S；Memory Kernel 长期形状；**M4 默认不变**，Personal 是记忆层切片；第 7.1 节临时不确定项（多模态、Episode 可纯 Milvus）未拍默认
+  - 完成线：点头后另开施工包——P0 → doc/97 金样 → Personal → Kernel → 其后；AML Coding 不作闸；本文不授权改代码
 
-- **97** [记忆能力 Eval（能力契约驱动）](97-记忆能力Eval.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；能力 ID 真源 doc/96）
+- **97** [记忆能力 Eval（能力契约驱动）](97-记忆能力Eval.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；能力 ID 真源 doc/96；2026-11-28：第一批后下一波 = Personal；AML Coding 不作闸）
+  - 落点：—（未施工。预期 `scripts/eval/cases/memory-*` + 复用活体夹具）
+  - 核心：L0–L3；第一批 E1–E4 + 记忆链 + C4/C5；Personal 四案已登记仍 ⬜；**第 4.4 节能力↔可测 case 缺口表**
+  - 完成线：第一批机器可重跑判红；不阻塞在 doc/83 README
 
-- **98** [Flow 收尾超时与结果可见性](98-Flow收尾超时与结果可见性.md) ✅（**已落地**，2026-11-28：cleanupCtx 在 Wait 之后再开、getMedia 可读 `runtime/`、按 call Replay 且勿盖业务失败、非法 JSON → `result_not_json` + `final.raw.txt`、spill→CallRoot、文件工具根→content）
-  - 落点：`flow_v2_driver.go`／`flow_v2_receipt.go`／`flow_v2_agent.go`／`server.go` `getMedia`／`project_layout.go` `runtimeOutputDir`／`scope.go` `CallSpillRoot`
-  - 核心：收尾时钟不吃 `Wait`；结果路径可预览；Replay 失败不盖 `agent_failed`；终稿非法 JSON 可对质；Flow 沙箱内 search/fetch 能落盘、`.` 可列 content
-  - 完成线：`go test ./internal/flowhost ./internal/runengine` + vet + build 全绿；单测覆盖各节
+- **98** [Flow 收尾超时与结果可见性](98-Flow收尾超时与结果可见性.md) ✅（**已落地**，2026-11-28：cleanupCtx 在 Wait 之后再开、getMedia 可读 `runtime/`、按 call Replay 且勿盖业务失败、非法 JSON → `result_not_json` + `final.raw.txt`、spill→CallRoot、文件工具根→content；同日 §4 续：spill 失败回执改诚实文案——不再写「仅本次可见」，回执声明本次无正文）
+  - 落点：`flow_v2_driver.go`／`flow_v2_receipt.go`／`flow_v2_agent.go`／`server.go` `getMedia`／`project_layout.go` `runtimeOutputDir`／`scope.go` `CallSpillRoot`；回执文案 `websearch.go`／`webfetch.go`
+  - 核心：收尾时钟不吃 `Wait`；结果路径可预览；Replay 失败不盖 `agent_failed`；终稿非法 JSON 可对质；Flow 沙箱内 search/fetch 能落盘、`.` 可列 content；落盘失败时回执如实声明不含标题／链接／正文
+  - 完成线：`go test ./internal/flowhost ./internal/runengine` + vet + build 全绿；单测覆盖各节（含失败回执新文案金样）
 
+- **99** [记忆能力场景样例（人手试跑剧本）](99-记忆能力场景样例.md) ⬜（**样例**，2026-11-28：给人跟着测；不是施工包、不是机器 Eval 真源）
+  - 落点：—（不改代码；将来机器 case 从本文抄世界态）
+  - 核心：五案 A–E → doc/97 的 `c-revise-chain`／`c-forget-suppress`／`c-stale-job-lose`／`e-paraphrase-weekend`／`p-pref-resident-apply`
+  - 完成线：人手可按种子→动作→过线走完；机器化仍归 doc/97
 
+- **100** [Flow 能力场景样例（人手试跑剧本）](100-Flow能力场景样例.md) ⬜（**样例**，2026-11-28：给人跟着测；不是施工包、不是机器 Eval 真源）
+  - 落点：—（不改代码；机制仍以 `scripts/acceptance/flow_*` 为准）
+  - 核心：四案 A–D → 成功发布＋父会话追问／停止后恢复轮／`ask_each` 联网／放弃终态
+  - 完成线：人手可按种子→动作→过线走完；假模型活体绿不替代本篇
+
+- **101** [对话检索诊断页（dev · 按项目）](101-对话检索诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30）
+  - 落点：`internal/runengine/{dialogue_retrieval_api.go,dialogue.go,dialogue_es.go,dialogue_milvus.go,dialogue_recall_hybrid.go,session_access.go,server.go}` + `web/src/{DialogueRetrievalView.vue,TreeContextMenu.vue,App.vue,api.ts}`
+  - 核心：`-dev` 项目右键新标签页入口；整宽路径（容器／content／runtime）可复制；status 默认收起、异常红色；ES／Milvus／PG 整宽标签页；workspace 锁死；可选 session＋查询；查询串留空按完成时间倒序分页浏览 PG；不混 `memory_items`。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「对话原文」页签取代
+  - 验收：契约用例 85（12/12）与 103–104、相关 Go 单测／vet、前端 typecheck／build 已通过；真实“周末”语义查询命中“周六凌晨”，浏览器走查路径、折叠、标签、PG 倒序两页分页通过，诊断页 Playwright 2/2 通过。全量测试有一项既有 `TestUpgradePathOnRealLegacySchema` 失败
+
+- **102** [项目记忆诊断页（dev · 只读）](102-记忆诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30）
+  - 落点：`internal/runengine/{memory_diagnostics_api.go,memory_store.go,server.go,memory_diagnostics_test.go,contract_test.go}` + `web/src/{MemoryDiagnosticsView.vue,TreeContextMenu.vue,App.vue,api.ts}` + `web/e2e/memory-diagnostics.spec.ts`
+  - 核心：`-dev` 项目右键同源新标签页，保留 opener 继承登录态；固定项目、只读；当前用户跨项目 user＋当前项目 workspace 记忆；层／归属／状态筛选、默认 active 未过期、倒序分页与完整来源／生命周期详情；markdown 返回 118001 不伪装空列表；旧观测接口不变。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「Memory items」页签取代
+  - 验收：后端真实 PG 测试、契约用例 105（25/25）、成功／空页／空证据字段／错误快闸与前端 Playwright 5/5 已通过；真实浏览器新标签页入口、登录态继承、原页状态保持、独立页无侧栏／导航／聊天操作与窄屏走查通过；对话检索状态失败不影响记忆菜单。核心全量契约 686 通过、2 个 ES 外部依赖不可用导致的失败、2 跳过；全量 Go 测试仍有一项既有迁移用例失败
+
+- **103** [项目诊断页（dev · 三页签合一）](103-项目诊断页.md) ✅（**已落地、已验收**，2026-11-30）
+  - 落点：`web/src/{ProjectDiagnosticsView.vue,MemoryFilesView.vue,DialogueRetrievalView.vue,MemoryDiagnosticsView.vue,App.vue,TreeContextMenu.vue,api.ts}` + `web/e2e/project-diagnostics.spec.ts`；**后端零改动**
+  - 核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 `railOpen`，订阅 mutations＋SSE、跳过聊天机械）；`KeepAlive` 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 `GET /api/dev/memory-file`（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug
+  - 验收：前端 typecheck／build 绿；Playwright `project-diagnostics.spec.ts` 10/10；隔离引擎 8943＋Vite 5174 真实后端浏览器走查金色路径（截图 `tmp/103-项目诊断页/evidence/`）。既有无关失败 3 项（files／md-preview，ChatDock committed 代码＋真实数据 flaky，本任务 diff 不触及）
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

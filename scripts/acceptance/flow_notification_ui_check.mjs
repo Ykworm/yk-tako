@@ -20,7 +20,7 @@ function arg(name) {
 
 const webBase = arg('web-base').replace(/\/$/, '')
 const mode = arg('mode')
-if (!['realtime', 'pagination', 'mobile', 'viewer', 'switch'].includes(mode)) {
+if (!['realtime', 'pagination', 'mobile', 'viewer', 'switch', 'succeeded'].includes(mode)) {
   throw new Error(`unsupported mode: ${mode}`)
 }
 const auth = JSON.parse(readFileSync(arg('auth-file'), 'utf8'))
@@ -28,6 +28,9 @@ const viewerAuth = mode === 'viewer' ? JSON.parse(readFileSync(arg('viewer-auth-
 const expectItems = mode === 'pagination' ? Number(arg('expect-items')) : 0
 const expectPending = mode === 'pagination' ? Number(arg('expect-pending')) : 0
 const realFlow = mode === 'mobile' ? arg('real-flow') : ''
+const succeededFlow = mode === 'succeeded' ? arg('succeeded-flow') : ''
+const succeededSession = mode === 'succeeded' ? arg('succeeded-session') : ''
+const succeededGoal = mode === 'succeeded' ? arg('succeeded-goal') : ''
 const viewerNotification = mode === 'viewer' ? arg('viewer-notification') : ''
 const viewerFlow = mode === 'viewer' ? arg('viewer-flow') : ''
 const teamName = mode === 'switch' ? arg('team-name') : ''
@@ -234,6 +237,52 @@ try {
     pass('「去来源会话」taps through and closes the panel (no dismiss, no run)')
     await page.screenshot({ path: `${evidenceDir}/ui-mobile-390.png`, fullPage: false })
     pass('mobile screenshot saved')
+    await context.close()
+  } else if (mode === 'succeeded') {
+    // doc/92 §5.2 终审：成功通知「查看 Flow」必须切到来源会话并打开详情；
+    // 「← 返回」回到同一会话的列表（含该 Flow），不能停在「这个会话还没有 Flow」。
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+    const page = await context.newPage()
+    await loginUi(page, auth)
+    const panel = await openPanel(page)
+    const item = panel.locator('.fn-item').filter({ hasText: succeededFlow }).first()
+    await item.waitFor({ timeout: 20000 })
+    eq('succeeded notification renders with its kind label', true, (await item.textContent()).includes('已完成'))
+    const sessionBefore = await page.evaluate(() => localStorage.getItem('tako.sessionId'))
+    pass(`browser starts outside the source session (stored session=${sessionBefore ?? 'none'})`)
+    await item.getByRole('button', { name: '查看 Flow', exact: true }).click()
+    await panel.waitFor({ state: 'detached', timeout: 15000 })
+    pass('clicking 查看 Flow closes the notification panel')
+    await page.locator('.flow-panel').waitFor({ state: 'visible', timeout: 20000 })
+    await page.waitForFunction(
+      (id) => (document.querySelector('.flow-view')?.textContent ?? '').includes(id),
+      succeededFlow,
+      { timeout: 30000 },
+    )
+    pass(`source session opened with the Flow detail (${succeededFlow})`)
+    // 切会话的证据：本 tab 存的 sessionId 就是 Flow 的 sourceSessionId（按租户键）。
+    const stored = await page.evaluate(
+      (tid) => localStorage.getItem(`tako.sessionId.${tid}`) ?? localStorage.getItem('tako.sessionId'),
+      auth.tenantId,
+    )
+    eq('session switched to the Flow source session', succeededSession, stored)
+    await page.screenshot({ path: `${evidenceDir}/ui-succeeded-detail.png`, fullPage: false })
+    pass('succeeded detail screenshot saved')
+    // 「← 返回」：列表必须有该 Flow，且不能是空态。
+    await page.locator('.fd-back').click()
+    await page.locator('.flow-cards').waitFor({ state: 'visible', timeout: 15000 })
+    eq('empty state is absent after returning', 0, await page.locator('.flow-list-empty').count())
+    const cards = page.locator('.flow-card')
+    await page.waitForFunction(() => document.querySelectorAll('.flow-card').length > 0, { timeout: 15000 })
+    eq('flow card list is non-empty after returning', true, (await cards.count()) > 0)
+    eq('the succeeded Flow card is visible in the list', 1,
+      await cards.filter({ hasText: succeededGoal }).count())
+    eq('still on the Flow source session after returning', succeededSession, await page.evaluate(
+      (tid) => localStorage.getItem(`tako.sessionId.${tid}`) ?? localStorage.getItem('tako.sessionId'),
+      auth.tenantId,
+    ))
+    await page.screenshot({ path: `${evidenceDir}/ui-succeeded-return.png`, fullPage: false })
+    pass('return-to-list screenshot saved')
     await context.close()
   } else if (mode === 'viewer') {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })

@@ -1,0 +1,6 @@
+# 隔离环境（跑完后仍留着，供终审抽样重跑场景 1/3）
+engine 8947  PID 97061  db=tako_tk95(5433, pg_search 已装) redis=redis://127.0.0.1:6390/13 workspace=tmp/workspace-tk95 -dev=false（reset 端点未注册）
+fake   8958  PID 97054
+vite   5177  PID 3915  TAKO_ENGINE=http://127.0.0.1:8947（/api 代理）
+重跑：zsh ../start-isolation.sh 后按证据文件头里的参数跑 flow_takeover_recovery_live.sh / flow_takeover_ui_live.sh
+（TAKO_MODEL=flowfake/fake-model 必须带；live.env 复用 tmp/95-flow-net-hitl/live.env 的 TAKO_FLOW_FAKE_KEY/JWT/DATA_KEY）

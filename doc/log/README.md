@@ -22,7 +22,15 @@
 
 ## 子目录
 
-带执行台账的变更记录放 `doc/log/<YYYY-MM-DD>-<方案名>/`：`README.md` 是该次变更的结论提炼，`tasks.md` 是冻结的执行记录（原 `tmp/<方案名>/todos.md`）。
+带执行台账的变更记录放 `doc/log/<YYYY-MM-DD>-<方案名>/`：`README.md` 是该次变更的结论提炼，`tasks.md` 是冻结的执行记录（原 `tmp/<方案名>/todos.md`）。施工验收后按 AGENTS「施工包与留档」搬入：`build.md`（施工包原样 + 状态头，冻结）、`handoff.md`（施工期交接）、`evidence/`（验收证据）。
 
 - [2026-11-03-文档归属重构](2026-11-03-文档归属重构/README.md)：`docs/` 并入 `doc/`、旧线归档与 `scripts/check-doc-layout.sh` 的落地记录。
 - [2026-11-06-看板结果列](2026-11-06-看板结果列/README.md)：看板加 `result` 列 + 「标完成必须带结果」的拒写闸与三个读者（doc/41 §5.1）。
+- [2026-11-27-92-Flow项目进程与用户触发恢复](2026-11-27-92-Flow项目进程与用户触发恢复/README.md)：Flow v2 执行与恢复链施工留档（build + handoff + curl 取证 evidence）。
+- [2026-11-27-93-Flow通知中心](2026-11-27-93-Flow通知中心/README.md)：Flow 通知中心收口交接留档（该批无独立施工包，通知层随 92 施工）。
+- [2026-11-27-95-flow-net-hitl](2026-11-27-95-flow-net-hitl/README.md)：联网 HITL 三档策略与输出约束施工留档（build + handoff + 活体 evidence）。
+- [2026-11-28-95-flow-takeover-recovery](2026-11-28-95-flow-takeover-recovery/README.md)：恢复轮「去会话处理」拍施工留档（build + 活体／浏览器 evidence）。
+- [2026-11-28-96-map-agent-结果身份](2026-11-28-96-map-agent-结果身份/README.md)：map_agent 结果身份与组内序号校验修复留档（commit 5848add）。
+- [2026-11-28-98-Flow收尾超时与结果可见性](2026-11-28-98-Flow收尾超时与结果可见性/README.md)：cleanupCtx／getMedia／Replay／spill 五件施工留档。
+- [2026-11-28-Flow父会话可见性与spill诚实](2026-11-28-Flow父会话可见性与spill诚实/README.md)：read_flow 挂载放宽、通知入口对齐、spill 回执诚实三件施工留档。
+- [2026-11-28-施工环境清理](2026-11-28-施工环境清理/README.md)：测试残留进程／任务库／tmp 死件清理执行台账（含删库全量清单 evidence）。

@@ -217,7 +217,8 @@ func renderFetchFile(p fetchedPage) string {
 }
 
 // describeFetchResult 装配模型看见的描述段（doc/57 §2）：来源、链接、token 与路径；
-// 没写成文件时降级为「仅本次可见」。末尾固定带外部文本护栏。
+// 没写成文件时声明本次回执不含正文——回执里确实没有正文，不能再写成「仅本次可见」。
+// 失败分支直接返回：正文为空时不拼「内容为外部文本」护栏。
 func describeFetchResult(p fetchedPage, rel string, counter TokenCounter, full string) string {
 	var b strings.Builder
 	b.WriteString("来源：deepseek\n")
@@ -226,7 +227,7 @@ func describeFetchResult(p fetchedPage, rel string, counter TokenCounter, full s
 		fmt.Fprintf(&b, "%d token，", counter.Count(full))
 	}
 	if rel == "" {
-		b.WriteString("内容仅本次可见（未能写入文件）。")
+		b.WriteString("落盘失败，本次回执不含正文；请照实写未能查证。")
 		return b.String()
 	}
 	fmt.Fprintf(&b, "完整内容已写入 %s。", rel)

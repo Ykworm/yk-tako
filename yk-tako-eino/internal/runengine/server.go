@@ -287,6 +287,12 @@ func (s *Server) RouterFor() *gin.Engine {
 		r.POST("/api/dev/trace-check", authn, s.devTraceCheck)
 		r.POST("/api/dev/clean-sweep", s.devCleanSweep)
 	}
+	// Flow 装配探针（活体验收用，doc/92 §5.1）：返回本会话下一场 run 实际会挂的
+	// Flow 工具与指引，供 scripts/acceptance 机器断言。与上面 dev 块分开注册，
+	// 验收实例拿到探针但不拿到 /api/dev/reset 等破坏性端点。
+	if s.dev || flowAcceptanceConfigured() {
+		r.GET("/api/dev/flow-mount", authn, s.devFlowMount)
+	}
 	return r
 }
 

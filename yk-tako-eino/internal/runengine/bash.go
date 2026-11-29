@@ -1,4 +1,4 @@
-// bash 执行工具（doc/17 §3）：researcher/coder「能写脚本拿不到结果」病灶的出口——
+// bash 执行工具（doc/17 §3）：researcher/coder「能写脚本拿不到结果」问题的出口——
 // 批量活先写脚本再跑。exe 是 exec.CommandContext 包 bash -c，作业根固定 workspace
 // （模型给的 command 相对路径都在里面解析；不做符号链接逃逸、联网隔离、危险命令表——
 // doc §3 明文本版不做）。错误经 wrapToolErrors 变「错误：…」回注，run 不因工具失败变 error。

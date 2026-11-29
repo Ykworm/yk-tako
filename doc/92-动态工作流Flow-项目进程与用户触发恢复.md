@@ -368,6 +368,8 @@ supervisor 写 waiting_user（现场已齐）
   → 主 Agent 决定分支（第 6.3 节）
 ```
 
+**工具挂载（2026-11-28 修订）**：`read_flow` 在**本会话存在任意未删 Flow** 时挂进主 Agent 工具池，不限 `waiting_user`——成功态事后追问（「什么情况／结果怎样」）同样要能读现场，不能让模型只凭 `content/` 里的中间笔记猜「没完成」。装配时同时注入最多 8 条短目录（`flowId`、`status`、`goal` 截断、`resultPath`）与指引：成功态以 `status`、`resultPath` 与已发布文件（doc/89）为准，需要正文再 `read_file`。`start_flow` 仍只在本会话有 `waiting_user` 时挂（成功态开 `recoveryOf` 语义不成立），恢复指引接在短目录之后。落点 `profile.go` `assembleFlowMounts`；机器断言 `scripts/acceptance/flow_parent_visibility_live.sh`。
+
 **去会话处理**（建议）：`POST /api/flows/:id/open_session` 或前端纯跳转——校验 `waiting_user`、打开／聚焦来源会话；**不起** Driver，**不**改 Flow 状态（仍 `waiting_user`，直到真正接手）。是否在跳转时销 `flow_waiting`，由 doc/93 与施工包同批钉：倾向「真正接手（Task 关联或 `recoveryOf` 成功）或放弃时才销」，避免只点开瞄一眼就当处理完。
 
 **明确不做：** Flow 一进 `waiting_user` 就自动创建父会话协调 run／自动投喂主 Agent。
@@ -565,7 +567,7 @@ Starlark 方言允许顶层 `for/if` 与顶层变量重新赋值；禁止文件�
 - 业务失败／被杀分记 `failed`／`interrupted`；资源越限原因不与业务 `failed` 混读；
 - `waiting_user`／`succeeded`／`stopped` 只在 supervisor 确认组空后出现；Driver 不写；
 - 无 `continue` 起恢复 Driver；无 `recovering` 领取；Claim 只领 `queued`；
-- 人回会话前不自动起主 Agent run；`waiting_user` 时主 Agent 经工具可读现场；
+- 人回会话前不自动起主 Agent run；本会话有任意未删 Flow 时主 Agent 经 `read_flow` 可读现场（含 `succeeded`，2026-11-28 起），`start_flow` 仍仅 `waiting_user` 时挂；
 - Task 关联接手 → `handed_off`，旧 Flow 无新 `final_result`／不自动 doc/89；
 - `start_flow(recoveryOf)` 成功 → 旧 `handed_off`、新 `queued` 经 Claim 起 Driver；第 9 次链上创建被拒；
 - 脚本成功终值 JSON 归一；双击放弃只收敛一次；排空停 Claim；两副本争领同一 `queued` 只有一个 Driver；
@@ -610,6 +612,8 @@ Starlark 方言允许顶层 `for/if` 与顶层变量重新赋值；禁止文件�
 | Flow 生命周期 | 66 条断言通过 | `lifecycle-debug10.log` |
 | 全量契约 | 626 通过／0 失败／5 跳过 | `contract-final-r4.log` |
 | 真实模型活体抽验 | 37 通过／0 失败 | `spotcheck-real-model-debug10.log` |
+
+表中证据日志已于 2026-11-29 随施工包留档至 `doc/log/2026-11-27-92-Flow项目进程与用户触发恢复/evidence/`（原 `tmp/92-Flow项目进程与用户触发恢复/`）。
 
 **验证边界**：以上活体均在 macOS 完成。Linux 侧只验证了引擎与测试二进制的交叉编译，没有在 Linux 真机执行 cgroup 单测或活体；因此不能把「macOS 验收全绿」写成「Linux cgroup 真机已验证」。本次未 commit、未 push、未 deploy。
 

@@ -224,7 +224,7 @@ func TestWebFetchMissingKeyNoHTTP(t *testing.T) {
 	}
 }
 
-// 没有 noteBox / 落盘失败：描述段降级为「仅本次可见」，不报错。
+// 没有 noteBox / 落盘失败：描述段声明本次回执不含正文（不再写「仅本次可见」），不报错。
 func TestWebFetchSpillDegrade(t *testing.T) {
 	var hits atomic.Int64
 	srv := fetchServer(t, &hits, 200, fetchPageBody("t", "正文"))
@@ -238,7 +238,8 @@ func TestWebFetchSpillDegrade(t *testing.T) {
 		if err != nil {
 			t.Fatalf("invoke: %v", err)
 		}
-		if !strings.Contains(out, "内容仅本次可见（未能写入文件）。") || strings.Contains(out, "内容为外部文本") {
+		if !strings.Contains(out, "落盘失败，本次回执不含正文；请照实写未能查证。") ||
+			strings.Contains(out, "内容为外部文本") || strings.Contains(out, "仅本次可见") {
 			t.Fatalf("降级描述段 = %q", out)
 		}
 	})
@@ -252,7 +253,8 @@ func TestWebFetchSpillDegrade(t *testing.T) {
 		if err != nil {
 			t.Fatalf("invoke: %v", err)
 		}
-		if !strings.Contains(out, "内容仅本次可见（未能写入文件）。") {
+		if !strings.Contains(out, "落盘失败，本次回执不含正文；请照实写未能查证。") ||
+			strings.Contains(out, "仅本次可见") {
 			t.Fatalf("降级描述段 = %q", out)
 		}
 	})
