@@ -297,6 +297,7 @@ tako 的记忆不是「有没有」一个开关，而是两层职责，各管一
 
 新方向探索（都只有问题，没有方案）：
 
+- **外部探索资料**：[Google Docs](https://docs.google.com/document/d/e/2PACX-1vR8QuUn3MV149qu0UMUOH_7TYacQGlLTy1ChpNmKZlnmGP-oAPvBC_TOXbpDNGx0BBYe0gMYpIH2Nat/pub)（待读取与评估）。
 - **3D 与机器人**：tako 的编排、工具与沙箱面能不能接 3D 场景或机器人本体，完全没论证过，先当问题放着。
 - **社科 Agent**：参照清华 [AgentSociety](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/README_zh.md) 一类社会模拟框架，评估大规模多 Agent 仿真是不是 tako 值得支持的场景。
 - **类 Cursor Cloud Agent**：把 Agent 执行搬进云端沙箱、异步交付结果。动工前有个硬前置：先把现有自定义 Agent 流程（`agents/` 出厂规格、装配、权限边界）重新梳理成文档——自己的流程还没讲清，谈不上借鉴谁。
