@@ -113,6 +113,11 @@ func TestMemoryObserveMarkdownMode(t *testing.T) {
 	s := newMemoryStore(t)
 	s.ConfigureMemory(MemoryConfig{TenantID: "default", Workspace: t.TempDir(), Mode: MemoryModeMarkdown})
 	srv := &Server{store: s}
+	srv.SetDialogueHTTP(DialogueHTTP{
+		GetMemoryDialogue: func(c *gin.Context) {
+			writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"chunks": []any{}})
+		},
+	})
 	p := principal{TenantID: "t1", UserID: "u1", Role: "owner"}
 
 	for _, url := range []string{"/api/memory/items", "/api/memory/jobs", "/api/memory/recall?q=茶"} {

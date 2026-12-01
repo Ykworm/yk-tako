@@ -139,7 +139,7 @@ type projectMigrationRow struct {
 // RunProjectLayoutMigration 是离线迁移入口（main 的 -migrate-project-layout）：
 // 只连 PG 与工作区，不起 HTTP / Worker / 消费者 / 定时器。
 // onlyWorkspaceID 非空时只迁那一个项目；项目不存在是错误（不静默返回空成功）。
-func RunProjectLayoutMigration(ctx context.Context, pgDSN, root, onlyWorkspaceID string) (ProjectLayoutMigrationReport, error) {
+func RunProjectLayoutMigration(ctx context.Context, pgDSN, root, onlyWorkspaceID string, hooks ...MigrationHooks) (ProjectLayoutMigrationReport, error) {
 	var report ProjectLayoutMigrationReport
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -160,7 +160,7 @@ func RunProjectLayoutMigration(ctx context.Context, pgDSN, root, onlyWorkspaceID
 	if err := sqlDB.PingContext(ctx); err != nil {
 		return report, fmt.Errorf("pg 不可达：%w", err)
 	}
-	if err := autoMigrate(db); err != nil {
+	if err := autoMigrate(db, hooks...); err != nil {
 		return report, fmt.Errorf("pg migrate：%w", err)
 	}
 

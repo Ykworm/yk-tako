@@ -14,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/httpapi"
 	"gorm.io/gorm/clause"
 )
 
@@ -324,7 +326,7 @@ func TestDeleteWorkspaceFlowErrorMapping(t *testing.T) {
 			if recorder.Code != tc.want {
 				t.Fatalf("HTTP = %d, want %d; body=%s", recorder.Code, tc.want, recorder.Body.String())
 			}
-			var got envelope
+			var got httpapi.Envelope
 			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}

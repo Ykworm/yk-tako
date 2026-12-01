@@ -166,6 +166,18 @@ const filtered = computed(() => {
   )
 })
 
+// 类型标识（施工包 §5.1）：面板里每一行都是持久任务——delegate_task / create_orchestration
+// 建的任务落 PG agent_tasks 表，worker 领取执行，列表端点从这张表读；看不出来类型是因为
+// 行上没有标识，不是面板混着非持久条目。单件/组内按 orchestrationId 对未筛选全量计数：
+// 同一 id 只出现 1 行 = 单件，出现 N 行 = 组内 N 节点。不能用「id 是否为空」判单件——
+// delegate_task 建的也是单节点编排组，orchestrationId 恒非空。计数基于 tasks.value 而
+// 不是 filtered：搜索过滤后某组可能只剩 1 行显示，但它在全量里是 N 行，标识不能因筛选而变。
+const groupSizeById = computed(() => {
+  const m: Record<string, number> = {}
+  for (const t of tasks.value) m[t.orchestrationId] = (m[t.orchestrationId] ?? 0) + 1
+  return m
+})
+
 // 账本时间线（doc/82 §10.3）：把端点的五种步骤归一成可渲染的一行——前端只做形状适配，
 // 不补任何事实（失败／取消节点、复用、继任、交付尝试都照端点给的写）。
 type JourneyRow = {
@@ -1003,6 +1015,8 @@ onBeforeUnmount(() => {
         <input v-model="query" type="search" placeholder="按 key 或内容筛选" aria-label="筛选任务" />
       </div>
 
+      <!-- 持久化说明（施工包 §5.4）：嵌入模式没有页头 hint，这行是右栏面板唯一的持久化说明。 -->
+      <p class="muted">这里列出的都是持久任务：落库、后台独立执行，重启不丢；中断的可以从这里接管继续。</p>
       <p v-if="phase === 'loading'" class="muted">正在加载…</p>
       <p v-else-if="phase === 'error'" class="muted">列表没拉到，稍后重试。</p>
       <p v-else-if="!workspaceId" class="muted">{{ embedded ? '先在左侧选一个项目。' : '先在上面选一个项目。' }}</p>
@@ -1016,6 +1030,21 @@ onBeforeUnmount(() => {
           <button type="button" class="task-main" @click="openDetail(row)">
             <span class="task-title">
               <code class="task-key">{{ row.key }}</code>
+              <!-- 类型标识（施工包 §5）：标识只展示不可点，位置在状态之前——从左到右读作
+                   「这是什么 → 现在怎样 → 谁在干」。单件/组内按全量计数，隔离=row.workspace
+                   键存在，检查点=row.planCheckpoint；title 写全称供 hover 提示。 -->
+              <span v-if="(groupSizeById[row.orchestrationId] ?? 0) <= 1" class="tchip" title="独立委派的一件活，不属于多节点编排">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 2.5h4.6l2.4 2.4v8.6h-7z" stroke-linejoin="round"/><path d="M9.1 2.5v2.4h2.4"/></svg>单件
+              </span>
+              <span v-else class="tchip" :title="`编排组的节点，全组共 ${groupSizeById[row.orchestrationId]} 件；点开详情可查看整组`">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="3.5" cy="8" r="1.7"/><circle cx="12.5" cy="4" r="1.7"/><circle cx="12.5" cy="12" r="1.7"/><path d="M5.2 7.2l5.5-2.4M5.2 8.8l5.5 2.4" stroke-linecap="round"/></svg>组内 · {{ groupSizeById[row.orchestrationId] }}
+              </span>
+              <span v-if="row.workspace" class="tchip" title="在隔离工作现场执行，结果验证后发布回项目">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="8" r="1.7"/><path d="M4.5 5.2v5.6M4.5 8h5.3" stroke-linecap="round"/></svg>隔离
+              </span>
+              <span v-if="row.planCheckpoint" class="tchip" title="成功后暂停整组，等一次计划复核">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 4v8M10 4v8" stroke-linecap="round"/></svg>检查点
+              </span>
               <span class="tag" :class="row.status">{{ STATUS_LABEL[row.status] ?? row.status }}</span>
               <span class="task-agent">{{ row.agent }}</span>
             </span>
@@ -1725,9 +1754,25 @@ h4 { margin: 0 0 0.35rem; font-size: var(--text-sm); font-weight: 600; }
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  /* 对话页右栏约 22rem 窄，多类型标识时换行不溢出（施工包 §5.3）。 */
+  flex-wrap: wrap;
 }
 .task-key { font-weight: 600; }
 .task-agent { color: var(--muted); font-size: var(--text-xs); }
+/* 类型标识（施工包 §5.3）：灰描边胶囊，与彩色状态 .tag 视觉分层——类型不携带告警语义，
+   不抢状态色。 */
+.tchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.02rem 0.45rem;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tchip svg { width: 12px; height: 12px; }
 .delivery-err { color: #b91c1c; font-size: var(--text-xs); }
 .task-desc {
   display: block;

@@ -89,6 +89,9 @@ export type Workspace = {
   // 侧栏右键挑的 emoji 标记（服务端 icons.go 白名单）；空串 = 没设图标，渲染时不占位。
   icon: string
   createdAt: string
+  // 项目「最近一次被用户动过」的时间（建/改名/换图标刷新，库列 touched_at）：
+  // 列表按它把最近动过的排前面（doc/50）。
+  updatedAt: string
   visibility: string
   owner: boolean
   isDefault?: boolean
@@ -96,6 +99,20 @@ export type Workspace = {
 
 export type WorkspaceListResponse = { workspaces: Workspace[] }
 export type WorkspaceResponse = { workspace: Workspace }
+
+// 项目列表的展示顺序（doc/50 §2）：默认项目第一，其后按 updatedAt（最近动过）降序——
+// 刚建的项目、刚改名/换图标的自动浮到最前；老项目 updatedAt 相同（迁移回填 = createdAt）
+// 再按 createdAt 降序兜底。服务端序保持 created_at 升序不变（doc/35 A2），排序是纯展示层。
+// 侧栏（App.vue）与项目页（ProjectsView.vue）共用这一条规则，不许各写一份。
+export function sortWorkspacesForDisplay<T extends Workspace>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.isDefault !== b.isDefault) return Number(b.isDefault) - Number(a.isDefault)
+    const ta = Date.parse(a.updatedAt)
+    const tb = Date.parse(b.updatedAt)
+    if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return tb - ta
+    return Date.parse(b.createdAt) - Date.parse(a.createdAt)
+  })
+}
 
 // GET /api/sessions?workspaceId= 的一行。workspaceId=null 是存量游离会话（新形态下每场都会挂项目）。
 export type SessionListItem = {
@@ -203,6 +220,10 @@ export const CODE_RESUME_EXHAUSTED = 112104 // 续跑次数用完了，重新发
 export const CODE_WORKSPACE_MISSING = 114001 // 找不到这个项目
 export const CODE_QUESTION_MISSING = 115002 // 找不到这个提问
 export const CODE_QUESTION_ANSWERED = 115101 // 这个问题已经答过了
+// 联网审批（doc/40 §4.2f）：行没了（收口/跨租户同形 404）或已决定过（409）时，
+// 审批卡没有理由再挂着——decideNetApproval 靠这两个码掉卡。
+export const CODE_FLOW_NET_APPROVAL_MISSING = 120301 // 找不到这条联网审批
+export const CODE_FLOW_NET_APPROVAL_DECIDED = 120303 // 这条联网审批已经决定了
 
 // ApiError 是失败信封的载体：code 给分支用，message 直接就是弹窗文案（Error 自带的 message），
 // data 是可选的诊断细节。

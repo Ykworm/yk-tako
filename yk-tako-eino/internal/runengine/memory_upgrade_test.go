@@ -43,7 +43,13 @@ func TestUpgradePathOnRealLegacySchema(t *testing.T) {
 	var n int64
 	_ = store.db.Raw(`SELECT count(*) FROM memory_items`).Scan(&n).Error
 	before := n
-	_ = store.db.Raw(`SELECT count(*) FROM memory_items WHERE kind IS NOT NULL`).Scan(&n).Error
+	// 开发库已是新结构（无 kind 列）时这条查询报 undefined_column——必须接住错误走 Skip。
+	// 吞错会让 legacy 拿到上一条查询的残留值（总行数），把「没有旧行可迁」误判成
+	// 「旧行没全归位」（2026-11-30 实红根因：dev 库已迁移，371 是总行数不是旧行数）。
+	err = store.db.Raw(`SELECT count(*) FROM memory_items WHERE kind IS NOT NULL`).Scan(&n).Error
+	if err != nil {
+		t.Skipf("开发库已是新结构（kind 列不存在），没有旧行可迁：%v", err)
+	}
 	legacy := n
 	t.Logf("迁移前 memory_items 行数 = %d（带 kind 的旧行 %d）", before, legacy)
 	if legacy == 0 {

@@ -1751,7 +1751,11 @@ func flowProcessStart(pid int) (string, error) {
 		}
 		return "", err
 	}
-	start := strings.TrimSpace(string(out))
+	// ps 的 lstart 在「日期 < 10」时用空格补位（"Dec  1"）。身份串必须与
+	// flowRuntimeProcessStart（启动时捕获）和 flow_v2_runtime_store.go 的 owner 校验
+	// 同一格式——三处统一折叠空白；不折叠的话单数日期当天捕获≠校验，引擎起不来
+	// （2026-12-01 实红：flow startup reconciliation owner identity cannot be verified）。
+	start := strings.Join(strings.Fields(string(out)), " ")
 	if start == "" {
 		return "", syscall.ESRCH
 	}

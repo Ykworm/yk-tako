@@ -17,7 +17,12 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/components/model"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	"yk-tako-eino/internal/app"
+	"yk-tako-eino/internal/dialogue"
 	"yk-tako-eino/internal/config"
 	"yk-tako-eino/internal/observability"
 	"yk-tako-eino/internal/runengine"
@@ -188,6 +193,12 @@ func main() {
 	flowNetNSPrefix := flag.String("flow-netns-prefix", "10.253.0.0/16", "Linux Flow call network lease prefix")
 	flag.Parse()
 
+	// 批次 1：DDL hooks 由 app 组合根统一提供，cmd 校验非空后再交给 OpenStore / 离线迁移。
+	hooks := app.MigrationHooks()
+	if err := app.ValidateHooks(hooks); err != nil {
+		log.Fatalf("migration hooks: %v", err)
+	}
+
 	// 离线 Flow schema 迁移与普通引擎装配完全分离：只连 PG，不加载模型、不连
 	// Redis、不起 Worker/HTTP。非空 v1 数据必须由操作者显式确认丢弃。
 	if *flowConfirmDiscard && !*flowMigrateV2 {
@@ -234,7 +245,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("workspace %q 绝对化: %v", *workspace, err)
 		}
-		report, err := runengine.RunProjectLayoutMigration(context.Background(), *pgDSN, wsAbs, strings.TrimSpace(*migrateProjectID))
+		report, err := runengine.RunProjectLayoutMigration(context.Background(), *pgDSN, wsAbs, strings.TrimSpace(*migrateProjectID), app.MigrationHooks())
 		if err != nil {
 			log.Fatalf("project layout migration: %v", err)
 		}
@@ -265,7 +276,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("workspace %q 绝对化: %v", *workspace, err)
 		}
-		if err := runengine.RunMemoryModeMigration(context.Background(), *migrateTo, *pgDSN, wsAbs); err != nil {
+		if err := runengine.RunMemoryModeMigration(context.Background(), *migrateTo, *pgDSN, wsAbs, hooks); err != nil {
 			log.Fatalf("memory mode migration: %v", err)
 		}
 		return
@@ -276,7 +287,33 @@ func main() {
 	// 旧版本继续服务；正确性前提是「没有副本还在写 dialogue_chunks」（先停引擎），
 	// 漏停导致的少量缺口重跑本命令即可收敛（幂等回放 + 计数门）。
 	if *rebuildDialogueRetrieval {
-		if err := runengine.RunDialogueRebuild(context.Background(), *pgDSN); err != nil {
+		cfg, err := dialogue.LoadDialogueRebuildConfig()
+		if err != nil {
+			log.Fatalf("rebuild-dialogue-retrieval config: %v", err)
+		}
+		// DSN 空在拨号前拒绝（与原 RunDialogueRebuild 同一文案）。
+		if strings.TrimSpace(*pgDSN) == "" {
+			log.Fatalf("rebuild-dialogue-retrieval: PG DSN 为空（-pg）")
+		}
+		db, err := gorm.Open(postgres.Open(*pgDSN), &gorm.Config{
+			TranslateError: true,
+			Logger:         logger.Default.LogMode(logger.Warn),
+		})
+		if err != nil {
+			log.Fatalf("rebuild-dialogue-retrieval pg open: %v", err)
+		}
+		sqlDB, err := db.DB()
+		if err != nil {
+			log.Fatalf("rebuild-dialogue-retrieval pg db: %v", err)
+		}
+		defer sqlDB.Close()
+		if err := sqlDB.PingContext(context.Background()); err != nil {
+			log.Fatalf("rebuild-dialogue-retrieval pg ping: %v", err)
+		}
+		if err := runengine.MigrateSchema(context.Background(), db, hooks); err != nil {
+			log.Fatalf("rebuild-dialogue-retrieval migrate: %v", err)
+		}
+		if err := dialogue.RunDialogueRebuild(context.Background(), db, cfg); err != nil {
 			log.Fatalf("rebuild-dialogue-retrieval: %v", err)
 		}
 		return
@@ -319,7 +356,7 @@ func main() {
 
 	// fail fast 同理：Redis 与 PG 任一不可达就不进监听——四个端点全要动存储（闸在 PG、临时态在 Redis），
 	// 半死的进程只会给每个请求回 500。
-	store, err := runengine.OpenStore(ctx, *redisAddr, *pgDSN, runliveTTL, *leaseTTL)
+	store, err := app.OpenStore(ctx, *redisAddr, *pgDSN, runliveTTL, *leaseTTL, hooks)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -420,9 +457,22 @@ func main() {
 		memCfg.Recall = false
 	}
 	store.ConfigureMemory(memCfg)
+
+	// 批次 1：对话检索侧由 app 组合根装配，注入 Store 的召回组合器与事务端口。
+	// counter 可能为 nil（compact-window=0），但 embedding 分批需要计数器，这里兜底建一个。
+	if counter == nil {
+		if counter, err = runengine.NewCl100kCounter(); err != nil {
+			log.Fatalf("dialogue counter (cl100k): %v", err)
+		}
+	}
+	dialogueStore, err := app.ComposeDialogue(ctx, store.Postgres(), store, memCfg, counter)
+	if err != nil {
+		log.Fatalf("dialogue composition: %v", err)
+	}
+
 	// 线二的 pg_search 索引（doc/29 §5.4）：RAG 开且 preload/扩展缺失 = 启动即退；
 	// RAG 关完全不碰扩展（建表由 OpenStore 的 AutoMigrate 照常完成）。
-	if err := store.EnsureDialogueIndex(ctx); err != nil {
+	if err := dialogueStore.EnsureDialogueIndex(ctx); err != nil {
 		log.Fatalf("dialogue index: %v", err)
 	}
 	// 线二重建（doc/29 §11 D3）：显式清空派生副本，索引循环从 complete 的 runs 反查重建。
@@ -431,7 +481,7 @@ func main() {
 		if !memCfg.RAG {
 			log.Fatalf("rebuild-dialogue 需要 TAKO_RAG=on：索引循环未启动，清空后没人重建")
 		}
-		n, err := store.ResetDialogueChunks(ctx)
+		n, err := dialogueStore.ResetDialogueChunks(ctx)
 		if err != nil {
 			log.Fatalf("rebuild-dialogue: %v", err)
 		}
@@ -505,9 +555,9 @@ func main() {
 	// 历史对话混合检索（doc/84）：hybrid 模式才启动——启动前真打外部（ES mapping/analyzer、
 	// embedding 维度探针、Milvus collection 维度比对、Redpanda topic 元数据），任何一步失败
 	// = 启动失败（fail fast，不静默降级）；pg_search 模式整个跳过、不碰外部。
-	// 必须先于线二索引循环启动：StartDialogueRetrieval 返回后 Store 的 hybrid 开关才置位，
+	// 必须先于线二索引循环启动：StartDialogueRetrieval 返回后 hybrid 开关才置位，
 	// 索引循环登记的 job 才有 relay 去投递。
-	dialogueStop, err := runengine.StartDialogueRetrieval(ctx, store, counter)
+	dialogueStop, err := dialogueStore.StartDialogueRetrieval(ctx)
 	if err != nil {
 		log.Fatalf("dialogue retrieval: %v", err)
 	}
@@ -515,7 +565,7 @@ func main() {
 	// 线二索引循环（doc/29 §5.2）：RAG 关时不启动；反查「complete 且未入 dialogue_chunks」，
 	// 删行/漏写由下一轮自愈，不建 outbox。
 	if memCfg.RAG {
-		go store.RunDialogueIndexer(ctx)
+		go dialogueStore.RunDialogueIndexer(ctx)
 	}
 
 	// agent 装配（T1）失败也是启动错误：装配不出来 = 主循环跑不了，fail fast 一贯式。
@@ -538,6 +588,7 @@ func main() {
 	// 正确性由 PG 行锁、条件更新与唯一索引承担。interval <= 0 只关**循环**，装配仍挂上：
 	// 人工重试端点要借它的装配口真正启动一场恢复 run（doc/73 §4.2），循环关掉不该让它 500。
 	srv := runengine.NewServer(store, *batch, *dev, worker, *resumeMax, auth, sysSkillsAbs)
+	app.WireDialogueHTTP(srv, store, dialogueStore)
 	srv.SetTaskInputTimeout(*taskInputTimeout)
 	ts := runengine.NewTaskScheduler(store, worker, *taskInterval)
 	srv.AttachTaskScheduler(ts)
@@ -600,9 +651,12 @@ func main() {
 		log.Fatalf("flow HTTP attachment: %v", err)
 	}
 	// Flow 联网审批 SSE 旁路（95-flow-net-hitl）：Driver 是 PG-only，引擎轮询 pending
-	// 行转 Redis 事件流，前端才能弹审批卡。
+	// 行转 Redis 事件流，前端才能弹审批卡。终态收口器同形态并列：run 收场/行缺失的
+	// pending 审批删行并补发 resolved(flow_ended)，前端掉卡。
 	stopNetRelay := store.RunFlowNetApprovalRelay(ctx)
 	_ = stopNetRelay
+	stopNetFinalizer := store.RunFlowNetApprovalFinalizer(ctx)
+	_ = stopNetFinalizer
 	flowCtx, cancel := context.WithCancel(context.Background())
 	cancelFlow = cancel
 	r := srv.RouterFor()

@@ -188,7 +188,8 @@ func TestWorkspaceColumnsMigrationBackfill(t *testing.T) {
 			DROP COLUMN IF EXISTS published_at`,
 		`ALTER TABLE workspaces
 			DROP COLUMN IF EXISTS publication_orchestration_id,
-			DROP COLUMN IF EXISTS publication_epoch`,
+			DROP COLUMN IF EXISTS publication_epoch,
+			DROP COLUMN IF EXISTS touched_at`,
 	} {
 		if err := db.Exec(ddl).Error; err != nil {
 			t.Fatalf("模拟旧库失败：%v\n%s", err, ddl)
@@ -223,6 +224,21 @@ VALUES ('ws_legacy', 't1', 'u1', '旧项目', now())`).Error; err != nil {
 	}
 	if ws.PublicationOrchestrationID != "" || ws.PublicationEpoch != 0 {
 		t.Fatalf("旧项目回填不对：%+v", ws)
+	}
+	// touched_at（2026-11-30，doc/50 §2）：旧项目没有「动过」的概念，回填成 created_at
+	// 当保守起点——列表里它排在「最近动过」那批的后面，不抢前排。
+	if !ws.TouchedAt.Equal(ws.CreatedAt) {
+		t.Fatalf("旧项目 touched_at 应回填为 created_at：touched=%v created=%v", ws.TouchedAt, ws.CreatedAt)
+	}
+	// 收紧也在 expand 步就地完成（GORM 不改存量列的可空性，见 expandWorkspaceTouchedAt）。
+	var tightened bool
+	if err := db.Raw(`SELECT is_nullable = 'NO' FROM information_schema.columns
+		 WHERE table_schema = current_schema() AND table_name = 'workspaces' AND column_name = 'touched_at'`).
+		Scan(&tightened).Error; err != nil {
+		t.Fatalf("查 touched_at 可空性：%v", err)
+	}
+	if !tightened {
+		t.Error("workspaces.touched_at 应回填后收紧成 NOT NULL")
 	}
 	// 新索引也要在重跑后存在（慢对账按它扫）。
 	var n int64

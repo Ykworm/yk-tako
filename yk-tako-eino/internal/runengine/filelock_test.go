@@ -37,6 +37,7 @@ func secondStoreOn(t *testing.T, dsn string) *Store {
 	if err != nil {
 		t.Fatalf("开第二个 Store: %v", err)
 	}
+	attachFakeDialoguePorts(t, s)
 	t.Cleanup(func() { s.Close() })
 	return s
 }

@@ -4,6 +4,9 @@ import { useChat, type AskQuestion, type Bubble, type ToolCard } from './chat'
 import { MAX_CHATS, pickEviction } from './chatpool'
 import {
   ApiError,
+  CODE_FLOW_NET_APPROVAL_DECIDED,
+  CODE_FLOW_NET_APPROVAL_MISSING,
+  createWorkspace as createWorkspaceApi,
   deleteSession,
   deleteWorkspace,
   getDialogueRetrievalStatus,
@@ -16,6 +19,7 @@ import {
   mediaUrl,
   patchSessionIcon,
   patchWorkspaceIcon,
+  sortWorkspacesForDisplay,
   stopRun,
   type AttentionItem,
   type MediaRef,
@@ -37,6 +41,7 @@ import { MD_BODY_CLASS, renderSafe } from './markdown'
 import Configure from './Configure.vue'
 import ChatDock from './ChatDock.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import CreateProjectDialog from './CreateProjectDialog.vue'
 import ProjectDiagnosticsView from './ProjectDiagnosticsView.vue'
 import FlowDock from './FlowDock.vue'
 import FlowNotifications, { FlowWaitingNotice, type FlowWaitingNoticeItem } from './FlowNotifications.vue'
@@ -441,7 +446,14 @@ async function decideNetApproval(approvalId: string, decision: 'allow' | 'deny')
     await decideFlowNetApproval(approvalId, decision)
     dropNetApproval(approvalId)
   } catch (e) {
-    netApprovalError.value = e instanceof ApiError ? e.message : '联网审批失败'
+    // 行没了（404 120301：Flow 收场被收口器清行／跨租户同形）或已决定过（409 120303：
+    // 迟到的重复点击）→ 卡没有理由再挂着，掉卡；决定生效前挂起的请求一直等人（doc/95 §4.5
+    // 修订「一个提示一直等」），不存在「超时已删」这条 404 来路了。
+    if (e instanceof ApiError && (e.code === CODE_FLOW_NET_APPROVAL_MISSING || e.code === CODE_FLOW_NET_APPROVAL_DECIDED)) {
+      dropNetApproval(approvalId)
+    } else {
+      netApprovalError.value = e instanceof ApiError ? e.message : '联网审批失败'
+    }
   } finally {
     netApprovalBusy.value = ''
   }
@@ -878,6 +890,9 @@ async function loadTenants() {
 // 两条实测约束（doc/50 §2）：① 默认项目不保证排第一（服务端按 created_at 升序，本账号
 // 「验收项目」比「默认」早 107 ms）→ 客户端把 isDefault 排前；② 存量会话的 workspaceId
 // 可能是 null → 只在存在时多出一组「未归项目」。
+// 排序（doc/50 §2，2026-11-30 改）：isDefault 第一，其后按 updatedAt（最近动过）降序——
+// 刚建的项目、刚改名/换图标的自动浮到最前；老项目 updatedAt 相同（迁移回填 = createdAt）
+// 再按 createdAt 降序兜底。服务端序保持 created_at 升序不变（doc/35 A2）。
 type SidebarGroup = { workspace: Workspace; sessions: SessionListItem[] }
 
 // A3 起模板渲染这棵树。loose（未归项目）不是真的 Workspace，用 key 区分，模板只认
@@ -1156,6 +1171,40 @@ function cancelTreeDelete() {
   treeDeleteError.value = ''
 }
 
+// ── 侧栏「新建项目」：入口是头部 ＋，弹 CreateProjectDialog；接口与项目页同一个
+// POST /api/workspaces（api.ts 的 createWorkspace，import 里别名 createWorkspaceApi——
+// 本文件另有一个同名函数管「创建租户」）。成功后重拉侧栏树让新项目落进来；
+// 创建不广播变更事件，与项目页 onCreate 现状一致（别的 tab 下次重拉自然看到）。
+const projCreateOpen = ref(false)
+const projCreateBusy = ref(false)
+const projCreateError = ref('')
+
+function openProjectCreate() {
+  projCreateOpen.value = true
+  projCreateError.value = ''
+}
+
+function closeProjectCreate() {
+  if (projCreateBusy.value) return
+  projCreateOpen.value = false
+  projCreateError.value = ''
+}
+
+async function confirmProjectCreate(name: string) {
+  if (projCreateBusy.value || !name.trim()) return
+  projCreateBusy.value = true
+  projCreateError.value = ''
+  try {
+    await createWorkspaceApi(name.trim())
+    projCreateOpen.value = false
+    await loadSidebarTree()
+  } catch (e) {
+    projCreateError.value = e instanceof ApiError ? e.message : '创建失败'
+  } finally {
+    projCreateBusy.value = false
+  }
+}
+
 async function loadSidebarTree() {
   if (!loggedIn.value) {
     sidebarGroups.value = []
@@ -1178,7 +1227,7 @@ async function loadSidebarTree() {
       if (bucket) bucket.push(s)
       else byWorkspace.set(s.workspaceId, [s])
     }
-    const workspaces = [...wsRes.workspaces].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+    const workspaces = sortWorkspacesForDisplay(wsRes.workspaces)
     sidebarGroups.value = workspaces.map((workspace) => ({
       workspace,
       sessions: byWorkspace.get(workspace.id) ?? [],
@@ -1553,6 +1602,9 @@ function onWindowFocus() {
   if (!loggedIn.value) return
   scheduleAttention()
   if (taskDockOpen.value) dockReloadNonce.value++
+  // 联网审批卡与 PG 对齐：审批等人无上限，错过 SSE resolved(flow_ended)（收口器发的）
+  // 的窗口回来时，靠 GET 重建 pending、掉掉已收场的卡——与 SSE 重连同一条恢复路径。
+  if (sessionId.value) void refreshNetApprovals(sessionId.value)
 }
 
 // 定位：用显式 id 传给任务页，不引入路由依赖。nonce 让「同一个处理项再点一次」也生效。
@@ -2471,7 +2523,17 @@ async function loadOlderFromHint() {
       <section v-if="loggedIn" class="recent" aria-label="会话">
         <div class="recent-head">
           <span>项目</span>
-          <button v-if="recentError" type="button" class="recent-retry" @click="loadSidebarTree">重试</button>
+          <span class="recent-actions">
+            <button v-if="recentError" type="button" class="recent-retry" @click="loadSidebarTree">重试</button>
+            <button
+              type="button"
+              class="recent-new"
+              aria-label="新建项目"
+              title="新建项目"
+              data-testid="sidebar-project-new"
+              @click="openProjectCreate"
+            >＋</button>
+          </span>
         </div>
         <p v-if="recentLoading && !treeGroups.length" class="recent-note">正在加载…</p>
         <p v-else-if="recentError" class="recent-note error" role="alert">{{ recentError }}</p>
@@ -3332,6 +3394,15 @@ async function loadOlderFromHint() {
       @cancel="cancelTreeDelete"
     />
 
+    <!-- 侧栏「新建项目」弹窗：接口与项目页同一个 POST /api/workspaces。 -->
+    <CreateProjectDialog
+      v-if="projCreateOpen"
+      :busy="projCreateBusy"
+      :error="projCreateError"
+      @confirm="confirmProjectCreate"
+      @cancel="closeProjectCreate"
+    />
+
     <span class="sr-only" aria-live="polite">{{ copyFailedKey ? '复制失败' : copiedKey ? '已复制' : '' }}</span>
   </div>
 </template>
@@ -3750,12 +3821,40 @@ async function loadOlderFromHint() {
   color: var(--muted);
   font-size: var(--text-xs);
   letter-spacing: 0.08em;
+  /* 头部自己也预留一条与 .tree 相同的滚动条槽（经典滚动条环境会把行 ＋ 推左）：
+     有了这条槽，头部 ＋ 与项目行 ＋ 的右缘在「有/无滚动条」两种环境都落在同一条线。 */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 .recent-retry {
   border: 0;
   background: transparent;
   padding: 0;
   font-size: var(--text-xs);
+  color: var(--accent-ink);
+}
+/* 头部右侧动作组（重试 + ＋新建项目）：包一层避免 space-between 把中间孩子挤到居中。 */
+.recent-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+/* ＋ 新建项目：与项目行的 .tree-new 同一个尺寸盒子，看起来是同一颗按钮；
+   负右 margin 抵掉 .recent-head 的右内边距，让右缘与行 ＋ 对齐
+   （滚动条槽差已由 .recent-head 的 scrollbar-gutter 同步预留）。 */
+.recent-new {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  margin-right: -0.45rem;
+}
+.recent-new:hover {
+  background: var(--hover);
   color: var(--accent-ink);
 }
 .recent-note {

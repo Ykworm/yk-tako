@@ -1,0 +1,97 @@
+// Package app 是批次 1 的组合根：把 runengine 的通用存储层与对话检索侧
+// 拼成可运行的 HTTP/Worker 实例，同时把迁移 hooks 收敛在一处。
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/dialogue"
+	"yk-tako-eino/internal/runengine"
+)
+
+// ComposeDialogue 装配 DialogueStore、召回组合器与事务端口（不含 HTTP 路由）。
+func ComposeDialogue(ctx context.Context, db *gorm.DB, store *runengine.Store, memCfg runengine.MemoryConfig, counter runengine.TokenCounter) (*dialogue.DialogueStore, error) {
+	rtCfg := dialogue.RuntimeConfig{
+		RAG: memCfg.RAG, TenantID: memCfg.TenantID, WorkspaceRoot: memCfg.Workspace,
+	}
+	ds := dialogue.NewDialogueStore(db, rtCfg, dialogue.DialogueRetrievalCfg{}, counter)
+	ds.SetScopeReader(runengine.NewDialogueScope)
+
+	store.SetWorkspaceDeletionPort(ds)
+	store.SetSessionMovedPort(ds)
+
+	comp := runengine.NewRecallComposer()
+	comp.SetMemoryQuery(func(ctx context.Context, query string) (string, int, error) {
+		if !memCfg.Recall {
+			return "", 0, nil
+		}
+		items, err := store.RecallMemoryItems(ctx, query)
+		if err != nil {
+			return "", 0, err
+		}
+		block, n := runengine.RenderMemoryBlock(items)
+		return block, n, nil
+	})
+	if memCfg.RAG {
+		comp.SetDialogueQuery(func(ctx context.Context, query string) (string, int, error) {
+			return ds.RecallDialogue(ctx, query)
+		})
+	}
+	store.SetRecallComposer(comp)
+	_ = ctx
+	return ds, nil
+}
+
+// WireDialogueHTTP 在 Server 创建后注入五条对话路由处理函数。
+func WireDialogueHTTP(srv *runengine.Server, store *runengine.Store, ds *dialogue.DialogueStore) {
+	root := store.WorkspaceRoot()
+	h := &dialogue.Handlers{
+		DS: ds,
+		BindRecall: func(c *gin.Context) (bool, runengine.DialogueScope) {
+			return srv.BindRecallScope(c)
+		},
+		RequireUser: srv.RequireUser,
+		VisibleWorkspace: func(ctx context.Context, workspaceID string, sc runengine.DialogueScope) (runengine.Workspace, error) {
+			return store.VisibleProject(ctx, workspaceID, sc.TenantID, sc.UserID)
+		},
+		SessionInProject: func(ctx context.Context, sessionID runengine.SessionID, tenantID, workspaceID string) (bool, error) {
+			return store.ChatSessionInWorkspace(ctx, sessionID, tenantID, workspaceID)
+		},
+		ProjectDirs: func(tenantID, workspaceID string) (container, content, runtime string, ready bool, version int, needsMigration bool, err error) {
+			return runengine.ProjectLayoutDirs(root, tenantID, workspaceID)
+		},
+	}
+	srv.SetDialogueHTTP(h.AttachHTTP())
+}
+
+// MigrationHooks 返回迁移 hooks（dialogue 实现 → runengine 形状）。
+func MigrationHooks() runengine.MigrationHooks {
+	return dialogue.DialogueMigrationHooks()
+}
+
+// OpenStore 在拨号前校验迁移 hooks，再委托 runengine.OpenStore（施工包 4.5）。
+func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.Duration, hooks runengine.MigrationHooks) (*runengine.Store, error) {
+	if err := ValidateHooks(hooks); err != nil {
+		return nil, err
+	}
+	return runengine.OpenStore(ctx, redisAddr, pgDSN, ttl, leaseTTL, hooks)
+}
+
+// ValidateHooks 校验三个 hook 都已设置。
+func ValidateHooks(hooks runengine.MigrationHooks) error {
+	if hooks.DialogueModels == nil {
+		return fmt.Errorf("DialogueModels hook 未设置")
+	}
+	if hooks.DialogueConstraints == nil {
+		return fmt.Errorf("DialogueConstraints hook 未设置")
+	}
+	if hooks.DialogueScopeIndex == nil {
+		return fmt.Errorf("DialogueScopeIndex hook 未设置")
+	}
+	return nil
+}

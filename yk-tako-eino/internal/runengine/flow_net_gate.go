@@ -6,9 +6,11 @@ package runengine
 //	full       → 直接放行；
 //	autonomous → 查 PG session 记忆（该 session 最近一条已决定的 autonomous 行，
 //	             24h 内）：approved 放行 / denied 拒绝 / 无 → 落 pending（session 级
-//	             一条，并发合并）→ 发 SSE 事件 → 轮询 PG 行状态（500ms、120s 上限）；
+//	             一条，并发合并）→ 发 SSE 事件 → 轮询 PG 行状态（500ms，无上限：
+//	             「一个提示一直等」，2026-11-30 用户定；Flow 收场后由引擎旁路
+//	             RunFlowNetApprovalFinalizer 清行并补发 resolved(flow_ended)）；
 //	ask_each   → 查 PG：本 call 已 approved 放行 / denied 拒绝 / 无 → 落 call 级 pending
-//	             （不写 session 记忆）→ 发 SSE → 轮询 PG 行状态。
+//	             （不写 session 记忆）→ 发 SSE → 轮询 PG 行状态（同无上限）。
 //
 // Driver 是 PG-only（FlowDriverBirthEnvironment 不注入 Redis）。session 记忆因此也落
 // PG：已决定的 flow_net_approvals 行本身就是记忆，不必另开 Redis 键。闸放共享存储不放
@@ -20,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -30,9 +33,9 @@ import (
 const (
 	// flowNetApprovalMemoryTTL：autonomous 档 session 级记忆的寿命（施工包 §4.3 原 Redis TTL）。
 	flowNetApprovalMemoryTTL = 24 * time.Hour
-	// 挂起等待节奏（施工包 §4.5）：500ms 间隔、120s 上限。超时视为本次不放行，
-	// pending 行删除（不留悬挂卡片），不写 session 记忆。
-	flowNetApprovalWait = 120 * time.Second
+	// 挂起等待节奏（doc/95 §4.5 修订，2026-11-30 用户定「一个提示一直等」）：500ms 间隔、
+	// 无上限——不再有「120s 超时删行」；人一直不点，行一直在，Flow 收场后由引擎旁路
+	// RunFlowNetApprovalFinalizer 清行并补发 resolved(flow_ended)。
 	flowNetApprovalPoll = 500 * time.Millisecond
 
 	// 引擎旁路把 pending 行转成 SSE 的节奏与去重键寿命。
@@ -43,9 +46,6 @@ const (
 
 // flowNetDenyText 是拒绝时工具返回给模型的原句（施工包 §4.7 逐字）。
 const flowNetDenyText = "错误：用户拒绝了本次联网请求（审批：deny）。请不依赖外部资料完成报告，说明哪些结论未能查证。"
-
-// flowNetTimeoutText 是 120s 未获决定时工具返回的句子（同一处理建议；与用户显式 deny 分开）。
-const flowNetTimeoutText = "错误：本次联网审批在 120 秒内未获决定，本次请求未放行。请不依赖外部资料完成报告，说明哪些结论未能查证。"
 
 // SSE 事件类型（施工包 §4.5；登记进 doc/46 §7 事件词表与 doc/40 §4.2e）。
 const (
@@ -80,10 +80,7 @@ func NewFlowNetGate(db *gorm.DB) *FlowNetGate {
 	return &FlowNetGate{db: db}
 }
 
-var (
-	errFlowNetGateUnavailable = errors.New("flow net gate is unavailable")
-	errFlowNetGateTimeout     = errors.New("flow net approval timed out")
-)
+var errFlowNetGateUnavailable = errors.New("flow net gate is unavailable")
 
 // Authorize 三档放行判定 + 挂起审批。返回 error = 网关自身故障（代理回 503，fail closed）。
 func (g *FlowNetGate) Authorize(ctx context.Context, req FlowNetGateRequest) (FlowNetDecision, error) {
@@ -114,7 +111,6 @@ func (g *FlowNetGate) authorizeAutonomous(ctx context.Context, req FlowNetGateRe
 		return FlowNetDecision{}, err
 	}
 	g.publishRequested(ctx, approval)
-	deadline := time.Now().Add(flowNetApprovalWait)
 	for {
 		switch status := flowNetApprovalStatusByID(ctx, g.db, approval.ID); status {
 		case "approved":
@@ -126,10 +122,8 @@ func (g *FlowNetGate) authorizeAutonomous(ctx context.Context, req FlowNetGateRe
 		if decision := flowNetSessionMemory(ctx, g.db, req.SessionID); decision != "" {
 			return memoryDecision(decision), nil
 		}
-		if time.Now().After(deadline) {
-			g.timeOut(ctx, approval)
-			return FlowNetDecision{}, errFlowNetGateTimeout
-		}
+		// 无 deadline（「一个提示一直等」）：唯一退出路径是 ctx 取消（工具被杀/进程退出），
+		// 行留给收口器；后续重试 call 走 createOrAdopt 复用同一条 pending，不会弹新卡。
 		if ctx.Err() != nil {
 			return FlowNetDecision{}, ctx.Err()
 		}
@@ -151,7 +145,6 @@ func (g *FlowNetGate) authorizeAskEach(ctx context.Context, req FlowNetGateReque
 		return FlowNetDecision{}, err
 	}
 	g.publishRequested(ctx, approval)
-	deadline := time.Now().Add(flowNetApprovalWait)
 	for {
 		switch status := flowNetApprovalStatusByID(ctx, g.db, approval.ID); status {
 		case "approved":
@@ -159,10 +152,7 @@ func (g *FlowNetGate) authorizeAskEach(ctx context.Context, req FlowNetGateReque
 		case "denied":
 			return FlowNetDecision{DenyText: flowNetDenyText}, nil
 		}
-		if time.Now().After(deadline) {
-			g.timeOut(ctx, approval)
-			return FlowNetDecision{}, errFlowNetGateTimeout
-		}
+		// 无 deadline（「一个提示一直等」，与 autonomous 同改——「联网前确认」卡同样该等人）。
 		if ctx.Err() != nil {
 			return FlowNetDecision{}, ctx.Err()
 		}
@@ -264,13 +254,6 @@ func flowNetApprovalStatusByID(ctx context.Context, db *gorm.DB, id string) stri
 	return row.Status
 }
 
-// timeOut 收口超时：删掉仍 pending 的本条（不留悬挂卡片）。
-// 用户迟到的决定会因行已删回 404（120301）——审批是即时交互，这是设计不是缺陷。
-// SSE resolved(timeout) 由引擎旁路在下一次轮询发现行已消失后不必补发——前端以 GET/卡消失为准。
-func (g *FlowNetGate) timeOut(ctx context.Context, approval FlowNetApproval) {
-	_ = g.db.WithContext(ctx).Where("id=? AND status='pending'", approval.ID).Delete(&FlowNetApproval{}).Error
-}
-
 type FlowNetApprovalRequestedPayload struct {
 	ApprovalID string `json:"approvalId"`
 	SessionID  string `json:"sessionId"`
@@ -282,7 +265,7 @@ type FlowNetApprovalRequestedPayload struct {
 
 type FlowNetApprovalResolvedPayload struct {
 	ApprovalID string `json:"approvalId"`
-	Decision   string `json:"decision"` // allow | deny | timeout
+	Decision   string `json:"decision"` // allow | deny | flow_ended（超时路径已删，timeout 不再产生）
 }
 
 // publishRequested：Driver 不发 SSE（无 Redis）。引擎旁路 RunFlowNetApprovalRelay
@@ -369,6 +352,73 @@ func (s *Store) relayPendingFlowNetApprovals(ctx context.Context) {
 				ApprovalID: row.ID, SessionID: row.SessionID, FlowID: row.FlowID,
 				CallID: row.CallID, AgentName: row.AgentName, Policy: row.Policy,
 			})
+	}
+}
+
+// --- 终态收口器（doc/95 §4.5 修订：Flow 收场后清未决审批）--------------------------
+
+// flowNetEndedRunStatuses 是「本 Flow 已收场、不会再执行」的 flow_runs.status 词表：
+// succeeded／stopped 两个终态，加 handed_off（工作移交出本 Flow，本 run 不再出网）。
+// waiting_user **不算**——它随时被恢复，恢复轮的重试 call 会复用同一条 pending（同一张卡，
+// 不弹新卡）；stopping／settling 是过渡态，等它收敛到收场态再清。
+var flowNetEndedRunStatuses = []string{FlowStatusSucceeded, FlowStatusStopped, FlowStatusHandedOff}
+
+// RunFlowNetApprovalFinalizer 是引擎旁路的终态收口器：人一直不点、Flow 自己走到了终点
+// （或 run 行已消失）时，挂着的 pending 审批不该永远钉在前端输入框上。每拍扫 pending 行
+// JOIN flow_runs，收场/缺失的条件删行（WHERE status='pending'，与 Decide 的 CAS 互斥成功，
+// 两边幂等），有删除才补发 resolved(flow_ended) 让前端掉卡。多副本安全：真源是 PG 表行，
+// 删除本身原子，不需要 advisory lock。返回 stop；与 RunFlowNetApprovalRelay 同形态，
+// 进程生命周期内挂着，由 main 启动。
+func (s *Store) RunFlowNetApprovalFinalizer(ctx context.Context) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(flowNetApprovalRelayInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.finalizeEndedFlowNetApprovals(ctx)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+// finalizeEndedFlowNetApprovals 是收口器的一拍：两条条件删（run 收场 / run 行缺失），
+// RETURNING 拿回被删的行补事件。等待中的代理只认行状态——行被收口删掉时，对应 call 的
+// ctx 必已随 run 终态取消，不会有活着的 waiter 撞上无限轮询。
+func (s *Store) finalizeEndedFlowNetApprovals(ctx context.Context) {
+	if s == nil || s.db == nil {
+		return
+	}
+	ended := "'" + strings.Join(flowNetEndedRunStatuses, "','") + "'"
+	rows := []FlowNetApproval{}
+	if err := s.db.WithContext(ctx).Raw(
+		`DELETE FROM flow_net_approvals a USING flow_runs f
+		 WHERE a.flow_id = f.id AND a.status='pending' AND f.status IN (` + ended + `)
+		 RETURNING a.id, a.tenant_id, a.flow_id`).Scan(&rows).Error; err != nil {
+		log.Printf("flow net approval finalize join: %v", err)
+		return
+	}
+	orphans := []FlowNetApproval{}
+	if err := s.db.WithContext(ctx).Raw(
+		`DELETE FROM flow_net_approvals a
+		 WHERE a.status='pending' AND NOT EXISTS (SELECT 1 FROM flow_runs f WHERE f.id = a.flow_id)
+		 RETURNING a.id, a.tenant_id, a.flow_id`).Scan(&orphans).Error; err != nil {
+		log.Printf("flow net approval finalize orphan: %v", err)
+		return
+	}
+	for _, row := range append(rows, orphans...) {
+		log.Printf("flow net approval finalized approval=%s flow=%s reason=flow_ended", row.ID, row.FlowID)
+		publishFlowNetEventRedis(s, ctx, row.TenantID, eventFlowNetApprovalResolved, row.ID,
+			FlowNetApprovalResolvedPayload{ApprovalID: row.ID, Decision: "flow_ended"})
 	}
 }
 

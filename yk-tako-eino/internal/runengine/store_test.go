@@ -34,6 +34,25 @@ func testPGDSN(db string) string {
 	return fmt.Sprintf("host=127.0.0.1 port=5433 dbname=%s sslmode=disable", db)
 }
 
+// fakeDialoguePorts 满足「未注入即报错」的装配约束（批次 1 端口）。
+// runengine 内部单测用零 hooks OpenStore，库里没有 dialogue_* 表；真实删块／登记由
+// dialogue 包或 app 组合测覆盖，这里只回 nil。
+type fakeDialoguePorts struct{}
+
+func (fakeDialoguePorts) OnWorkspaceDeleted(context.Context, *gorm.DB, string) error {
+	return nil
+}
+
+func (fakeDialoguePorts) OnSessionMoved(context.Context, *gorm.DB, SessionID, string) error {
+	return nil
+}
+
+func attachFakeDialoguePorts(t *testing.T, s *Store) {
+	t.Helper()
+	s.SetWorkspaceDeletionPort(fakeDialoguePorts{})
+	s.SetSessionMovedPort(fakeDialoguePorts{})
+}
+
 // newTestStore 起一套隔离存储：临时 PG 库（AutoMigrate 五表）+ Redis db1（清掉上一轮 tk:* 残留）。
 // cleanup（LIFO 无关，本函数内显式排序）：先关 Store 连接、再 DROP 库。
 func newTestStore(t *testing.T, leaseTTL, ttl time.Duration) *Store {
@@ -67,6 +86,7 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	// 真引擎装配时总会注入作业根；存储测试直接构造 Store，这里给同一个临时根，
 	// 让结果提交链能装配组工作区（doc/76 §4 后 shared 也走 Provider）。
 	store.SetWorkspaceRoot(t.TempDir())
+	attachFakeDialoguePorts(t, store)
 	t.Cleanup(func() {
 		store.Close()
 		if err := admin.Exec("DROP DATABASE " + dbName + " WITH (FORCE)").Error; err != nil {

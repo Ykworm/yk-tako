@@ -1,7 +1,7 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-30（[doc/104](104-Go项目结构重构.md) **方案待点头、未施工**：主循环的工具清单留在 `runengine`，只把对话检索、记忆、Flow、编排拆成旁边的包；召回组合与跨域事务由 `app` 注入；不拆执行循环，不改产品能力。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
+> 最后核对：2026-11-30（[doc/104](104-Go项目结构重构.md) **批次 1 · Dialogue 迁出已落地、已验收**：对话检索迁入 `internal/dialogue`，新增组合根 `internal/app` 与信封包 `internal/httpapi`，包边界机器检查入库；批次 2–4（Flow／编排／记忆）未施工。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -44,7 +44,7 @@
 - 接 MCP：`doc/33`。
 - 看产品路线与优先级：`doc/16`。
 - 不知道某块代码在哪、归哪个模块：`doc/53`（模块地图）。
-- 改 Go 包结构、拆 `internal/runengine`：`doc/104`（方案待点头；主循环留在 `runengine`，对话检索、记忆、Flow、编排再拆包）。
+- 改 Go 包结构、拆 `internal/runengine`：`doc/104`（批次 1 Dialogue 迁出已落地——`internal/{dialogue,app,httpapi}` 已存在；批次 2–4 未施工，主循环留在 `runengine`）。
 - 想知道「agent 怎么测、公开基准选哪个、哪些不该跑」：`doc/56`。
 - 改网络抓取（`web_fetch`）：`doc/57`。
 - 改读文件（`read_file` 怎么分页）或 bash 大输出（留尾／全文落盘）：`doc/58`。
@@ -435,10 +435,10 @@
   - 核心：Flow 进入 `waiting_user`／`succeeded` 时，写状态的同一笔事务落一条用户可见通知（新表 `flow_notifications`，不复用内部投递队列 `agent_notifications`）；导航铃铛角标 + 通知列表 + SSE 实时亮，点击直达 Flow 面板；接手／abandon 受理事务机械销账。同一 Flow 反复失败只更新同一条等待通知（部分唯一索引防重）。只管 Flow，TaskAttention 五类照旧、两入口并存；只做应用内，不做浏览器推送／邮件；`stopped/handed_off` 不发通知
   - 完成线：通知与状态同事务（中途失败两者都不出现）、反复失败不叠加、接手／abandon 销账、succeeded 通知与 chat 交付并存、dismiss 幂等与跨用户 404、启动对账同样落通知、浏览器角标实时与重开补上；2026-11-27 已跑 72 条断言通过，前端最终收口由另一 chat 确认
 
-- **95** [Flow 联网 HITL 与输出约束](95-Flow联网HITL与输出约束.md) ✅（**已落地**。composer 三档 `networkMode`；call 级出站审批；autonomous session 记忆落 `flow_net_approvals` 已决定行（PG，24h）；`outputSchema` 走 `response_format`＋围栏剥离——2026-11-27 落地，验收 `flow_net_hitl_live.sh` PASS=65、契约用例 99、快闸业务码 `111006`／`120301`–`120303`。等待时「去会话处理」触发主 Agent 恢复轮（§8）：废「接手处理」前端代发，种子只带指针不带方向——2026-11-28 落地，`flow_takeover_recovery_live.sh` PASS=47／0（终审独立重跑同数）、浏览器终审 20 断言 0 红）
-  - 落点：`internal/runengine/flow_net_{gate,api,outbound}.go`、`flow_v2_{proxy,agent,schema}.go`、`flow_tools.go`、`server.go`、`web/src/{chat,api,mutation,flowApi}.ts`、`App.vue`、`FlowView.vue`、`FlowNotifications.vue`、`scripts/acceptance/flow_net_hitl_live.sh`、`flow_v2_fake_model.py`
+- **95** [Flow 联网 HITL 与输出约束](95-Flow联网HITL与输出约束.md) ✅（**已落地**。composer 三档 `networkMode`；call 级出站审批；autonomous session 记忆落 `flow_net_approvals` 已决定行（PG，24h）；`outputSchema` 走 `response_format`＋围栏剥离——2026-11-27 落地，验收 `flow_net_hitl_live.sh` PASS=65、契约用例 99、快闸业务码 `111006`／`120301`–`120303`。等待时「去会话处理」触发主 Agent 恢复轮（§8）：废「接手处理」前端代发，种子只带指针不带方向——2026-11-28 落地，`flow_takeover_recovery_live.sh` PASS=47／0（终审独立重跑同数）、浏览器终审 20 断言 0 红。审批等待改「一个提示一直等」（§9）：删 120s 超时删行（autonomous／ask_each 同改），挂起无上限；run 收场（succeeded/stopped/handed_off）或 run 行缺失由引擎旁路收口器条件删行并发 `resolved(flow_ended)`（decision 新取值，`timeout` 退役，doc/46 §7.8）；前端 404 `120301`/409 `120303` 掉卡 + 窗口聚焦 GET 刷新——2026-12-01 落地，活体 `flow_net_wait_live.sh` 三场景（长挂 >190s 不被掐断／终态收口 SSE 帧原文／迟到点击 404）全绿）
+  - 落点：`internal/runengine/flow_net_{gate,api,outbound}.go`、`flow_v2_{proxy,agent,schema}.go`、`flow_tools.go`、`server.go`、`cmd/yktako/main.go`、`web/src/{chat,api,mutation,flowApi}.ts`、`App.vue`、`FlowView.vue`、`FlowNotifications.vue`、`scripts/acceptance/{flow_net_hitl_live,flow_net_wait_live}.sh`、`flow_v2_fake_model.py`
   - 核心：`full` 直接放行；`autonomous` 查同 session 24h 已决定行，无则挂起；`ask_each` 每 call 首出网单独审；引擎旁路轮询 pending → Redis SSE；上游拒 `response_format` 时降档；校验前 `stripJSONFence`；接手复用 `recoveryOf`／abandon，不新开 REST
-  - 完成线：三档策略活体、session 记忆不重复弹卡、围栏 JSON call succeeded、response_format 真接口结论登记、接手／放弃 API、信封四码进 expected／contract_test；2026-11-27 隔离 8943 活体全绿
+  - 完成线：三档策略活体、session 记忆不重复弹卡、围栏 JSON call succeeded、response_format 真接口结论登记、接手／放弃 API、信封四码进 expected／contract_test；2026-11-27 隔离 8943 活体全绿。2026-12-01 补：无上限等待＋终态收口器单测（`flow_net_gate_test.go`）与三场景活体全绿，REST 字节零变化
 
 - **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；**2026-11-28 钉推进优先级：Personal 切片优先**；编号不复用已删除的旧 doc/94 Flow 数据面稿）
   - 落点：—（未施工。目标态 `memorykernel/` + 宿主适配；现行实现仍见 doc/65、doc/84）
@@ -480,10 +480,11 @@
   - 核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 `railOpen`，订阅 mutations＋SSE、跳过聊天机械）；`KeepAlive` 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 `GET /api/dev/memory-file`（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug
   - 验收：前端 typecheck／build 绿；Playwright `project-diagnostics.spec.ts` 10/10；隔离引擎 8943＋Vite 5174 真实后端浏览器走查金色路径（截图 `tmp/103-项目诊断页/evidence/`）。既有无关失败 3 项（files／md-preview，ChatDock committed 代码＋真实数据 flaky，本任务 diff 不触及）
 
-- **104** [Go 项目结构重构：主循环留在一包，旁边四套系统拆出去](104-Go项目结构重构.md) ⬜（**方案待点头、未施工**，2026-11-30 修订完成线）
-  - 落点：—（未施工。目标为 `internal/{app,httpapi,runengine,dialogue,memory,flow,orchestration}/`；执行循环、技能、登录和项目 HTTP 留在 `runengine`。当前实现仍见 doc/53）
+- **104** [Go 项目结构重构：主循环留在一包，旁边四套系统拆出去](104-Go项目结构重构.md) 🔶（**批次 1 · Dialogue 迁出已落地、已验收**（2026-11-30）；批次 2–4（Flow／编排／记忆）未施工）
+  - 落点（批次 1）：`internal/dialogue/`（14 个生产文件 + 13 个测试文件自 runengine 迁出）、`internal/app/`（组合根：迁移 hooks、召回组合器、对话事务端口、对话路由注入）、`internal/httpapi/`（信封写入）、`scripts/check-package-boundaries.sh` + `check-dialogue-boundary-types.go`（包边界机器检查）、`scripts/acceptance/dialogue_hybrid_workspace_lifecycle_live.sh`（入库）；`runengine` 无 `dialogue_*.go`、生产代码不 import dialogue。施工与验收记录：[doc/log/2026-11-30-104-dialogue](log/2026-11-30-104-dialogue/README.md)
   - 核心：`NewWorker` 的工具清单和 handler 链保持各一个函数；对话检索、记忆、Flow、编排各自成包，工具清单只替换原位置，召回组合与跨域事务由 `app` 注入。Flow 整体一包，Task／workspace／后台 job 同归 orchestration。不建 `agent`、`tooling`、`skills`、`persistence`、`eventing`
   - 完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构、工具顺序与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、四套系统的活体和契约矩阵通过；本文不授权改代码
+  - 批次 1 验收：完成线 14/14；8/8 活体 EXIT=0（含新增 lifecycle 的 ES/Milvus delete/move 实证）；契约矩阵 681 过/1 模式互斥失败（用例 86，非回归）；六端点与施工前逐字节一致；`go test ./...` 无新增红。附带修正：索引自愈排除已软删会话的 run（doc/84 §6.3 删除持久性，回归测试钉住）；验收断言新增「▲ 争议」色（误报不判红）
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

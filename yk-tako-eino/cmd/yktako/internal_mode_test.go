@@ -172,7 +172,9 @@ func TestRunInternalModeHostExecutesStarlarkWithoutOrdinaryEnvironment(t *testin
 	if !strings.Contains(stdout.String(), `"op":"ready"`) || !strings.Contains(stdout.String(), `"status":"succeeded"`) {
 		t.Fatalf("unexpected Host frames: %s", stdout.String())
 	}
-	final, err := os.ReadFile(filepath.Join(executionRoot, "final.json"))
+	// 现行设计（doc/92）：Host 只写 staging（<executionRoot>/host/tmp/final.json），
+	// final.json 由 Driver 校验后发布——本测试不起 Driver，断言 staging 内容。
+	final, err := os.ReadFile(filepath.Join(executionRoot, "host", "tmp", "final.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

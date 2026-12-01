@@ -789,7 +789,8 @@
        "path": "workspaces",
        "match": {
         "id": "{wid}",
-        "isDefault": false
+        "isDefault": false,
+        "updatedAt": "$any"
        }
       }
      }

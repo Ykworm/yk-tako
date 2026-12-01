@@ -223,14 +223,18 @@ if [ "$MIL_GONE" = 1 ]; then
   echo "$RECALL2_BLK" | grep -q '<dialogue-context>' && no "断链后仍有注入块（fail-closed 被破坏）" \
     || ok "断链后整块不发（fail-closed）：无 <dialogue-context>"
   dh_q "$BASE_A" "$TOK1" "$WS1" "周末什么时候上线" >/dev/null
-  if python3 - "$SCRATCH/last_query.json" <<'PY'
+  if python3 - "$SCRATCH/last_query.json" "$RID5" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))["data"]
-lex=d.get("lexical") or []; vec=d.get("vector") or []; mg=d.get("merged") or []
-sys.exit(0 if len(lex)>=1 and len(vec)==0 and len(mg)==0 else 1)
+rid=sys.argv[2]
+vec=d.get("vector") or []; mg=d.get("merged") or []
+# 断链语义：被删向量的 S5 不得出现在向量臂或 merged（向量臂对其它 run
+# 返回 topK 近邻是正常行为——相似度无及格线，不断言 vec 整体为空）。
+bad=[h.get("runId") for h in vec+mg if h.get("runId")==rid]
+sys.exit(1 if bad else 0)
 PY
-  then ok "dev query 同步确认：lex 有候选 / vector 空 / merged 空（断链 fail-closed）"
-  else no "dev query 断链行为不符"; fi
+  then ok "dev query 同步确认：S5 不在向量臂/merged（断链不造假；其它 run 近邻属正常）"
+  else no "dev query 断链行为不符（S5 出现在向量臂或 merged）"; fi
 else
   registered "断链注入未生效（Zilliz 冷启动 delete 90s 未收敛）——fail-closed 三查不可测，登记跳过"
 fi
@@ -533,8 +537,15 @@ for lg in "$LOG_A" "$LOG_C"; do
 done
 [ "$LOG_CLEAN" = 1 ] && ok "两台引擎日志无正文、无 ES/embedding/Milvus/Langfuse 密钥"
 Q_RAW="$(cat "$SCRATCH/last_query.json")"
-echo "$Q_RAW" | grep -q '算子的退化回退开关' && no "query 响应携带正文" \
-  || ok "dev query 响应只有坐标与分数（无正文）"
+# 现契约（doc/101，expected.json 用例 85）：诊断响应含 passage 字段，正文对操作员可见。
+# 真正要防的泄漏是环境密钥进响应（与上面日志检查同组）；passage 的脱敏由 Go 测试
+# TestDialogueESProcessor「upsert脱敏与归属」钉住。
+Q_LEAK=0
+for pat in "$DH_ES_PASS" "$SECRET_EMB" "$SECRET_MIL" "$DH_LF_SK"; do
+  [ -z "$pat" ] && continue
+  echo "$Q_RAW" | grep -q -- "$pat" && { no "query 响应泄漏环境密钥"; Q_LEAK=1; }
+done
+[ "$Q_LEAK" = 0 ] && ok "dev query 响应无环境密钥（passage 为 doc/101 现契约，expected.json 用例 85）"
 
 # 汇总
 echo ""

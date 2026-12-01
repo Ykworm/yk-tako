@@ -19,6 +19,7 @@
 | 2026-11-14 | [异步委派、子代理与 DAG 讨论笔记](2026-11-14-异步委派与DAG讨论.md) | 讨论记录 | Todo／子代理／持久 Task／DAG 的概念分层与 Claude 对照；未形成改造拍板 |
 | 2026-11-20 | [Flow arena 最终综合记录](2026-11-20-Flow-Arena最终综合.md) | 评审综合 | 85／86-GPT／86-ds 的评分、base、移植、拒绝项与静态验证；唯一候选落地真源为 doc/85 |
 | 2026-11-23 | [用 QuickJS 的复杂性](2026-11-23-用QuickJS的复杂性.md) | 文章 | 自维护 WASM 构建链、C 层 rejection 补丁、整批求值协议与三层防护各自挡掉的故障；不作施工真源 |
+| 2026-12-01 | [记忆抽取误升格排查](2026-12-01-记忆抽取误升格排查-handoff.md) | 排查交接 | 一条 workspace 记忆把程序生成的任务提示词当成「项目约定」的五步链路、postrun 抽取流程、`memory_items` 表设计速查与三个处置选项（未拍板）；记录不作施工真源 |
 
 ## 子目录
 
@@ -31,6 +32,7 @@
 - [2026-11-27-95-flow-net-hitl](2026-11-27-95-flow-net-hitl/README.md)：联网 HITL 三档策略与输出约束施工留档（build + handoff + 活体 evidence）。
 - [2026-11-28-95-flow-takeover-recovery](2026-11-28-95-flow-takeover-recovery/README.md)：恢复轮「去会话处理」拍施工留档（build + 活体／浏览器 evidence）。
 - [2026-11-28-96-map-agent-结果身份](2026-11-28-96-map-agent-结果身份/README.md)：map_agent 结果身份与组内序号校验修复留档（commit 5848add）。
+- [2026-11-30-104-dialogue](2026-11-30-104-dialogue/README.md)：doc/104 批次 1 · Dialogue 迁出施工留档（build + 验收记录；8/8 活体、契约 681 过、六端点逐字节一致）。
 - [2026-11-28-98-Flow收尾超时与结果可见性](2026-11-28-98-Flow收尾超时与结果可见性/README.md)：cleanupCtx／getMedia／Replay／spill 五件施工留档。
 - [2026-11-28-Flow父会话可见性与spill诚实](2026-11-28-Flow父会话可见性与spill诚实/README.md)：read_flow 挂载放宽、通知入口对齐、spill 回执诚实三件施工留档。
 - [2026-11-28-施工环境清理](2026-11-28-施工环境清理/README.md)：测试残留进程／任务库／tmp 死件清理执行台账（含删库全量清单 evidence）。

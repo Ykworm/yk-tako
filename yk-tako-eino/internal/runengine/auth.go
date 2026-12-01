@@ -16,6 +16,8 @@ import (
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/httpapi"
 )
 
 // Auth 是身份面（doc/28 A0）。成功和失败都走 AGENTS.md 的 {code,message,data} 信封。
@@ -37,12 +39,6 @@ type principal struct {
 	TenantID    string
 	Role        string
 	SystemAdmin bool
-}
-
-type envelope struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data"`
 }
 
 type userBody struct {
@@ -256,14 +252,16 @@ const (
 	// 没有 HTTP 提交面——实际拒绝走工具错误句子（submitErrText 的 errSubmitJobsRunning）。
 	codeJobMissing      = 117117 // 404 找不到这条命令（不存在、不可见或跨租户）
 	codeJobNotStoppable = 117118 // 409 这条命令正在停止中，不能重复请求
-	// 119xxx：历史对话混合检索（doc/84 §6.4）。119001–119003 资源不可用（503），
-	// 119004 指纹冲突（409），119005 模式未启用（409）。映射见 dialogue_retrieval.go。
-	codeDialogueLexicalUnavailable   = 119001 // 503 历史对话词法索引不可用
-	codeDialogueVectorUnavailable    = 119002 // 503 历史对话向量索引不可用
-	codeDialogueEmbeddingUnavailable = 119003 // 503 历史对话向量生成服务不可用
-	codeDialogueDimensionMismatch    = 119004 // 409 向量模型或维度已变化，请重建对话索引
-	codeDialogueRetrievalOff         = 119005 // 409 当前未启用历史对话混合检索
-	codeInternal                     = 111901
+	codeInternal = 111901
+)
+
+// 导出别名：批次 1 迁出 dialogue 后，dialogue 包引用这些别名，不在 dialogue 内重复数字字面量。
+const (
+	CodeOK               = codeOK
+	CodeBadJSON          = codeBadJSON
+	CodeBadInput         = codeBadInput
+	CodeSessionMissing   = codeSessionMissing
+	CodeWorkspaceMissing = codeWorkspaceMissing
 )
 
 var (
@@ -272,7 +270,7 @@ var (
 )
 
 func writeEnvelope(c *gin.Context, status, code int, message string, data any) {
-	c.JSON(status, envelope{Code: code, Message: message, Data: data})
+	httpapi.WriteEnvelope(c, status, code, message, data)
 }
 
 func (a *Auth) fail(c *gin.Context, status, code int, message string, err error) {

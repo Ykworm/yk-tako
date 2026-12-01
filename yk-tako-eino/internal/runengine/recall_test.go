@@ -32,7 +32,7 @@ func TestRecallBM25Query(t *testing.T) {
 
 	// **不做正文去重**（正文去重索引已随旧结构取消，doc/65 §4.2）：
 	// 5433 与 5434 两行都命中「dev 数据库端口」。
-	items, err := s.recallMemoryItems(ctx, "dev 数据库端口")
+	items, err := s.RecallMemoryItems(ctx, "dev 数据库端口")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestRecallBM25Query(t *testing.T) {
 	}
 
 	// 特殊字符安全：查询里的下划线按词法走，不把 readXmediaYfile 当通配命中。
-	items, err = s.recallMemoryItems(ctx, "read_media_file")
+	items, err = s.RecallMemoryItems(ctx, "read_media_file")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestRecallBM25Query(t *testing.T) {
 	}
 
 	// 无命中 = 空（词面没有交集就不命中；「周末」不命中「周六」类语义相似同理）。
-	if items, err := s.recallMemoryItems(ctx, "紫貂不存在的词"); err != nil || len(items) != 0 {
+	if items, err := s.RecallMemoryItems(ctx, "紫貂不存在的词"); err != nil || len(items) != 0 {
 		t.Fatalf("无命中 = %+v err=%v", items, err)
 	}
 }
@@ -106,7 +106,7 @@ func TestRecallVisibilityTwoBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, err := s.recallMemoryItems(ctx, "记忆")
+	items, err := s.RecallMemoryItems(ctx, "记忆")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestRecallVisibilityTwoBranches(t *testing.T) {
 	wsCtx := withPrincipal(withWorkspace(context.Background(),
 		WorkspaceRef{TenantID: "default", SessionID: "s_1", Root: "/tmp/ws/p1", WorkspaceID: "别家的项目"}),
 		principal{TenantID: "default", UserID: "u1", Role: "owner"})
-	items, err = s.recallMemoryItems(wsCtx, "记忆")
+	items, err = s.RecallMemoryItems(wsCtx, "记忆")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestRecallEvidenceTimeOrder(t *testing.T) {
 	newSubmitted := s.addMemoryWithEvidence(t, "同内容的两行记忆", time.Now(), "r_evid1", 5, time.Now().Add(-48*time.Hour))
 	oldSubmitted := s.addMemoryWithEvidence(t, "同内容的两行记忆", time.Now().Add(-time.Hour), "r_evid2", 6, time.Now().Add(-time.Minute))
 
-	items, err := s.recallMemoryItems(ctx, "同内容的两行记忆")
+	items, err := s.RecallMemoryItems(ctx, "同内容的两行记忆")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,14 +221,14 @@ func TestRecallTopFiveAndRuneCap(t *testing.T) {
 		s.addMemory(t, head+strings.Repeat("长", 200-utf8.RuneCountInString(head)),
 			now.Add(time.Duration(i)*time.Second))
 	}
-	items, err := s.recallMemoryItems(ctx, "zeta")
+	items, err := s.RecallMemoryItems(ctx, "zeta")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(items) != memoryRecallItemsMax {
 		t.Fatalf("候选截取 = %d, want %d", len(items), memoryRecallItemsMax)
 	}
-	block, hits := renderMemoryBlock(items)
+	block, hits := RenderMemoryBlock(items)
 	if hits == 0 || hits > memoryRecallItemsMax {
 		t.Fatalf("render hits = %d", hits)
 	}
@@ -240,7 +240,7 @@ func TestRecallTopFiveAndRuneCap(t *testing.T) {
 	}
 
 	// HTML 转义：& < > 不原样出现。
-	esc, n := renderMemoryBlock([]memoryCandidate{{Content: "<b>&hack</b>"}})
+	esc, n := RenderMemoryBlock([]MemoryCandidate{{Content: "<b>&hack</b>"}})
 	if n != 1 || strings.Contains(esc, "<b>") || strings.Contains(esc, "&hack") {
 		t.Fatalf("转义块 = %q", esc)
 	}

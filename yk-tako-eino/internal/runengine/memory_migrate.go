@@ -472,7 +472,7 @@ CREATE TABLE IF NOT EXISTS memory_migration_batches (
 //
 // 先把库收敛到当前结构（MigrateMemorySchema 幂等），再在迁移锁内做互切——
 // 另一副本此时启动会等迁移锁，等不到就启动失败，不会并行写。
-func RunMemoryModeMigration(ctx context.Context, target, pgDSN, root string) error {
+func RunMemoryModeMigration(ctx context.Context, target, pgDSN, root string, hooks ...MigrationHooks) error {
 	if target != MemoryMigrateToMarkdown && target != MemoryMigrateToPipeline {
 		return fmt.Errorf("-memory-migrate-to 只能是 markdown 或 pipeline， got %q", target)
 	}
@@ -488,7 +488,7 @@ func RunMemoryModeMigration(ctx context.Context, target, pgDSN, root string) err
 	if err := sqlDB.PingContext(ctx); err != nil {
 		return fmt.Errorf("pg 不可达：%w", err)
 	}
-	if err := autoMigrate(db); err != nil {
+	if err := autoMigrate(db, hooks...); err != nil {
 		return fmt.Errorf("pg migrate：%w", err)
 	}
 	s := &Store{db: db}

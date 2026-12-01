@@ -35,6 +35,7 @@ func secondStore(t *testing.T, dsn, root string) *Store {
 		t.Fatalf("OpenStore(2nd): %v", err)
 	}
 	st.SetWorkspaceRoot(root)
+	attachFakeDialoguePorts(t, st)
 	t.Cleanup(func() { st.Close() })
 	return st
 }

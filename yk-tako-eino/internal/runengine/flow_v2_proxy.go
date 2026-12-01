@@ -581,10 +581,7 @@ func (p *FlowHTTPModelProxy) serveNetOutbound(w http.ResponseWriter, r *http.Req
 		Policy:    p.route.config.NetPolicy,
 	})
 	if err != nil {
-		if errors.Is(err, errFlowNetGateTimeout) {
-			p.writeNetJSON(w, http.StatusGatewayTimeout, map[string]any{"error": "net_timeout"})
-			return
-		}
+		// 网关自身故障（审批等人的路径不再有超时——「一个提示一直等」）：fail closed 503。
 		p.report(fmt.Errorf("net gate call=%s: %v", identity.CallID, err))
 		p.writeNetJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "net_gate_unavailable"})
 		return

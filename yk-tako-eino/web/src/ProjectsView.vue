@@ -9,6 +9,7 @@ import {
   listWorkspaces,
   listWorkspaceFiles,
   renameWorkspace,
+  sortWorkspacesForDisplay,
   workspaceFileUrl,
   type SessionListItem,
   type Workspace,
@@ -124,7 +125,8 @@ async function load() {
   error.value = ''
   try {
     const res = await listWorkspaces()
-    projects.value = res.workspaces.map(rowOf)
+    // 展示顺序与侧栏同一条规则（doc/50 §2）：默认第一、最近动过的在前。
+    projects.value = sortWorkspacesForDisplay(res.workspaces).map(rowOf)
     if (props.activeWorkspaceId && !res.workspaces.some((w) => w.id === props.activeWorkspaceId)) {
       // 当前项目在别处被删了：清掉落点，下一场新对话回默认项目，而不是撞 114001。
       emit('clear-active')

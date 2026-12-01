@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"yk-tako-eino/internal/httpapi"
 )
 
 // 这个文件是**契约字节的快闸**：钉住信封、session/frames/log 三个响应体、帧 kind 词表、
@@ -38,13 +40,13 @@ import (
 //
 // 顺序是契约的一部分：页面拦截器按 code 分支，前端「拆包跟着改」只拆一次（doc/40 §1）。
 func TestContractEnvelopeBytes(t *testing.T) {
-	got := mustJSON(t, envelope{Code: 0, Message: "", Data: nil})
+	got := mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: nil})
 	const want = `{"code":0,"message":"","data":null}`
 	if got != want {
 		t.Fatalf("信封字节 = %s\nwant %s", got, want)
 	}
 	// 失败体：data 为 null 时**键仍然在**（页面按 code 分支，不靠字段在不在）。
-	got = mustJSON(t, envelope{Code: 112001, Message: "找不到这场会话", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: 112001, Message: "找不到这场会话", Data: nil})
 	const wantFail = `{"code":112001,"message":"找不到这场会话","data":null}`
 	if got != wantFail {
 		t.Fatalf("失败信封字节 = %s\nwant %s", got, wantFail)
@@ -338,7 +340,7 @@ func TestContractStreamEventBytes(t *testing.T) {
 // 下面的字节不是手写的，是 2026-11-13 从隔离引擎（8943 / tako_acc78）实跑抄下来的；
 // 时间在实跑里带 +08:00 偏移，这里固定成 UTC 只为让字节可复现（时间自带时区，不是契约）。
 func TestContractRunViewsBytes(t *testing.T) {
-	got := mustJSON(t, envelope{Code: 0, Message: "", Data: runChangedFilesData{
+	got := mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: runChangedFilesData{
 		RunID: "r_acc65",
 		Files: []runChangedFile{
 			{Path: "quote.py", Op: "write"},
@@ -351,7 +353,7 @@ func TestContractRunViewsBytes(t *testing.T) {
 	}
 
 	at := time.Date(2026, 11, 13, 6, 32, 26, 503178000, time.UTC)
-	got = mustJSON(t, envelope{Code: 0, Message: "", Data: runTasksData{
+	got = mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: runTasksData{
 		RunID: "r_acc65",
 		Rows: []runTaskRow{
 			{No: 1, Subject: "实现报价计算", Status: "completed", Description: "", Result: "读取两份文件并生成 quote.py", SkillName: "", UpdatedAt: at},
@@ -365,24 +367,24 @@ func TestContractRunViewsBytes(t *testing.T) {
 	}
 
 	// 空清单/空看板：数组恒在（不是 null），前端 .map 才不炸。
-	got = mustJSON(t, envelope{Code: 0, Message: "", Data: runChangedFilesData{RunID: "r_e", Files: []runChangedFile{}}})
+	got = mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: runChangedFilesData{RunID: "r_e", Files: []runChangedFile{}}})
 	const wantEmptyFiles = `{"code":0,"message":"","data":{"runId":"r_e","files":[]}}`
 	if got != wantEmptyFiles {
 		t.Fatalf("空改动清单字节 = %s\n期望 %s", got, wantEmptyFiles)
 	}
-	got = mustJSON(t, envelope{Code: 0, Message: "", Data: runTasksData{RunID: "r_e", Rows: []runTaskRow{}, Total: 0, Done: 0}})
+	got = mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: runTasksData{RunID: "r_e", Rows: []runTaskRow{}, Total: 0, Done: 0}})
 	const wantEmptyRows = `{"code":0,"message":"","data":{"runId":"r_e","rows":[],"total":0,"done":0}}`
 	if got != wantEmptyRows {
 		t.Fatalf("空看板字节 = %s\n期望 %s", got, wantEmptyRows)
 	}
 
 	// 两个失败体与 /skills 同字节：看不见与不存在不区分。
-	got = mustJSON(t, envelope{Code: codeRunMissing, Message: "找不到这次运行", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: codeRunMissing, Message: "找不到这次运行", Data: nil})
 	const wantMissing = `{"code":112002,"message":"找不到这次运行","data":null}`
 	if got != wantMissing {
 		t.Fatalf("404 字节 = %s\n期望 %s", got, wantMissing)
 	}
-	got = mustJSON(t, envelope{Code: codeMissingToken, Message: "请先登录", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: codeMissingToken, Message: "请先登录", Data: nil})
 	const want401 = `{"code":111102,"message":"请先登录","data":null}`
 	if got != want401 {
 		t.Fatalf("401 字节 = %s\n期望 %s", got, want401)
@@ -412,7 +414,8 @@ func TestContractWorkspaceFilesBytes(t *testing.T) {
 
 // TestContractWorkspaceBodyBytes 钉住项目对象的字段序（doc/48 C1 + doc/50 右键菜单）。
 //
-// isDefault 加在**最后**（既有字段序不动）；icon 跟在 name 后（2026-11-28 起，doc/50）。
+// isDefault 加在**最后**（既有字段序不动）；icon 跟在 name 后（2026-11-28 起，doc/50）；
+// updatedAt 跟在 isDefault 后（2026-11-30 起，侧栏按「最近动过」排序，doc/50 §2）。
 // 默认项目不可删（服务端 114005）——页面靠这个字段把删除按钮藏起来，
 // 别让用户点一个必然失败的按钮。icon 是侧栏右键挑的 emoji（icons.go 白名单），空串 = 没设。
 func TestContractWorkspaceBodyBytes(t *testing.T) {
@@ -420,8 +423,9 @@ func TestContractWorkspaceBodyBytes(t *testing.T) {
 		ID: "ws_01M5J00E5X3AH3DVKX5QA0647Q", Name: "验收项目",
 		CreatedAt:  time.Date(2026, 10, 22, 14, 24, 0, 0, time.UTC),
 		Visibility: "private", Owner: true, IsDefault: false,
+		UpdatedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC),
 	})
-	const want = `{"id":"ws_01M5J00E5X3AH3DVKX5QA0647Q","name":"验收项目","icon":"","createdAt":"2026-10-22T14:24:00Z","visibility":"private","owner":true,"isDefault":false}`
+	const want = `{"id":"ws_01M5J00E5X3AH3DVKX5QA0647Q","name":"验收项目","icon":"","createdAt":"2026-10-22T14:24:00Z","visibility":"private","owner":true,"isDefault":false,"updatedAt":"2026-11-30T10:00:00Z"}`
 	if got != want {
 		t.Fatalf("项目对象字节序漂移：\n得到 %s\n期望 %s", got, want)
 	}
@@ -470,7 +474,7 @@ func TestContractSessionListRowAndIconBytes(t *testing.T) {
 // 顺序不作数，所以这里用同一个 gin.H 复现：block → dialogueHits → injectedRunes → memoryHits。
 // 模式门控的活体断言在 expected.json 用例 35–38（needs=markdown-mode / pipeline-mode）。
 func TestContractMemoryObserveBytes(t *testing.T) {
-	got := mustJSON(t, envelope{Code: codeMemoryMode, Message: ErrMemoryModeUnsupported.Error(), Data: nil})
+	got := mustJSON(t, httpapi.Envelope{Code: codeMemoryMode, Message: ErrMemoryModeUnsupported.Error(), Data: nil})
 	const wantGuard = `{"code":118001,"message":"当前记忆模式不提供这个观测口","data":null}`
 	if got != wantGuard {
 		t.Fatalf("记忆模式守卫字节 = %s\nwant %s", got, wantGuard)
@@ -488,12 +492,12 @@ func TestContractMemoryObserveBytes(t *testing.T) {
 	if got != wantRecall {
 		t.Fatalf("recall 空命中字节 = %s\nwant %s", got, wantRecall)
 	}
-	got = mustJSON(t, envelope{Code: codeBadInput, Message: "state 只能是 active、superseded、removed 或 archived", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: codeBadInput, Message: "state 只能是 active、superseded、removed 或 archived", Data: nil})
 	const wantState = `{"code":111002,"message":"state 只能是 active、superseded、removed 或 archived","data":null}`
 	if got != wantState {
 		t.Fatalf("state 校验字节 = %s\nwant %s", got, wantState)
 	}
-	got = mustJSON(t, envelope{Code: codeBadJSON, Message: "请求格式不对", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: codeBadJSON, Message: "请求格式不对", Data: nil})
 	const wantEmptyQ = `{"code":111001,"message":"请求格式不对","data":null}`
 	if got != wantEmptyQ {
 		t.Fatalf("recall 空 q 字节 = %s\nwant %s", got, wantEmptyQ)
@@ -509,21 +513,21 @@ func TestContractDevMemoryItemsBytes(t *testing.T) {
 		SupersededBy: &superseded, ConflictWith: &conflict, ValidFrom: &at, ExpiresAt: &at,
 		CreatedAt: at, UpdatedAt: at, LeftActiveAt: &at, RemovedAt: &at,
 	}
-	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
+	got := mustJSON(t, httpapi.Envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
 		WorkspaceID: "ws_1", Mode: "pipeline", Items: []devMemoryItemResponse{item}, Total: 1,
 	}})
 	const want = `{"code":0,"message":"","data":{"workspaceId":"ws_1","mode":"pipeline","items":[{"id":"mem_01","layer":"resident","scope":"workspace","state":"active","workspace":"ws_1","content":"当前项目常驻","quote":"常驻原文","source":"user","sourceSessionId":"ses_1","sourceRunId":"run_1","sourceSeq":2,"supersededBy":"mem_old","conflictWith":"mem_conflict","validFrom":"2026-11-29T10:00:00Z","expiresAt":"2026-11-29T10:00:00Z","createdAt":"2026-11-29T10:00:00Z","updatedAt":"2026-11-29T10:00:00Z","leftActiveAt":"2026-11-29T10:00:00Z","removedAt":"2026-11-29T10:00:00Z"}],"total":1}}`
 	if got != want {
 		t.Fatalf("项目记忆成功字节 = %s\nwant %s", got, want)
 	}
-	got = mustJSON(t, envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
+	got = mustJSON(t, httpapi.Envelope{Code: codeOK, Message: "", Data: devMemoryItemsData{
 		WorkspaceID: "ws_1", Mode: "pipeline", Items: []devMemoryItemResponse{}, Total: 0,
 	}})
 	const wantEmpty = `{"code":0,"message":"","data":{"workspaceId":"ws_1","mode":"pipeline","items":[],"total":0}}`
 	if got != wantEmpty {
 		t.Fatalf("项目记忆空页字节 = %s\nwant %s", got, wantEmpty)
 	}
-	got = mustJSON(t, envelope{Code: codeBadInput, Message: "offset 必须是非负整数", Data: nil})
+	got = mustJSON(t, httpapi.Envelope{Code: codeBadInput, Message: "offset 必须是非负整数", Data: nil})
 	const wantOffset = `{"code":111002,"message":"offset 必须是非负整数","data":null}`
 	if got != wantOffset {
 		t.Fatalf("项目记忆 offset 守卫字节 = %s\nwant %s", got, wantOffset)
@@ -786,7 +790,7 @@ func TestContractJobBytes(t *testing.T) {
 		{codeMissingToken, "请先登录", `{"code":111102,"message":"请先登录","data":null}`},
 	}
 	for _, c := range envCases {
-		got := mustJSON(t, envelope{Code: c.code, Message: c.message, Data: nil})
+		got := mustJSON(t, httpapi.Envelope{Code: c.code, Message: c.message, Data: nil})
 		if got != c.want {
 			t.Fatalf("命令失败信封字节 = %s\nwant %s", got, c.want)
 		}
@@ -966,7 +970,7 @@ func TestContractNotificationRetryBytes(t *testing.T) {
 		{codeForbidden, "没有权限做这件事", `{"code":111203,"message":"没有权限做这件事","data":null}`},
 	}
 	for _, c := range cases {
-		got = mustJSON(t, envelope{Code: c.code, Message: c.message, Data: nil})
+		got = mustJSON(t, httpapi.Envelope{Code: c.code, Message: c.message, Data: nil})
 		if got != c.want {
 			t.Fatalf("重试失败信封字节 = %s\nwant %s", got, c.want)
 		}
@@ -999,7 +1003,7 @@ func TestContractPublicationRetryBytes(t *testing.T) {
 		{codeForbidden, "没有权限做这件事", `{"code":111203,"message":"没有权限做这件事","data":null}`},
 	}
 	for _, c := range cases {
-		got = mustJSON(t, envelope{Code: c.code, Message: c.message, Data: nil})
+		got = mustJSON(t, httpapi.Envelope{Code: c.code, Message: c.message, Data: nil})
 		if got != c.want {
 			t.Fatalf("产物/重新发布失败信封字节 = %s\nwant %s", got, c.want)
 		}
@@ -1016,13 +1020,13 @@ func TestContractWorkspaceConfigErrBytes(t *testing.T) {
 		"verifyCommand 超过 4000 字节",
 	}
 	for _, r := range reasons {
-		got := mustJSON(t, envelope{Code: codeWorkspaceConfigInvalid, Message: "工作区配置不合法", Data: gin.H{"reason": r}})
+		got := mustJSON(t, httpapi.Envelope{Code: codeWorkspaceConfigInvalid, Message: "工作区配置不合法", Data: gin.H{"reason": r}})
 		want := `{"code":117111,"message":"工作区配置不合法","data":{"reason":"` + r + `"}}`
 		if got != want {
 			t.Fatalf("工作区配置失败信封字节 = %s\nwant %s", got, want)
 		}
 	}
-	got := mustJSON(t, envelope{Code: codeWorkspacePublishing, Message: "项目正在发布结果，请稍后再试", Data: nil})
+	got := mustJSON(t, httpapi.Envelope{Code: codeWorkspacePublishing, Message: "项目正在发布结果，请稍后再试", Data: nil})
 	const wantPublishing = `{"code":117113,"message":"项目正在发布结果，请稍后再试","data":null}`
 	if got != wantPublishing {
 		t.Fatalf("发布准入失败信封字节 = %s\nwant %s", got, wantPublishing)
@@ -1096,115 +1100,21 @@ func TestContractSuccessorBytes(t *testing.T) {
 		{codeSuccessorNotAllowed, "这个编排组现在不能创建继任组", `{"code":117114,"message":"这个编排组现在不能创建继任组","data":null}`},
 	}
 	for _, c := range cases {
-		got = mustJSON(t, envelope{Code: c.code, Message: c.message, Data: nil})
+		got = mustJSON(t, httpapi.Envelope{Code: c.code, Message: c.message, Data: nil})
 		if got != c.want {
 			t.Fatalf("继任/布局失败信封字节 = %s\nwant %s", got, c.want)
 		}
 	}
 	// 117115 的 data 是 gin.H{"reason":…}（map 按键序）；真实原因来自 store 的纯校验。
 	reason := `目标可行性判定必须是 feasible 才能创建继任组（当前 "不确定"）`
-	got = mustJSON(t, envelope{Code: codeSuccessorInvalid, Message: "继任方案不合法", Data: gin.H{"reason": reason}})
+	got = mustJSON(t, httpapi.Envelope{Code: codeSuccessorInvalid, Message: "继任方案不合法", Data: gin.H{"reason": reason}})
 	want := `{"code":117115,"message":"继任方案不合法","data":{"reason":"` + `目标可行性判定必须是 feasible 才能创建继任组（当前 \"不确定\"）` + `"}}`
 	if got != want {
 		t.Fatalf("117115 失败信封字节 = %s\nwant %s", got, want)
 	}
 }
 
-// ── doc/84 历史对话混合检索（用例 84/85/86）─────────────────────────────────
-// 期望字节全部来自隔离引擎实跑抄写（tmp/84-历史对话混合检索/p4-curl证据.md，
-// 2026-11-20：ES/Zilliz/Redpanda/真实 embedding 全真链，SQL 播种 complete run
-// 由引擎索引循环真实拾取）。快闸只钉信封、data 键序与守卫字节，不打外部依赖；
-// 索引/合并的机制断言在 dialogue_*_test.go，错误映射在 dialogue_clients_test.go。
-
-// TestContractDialogueStatusBytes 钉 GET /api/dev/dialogue-retrieval/status 的两种
-// data 形状：用例 84（hybrid 全形状，needs=dialogue_hybrid）与用例 86 的 status 半边
-// （非 hybrid 只剩 mode+coverage，pointer/lexical/vector 三段 omitempty 缺席）。
-func TestContractDialogueStatusBytes(t *testing.T) {
-	data := dialogueStatusData{
-		Mode: DialogueModeHybrid,
-		Pointer: &dialogueStatusPointer{
-			IndexVersion:     1,
-			EsIndex:          "tako_dialogue_eval_20261120165322",
-			MilvusCollection: "tako_dialogue_eval_20261120165322",
-		},
-		Lexical: &dialogueStatusLexical{
-			Kind: "elasticsearch", Index: "tako_dialogue_eval_20261120165322", Healthy: true,
-		},
-		Vector: &dialogueStatusVector{
-			Kind: "milvus", Collection: "tako_dialogue_eval_20261120165322", Healthy: true,
-			EmbeddingModel: "qwen3.7-text-embedding", Dimensions: 1024,
-		},
-		Coverage: dialogueStatusCoverage{OldestPendingAt: nil},
-	}
-	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
-	const wantHybrid = `{"code":0,"message":"","data":{"mode":"hybrid","pointer":{"indexVersion":1,"esIndex":"tako_dialogue_eval_20261120165322","milvusCollection":"tako_dialogue_eval_20261120165322"},"lexical":{"kind":"elasticsearch","index":"tako_dialogue_eval_20261120165322","healthy":true},"vector":{"kind":"milvus","collection":"tako_dialogue_eval_20261120165322","healthy":true,"embeddingModel":"qwen3.7-text-embedding","dimensions":1024},"coverage":{"pending":0,"running":0,"retry":0,"failed":0,"oldestPendingAt":null,"consumerLag":0}}}`
-	if got != wantHybrid {
-		t.Fatalf("status hybrid 全形状字节 = %s\nwant %s", got, wantHybrid)
-	}
-
-	data = dialogueStatusData{Mode: DialogueModePGSearch}
-	got = mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
-	const wantPG = `{"code":0,"message":"","data":{"mode":"pg_search","coverage":{"pending":0,"running":0,"retry":0,"failed":0,"oldestPendingAt":null,"consumerLag":0}}}`
-	if got != wantPG {
-		t.Fatalf("status 非 hybrid 形状字节 = %s\nwant %s", got, wantPG)
-	}
-}
-
-// TestContractDialogueQueryBytes 钉 POST /api/dev/dialogue-retrieval/query 的
-// 空结果与守卫字节（用例 85/86）。期望字节抄自 2026-11-29 隔离引擎实跑。
-func TestContractDialogueQueryBytes(t *testing.T) {
-	data := dialogueQueryData{
-		Mode:    DialogueModeHybrid,
-		Binding: "ready",
-		Lexical: []dialogueQueryArmItem{},
-		Vector:  []dialogueQueryArmItem{},
-		Merged:  []dialogueQueryMergedItem{},
-	}
-	got := mustJSON(t, envelope{Code: codeOK, Message: "", Data: data})
-	const wantEmpty = `{"code":0,"message":"","data":{"mode":"hybrid","binding":"ready","lexical":[],"vector":[],"merged":[]}}`
-	if got != wantEmpty {
-		t.Fatalf("query 空臂字节 = %s\nwant %s", got, wantEmpty)
-	}
-
-	// 守卫次序（实测：119005 → 111001 → 111002 → 114001 → 执行）：
-	guards := []struct {
-		code    int
-		message string
-		want    string
-	}{
-		{codeDialogueRetrievalOff, ErrDialogueRetrievalOff.Error(), `{"code":119005,"message":"当前未启用历史对话混合检索","data":null}`},
-		{codeBadJSON, "请求格式不对", `{"code":111001,"message":"请求格式不对","data":null}`},
-		{codeBadInput, "query 不能为空", `{"code":111002,"message":"query 不能为空","data":null}`},
-		{codeBadInput, "limit 必须是 1–20 的整数", `{"code":111002,"message":"limit 必须是 1–20 的整数","data":null}`},
-		{codeWorkspaceMissing, "找不到这个项目", `{"code":114001,"message":"找不到这个项目","data":null}`},
-	}
-	for _, g := range guards {
-		got = mustJSON(t, envelope{Code: g.code, Message: g.message, Data: nil})
-		if got != g.want {
-			t.Fatalf("query 守卫信封字节（code=%d）= %s\nwant %s", g.code, got, g.want)
-		}
-	}
-
-	// 用例 86：119001–119004 失败信封（活体要外部依赖宕机才造得出，登记
-	// expected.json declared_not_asserted；映射语义在 dialogue_clients_test.go，
-	// 这里钉信封字节——文案即哨兵错误原文）。
-	arms := []struct {
-		code int
-		err  error
-		want string
-	}{
-		{codeDialogueLexicalUnavailable, ErrDialogueLexicalUnavailable, `{"code":119001,"message":"历史对话词法索引不可用","data":null}`},
-		{codeDialogueVectorUnavailable, ErrDialogueVectorUnavailable, `{"code":119002,"message":"历史对话向量索引不可用","data":null}`},
-		{codeDialogueEmbeddingUnavailable, ErrDialogueEmbeddingUnavailable, `{"code":119003,"message":"历史对话向量生成服务不可用","data":null}`},
-		{codeDialogueDimensionMismatch, ErrDialogueDimensionMismatch, `{"code":119004,"message":"向量模型或维度已变化，请重建对话索引","data":null}`},
-	}
-	for _, a := range arms {
-		got = mustJSON(t, envelope{Code: a.code, Message: a.err.Error(), Data: nil})
-		if got != a.want {
-			t.Fatalf("119xxx 失败信封字节（code=%d）= %s\nwant %s", a.code, got, a.want)
-		}
-	}
-}
+// doc/84 对话诊断契约字节见 internal/dialogue/contract_bytes_test.go（git mv 后随 DTO 迁入）。
 
 // ── doc/92 Flow v2（用例 87–98）────────────────────────────────────────────
 // 期望字节取自 2026-11-27 隔离引擎 8943 的真实 curl；取证文件：
@@ -1215,7 +1125,7 @@ func TestContractDialogueQueryBytes(t *testing.T) {
 // resource 没有快照时必须是显式 null，不能省略；result 保留脚本终值的 JSON 键序。
 func TestContractFlowV2DetailBytes(t *testing.T) {
 	t0 := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
-	got := mustJSON(t, envelope{Code: 0, Message: "", Data: FlowDetail{
+	got := mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: FlowDetail{
 		FlowID: "fl_1", WorkspaceID: "ws_1", SourceSessionID: "s_1", SourceRunID: "r_1",
 		Goal: "Flow 契约 b", Status: "succeeded", Health: "normal", CurrentPhase: "",
 		Script: "result = {}", Args: json.RawMessage(`{}`), AllowAgents: []string{}, StopIntent: "",
@@ -1250,13 +1160,13 @@ func TestContractFlowV2ListHistoryBytes(t *testing.T) {
 		Counts: FlowCounts{Attention: 1}, SourceSessionID: "s_1", SourceRunID: "r_1",
 		CreatedAt: t0, UpdatedAt: t0,
 	}
-	got := mustJSON(t, envelope{Code: 0, Message: "", Data: FlowListData{Flows: []FlowListItem{item}, NextCursor: "cursor"}})
+	got := mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: FlowListData{Flows: []FlowListItem{item}, NextCursor: "cursor"}})
 	const wantList = `{"code":0,"message":"","data":{"flows":[{"flowId":"fl_1","goal":"Flow 契约 w","status":"waiting_user","currentPhase":"","counts":{"total":0,"queued":0,"running":0,"succeeded":0,"failed":0,"interrupted":0,"cancelled":0,"attention":1},"sourceSessionId":"s_1","sourceRunId":"r_1","recoveryOf":"","recoveryDepth":0,"chainProcessCount":0,"resultPath":"","resultPublishStatus":"","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z"}],"nextCursor":"cursor"}}`
 	if got != wantList {
 		t.Fatalf("Flow v2 列表字节 = %s\nwant %s", got, wantList)
 	}
 
-	got = mustJSON(t, envelope{Code: 0, Message: "", Data: FlowHistoryData{
+	got = mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: FlowHistoryData{
 		Events: []FlowEventView{
 			{EventSeq: 3, Kind: "log", Text: "事件 3", Payload: json.RawMessage(`{"n":3}`), CreatedAt: t0},
 			{EventSeq: 2, Kind: "log", Text: "事件 2", Payload: json.RawMessage(`{"n":2}`), CreatedAt: t0},
@@ -1311,12 +1221,12 @@ func TestContractFlowV2NotificationBytes(t *testing.T) {
 		NotificationID: "fn_1", FlowID: "fl_1", Kind: "flow_waiting", Status: "dismissed",
 		Title: "Flow 契约 w", CreatedAt: t0, UpdatedAt: t0,
 	}
-	got := mustJSON(t, envelope{Code: 0, Message: "", Data: item})
+	got := mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: item})
 	const want = `{"code":0,"message":"","data":{"notificationId":"fn_1","flowId":"fl_1","relatedFlowId":"","taskId":"","kind":"flow_waiting","status":"dismissed","executionId":"","title":"Flow 契约 w","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z","resolvedAt":null}}`
 	if got != want {
 		t.Fatalf("Flow 通知 DTO 字节 = %s\nwant %s", got, want)
 	}
-	got = mustJSON(t, envelope{Code: 0, Message: "", Data: FlowNotificationListData{
+	got = mustJSON(t, httpapi.Envelope{Code: 0, Message: "", Data: FlowNotificationListData{
 		Items: []FlowNotificationDTO{item}, NextCursor: "", PendingCount: 0,
 	}})
 	const wantList = `{"code":0,"message":"","data":{"items":[{"notificationId":"fn_1","flowId":"fl_1","relatedFlowId":"","taskId":"","kind":"flow_waiting","status":"dismissed","executionId":"","title":"Flow 契约 w","createdAt":"2026-11-27T00:00:00Z","updatedAt":"2026-11-27T00:00:00Z","resolvedAt":null}],"nextCursor":"","pendingCount":0}}`

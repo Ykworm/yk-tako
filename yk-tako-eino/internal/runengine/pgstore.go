@@ -163,8 +163,13 @@ type Workspace struct {
 	Icon       string `gorm:"not null;default:''"`
 	Visibility string `gorm:"not null;default:private"`
 	// IsDefault 标记「当前租户 × 这个用户」的默认工作区。部分唯一索引保证每对至多一个。
-	IsDefault bool      `gorm:"not null;default:false"`
+	IsDefault bool `gorm:"not null;default:false"`
 	CreatedAt time.Time `gorm:"not null"`
+	// TouchedAt 是「这个项目最近一次被用户动过」的时间（建/改名/换图标刷新），列名 touched_at。
+	// 项目列表的展示顺序由它决定（最近动过的在前，客户端排序）。**刻意不叫 UpdatedAt**：
+	// GORM 对同名字段有约定式自动跟踪，任何 Model(&Workspace{}) 的 Updates（包括发布标记
+	// 这类内部状态翻转）都会被顺手改写，排序就被内部事务搅乱了。只有下面三处显式写它。
+	TouchedAt time.Time `gorm:"not null"`
 	// 当前发布标记（doc/74 §9.1）：只表示「这个项目正在发布某组的结果」的短窗口，
 	// 不保存 Provider 历史。发布准入与新 run 准入共用 workspaceID 的 advisory lock。
 	PublicationOrchestrationID string `gorm:"not null;default:''"`
@@ -190,7 +195,8 @@ func (s *Store) CreateWorkspace(ctx context.Context, tenantID, userID, name stri
 	if err != nil {
 		return Workspace{}, err
 	}
-	row := Workspace{ID: id, TenantID: tenantID, UserID: userID, Name: name, Visibility: "private", CreatedAt: time.Now()}
+	now := time.Now()
+	row := Workspace{ID: id, TenantID: tenantID, UserID: userID, Name: name, Visibility: "private", CreatedAt: now, TouchedAt: now}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return Workspace{}, err
 	}
@@ -201,6 +207,8 @@ func (s *Store) CreateWorkspace(ctx context.Context, tenantID, userID, name stri
 var ErrWorkspaceNotFound = errors.New("workspace not found")
 
 // ListWorkspaces：只返回这个用户在当前 tenant 下创建的项目，按创建时间再按 id。
+// 展示顺序（默认项目第一、最近动过的在前）不在这条 SQL 里——客户端按 touched_at 自排，
+// 服务端保持稳定序。
 //
 // 2026-10-22（doc/42 形态收窄）：跨成员共享项目退役 → **scope 参数不再有任何作用**
 // （`?scope=tenant` 曾经列全租户可见的项目，现在与不传同形）。参数保留是为了不打断
@@ -237,10 +245,11 @@ func (s *Store) ListWorkspaces(ctx context.Context, tenantID, userID, scope stri
 //	}
 
 // RenameWorkspace 只改创建者自己的那一行。对不上就当没有这个项目。
+// 改名算「动过项目」：touched_at 一并刷新，项目在列表里浮到最近动过的那批前面。
 func (s *Store) RenameWorkspace(ctx context.Context, tenantID, userID, id, name string) (Workspace, error) {
 	res := s.db.WithContext(ctx).Model(&Workspace{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ?", id, tenantID, userID).
-		Update("name", name)
+		Updates(map[string]any{"name": name, "touched_at": time.Now()})
 	if res.Error != nil {
 		return Workspace{}, res.Error
 	}
@@ -259,10 +268,11 @@ func (s *Store) RenameWorkspace(ctx context.Context, tenantID, userID, id, name 
 
 // SetWorkspaceIcon 只改创建者自己的那一行的 emoji 标记（icons.go 白名单，空串 = 清除）。
 // 对不上就当没有这个项目（与 RenameWorkspace 同口径：不透露别人有没有这个项目）。
+// 换图标也算「动过项目」，touched_at 同步刷新。
 func (s *Store) SetWorkspaceIcon(ctx context.Context, tenantID, userID, id, icon string) (Workspace, error) {
 	res := s.db.WithContext(ctx).Model(&Workspace{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ?", id, tenantID, userID).
-		Update("icon", icon)
+		Updates(map[string]any{"icon": icon, "touched_at": time.Now()})
 	if res.Error != nil {
 		return Workspace{}, res.Error
 	}
@@ -520,41 +530,12 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 			`DELETE FROM memory_jobs WHERE workspace = ?`, id).Error; err != nil {
 			return err
 		}
-		// 历史对话检索的删除事件（doc/84 §6.3）：先枚举 run_id 并登记 delete 任务
-		// （任务行保留归属信息，**不能**随项目级联删除——两个外部目标都确认不存在后
-		// 事件才算完成），再删对话块。登记与块删除同笔事务：项目删了、chunk 没了，
-		// outbox 里一定有补删的凭据。hybrid 未开启（或指针未播种）只删块不登记。
-		if s.dialogueRetrieval.Hybrid {
-			var runs []struct {
-				RunID     string
-				SessionID string
-				TenantID  string
-				UserID    string
-			}
-			if err := tx.Raw(
-				`SELECT c.run_id, c.session_id, c.tenant_id, c.user_id
-				  FROM dialogue_chunks c
-				  JOIN runs r ON r.id = c.run_id
-				 WHERE r.workspace_id = ?`, id).Scan(&runs).Error; err != nil {
-				return err
-			}
-			for _, run := range runs {
-				if _, err := registerDialogueIndexJobs(ctx, tx, DialogueIndexEventSpec{
-					RunID:          RunID(run.RunID),
-					SessionID:      SessionID(run.SessionID),
-					TenantID:       run.TenantID,
-					UserID:         run.UserID,
-					WorkspaceID:    id,
-					Kind:           DialogueJobKindDelete,
-					EmbeddingModel: "",
-				}); err != nil {
-					return err
-				}
-			}
+		// 历史对话检索的删除事件（doc/84 §6.3）：由注入的端口在同笔事务里登记 delete
+		// 任务并删对话块；端口未注入是装配错误，禁止静默跳过。
+		if s.workspaceDeletionPort == nil {
+			return fmt.Errorf("dialogue workspace deletion port 未注入")
 		}
-		if err := tx.Exec(
-			`DELETE FROM dialogue_chunks WHERE run_id IN (SELECT id FROM runs WHERE workspace_id = ?)`,
-			id).Error; err != nil {
+		if err := s.workspaceDeletionPort.OnWorkspaceDeleted(ctx, tx, id); err != nil {
 			return err
 		}
 		// 磁盘清理进度先落在同一笔事务里（doc/76 §5.4）：提交后调用方删容器，
@@ -733,10 +714,11 @@ func (s *Store) EnsureDefaultWorkspace(ctx context.Context, tenantID, userID str
 		if err != nil {
 			return err
 		}
+		now := time.Now()
 		row = Workspace{
 			ID: id, TenantID: tenantID, UserID: userID,
 			Name: "默认", Visibility: "private", IsDefault: true,
-			CreatedAt: time.Now(),
+			CreatedAt: now, TouchedAt: now,
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			if !isUniqueViolation(err) {
@@ -767,6 +749,34 @@ func findDefaultWorkspace(tx *gorm.DB, tenantID, userID string) (Workspace, erro
 		return Workspace{}, err
 	}
 	return rows[0], nil
+}
+
+// expandWorkspaceTouchedAt 给 workspaces 预置 touched_at 列（expand 步，与记忆表同一套路）：
+// 升级库上老行没有这个列的值，直接让 AutoMigrate 加 NOT NULL 列会被 PG 拒
+// （column contains null values）。先可空铺开、回填 created_at（老项目的「最近动过」
+// 保守起点就是创建时间），**就地收紧成 NOT NULL**——GORM 的 AutoMigrate 只加新列，
+// 不会改存量列的可空性（见 autoMigrateLocked 里 alignLegacyMemoryColumns 的注释）；
+// memory 表把收紧放在后面的迁移步骤是因为它的数据要搬完才能收紧，workspaces 没有数据
+// 迁移、回填即完成，没必要分两拍。全新库上 workspaces 表还不存在 → 跳过（AutoMigrate
+// 直建含列的表）。幂等：IF NOT EXISTS + WHERE ... IS NULL，第二次跑是空操作。
+func expandWorkspaceTouchedAt(db *gorm.DB) error {
+	var reg string
+	if err := db.Raw(`SELECT COALESCE(to_regclass($1)::text, '')`, "workspaces").Scan(&reg).Error; err != nil {
+		return err
+	}
+	if reg == "" {
+		return nil
+	}
+	if err := db.Exec(`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS touched_at timestamptz`).Error; err != nil {
+		return fmt.Errorf("升级预置 workspaces.touched_at: %w", err)
+	}
+	if err := db.Exec(`UPDATE workspaces SET touched_at = created_at WHERE touched_at IS NULL`).Error; err != nil {
+		return fmt.Errorf("回填 workspaces.touched_at: %w", err)
+	}
+	if err := db.Exec(`ALTER TABLE workspaces ALTER COLUMN touched_at SET NOT NULL`).Error; err != nil {
+		return fmt.Errorf("收紧 workspaces.touched_at NOT NULL: %w", err)
+	}
+	return nil
 }
 
 // expandLegacyMemorySchema 是记忆表的**升级预置**（expand 步）。
@@ -956,6 +966,21 @@ func withStartupDDLLock(db *gorm.DB, fn func(tx *gorm.DB) error) error {
 	})
 }
 
+// WithStartupDDLLock 导出给 app/cmd 的离线迁移/重建使用：在启动期 DDL 事务锁内执行 fn。
+func WithStartupDDLLock(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+	return withStartupDDLLock(db, fn)
+}
+
+// MigrateSchema 是 app/cmd 的组合入口：在 DDL 锁内跑 autoMigrateLocked，再 EnsureFlowV2Schema。
+func MigrateSchema(ctx context.Context, db *gorm.DB, hooks MigrationHooks) error {
+	if err := withStartupDDLLock(db, func(tx *gorm.DB) error {
+		return autoMigrateLocked(tx, hooks)
+	}); err != nil {
+		return err
+	}
+	return EnsureFlowV2Schema(ctx, db)
+}
+
 // autoMigrate 从九个 struct 建表（dev 迁移方式，待定项①已裁：AutoMigrate 够用，无迁移文件；
 // 上生产换不换显式迁移归部署面）。部分索引（WHERE 条件）优先走 GORM index tag；
 // 若某版 GORM 表达不全，在这里补 CREATE ... IF NOT EXISTS 兜底——仍是代码内，不引迁移文件。
@@ -966,15 +991,21 @@ func withStartupDDLLock(db *gorm.DB, fn func(tx *gorm.DB) error) error {
 // 旧结构靠 kind/topic 分类 + 正文去重唯一索引，新结构改成 layer/scope/state + 无去重。
 // GORM 的 AutoMigrate **只加列不删列**：旧列（kind/topic）与旧唯一索引必须显式 DROP，
 // 否则它们会继续挡着「A→B→A 改口产生新历史行」这条正确性要求。
-func autoMigrate(db *gorm.DB) error {
-	if err := withStartupDDLLock(db, autoMigrateLocked); err != nil {
+func autoMigrate(db *gorm.DB, hooks ...MigrationHooks) error {
+	var h MigrationHooks
+	if len(hooks) > 0 {
+		h = hooks[0]
+	}
+	if err := withStartupDDLLock(db, func(tx *gorm.DB) error {
+		return autoMigrateLocked(tx, h)
+	}); err != nil {
 		return err
 	}
 	// Flow 使用独立 DDL 锁与显式 schema；空库直建，发现 v1/混合库拒绝静默改写。
 	return EnsureFlowV2Schema(context.Background(), db)
 }
 
-func autoMigrateLocked(db *gorm.DB) error {
+func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 	// 旧结构的两个唯一索引先丢掉（正文去重 + episode 唯一）——新结构不再有这两条语义。
 	// 这两条索引不依赖「行内容」，只依赖列，删掉不影响存量行的可读性：
 	// 迁移要读的 kind/topic **列本身**留到迁移步骤再删（见下面）。
@@ -992,9 +1023,19 @@ func autoMigrateLocked(db *gorm.DB) error {
 	if err := expandLegacyMemorySchema(db); err != nil {
 		return err
 	}
+	if err := expandWorkspaceTouchedAt(db); err != nil {
+		return err
+	}
 	if err := db.AutoMigrate(&Session{}, &Run{}, &RunModelMessage{}, &RunlogEntry{}, &RunJournal{},
-		&MemoryItem{}, &MemoryJob{}, &DialogueChunk{},
-		&DialogueIndexJob{}, &DialogueRetrievalPointer{},
+		&MemoryItem{}, &MemoryJob{}); err != nil {
+		return err
+	}
+	if hooks.DialogueModels != nil {
+		if err := hooks.DialogueModels(db); err != nil {
+			return err
+		}
+	}
+	if err := db.AutoMigrate(
 		&User{}, &Tenant{}, &TenantMember{}, &RefreshToken{}, &AuditLog{}, &TenantUsageDaily{},
 		&TenantInvitation{}, &TenantAgent{}, &AgentDefault{}, &TenantSetting{}, &TenantStorage{},
 		&Workspace{}, &CleanerState{}, &RunTask{}, &RunQuestion{},
@@ -1008,20 +1049,8 @@ func autoMigrateLocked(db *gorm.DB) error {
 	if err := migrateFlowHandoffSchema(db); err != nil {
 		return err
 	}
-	// dialogue_index_jobs 的词表（doc/84 §4.2）：status/target/kind 固定枚举，CHECK 闸在
-	// 数据库（先 DROP 再 ADD，幂等；名固定，重复启动安全）。
-	for _, ddl := range []string{
-		`ALTER TABLE dialogue_index_jobs DROP CONSTRAINT IF EXISTS dialogue_index_jobs_status_ck`,
-		`ALTER TABLE dialogue_index_jobs ADD CONSTRAINT dialogue_index_jobs_status_ck
-		   CHECK (status IN ('pending', 'running', 'done', 'failed'))`,
-		`ALTER TABLE dialogue_index_jobs DROP CONSTRAINT IF EXISTS dialogue_index_jobs_target_ck`,
-		`ALTER TABLE dialogue_index_jobs ADD CONSTRAINT dialogue_index_jobs_target_ck
-		   CHECK (target IN ('es', 'milvus'))`,
-		`ALTER TABLE dialogue_index_jobs DROP CONSTRAINT IF EXISTS dialogue_index_jobs_kind_ck`,
-		`ALTER TABLE dialogue_index_jobs ADD CONSTRAINT dialogue_index_jobs_kind_ck
-		   CHECK (kind IN ('upsert', 'delete', 'move'))`,
-	} {
-		if err := db.Exec(ddl).Error; err != nil {
+	if hooks.DialogueConstraints != nil {
+		if err := hooks.DialogueConstraints(db); err != nil {
 			return err
 		}
 	}
@@ -1030,8 +1059,10 @@ func autoMigrateLocked(db *gorm.DB) error {
 	if err := alignLegacyMemoryColumns(db); err != nil {
 		return err
 	}
-	if err := alignDialogueScopeIndex(db); err != nil {
-		return err
+	if hooks.DialogueScopeIndex != nil {
+		if err := hooks.DialogueScopeIndex(db); err != nil {
+			return err
+		}
 	}
 	// 旧列 kind/topic **不在这里删**——它们是存量迁移的**输入**：
 	// 迁移要靠 kind 认出 episode 行（置 archived）、靠 topic 保留旧分组语义，

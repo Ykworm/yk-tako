@@ -23,9 +23,10 @@ import (
 // Server 把存储层接到 v6 的 API 面上（19v6-01 §0 端点表）。
 // w 是 frames / log 两个拉取端点共用的单批上限（19v6-01 §0「拉取一律有界」，-batch-window 传入）。
 type Server struct {
-	store  *Store
-	w      int
-	worker *Worker
+	store *Store
+	dialogueHTTP DialogueHTTP
+	w          int
+	worker        *Worker
 	// dev 是 -dev 开关（dev-only 端点的注册面）。从 NewRouter 的参数移到字段：
 	// main 现在拿 *Server 本体（Task 调度装配口），RouterFor 里还要用它。
 	dev bool
@@ -86,9 +87,16 @@ func accessLogLine(p gin.LogFormatterParams) string {
 
 // NewServer 造 Server（路由面的装配产物）。main 需要拿到 *Server 本体：Task 调度循环的
 // 两条装配口（AttachTaskScheduler）都挂在它上面。NewRouter 是「只引擎」的旧入口，包一层。
+// worker 可为 nil（外部集成测试只挂路由、不起执行）：此时作业根回退到 Store 已注入的根。
 func NewServer(store *Store, batchWindow int, dev bool, worker *Worker, resumeMax int, auth *Auth, systemSkillsDir string) *Server {
-	store.SetWorkspaceRoot(worker.Workspace())
-	return &Server{store: store, w: batchWindow, dev: dev, worker: worker, mediaRoot: worker.Workspace(), mcpConfPath: defaultMcpConfPath, resumeMax: resumeMax, systemSkillsDir: systemSkillsDir, auth: auth}
+	root := ""
+	if worker != nil {
+		root = worker.Workspace()
+		store.SetWorkspaceRoot(root)
+	} else {
+		root = store.WorkspaceRoot()
+	}
+	return &Server{store: store, w: batchWindow, dev: dev, worker: worker, mediaRoot: root, mcpConfPath: defaultMcpConfPath, resumeMax: resumeMax, systemSkillsDir: systemSkillsDir, auth: auth}
 }
 
 // NewRouter 挂 v6 第一步的全部四个 API（19v6-01 §0）。整张面的心智模型就一条循环：
@@ -1663,35 +1671,44 @@ func (s *Server) getMemoryJobs(c *gin.Context) {
 	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"jobs": out})
 }
 
-// getMemoryDialogue（doc/29 §7.2③）＝ 索引状态（线二观测口）；runId 空 = 最近 20 条。
-// passage 随行返回：B 组要验块内容，dev 观测口，块上限 4000 rune 可接受。
-// 信封（doc/40 A7-5）：200 {"code":0,"message":"","data":{"chunks":[…]}}。
-type dialogueChunkResponse struct {
-	RunID     RunID     `json:"runId"`
-	SessionID SessionID `json:"sessionId"`
-	Runes     int       `json:"runes"`
-	Truncated bool      `json:"truncated"`
-	IndexedAt time.Time `json:"indexedAt"`
-	Passage   string    `json:"passage"`
+func (s *Server) getMemoryDialogue(c *gin.Context) {
+	if s.dialogueHTTP.GetMemoryDialogue != nil {
+		s.dialogueHTTP.GetMemoryDialogue(c)
+		return
+	}
+	internal(c, errors.New("dialogue handler 未注入"))
 }
 
-func (s *Server) getMemoryDialogue(c *gin.Context) {
-	if ok, _ := s.memoryContext(c); !ok {
+func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
+	if s.dialogueHTTP.DevRetrievalQuery != nil {
+		s.dialogueHTTP.DevRetrievalQuery(c)
 		return
 	}
-	chunks, err := s.store.ListDialogueChunks(c.Request.Context(), RunID(c.Query("runId")))
-	if err != nil {
-		internal(c, err)
+	internal(c, errors.New("dialogue handler 未注入"))
+}
+
+func (s *Server) devDialogueRetrievalStatus(c *gin.Context) {
+	if s.dialogueHTTP.DevRetrievalStatus != nil {
+		s.dialogueHTTP.DevRetrievalStatus(c)
 		return
 	}
-	out := make([]dialogueChunkResponse, 0, len(chunks))
-	for _, ch := range chunks {
-		out = append(out, dialogueChunkResponse{
-			RunID: ch.RunID, SessionID: ch.SessionID, Runes: ch.Runes,
-			Truncated: ch.Truncated, IndexedAt: ch.IndexedAt, Passage: ch.Passage,
-		})
+	internal(c, errors.New("dialogue handler 未注入"))
+}
+
+func (s *Server) devDialogueRetrievalProject(c *gin.Context) {
+	if s.dialogueHTTP.DevRetrievalProject != nil {
+		s.dialogueHTTP.DevRetrievalProject(c)
+		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"chunks": out})
+	internal(c, errors.New("dialogue handler 未注入"))
+}
+
+func (s *Server) devDialogueRetrievalChunks(c *gin.Context) {
+	if s.dialogueHTTP.DevRetrievalChunks != nil {
+		s.dialogueHTTP.DevRetrievalChunks(c)
+		return
+	}
+	internal(c, errors.New("dialogue handler 未注入"))
 }
 
 // getMemoryRecall（doc/29 §7.2④）= 召回预览：与 Worker 的注入调用同一个 Store.Recall，

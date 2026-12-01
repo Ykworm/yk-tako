@@ -47,6 +47,16 @@ def api_key():
     return m.group(1).strip()
 
 
+def env_file_value(key):
+    """从 TAKO_ENV 指的 .env 读一个值（与引擎 godotenv 自读同源）；读不到返回 ""。"""
+    try:
+        text = ENV_PATH.read_text()
+    except OSError:
+        return ""
+    m = re.search(rf'^{re.escape(key)}="?([^"\n]+)"?', text, re.M)
+    return m.group(1).strip() if m else ""
+
+
 def call(method, path, body=None, token=None, raw=False):
     """打一次引擎。返回 (http 码, 解析后的 json | 原始字符串 | 原始 bytes)。"""
     req = urllib.request.Request(BASE + path, method=method)

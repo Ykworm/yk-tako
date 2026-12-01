@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
@@ -68,27 +67,37 @@ type Store struct {
 	// 空 = 没有文件面（单测直接构造 Store），摘要退化为 pending/未运行。
 	workspaceRoot string
 	flowStopGrace time.Duration
-	// dialogueRetrieval 是历史对话混合检索的运行配置（doc/84 §3）：启动装配期由
-	// ConfigureDialogueRetrieval 写入一次，之后只读。hybrid=false（pg_search）时
-	// outbox 登记、relay 与消费者全部不启动——pg_search 模式零新增行为。
-	dialogueRetrieval dialogueRetrievalCfg
-	// dialogueRuntime 是 hybrid 模式的查询面运行时（doc/84 P4）：StartDialogueRetrieval
-	// 预检全过后挂上，stop 第一时间摘除。nil = hybrid 未装配（pg_search 生效）；
-	// Hybrid=true 而 nil = 关停窗口——召回按 fail closed 处理，不退回 pg_search。
-	dialogueRuntime atomic.Pointer[dialogueHybridRuntime]
+	// recallComposer 由 app 注入：memory 与 dialogue 两半查询函数都在 Composer 里组装。
+	recallComposer *RecallComposer
+	// workspaceDeletionPort / sessionMovedPort 由 app 注入，把对话检索的副作用
+	// 从 runengine 的通用事务里拆出去。批次 1 仍通过函数端口同包调用，避免 runengine
+	// import dialogue。
+	workspaceDeletionPort WorkspaceDeletionPort
+	sessionMovedPort      SessionMovedPort
 }
 
-// dialogueRetrievalCfg 是混合检索的运行配置（见 Store.dialogueRetrieval）。
+// dialogueRetrievalCfg 是混合检索的运行配置（批次 1 后由 DialogueStore 持有）。
 type dialogueRetrievalCfg struct {
 	Hybrid         bool   // hybrid 模式开启（预检全过、队列就绪后才置位）
 	EmbeddingModel string // 登记任务行 embedding_model 用；pg_search 恒空
 }
 
-// ConfigureDialogueRetrieval 在启动装配期写入混合检索配置（StartDialogueRetrieval 调用一次）。
-func (s *Store) ConfigureDialogueRetrieval(hybrid bool, embeddingModel string) {
-	if s != nil {
-		s.dialogueRetrieval = dialogueRetrievalCfg{Hybrid: hybrid, EmbeddingModel: embeddingModel}
-	}
+// MigrationHooks 让 app/dialogue 在 runengine 的 DDL 事务里插入自己的建表/约束/索引步骤。
+// 三个 hook 的调用位置由 construction package 约定（doc/84 §8.1）。
+type MigrationHooks struct {
+	DialogueModels      func(*gorm.DB) error
+	DialogueConstraints func(*gorm.DB) error
+	DialogueScopeIndex  func(*gorm.DB) error
+}
+
+// WorkspaceDeletionPort 是项目删除时对话侧的清理回调（同笔事务）。
+type WorkspaceDeletionPort interface {
+	OnWorkspaceDeleted(ctx context.Context, tx *gorm.DB, workspaceID string) error
+}
+
+// SessionMovedPort 是会话挂/解项目时对话侧的移动事件回调（同笔事务）。
+type SessionMovedPort interface {
+	OnSessionMoved(ctx context.Context, tx *gorm.DB, sessionID SessionID, workspaceID string) error
 }
 
 // SetWorkspaceRoot 注入作业根（NewServer 装配时调用一次，之后只读）。
@@ -96,6 +105,14 @@ func (s *Store) SetWorkspaceRoot(root string) {
 	if s != nil {
 		s.workspaceRoot = root
 	}
+}
+
+// WorkspaceRoot 返回作业根（组合根装配 dialogue 用）。
+func (s *Store) WorkspaceRoot() string {
+	if s == nil {
+		return ""
+	}
+	return s.workspaceRoot
 }
 
 func (s *Store) SetFlowStopGrace(grace time.Duration) {
@@ -110,10 +127,27 @@ func (s *Store) SetTenantModels(m *TenantModels) {
 	}
 }
 
+func (s *Store) SetWorkspaceDeletionPort(p WorkspaceDeletionPort) {
+	if s != nil {
+		s.workspaceDeletionPort = p
+	}
+}
+
+func (s *Store) SetSessionMovedPort(p SessionMovedPort) {
+	if s != nil {
+		s.sessionMovedPort = p
+	}
+}
+
+// Postgres 返回底层 PG 连接（仅组合根 app 使用，不得把 *Store 传给 dialogue）。
+func (s *Store) Postgres() *gorm.DB {
+	return s.db
+}
+
 // OpenStore 建起两半并各自探活（main 的 fail fast：任一半不可达 = 引擎起不来，
 // 与 config.MustOpen 同一处置——不留半个只能回 500 的进程），然后 AutoMigrate 建五表。
 // redisAddr 支持 `host:port` 或 `redis://host:port/N`（后者给测试用独立 DB index）。
-func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.Duration) (*Store, error) {
+func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.Duration, hooks ...MigrationHooks) (*Store, error) {
 	rdb, err := openRedis(redisAddr)
 	if err != nil {
 		return nil, fmt.Errorf("redis %s: %w", redisAddr, err)
@@ -136,7 +170,7 @@ func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.
 		_ = rdb.Close()
 		return nil, fmt.Errorf("pg %s: %w", pgDSN, err)
 	}
-	if err := autoMigrate(db); err != nil {
+	if err := autoMigrate(db, hooks...); err != nil {
 		_ = rdb.Close()
 		return nil, fmt.Errorf("pg migrate: %w", err)
 	}

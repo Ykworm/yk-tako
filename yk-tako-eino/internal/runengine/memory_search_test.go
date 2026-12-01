@@ -21,6 +21,19 @@ func newRecallStore(t *testing.T) *Store {
 	if err := s.EnsureMemoryIndexes(context.Background()); err != nil {
 		t.Fatalf("EnsureMemoryIndexes: %v", err)
 	}
+	comp := NewRecallComposer()
+	comp.SetMemoryQuery(func(ctx context.Context, query string) (string, int, error) {
+		if !s.memoryCfg.Recall {
+			return "", 0, nil
+		}
+		items, err := s.RecallMemoryItems(ctx, query)
+		if err != nil {
+			return "", 0, err
+		}
+		block, n := RenderMemoryBlock(items)
+		return block, n, nil
+	})
+	s.SetRecallComposer(comp)
 	return s
 }
 

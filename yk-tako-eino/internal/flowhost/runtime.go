@@ -10,6 +10,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -171,6 +172,12 @@ func RunHost(stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ValidateFinalResult(data); err != nil {
 		rt.ackCancellation()
 		return rt.settleFailed(hostError("result_invalid", "%v", err))
+	}
+	// staging 目录由 Host 自己选定（execute 帧的 host/tmp/），也由 Host 自己建——
+	// AtomicWriteFile 不建父目录，目录缺席时结果写不进去（2026-11-30 内部模式测试实红）。
+	if err := os.MkdirAll(filepath.Dir(rt.resultPath), 0o700); err != nil {
+		rt.ackCancellation()
+		return rt.settleFailed(hostError("result_write_failed", "prepare result dir: %v", err))
 	}
 	if err := AtomicWriteFile(rt.resultPath, data, 0o600); err != nil {
 		rt.ackCancellation()

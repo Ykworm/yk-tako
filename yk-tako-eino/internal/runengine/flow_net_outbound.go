@@ -84,13 +84,12 @@ func (g *flowNetOutbound) post(ctx context.Context, path string, payload any) (i
 }
 
 // classifyNetError 把代理的非 200 状态归一成结果分支：403 = 用户拒绝（回原句），
-// 504 = 审批超时，其余 = 上游失败（文本进 UpstreamError）。
+// 其余 = 上游失败（文本进 UpstreamError）。审批挂起没有超时分支（「一个提示一直等」），
+// 504 net_timeout 已随超时路径一起删除。
 func classifyNetError(status int, body []byte) (denied bool, denyText, upstreamError string) {
 	switch status {
 	case http.StatusForbidden:
 		return true, netDenyTextFromBody(body, flowNetDenyText), ""
-	case http.StatusGatewayTimeout:
-		return true, flowNetTimeoutText, ""
 	default:
 		return false, "", "web 出站失败（代理 " + fmt.Sprintf("%d", status) + "）：" + netDenyTextFromBody(body, "原因未知")
 	}

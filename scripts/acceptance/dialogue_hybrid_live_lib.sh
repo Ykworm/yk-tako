@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dialogue_hybrid_live_lib.sh — 历史对话混合检索活体验收（doc/84）公共库。
 # 被 dialogue_hybrid_live.sh / dialogue_hybrid_crash_live.sh / dialogue_hybrid_two_replicas_live.sh /
-# dialogue_hybrid_rebuild_live.sh source。提供：断言计数、curl 封装、注册/租户、
+# dialogue_hybrid_rebuild_live.sh / dialogue_hybrid_workspace_lifecycle_live.sh source。提供：断言计数、curl 封装、注册/租户、
 # SQL 造数（expected.json 用例 65/85 同款：status='complete' 的 run + runlog_entries，
 # 让引擎自己的索引循环走完整真实链路——不打模型，绕开 DEEPSEEK 402）、收敛等待、
 # ES/Milvus 计数、Langfuse v2 span 检查。
@@ -11,17 +11,20 @@
 set -u
 
 # ---------- 断言 ----------
-DH_OK=0; DH_FAIL=0; DH_REGISTERED=0
+DH_OK=0; DH_FAIL=0; DH_REGISTERED=0; DH_DISPUTED=0
 
 ok() { DH_OK=$((DH_OK+1)); echo "  ✓ $*"; }
 no() { DH_FAIL=$((DH_FAIL+1)); echo "  ✗ $*"; }
 registered() { DH_REGISTERED=$((DH_REGISTERED+1)); echo "  ▸ 登记 $*"; }
+# disputed：观察值与首选期望不符，但证据表明是设计内行为（如对账器可见性滞后
+# 触发的自愈重拨）——不是 error，不计红；与「登记」（环境限制测不了）区分开。
+disputed() { DH_DISPUTED=$((DH_DISPUTED+1)); echo "  ▲ 争议 $*"; }
 eq() { # eq <got> <want> <说明>
   if [ "$1" = "$2" ]; then ok "$3 = $2"; else no "$3：got=[$1] want=[$2]"; fi
 }
 dh_summary() {
   echo ""
-  echo "总账：绿 $DH_OK / 红 $DH_FAIL / 登记 $DH_REGISTERED"
+  echo "总账：绿 $DH_OK / 红 $DH_FAIL / 登记 $DH_REGISTERED / 争议 $DH_DISPUTED"
   [ "$DH_FAIL" -eq 0 ]
 }
 

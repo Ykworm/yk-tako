@@ -555,9 +555,11 @@ def main():
             tally.skip(case["id"], "markdown 模式引擎跑不了这条（要 pipeline 观测口）")
             continue
         # 对话检索模式门（doc/84）：status/query 字节随 TAKO_DIALOGUE_RETRIEVAL 分叉。
-        # 引擎的模式由操作员起引擎时定；跑套件时把同一个值给到运行器，两边对不上就
-        # 跳过并明说，不硬跑假红（与 memory-mode 门同款约定；缺省 = pg_search）。
-        dlg = os.environ.get("TAKO_DIALOGUE_RETRIEVAL", "").strip().lower()
+        # 引擎的模式由操作员起引擎时定；模式值优先取本进程环境变量，缺省从 TAKO_ENV
+        # 指的 .env 读（与引擎 godotenv 自读同源）——两边对不上就跳过并明说，不硬跑假红
+        # （与 memory-mode 门同款约定；缺省 = pg_search）。
+        dlg = os.environ.get("TAKO_DIALOGUE_RETRIEVAL", "").strip().lower() \
+            or harness.env_file_value("TAKO_DIALOGUE_RETRIEVAL").strip().lower()
         if case.get("needs") == "dialogue_hybrid" and dlg != "hybrid":
             tally.skip(case["id"], "要 hybrid 检索引擎：起引擎与跑本套件都带 TAKO_DIALOGUE_RETRIEVAL=hybrid（doc/84）")
             continue

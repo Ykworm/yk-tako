@@ -105,6 +105,9 @@ type workspaceBody struct {
 	// IsDefault 标记这是「当前租户 × 这个用户」的默认项目。默认项目不可删
 	//（doc/37 的 114005）——页面据此把「删除 / 重命名」藏起来，别让用户点一个必然失败的按钮。
 	IsDefault bool `json:"isDefault"`
+	// UpdatedAt 是 touched_at（建/改名/换图标刷新，见 pgstore.go 的 Workspace）：前端拿它把
+	// 最近动过的项目排前面。加在字段序最后，不动既有字段序。
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type workspaceData struct {
@@ -448,7 +451,7 @@ func toWorkspaceBody(row Workspace, userID string) workspaceBody {
 	return workspaceBody{
 		ID: row.ID, Name: row.Name, Icon: row.Icon, CreatedAt: row.CreatedAt,
 		Visibility: row.Visibility, Owner: row.UserID == userID,
-		IsDefault: row.IsDefault,
+		IsDefault: row.IsDefault, UpdatedAt: row.TouchedAt,
 	}
 }
 

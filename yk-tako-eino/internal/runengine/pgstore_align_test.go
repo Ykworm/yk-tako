@@ -1,10 +1,10 @@
 package runengine
 
-// 本文件：存量库「先有列、后有 default 标签」与「同名索引形状过期」的补齐回归。
+// 本文件：存量库「先有列、后有 default 标签」与「同名索引形状过期」的补齐回归（memory 半）。
 //
 // 2026-11-13 dev 库事故的存储级孪生：memory_jobs 的批量列没有 DEFAULT ''，
 // EndRun 登记时省略它们 → PG 23502 → 收尾事务回滚 → run 挂到租约过期。
-// 新库走不到这条分支（AutoMigrate 建列时就带默认值），所以这里先用 DDL 造旧形态。
+// dialogue_chunks 的 align 断言在 internal/app 的 migrate_align_test.go（真实 hooks）。
 
 import (
 	"strings"
@@ -46,7 +46,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 	}
 	defer sqlDB.Close()
 
-	// 旧形态：文本列都没有 DEFAULT ''、updated_at 可空、dialogue_chunks_scope 只有两列。
 	for _, ddl := range []string{
 		`CREATE TABLE memory_items (
 			id text PRIMARY KEY, tenant_id text NOT NULL, user_id text NOT NULL,
@@ -67,11 +66,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 			batch_id text NOT NULL, batch_payload text NOT NULL, batch_committed_at timestamptz,
 			dedup_key text, last_error text NOT NULL, created_at timestamptz NOT NULL,
 			updated_at timestamptz NOT NULL)`,
-		`CREATE TABLE dialogue_chunks (
-			run_id text PRIMARY KEY, session_id text NOT NULL, tenant_id text NOT NULL,
-			workspace text NOT NULL, passage text NOT NULL, runes bigint NOT NULL,
-			truncated boolean NOT NULL, indexed_at timestamptz NOT NULL)`,
-		`CREATE INDEX dialogue_chunks_scope ON dialogue_chunks (tenant_id, workspace)`,
 	} {
 		if err := db.Exec(ddl).Error; err != nil {
 			t.Fatalf("造旧形态失败: %s: %v", ddl, err)
@@ -91,7 +85,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 		return b
 	}
 
-	// 1) 默认值补齐：省略这些列插 memory_jobs 不再 23502（dev 事故的直接孪生）。
 	if err := db.Exec(
 		`INSERT INTO memory_jobs (id, run_id, kind, status, attempts, next_attempt_at, created_at, updated_at)
 		 VALUES ('mj_probe', 'r_probe', 'postrun', 'pending', 0, now(), now(), now())`).Error; err != nil {
@@ -103,7 +96,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 		{"memory_jobs", "session_id"}, {"memory_jobs", "tenant_id"}, {"memory_jobs", "user_id"},
 		{"memory_jobs", "workspace"}, {"memory_jobs", "quote"}, {"memory_jobs", "trace_parent"},
 		{"memory_jobs", "batch_id"}, {"memory_jobs", "batch_payload"}, {"memory_jobs", "last_error"},
-		{"dialogue_chunks", "user_id"},
 	} {
 		if !mustBool(
 			`SELECT column_default IS NOT NULL FROM information_schema.columns
@@ -113,7 +105,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 		}
 	}
 
-	// 2) updated_at：老行回填成 created_at，列收紧成 NOT NULL。
 	if !mustBool(`SELECT (updated_at IS NOT NULL AND updated_at = created_at)
 	                FROM memory_items WHERE id = 'mem_legacy'`) {
 		t.Error("旧行 updated_at 应回填为 created_at")
@@ -124,19 +115,6 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 		t.Error("memory_items.updated_at 应收紧成 NOT NULL")
 	}
 
-	// 3) 索引换成当前 model 声明的三列形状。
-	var indexDef string
-	if err := db.Raw(
-		`SELECT indexdef FROM pg_indexes
-		  WHERE schemaname = current_schema() AND indexname = 'dialogue_chunks_scope'`).
-		Scan(&indexDef).Error; err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(indexDef, "(tenant_id, user_id, workspace)") {
-		t.Errorf("dialogue_chunks_scope = %q, want (tenant_id, user_id, workspace)", indexDef)
-	}
-
-	// 4) 幂等：同一库再跑一遍启动迁移是空操作。
 	if err := autoMigrate(db); err != nil {
 		t.Fatalf("第二次 autoMigrate 应幂等: %v", err)
 	}

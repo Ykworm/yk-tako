@@ -20,7 +20,8 @@
 | `memory_markdown_live.sh` | doc/65 `markdown` 模式活体：**无 broker**，真实写 `USER.md` / 项目 `MEMORY.md`，改口删除下一场读到新快照，`memory_jobs` 全程为零 | 要 |
 | `memory_migrate_live.sh` | doc/65 迁移与双向互切活体：旧结构升级、pipeline↔markdown、失败预检（活 run / pending / failed）、重放幂等。**自己起停引擎**，不打模型、不连 broker | 不要 |
 | `memory_file_race.sh` | doc/65 + doc/71 多副本文件写入竞争：跨进程锁串行、写前版本拒绝、原子替换可见性、崩溃释放锁。**自己起停两台隔离引擎**共库共 workspace | 不要 |
-| `memory_project_delete_live.sh` | doc/65 §3.3 项目删除级联：scope=workspace 的记忆两层都清、该项目 jobs 清掉；scope=user 的行、`USER.md`、运行档案不动 | 要 |
+| `memory_project_delete_live.sh` | doc/65 第 3.3 节项目删除级联：scope=workspace 的记忆两层都清、该项目 jobs 清掉；scope=user 的行、`USER.md`、运行档案不动 | 要 |
+| `dialogue_hybrid_workspace_lifecycle_live.sh` | doc/104 批次 1：会话改项目（move）与删项目（delete）必须把 ES／Milvus 元数据收敛到与 PG 一致；脚本自起隔离 hybrid 引擎，不打模型、不调 `/api/dev/reset` | 不要 |
 | `agent_task_single_live.sh` | doc/70 单件 Task 活体：真模型领件 → run → `submit_task_result` → 组收口 → 来源会话交付**恰好一次**；同创建请求重打不加行 | 要 |
 | `agent_task_dag_live.sh` | doc/70 固定 DAG 活体：A/B 并行写文件交结果 → C 读上游合成 final → 依赖序断言（C 不早于父任务完成）+ 交付恰好一次 | 要 |
 | `agent_task_busy_live.sh` | doc/70 §9.2 忙会话交付活体：来源会话 `ask_user` 挂起中收口 → 通知保持 pending 不铸交付 run → 答题空闲后消费、恰好一场交付 run | 要 |
@@ -32,6 +33,7 @@
 | `goal_replan_crash_live.sh` | doc/75 §8 双副本与崩溃活体：两副本并发创建只成功一个、同键并发回同一组、PG 插入前 kill -9 后重试收敛（孤儿目录不成组）、插入后 kill -9 由调度对账补齐并激活、原组收口后执行与交付各一次 | 要 |
 | `agent_task_live_lib.sh` | 五个 agent_task 脚本共用的底座（注册 / 拉帧 / SQL / 等待与断言帮手），**source 用，不直接执行** | — |
 | `flow_publish_live.sh` | doc/89 Flow 结果发布活体：正常发布（content/ 文件 + 头部 flowId + 详情 published + 来源会话 file_ref 日志行）／kill -9 补发（pending 残留、publishing 超时残留、真实 kill+重启+resume）／同名 -2 不覆盖／blocked 只读目录 republish 重试与 400 120106 | 要 |
+| `flow_net_wait_live.sh` | doc/95 §9「一直等」活体（自起停隔离引擎 + fake 模型，不打真模型）：长挂 >190s 不被沙箱／出站客户端／代理／门控任何一层掐断、allow 后放行；SQL 置 run 收场 → 终态收口器删行 + SSE `resolved(flow_ended)`；迟到点击 404 `120301`。要 `TAKO_PG_DSN`（空隔离库）与 `TAKO_PSQL` | 不要 |
 | `memory_live_lib.sh` | 六个 memory 脚本共用的底座（注册 / 拉帧 / SQL 断言），**source 用，不直接执行** | — |
 | `check-expected.sh` | 守「19v6-04 散文」与「`expected.json`」的用例号集合一致 | — |
 | `harness.py` | 三个脚本共用的底座：HTTP 调用、.env 取密钥、psql 补丁、断言计数 | — |
@@ -87,6 +89,19 @@ TAKO_BASE=... TAKO_ENV=... TAKO_MODEL=... bash scripts/acceptance/spotcheck.sh
 # 散文 ↔ 机器真源的用例号一致性
 bash scripts/acceptance/check-expected.sh
 ```
+
+三条硬约束（2026-11-30 实踩，每条都值几小时）：
+
+1. **本机跑 shell 活体统一加 `LC_ALL=C`**：`LC_ALL=C bash scripts/acceptance/xxx_live.sh`。
+   /bin/bash 3.2 在 UTF-8 locale 下会把 `$pid）` 的全角括号首字节并进变量名，
+   `set -u` 直接杀死脚本，报 `pid�: unbound variable` 这种乱码错误。
+2. **hybrid 活体不能和任何其它 hybrid 引擎并行**：所有 hybrid 引擎共享 Redpanda
+   topic 与消费组（tako-dialogue-es-v1 / tako-dialogue-vector-v1），并行会互抢消息，
+   表现为「索引任务 180s 未收敛」「ES 文档数只有 1/N」。跑之前 `ps aux | grep yktako`
+   确认没有别的 hybrid 引擎（包括之前为契约断言起的隔离引擎）。
+3. **`memory_migrate_live.sh` 与 `project_layout_migration_live.sh` 必须显式传
+   `TAKO_PG_DSN`（空隔离库）和 `TAKO_PSQL`（psql 绝对路径）**，缺了脚本第 2 秒
+   退出（EXIT=2）。
 
 参数：
 
