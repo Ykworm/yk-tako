@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tako · 进度叙事</title>
+<meta name="description" content="tako 已经做成了什么、怎么做的、还缺什么。面试与对外叙事页；真源仍在 doc/。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <p class="eyebrow">brief · 叙事页，非施工真源</p>
+      <h1>tako 做到哪了</h1>
+      <p class="lede">
+        一页讲清：已经做成了什么、承重机制怎么跑、还缺什么与刻意后置什么。
+        能力状态以 <code>doc/16</code> 为准；机制结构图见 <code>doc/assets/</code>。
+      </p>
+      <div class="meta">
+        <span class="chip">基线 2026-12-01</span>
+        <span class="chip">正文来自同目录 Markdown</span>
+        <span class="chip">需本地静态服务打开</span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="叙事分段">
+      <button type="button" role="tab" id="tab-done" aria-controls="panel-done" aria-selected="true" data-src="01-done.md">已做成</button>
+      <button type="button" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false" data-src="02-how.md">怎么做的</button>
+      <button type="button" role="tab" id="tab-runtime" aria-controls="panel-runtime" aria-selected="false" data-src="04-runtime.md">压缩·沙箱·权限·文件</button>
+      <button type="button" role="tab" id="tab-gap" aria-controls="panel-gap" aria-selected="false" data-src="03-gap.md">缺口与下一步</button>
+    </nav>
+
+    <section id="panel-done" class="panel active loading" role="tabpanel" aria-labelledby="tab-done">加载 01-done.md…</section>
+    <section id="panel-how" class="panel loading" role="tabpanel" aria-labelledby="tab-how" hidden>加载 02-how.md…</section>
+    <section id="panel-runtime" class="panel loading" role="tabpanel" aria-labelledby="tab-runtime" hidden>加载 04-runtime.md…</section>
+    <section id="panel-gap" class="panel loading" role="tabpanel" aria-labelledby="tab-gap" hidden>加载 03-gap.md…</section>
+
+    <p class="foot">
+      源文件：
+      <a href="01-done.md">01-done.md</a> ·
+      <a href="02-how.md">02-how.md</a> ·
+      <a href="04-runtime.md">04-runtime.md</a> ·
+      <a href="03-gap.md">03-gap.md</a> ·
+      <a href="README.md">README.md</a>
+      · 架构图
+      <a href="../doc/assets/tako-architecture.html">doc/assets</a>
+    </p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+    const panels = {
+      "tab-done": document.getElementById("panel-done"),
+      "tab-how": document.getElementById("panel-how"),
+      "tab-runtime": document.getElementById("panel-runtime"),
+      "tab-gap": document.getElementById("panel-gap"),
+    };
+    const cache = new Map();
+
+    async function loadPanel(tab) {
+      const panel = panels[tab.id];
+      const src = tab.dataset.src;
+      if (cache.has(src)) {
+        panel.innerHTML = cache.get(src);
+        panel.classList.remove("loading", "error");
+        return;
+      }
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(res.status + " " + res.statusText);
+        const md = await res.text();
+        const html = marked.parse(md, { mangle: false, headerIds: true });
+        cache.set(src, html);
+        panel.innerHTML = html;
+        panel.classList.remove("loading", "error");
+      } catch (err) {
+        panel.classList.remove("loading");
+        panel.classList.add("error");
+        panel.innerHTML =
+          "<p><strong>读不到 " + src + "</strong>。</p>" +
+          "<p>请在 <code>brief/</code> 下起静态服务后再打开，例如：</p>" +
+          "<pre><code>cd brief\npython3 -m http.server 8765</code></pre>" +
+          "<p>细节：" + String(err.message || err) + "</p>";
+      }
+    }
+
+    function selectTab(tab) {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        const panel = panels[t.id];
+        panel.hidden = !on;
+        panel.classList.toggle("active", on);
+      });
+      loadPanel(tab);
+      history.replaceState(null, "", "#" + tab.id.replace("tab-", ""));
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => selectTab(tab));
+    });
+
+    const initial = location.hash.replace("#", "");
+    const start =
+      tabs.find((t) => t.id === "tab-" + initial) ||
+      tabs[0];
+    selectTab(start);
+  </script>
+</body>
+</html>

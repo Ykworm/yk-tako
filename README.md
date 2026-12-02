@@ -12,6 +12,8 @@ tako **不是知识库产品**：记忆与检索只支撑 Agent 工作。它也*
 
 ## 架构导览
 
+**进度叙事（面试／对外一页）**：仓库根目录 [`brief/`](brief/)——已做成／怎么做的／缺口与下一步，正文在 Markdown，[`brief/index.html`](brief/index.html) 渲染它们。本地：`cd brief && python3 -m http.server 8765`。叙事冲突时以 `doc/16` 为准。
+
 **在线文档站**：<https://tako.docs.yktea.fun/> —— 五张可交互说明页，加上全部文档的网页版（每个 md 一页）。改 `doc/` 里的东西推 main 就自动重新发布。
 
 [![tako 系统架构总览](doc/assets/tako-architecture.png)](https://tako.docs.yktea.fun/assets/tako-architecture.html)
