@@ -26,6 +26,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/testpg"
 )
 
 // 正常包已提供 SessionID、principal、Workspace、TenantStorage、Store 与 pgLockKey；
@@ -132,16 +134,21 @@ func flowV2TestDatabase(t *testing.T, admin *gorm.DB) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "tako_flow_v2_test_" + hex.EncodeToString(randomBytes(t, 6))
+	name, err := testpg.NewName()
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, err := pgx.ConnectConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.Exec(context.Background(), `CREATE DATABASE "`+name+`" TEMPLATE template0`); err != nil {
+	if _, err = conn.Exec(context.Background(), `CREATE DATABASE `+name+` TEMPLATE template0`); err != nil {
 		_ = conn.Close(context.Background())
 		t.Fatal(err)
 	}
 	_ = conn.Close(context.Background())
+	// 建库成功立刻挂 DROP（FORCE + Logf）；后面 Open 失败也不会漏库。
+	testpg.RegisterDrop(t, admin, name)
 	cfg.Database = name
 	// pgx v5 的 Config.ConnString 会缓存 ParseConfig 的原始串，改 Database 字段不会
 	// 改写它。必须用 OpenDB 直接交出修改后的 Config，否则测试会误连 admin 库。
@@ -151,16 +158,8 @@ func flowV2TestDatabase(t *testing.T, admin *gorm.DB) *gorm.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		sqlDB, _ := db.DB()
-		if sqlDB != nil {
+		if sqlDB, err := db.DB(); err == nil && sqlDB != nil {
 			_ = sqlDB.Close()
-		}
-		a, _ := admin.DB()
-		ac, err := a.Conn(context.Background())
-		if err == nil {
-			_, _ = ac.ExecContext(context.Background(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()`, name)
-			_, _ = ac.ExecContext(context.Background(), `DROP DATABASE IF EXISTS "`+name+`"`)
-			_ = ac.Close()
 		}
 	})
 	return db

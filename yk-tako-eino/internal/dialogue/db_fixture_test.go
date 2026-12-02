@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/testpg"
 )
 
 const (
@@ -32,14 +33,13 @@ func testPGDSN(db string) string {
 	return fmt.Sprintf("host=127.0.0.1 port=5433 dbname=%s sslmode=disable", db)
 }
 
-// createDialogueTestDB 建一次性 PG 库并挂上 cleanup；返回 DSN。
+// createDialogueTestDB 建一次性 PG 库并立刻挂 DROP cleanup；返回 DSN。
 func createDialogueTestDB(t *testing.T) string {
 	t.Helper()
-	id, err := ulid.New(ulid.Now(), rand.Reader)
+	dbName, err := testpg.NewName()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := "tako_test_dlg_" + strings.ToLower(id.String())
 	admin, err := gorm.Open(postgres.Open(testPGAdminDSN), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("连 5433: %v", err)
@@ -47,12 +47,7 @@ func createDialogueTestDB(t *testing.T) string {
 	if err := admin.Exec("CREATE DATABASE " + dbName).Error; err != nil {
 		t.Fatalf("CREATE DATABASE: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = admin.Exec("DROP DATABASE " + dbName + " WITH (FORCE)").Error
-		if sqlDB, err := admin.DB(); err == nil {
-			sqlDB.Close()
-		}
-	})
+	testpg.RegisterDrop(t, admin, dbName)
 	return testPGDSN(dbName)
 }
 

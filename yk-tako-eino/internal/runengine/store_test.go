@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +12,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/testpg"
 )
 
 // 存储层不变量的回归网（A4-2 / A7 / A7-2 / D1）。curl 打不到的三类原样在：`gone` 的 TTL 到期、
@@ -20,7 +21,7 @@ import (
 // （闸互斥 = INSERT 冲突、死行清扫、lease 更新影响行数、过期不可复活）。
 //
 // 跑在真实例上（2026-10-07 立项裁定：miniredis 退役）：Redis 用真 6390 的**独立 DB index**（db1，
-// 不碰 dev 的 db0）、PG 用真 5433 的**临时库**（每测试建/拆一个 tako_test_<ULID>）。
+// 不碰 dev 的 db0）、PG 用真 5433 的**临时库**（每测试建/拆一个 tako_test_<unixnano>_<rand>）。
 // 前置：PG 5433 与 Redis 6390 都已起（dev.sh 或手动）；环境不在时本文件大声失败，不静默跳过。
 // 拨不了钟就把钟调小：TTL 断言从 FastForward 改为「短租约 + 轮询等待」。
 const (
@@ -66,11 +67,10 @@ func newTestStore(t *testing.T, leaseTTL, ttl time.Duration) *Store {
 func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
-	rowID, err := newRowID("t")
+	dbName, err := testpg.NewName()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := "tako_test_" + strings.ToLower(rowID)
 	admin, err := gorm.Open(postgres.Open(testPGAdminDSN), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("连 5433 失败（PG 需先起着）: %v", err)
@@ -78,24 +78,18 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	if err := admin.Exec("CREATE DATABASE " + dbName).Error; err != nil {
 		t.Fatalf("CREATE DATABASE %s: %v", dbName, err)
 	}
+	// 建库成功立刻挂 DROP：OpenStore 失败也不会漏库。
+	testpg.RegisterDrop(t, admin, dbName)
 	dsn := testPGDSN(dbName)
 	store, err := OpenStore(ctx, testRedisURL, dsn, ttl, leaseTTL)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
 	// 真引擎装配时总会注入作业根；存储测试直接构造 Store，这里给同一个临时根，
-	// 让结果提交链能装配组工作区（doc/76 §4 后 shared 也走 Provider）。
+	// 让结果提交链能装配组工作区（doc/76 第 4 节后 shared 也走 Provider）。
 	store.SetWorkspaceRoot(t.TempDir())
 	attachFakeDialoguePorts(t, store)
-	t.Cleanup(func() {
-		store.Close()
-		if err := admin.Exec("DROP DATABASE " + dbName + " WITH (FORCE)").Error; err != nil {
-			t.Errorf("DROP DATABASE %s: %v", dbName, err)
-		}
-		if sqlDB, err := admin.DB(); err == nil {
-			sqlDB.Close()
-		}
-	})
+	t.Cleanup(func() { store.Close() })
 	store.resetRedisKeys(t)
 	return store, dsn
 }

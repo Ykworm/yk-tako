@@ -4,8 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -14,6 +12,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/testpg"
 )
 
 const testPGAdminDSN = "host=127.0.0.1 port=5433 dbname=postgres sslmode=disable"
@@ -23,11 +22,10 @@ func testPGDSN(db string) string {
 }
 
 func TestAutoMigrateAlignsLegacyDialogueShape(t *testing.T) {
-	var raw [8]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	dbName, err := testpg.NewName()
+	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := "tako_test_dlg_" + hex.EncodeToString(raw[:])
 	admin, err := gorm.Open(postgres.Open(testPGAdminDSN), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatalf("连 5433: %v", err)
@@ -35,12 +33,7 @@ func TestAutoMigrateAlignsLegacyDialogueShape(t *testing.T) {
 	if err := admin.Exec("CREATE DATABASE " + dbName).Error; err != nil {
 		t.Fatalf("CREATE DATABASE: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = admin.Exec("DROP DATABASE " + dbName + " WITH (FORCE)").Error
-		if sqlDB, err := admin.DB(); err == nil {
-			sqlDB.Close()
-		}
-	})
+	testpg.RegisterDrop(t, admin, dbName)
 	db, err := gorm.Open(postgres.Open(testPGDSN(dbName)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)

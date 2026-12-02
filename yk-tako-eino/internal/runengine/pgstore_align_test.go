@@ -7,20 +7,20 @@ package runengine
 // dialogue_chunks 的 align 断言在 internal/app 的 migrate_align_test.go（真实 hooks）。
 
 import (
-	"strings"
 	"testing"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"yk-tako-eino/internal/testpg"
 )
 
 func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
-	rowID, err := newRowID("t")
+	dbName, err := testpg.NewName()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := "tako_test_" + strings.ToLower(rowID)
 	admin, err := gorm.Open(postgres.Open(testPGAdminDSN), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatalf("连 5433 失败（PG 需先起着）: %v", err)
@@ -28,14 +28,7 @@ func TestAutoMigrateAlignsLegacyMemoryShape(t *testing.T) {
 	if err := admin.Exec("CREATE DATABASE " + dbName).Error; err != nil {
 		t.Fatalf("CREATE DATABASE %s: %v", dbName, err)
 	}
-	t.Cleanup(func() {
-		if err := admin.Exec("DROP DATABASE " + dbName + " WITH (FORCE)").Error; err != nil {
-			t.Errorf("DROP DATABASE %s: %v", dbName, err)
-		}
-		if sqlDB, err := admin.DB(); err == nil {
-			sqlDB.Close()
-		}
-	})
+	testpg.RegisterDrop(t, admin, dbName)
 	db, err := gorm.Open(postgres.Open(testPGDSN(dbName)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatalf("连临时库 %s: %v", dbName, err)
