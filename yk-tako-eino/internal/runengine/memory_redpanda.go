@@ -65,15 +65,24 @@ func newRedpandaQueue(cfg memoryQueueConfig) (*redpandaQueue, error) {
 		producer.Close()
 		return nil, err
 	}
-	consumer, err := kgo.NewClient(
+	consumerOpts := []kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.SASL(mech),
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.ConsumerGroup(cfg.Group),
 		// 手动提交：DB 没落定就不提交 offset。
 		kgo.DisableAutoCommit(),
-		kgo.FetchMaxBytes(4<<20),
-	)
+		kgo.FetchMaxBytes(4 << 20),
+	}
+	if cfg.GroupAtEnd {
+		// dev 按端口拆出的新组首次启动（分区上没有已提交位移）从分区末尾消费：
+		// kgo 对无位移分区的默认是回退到末尾前 1 分钟（RewindOffset），会重拉这段
+		// 尾巴并逐条重查 DB；AtEnd 精确从末尾开始。安全依据：拉不到的消息里若有
+		// 真实任务，停机期间由对账器每 30 秒补投兜底，不会丢（doc/65 §4.6）。
+		// 组有了位移后 resume 语义照旧（AtEnd 只影响首次无位移的分区）。线上组不加。
+		consumerOpts = append(consumerOpts, kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()))
+	}
+	consumer, err := kgo.NewClient(consumerOpts...)
 	if err != nil {
 		producer.Close()
 		return nil, fmt.Errorf("%w：建 consumer：%v", ErrMemoryQueueUnavailable, err)

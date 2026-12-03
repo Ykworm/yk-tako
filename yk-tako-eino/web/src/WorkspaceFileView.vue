@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 文件查看（doc/78 §A4）：字节仍走 GET /api/media（带 Bearer，不能直接塞 href）；
+// 文件查看（doc/78 §A4）：字节仍走 GET /api/media（经 authFetch 取 blob 再渲染）；
 // 只读——不提供编辑、不提供保存。
 //
 // md 文件按 markdown 渲染显示（doc/79）：复用 markdown.ts 那条管线（marked + DOMPurify），

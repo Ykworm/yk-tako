@@ -2,6 +2,7 @@ package runengine
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,10 @@ func TestTraceSpanTree(t *testing.T) {
 
 	ctx, runSpan := observability.Tracer().Start(context.Background(), "invoke_agent yktako")
 	_, step := startStep(ctx, "tako.step.history")
+	observability.SetObservationIO(step,
+		map[string]any{"sessionId": "s_test"},
+		map[string]any{"messages": 2, "resume": false},
+	)
 	finishSpan(step, nil)
 
 	m := wrapChatModel(stubChat{}, "deepseek/deepseek-flash")
@@ -132,6 +137,16 @@ func TestTraceSpanTree(t *testing.T) {
 	runID := runSpan.SpanContext().SpanID()
 	if chat.Parent.SpanID() != runID || hist.Parent.SpanID() != runID {
 		t.Fatalf("parent mismatch: chat=%s history=%s run=%s", chat.Parent.SpanID(), hist.Parent.SpanID(), runID)
+	}
+	histAttrs := map[string]string{}
+	for _, kv := range hist.Attributes {
+		histAttrs[string(kv.Key)] = kv.Value.AsString()
+	}
+	if !strings.Contains(histAttrs["tako.observation.input"], `"sessionId":"s_test"`) {
+		t.Fatalf("history input = %q", histAttrs["tako.observation.input"])
+	}
+	if !strings.Contains(histAttrs["tako.observation.output"], `"messages":2`) {
+		t.Fatalf("history output = %q", histAttrs["tako.observation.output"])
 	}
 	attrs := map[string]attribute.Value{}
 	for _, kv := range chat.Attributes {

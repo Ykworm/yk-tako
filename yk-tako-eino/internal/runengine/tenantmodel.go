@@ -27,11 +27,20 @@ type TenantModelSource interface {
 }
 
 // TenantModels 是一场租户 run、子代理、记忆抽取、摘要共用的解析口。
-// 平台进程里的 *_API_KEY 不会进它造出来的环境。
+// 默认丢掉平台进程里的 *_API_KEY，只使用租户自己解开的密钥。
+// durable 没有把密钥写进 SQLite，调用 UsePlatformKeys 后继续用进程环境里的密钥。
 type TenantModels struct {
-	source   TenantModelSource
-	platform []string
-	rootRef  string
+	source           TenantModelSource
+	platform         []string
+	rootRef          string
+	keepPlatformKeys bool
+}
+
+// UsePlatformKeys 让解析保留进程环境里的 *_API_KEY。租户自己带了同名密钥时，仍以租户的为准。
+func (m *TenantModels) UsePlatformKeys() {
+	if m != nil {
+		m.keepPlatformKeys = true
+	}
 }
 
 func NewTenantModels(source TenantModelSource, platform []string, rootRef string) *TenantModels {
@@ -50,7 +59,7 @@ func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, configRaw str
 	ref = strings.TrimSpace(ref)
 	ver := configVersion(configRaw)
 	cacheKey := tenantID + "\x00" + ref + "\x00" + ver
-	built, err := m.source.Build(ctx, cacheKey, ref, tenantEnvPairs(m.platform, secrets))
+	built, err := m.source.Build(ctx, cacheKey, ref, tenantEnvPairs(m.platform, secrets, m.keepPlatformKeys))
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}
@@ -70,13 +79,27 @@ func isAPIKeyEnv(name string) bool {
 	return strings.HasSuffix(strings.ToUpper(name), "_API_KEY")
 }
 
+func hasKey(keys map[string]struct{}, key string) bool {
+	_, ok := keys[key]
+	return ok
+}
+
 // tenantEnvPairs 丢掉平台进程里的全部 *_API_KEY，再叠上租户自己的 secrets。
 // 平台的 base URL、模型目录这类非密钥配置留着。租户没给的密钥不会从进程环境补上。
-func tenantEnvPairs(platform []string, secrets map[string]string) []string {
+func tenantEnvPairs(platform []string, secrets map[string]string, keepPlatformKeys bool) []string {
+	secretKeys := map[string]struct{}{}
+	for k, v := range secrets {
+		if strings.TrimSpace(k) != "" && v != "" {
+			secretKeys[k] = struct{}{}
+		}
+	}
 	out := make([]string, 0, len(platform)+len(secrets))
 	for _, pair := range platform {
 		k, _, ok := strings.Cut(pair, "=")
-		if !ok || isAPIKeyEnv(k) {
+		if !ok {
+			continue
+		}
+		if isAPIKeyEnv(k) && (!keepPlatformKeys || hasKey(secretKeys, k)) {
 			continue
 		}
 		out = append(out, pair)

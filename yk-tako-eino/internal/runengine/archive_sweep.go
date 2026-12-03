@@ -292,6 +292,9 @@ func (w *Worker) startArchiveSweeper() {
 	if w == nil || w.store == nil || w.archiveTTL <= 0 {
 		return
 	}
+	if sqliteDB(w.store.db) {
+		return
+	}
 	ttl := w.archiveTTL
 	go func() {
 		ticker := time.NewTicker(time.Minute)

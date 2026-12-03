@@ -59,8 +59,8 @@ func TestMemoryWriteInsertHappyPath(t *testing.T) {
 	if err := s.db.Where("content = ?", "deck 放在 output/v2.html").First(&item).Error; err != nil {
 		t.Fatalf("新行没落库: %v", err)
 	}
-	if item.Layer != MemoryLayerRecall || item.Scope != MemoryScopeUser || item.Source != MemorySourceExtracted {
-		t.Fatalf("新行 = %+v, want recall/user/extracted（这些由程序定，模型不给）", item)
+	if item.Layer != MemoryLayerRecall || item.Scope != MemoryScopeUser || item.Source != MemorySourceUser {
+		t.Fatalf("新行 = %+v, want recall/user/user（inrun 由程序打 source=user，模型不给）", item)
 	}
 	// 来源指针由程序从 job 补（doc/65 §4.7）——空指针会让 BM25 的证据时间排序全落 NULL。
 	if item.SourceRunID != job.RunID || item.SourceSessionID != job.SessionID || item.SourceSeq != job.SourceSeq {
@@ -211,17 +211,25 @@ func TestMemoryWriteMergeWordSet(t *testing.T) {
 }
 
 // TestMemoryWriteConflictAndRemove：conflict 互写指针；remove 写 removed_at；
-// source=user 的行不被动（用户自己的原话，程序不替他删）。
+// postrun 不删 source=user；inrun 可以删（用户自己忘掉）。
 func TestMemoryWriteConflictAndRemove(t *testing.T) {
 	s := newMemoryStore(t)
-	job := writeJobFor(t, s, "r_w8", "p1")
+	ctx := context.Background()
+	postrunID, err := s.RegisterMemoryJob(ctx, MemoryJobSpec{
+		RunID: "r_w8", SessionID: "s_r_w8", TenantID: "t1", UserID: "u1",
+		Workspace: "p1", Kind: MemoryJobKindPostrun, Quote: "整场",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := claimJobFor(t, s, postrunID)
 	a := seedMem(t, s, MemoryItem{Layer: MemoryLayerRecall, Scope: MemoryScopeUser, Content: "说法甲"})
 	b := seedMem(t, s, MemoryItem{Layer: MemoryLayerRecall, Scope: MemoryScopeUser, Content: "说法乙"})
 	usr := seedMem(t, s, MemoryItem{Layer: MemoryLayerRecall, Scope: MemoryScopeUser, Content: "用户亲口说的", Source: MemorySourceUser})
 	cands := []memoryExtractCandidate{{Index: 1, Item: a}, {Index: 2, Item: b}, {Index: 3, Item: usr}}
 	e := newMemoryExtractor(s, nil, nil)
 
-	if _, err := e.applyActions(context.Background(), job, cands, []memoryAction{
+	if _, err := e.applyActions(ctx, job, cands, []memoryAction{
 		{Op: memoryOpConflict, Targets: []int{1, 2}},
 		{Op: memoryOpRemove, Targets: []int{1, 3}},
 	}); err != nil {
@@ -245,7 +253,63 @@ func TestMemoryWriteConflictAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ru.State != MemoryStateActive {
-		t.Fatalf("source=user 的行被程序删了 = %+v, want 不动", ru)
+		t.Fatalf("postrun 删了 source=user 行 = %+v, want 不动", ru)
+	}
+
+	// inrun 可以删 source=user（用户经 memory 工具说忘掉）。
+	inrun := writeJobFor(t, s, "r_w8b", "p1")
+	if _, err := e.applyActions(ctx, inrun, []memoryExtractCandidate{{Index: 1, Item: usr}}, []memoryAction{
+		{Op: memoryOpRemove, Targets: []int{1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Where("id = ?", usr.ID).First(&ru).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ru.State != MemoryStateRemoved || ru.RemovedAt == nil {
+		t.Fatalf("inrun 没删掉 source=user = %+v, want removed", ru)
+	}
+}
+
+// TestMemoryWriteSourceFromJob：inrun → source=user；postrun → source=extracted。
+func TestMemoryWriteSourceFromJob(t *testing.T) {
+	s := newMemoryStore(t)
+	ctx := context.Background()
+	e := newMemoryExtractor(s, nil, nil)
+
+	inrun := writeJobFor(t, s, "r_src_in", "p1")
+	if _, err := e.applyActions(ctx, inrun, nil, []memoryAction{
+		{Op: memoryOpInsert, Scope: MemoryScopeUser, Content: "inrun 明说偏好", Quote: "记住先结论"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var inItem MemoryItem
+	if err := s.db.Where("content = ?", "inrun 明说偏好").First(&inItem).Error; err != nil {
+		t.Fatal(err)
+	}
+	if inItem.Source != MemorySourceUser {
+		t.Fatalf("inrun source = %q, want user", inItem.Source)
+	}
+
+	postrunID, err := s.RegisterMemoryJob(ctx, MemoryJobSpec{
+		RunID: "r_src_post", SessionID: "s_r_src_post", TenantID: "t1", UserID: "u1",
+		Workspace: "p1", Kind: MemoryJobKindPostrun, Quote: "整场",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postrun := claimJobFor(t, s, postrunID)
+	if _, err := e.applyActions(ctx, postrun, nil, []memoryAction{
+		{Op: memoryOpInsert, Scope: MemoryScopeWorkspace, Content: "postrun 推断事实", Quote: "顺便提了端口"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var postItem MemoryItem
+	if err := s.db.Where("content = ?", "postrun 推断事实").First(&postItem).Error; err != nil {
+		t.Fatal(err)
+	}
+	if postItem.Source != MemorySourceExtracted {
+		t.Fatalf("postrun source = %q, want extracted", postItem.Source)
 	}
 }
 

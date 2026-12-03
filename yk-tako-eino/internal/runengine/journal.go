@@ -107,11 +107,14 @@ func (t *journalInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON
 		return t.inner.InvokableRun(ctx, argumentsInJSON, opts...)
 	}
 	// 两道直通闸之后才开 span：子代理内部工具调用不是本包装链的记账对象
-	// （doc/54 §6），给它半条无名 span 只会污染时间线。
-	ctx, span := observability.Tracer().Start(ctx, "execute_tool", trace.WithSpanKind(trace.SpanKindInternal))
+	// （doc/54 §6），给它半条无名 span 只会污染时间线。kind 用 CLIENT 对齐
+	// eino 官方 APMPlus callback 的工具 span（doc/54 §2.7）。
+	ctx, span := observability.Tracer().Start(ctx, "execute_tool", trace.WithSpanKind(trace.SpanKindClient))
 	span.SetAttributes(
 		attribute.String(attrOperation, "execute_tool"),
 		attribute.String("gen_ai.tool.type", "function"),
+		attribute.String(attrSpanKind, "tool"),
+		attribute.String(attrSystem, "tako"),
 	)
 	defer func() {
 		switch {
@@ -132,7 +135,9 @@ func (t *journalInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON
 	}
 	callID := compose.GetToolCallID(ctx)
 	span.SetName("execute_tool " + info.Name)
-	span.SetAttributes(attribute.String("gen_ai.tool.name", info.Name))
+	span.SetAttributes(attribute.String("gen_ai.tool.name", info.Name),
+		attribute.String(attrRunInfoName, info.Name),
+		attribute.String(attrRunInfoComp, "Tool"))
 	if callID != "" {
 		span.SetAttributes(attribute.String("gen_ai.tool.call.id", callID))
 	}

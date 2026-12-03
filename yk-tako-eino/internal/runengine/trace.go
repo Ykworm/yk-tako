@@ -29,6 +29,22 @@ const (
 	attrTTFT        = "gen_ai.response.time_to_first_chunk"
 	attrTPOT        = "tako.chat.time_per_output_token"
 	attrEstimated   = "tako.chat.output_tokens_estimated"
+
+	// ── APMPlus AI 视图伴生键（2026-12-03）────────────────────────────
+	// 火山 APMPlus 的 AI 面板（AI Span 类型/模型名称/轨迹视图）按官方埋点
+	// github.com/cloudwego/eino-ext/callbacks/apmplus 的字段约定解析；规范
+	// 主键（上面那批 registry 名）它不认或只认一部分。这批伴生键与官方
+	// callback 同名同义，全部为小成本别名，逐键说明见 doc/54 §2.7。
+	attrSpanKind     = "gen_ai.span.kind" // AI Span 分类键：workflow/chatmodel/tool/retriever
+	attrSystem       = "gen_ai.system"    // 官方固定 "eino"；我们写自己的名字
+	attrPromptTok    = "gen_ai.usage.prompt_tokens"     // 旧 token 名
+	attrCompletionTok = "gen_ai.usage.completion_tokens" // 旧 token 名
+	attrFinishOne    = "gen_ai.response.finish_reason" // 单数形式（官方写单数）
+	attrIsStreaming  = "gen_ai.is_streaming"
+	attrSessionID    = "gen_ai.session.id" // APMPlus 会话分析的归组键
+	attrUserID       = "gen_ai.user.id"
+	attrRunInfoName  = "runinfo.name"
+	attrRunInfoComp  = "runinfo.component"
 )
 
 type ingressStartKey struct{}
@@ -121,6 +137,11 @@ func (m *tracedChatModel) start(ctx context.Context) (context.Context, trace.Spa
 	attrs := []attribute.KeyValue{
 		attribute.String(attrOperation, "chat"),
 		attribute.String(attrModel, m.model),
+		// APMPlus AI 视图伴生键（doc/54 §2.7）：AI Span 类型与组件归类。
+		attribute.String(attrSpanKind, "chatmodel"),
+		attribute.String(attrSystem, "tako"),
+		attribute.String(attrRunInfoName, m.ref),
+		attribute.String(attrRunInfoComp, "ChatModel"),
 	}
 	if m.provider != "" {
 		attrs = append(attrs, attribute.String(attrProvider, m.provider))
@@ -131,6 +152,7 @@ func (m *tracedChatModel) start(ctx context.Context) (context.Context, trace.Spa
 
 func (m *tracedChatModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	ctx, span := m.start(ctx)
+	span.SetAttributes(attribute.Bool(attrIsStreaming, false))
 	observability.SetMessages(span, "gen_ai.input.messages", stripSystem(input))
 	observability.SetSystemInstructions(span, joinSystem(input))
 	out, err := m.inner.Generate(ctx, input, opts...)
@@ -147,6 +169,7 @@ func (m *tracedChatModel) Generate(ctx context.Context, input []*schema.Message,
 func (m *tracedChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
 	reqStart := time.Now()
 	ctx, span := m.start(ctx)
+	span.SetAttributes(attribute.Bool(attrIsStreaming, true))
 	observability.SetMessages(span, "gen_ai.input.messages", stripSystem(input))
 	observability.SetSystemInstructions(span, joinSystem(input))
 	stream, err := m.inner.Stream(ctx, input, opts...)
@@ -208,7 +231,9 @@ func (m *tracedChatModel) recordOutputWithFinish(span trace.Span, out *schema.Me
 	observability.SetMessages(span, "gen_ai.output.messages", []*schema.Message{out})
 	if finish != "" {
 		span.SetAttributes(attribute.StringSlice(attrFinish, []string{finish}))
+		span.SetAttributes(attribute.String(attrFinishOne, finish))
 	}
+	span.SetAttributes(attribute.String(attrResponseMdl, m.model))
 	in, outTok := usageTokens(usage)
 	estimated := false
 	if in == 0 && outTok == 0 && out != nil {
@@ -219,6 +244,9 @@ func (m *tracedChatModel) recordOutputWithFinish(span trace.Span, out *schema.Me
 		attribute.Int(attrInputTok, in),
 		attribute.Int(attrOutputTok, outTok),
 		attribute.Int(attrTotalTok, in+outTok),
+		// APMPlus 官方 callback 用旧 token 名（prompt/completion），双写两套。
+		attribute.Int(attrPromptTok, in),
+		attribute.Int(attrCompletionTok, outTok),
 	)
 	if estimated {
 		span.SetAttributes(attribute.Bool(attrEstimated, true))

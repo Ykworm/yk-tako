@@ -611,7 +611,13 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 		attribute.String("tako.run.id", string(runID)),
 		attribute.Int64("tako.run.epoch", epoch),
 		attribute.String("tako.usage.scope", "conversation"),
-		attribute.String("cozeloop.span_type", "agent"),
+		// APMPlus AI 视图伴生键（doc/54 §2.7）：整场 run 按 workflow 归类，
+		// session.id 是 APMPlus 会话分析的归组键。
+		attribute.String(attrSpanKind, "workflow"),
+		attribute.String(attrSystem, "tako"),
+		attribute.String(attrSessionID, string(sessionID)),
+		attribute.String(attrRunInfoName, "yktako"),
+		attribute.String(attrRunInfoComp, "Graph"),
 	)
 	if ws, werr := w.store.SessionWorkspaceID(ctx, sessionID); werr == nil && ws != "" {
 		runSpan.SetAttributes(attribute.String("tako.workspace.id", ws))
@@ -648,7 +654,8 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 			runSpan.SetAttributes(attribute.String("tako.tenant.id", p.TenantID))
 		}
 		if p.UserID != "" {
-			runSpan.SetAttributes(attribute.String("tako.user.id", p.UserID))
+			runSpan.SetAttributes(attribute.String("tako.user.id", p.UserID),
+				attribute.String(attrUserID, p.UserID))
 		}
 	}
 	if text, terr := w.store.runUserText(ctx, sessionID, runID); terr == nil && text != "" {
@@ -667,27 +674,43 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 		if p.TenantID != "" {
 			quotaCtx, quotaSpan := startStep(ctx, "tako.step.quota")
 			_, _, daily, maxBytes, qerr := w.store.TenantQuota(quotaCtx, p.TenantID)
+			used := int64(0)
+			exceeded := false
 			quotaSpan.SetAttributes(
 				attribute.Int64("tako.quota.daily", daily),
 				attribute.Int64("tako.quota.used", 0),
 				attribute.Bool("tako.quota.exceeded", false),
 			)
 			if qerr == nil && daily > 0 {
-				used, uerr := w.store.DailyTokenUsage(quotaCtx, p.TenantID, time.Now())
+				var uerr error
+				used, uerr = w.store.DailyTokenUsage(quotaCtx, p.TenantID, time.Now())
 				quotaSpan.SetAttributes(attribute.Int64("tako.quota.used", used))
 				if uerr == nil && used >= daily {
+					exceeded = true
 					quotaSpan.SetAttributes(attribute.Bool("tako.quota.exceeded", true))
+					observability.SetObservationIO(quotaSpan,
+						map[string]any{"tenantId": p.TenantID},
+						map[string]any{"daily": daily, "used": used, "exceeded": true},
+					)
 					finishSpan(quotaSpan, nil)
 					log.Printf("quota %s/%s: daily tokens %d/%d", sessionID, runID, used, daily)
 					status = "error"
 					return
 				}
 			}
+			observability.SetObservationIO(quotaSpan,
+				map[string]any{"tenantId": p.TenantID},
+				map[string]any{"daily": daily, "used": used, "exceeded": exceeded},
+			)
 			finishSpan(quotaSpan, qerr)
 			wsCtx, wsSpan := startStep(ctx, "tako.step.workspace")
 			// 第二个返回值是项目运行资源根（属性 run 内部输出），第三个是项目 id（没挂项目 = 空串）。
 			if dir, runtimeDir, wid, err := runWorkspace(wsCtx, w, p.TenantID, sessionID); err != nil {
 				wsSpan.SetAttributes(attribute.String("error.type", "workspace_error"))
+				observability.SetObservationIO(wsSpan,
+					map[string]any{"sessionId": string(sessionID)},
+					map[string]any{"error": "workspace_error"},
+				)
 				finishSpan(wsSpan, err)
 				log.Printf("workspace %s/%s: %v", sessionID, runID, err)
 			} else {
@@ -704,6 +727,10 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				wsSpan.SetAttributes(
 					attribute.String("tako.workspace.id", ref.Root),
 					attribute.Int64("tako.workspace.max_bytes", maxBytes),
+				)
+				observability.SetObservationIO(wsSpan,
+					map[string]any{"sessionId": string(sessionID)},
+					map[string]any{"workspaceId": wid, "root": ref.Root, "maxBytes": maxBytes},
 				)
 				finishSpan(wsSpan, nil)
 				if maxBytes > 0 {
@@ -740,11 +767,17 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 		// 已配对工具行——收尾的 PG/Redis 调用不能吃取消；foldBox 等 ctx 值仍要带上。
 		finCtx, finSpan := startStep(ctx, "tako.step.finalize")
 		_, _, ok, err := w.store.EndRun(context.WithoutCancel(finCtx), sessionID, runID, epoch, status, box.stagedList(), mhRows, turn)
+		stagedN := len(box.stagedList())
 		finSpan.SetAttributes(
 			attribute.String("tako.finalize.status", status),
 			attribute.Int("tako.finalize.mh_rows", len(mhRows)),
-			attribute.Int("tako.finalize.staged", len(box.stagedList())),
+			attribute.Int("tako.finalize.staged", stagedN),
 		)
+		observability.SetObservationIO(finSpan, nil, map[string]any{
+			"status": status,
+			"mhRows": len(mhRows),
+			"staged": stagedN,
+		})
 		finishSpan(finSpan, err)
 		switch {
 		case err != nil:

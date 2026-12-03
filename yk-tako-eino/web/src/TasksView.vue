@@ -743,7 +743,7 @@ async function submitTaskAnswer(q: TaskQuestion) {
 
 // 产物下载：shared 与 isolated 都有不可变结果（doc/76 §4/§5），统一走 artifact 出口——
 // 按当前结果版本读结果字节，不读项目里的同路径文件（中间结果不进 content）。
-// 出口要 Bearer 头，先 fetch 成 blob 再触发下载（不能直接 <a href>，会 401）。
+// 出口经 authFetch 取成 blob 再触发下载（下载命名在程序手里，不直接 <a href>）。
 async function downloadArtifact(task: AgentTask, artifactPath: string) {
   await downloadUrl(taskArtifactUrl(task.taskId, artifactPath), artifactPath)
 }

@@ -251,6 +251,9 @@ func (s *Store) insertNotificationTx(tx *gorm.DB, n AgentNotification) error {
 // run 的 session 不是 agent_task 执行会话（普通聊天续跑）时整条 SELECT 落空，不插；
 // 调度器已经写过的同一代由 dedup_key 挡掉，双写只留一行。
 func (s *Store) insertInterruptedOnClaimTx(tx *gorm.DB, runID RunID, epoch int64) error {
+	if sqliteDB(tx) {
+		return nil
+	}
 	var row struct {
 		TaskID          string `gorm:"column:task_id"`
 		TenantID        string `gorm:"column:tenant_id"`

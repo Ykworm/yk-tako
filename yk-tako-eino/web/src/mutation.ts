@@ -4,7 +4,7 @@
 // **失效**（清落点 / 重拉列表 / 作废气泡），失效永远跟一次重拉——事件只带 {type, id}，
 // 不携带状态（doc/46 §3.1：拉是正确性，事件只是让对账早点发生）。Loop B 会把服务端
 // SSE 事件流的帧喂进同一个 handler 集合，这里已是它的形状。
-import { readTenant, readToken, refreshAccessToken } from './auth'
+import { authFetch, readTenant } from './auth'
 
 export type MutationEvent = {
   // skills_changed：租户级技能目录变了（doc/52 C3 / doc/46 §7.6）。id 是技能名。
@@ -100,13 +100,14 @@ let esTimer: ReturnType<typeof setTimeout> | null = null
 let lastSeq = ''
 
 // ensureEventStream 挂上服务端事件流（已挂则空操作；换租户先 closeEventStream 再挂）。
+// EventSource 是 GET 且同源：cookie 自动随连接带上，不再有 ?access_token=（后端的
+// query 兜底继续存在，前端已不用；退役另案，施工包 auth-cookie-session §2 非目标）。
 export function ensureEventStream() {
   const tenantId = readTenant().id
-  const token = readToken()
-  if (!tenantId || !token) return
+  if (!tenantId) return
   if (es) return
-  const resume = lastSeq ? `&last_event_id=${encodeURIComponent(lastSeq)}` : ''
-  es = new EventSource(`/api/events?access_token=${encodeURIComponent(token)}${resume}`)
+  const resume = lastSeq ? `?last_event_id=${encodeURIComponent(lastSeq)}` : ''
+  es = new EventSource(`/api/events${resume}`)
   es.onmessage = (e) => {
     try {
       const evt = JSON.parse(e.data) as MutationEvent & { seq?: string; data?: string }
@@ -132,21 +133,23 @@ export function ensureEventStream() {
     }
   }
   es.onerror = () => {
-    // EventSource 原生重连用连接那一刻的 URL——access token 短效，过期后原样重连只会 401。
-    // 关掉、退避重建（3s，网络抖动不至于狂刷）。
+    // EventSource 原生重连用连接那一刻的 URL——cookie 会话没有「过期 token 要换」问题，
+    // 但会话可能真的死了（登出/过期/被撤）。关掉、退避重建（3s，网络抖动不至于狂刷）；
+    // **重建前先问一次服务端登录态**（等价旧版「重建前先刷一次 token」，2026-10-23 修的
+    // 无限 401 刷屏在这里的对位）：活着就重建；死了 authFetch 已清登录态，authState 的
+    // watch 会 closeEventStream，不再重建。
     es?.close()
     es = null
     if (esTimer) clearTimeout(esTimer)
     esTimer = setTimeout(() => {
-      // **重建前自己刷一次 token**（2026-10-23 修，doc/48 之后的复审发现）：
-      // 原先这里只「取最新 token 重建」，可**页面静止时没人调用 api 层，也就没人去刷新它**——
-      // sessionStorage 里那个 access token 就一直是过期的 → 服务端一律 401 →
-      // 3 秒一次无限重连，把引擎日志刷满（实测连续 401 刷屏）。
-      // 自己先刷：刷得到就用新 token 重建；刷不到（refresh token 也失效，clearAuth 已清）
-      // 就不再重建，等用户重新登录（App.vue 的 authState watch 会重新挂）。
-      void refreshAccessToken().finally(() => {
-        if (readToken()) ensureEventStream()
-      })
+      void authFetch('/api/auth/me')
+        .then((res) => {
+          if (res.ok) ensureEventStream()
+        })
+        .catch(() => {
+          // 连响应都没有（引擎不可达）：按旧侧行为照旧重建，等引擎回来。
+          if (readTenant().id) ensureEventStream()
+        })
     }, 3000)
   }
 }

@@ -79,20 +79,27 @@ type dialogueReconciler struct {
 	milList dialogueRunIDLister
 	esQ     dialogueQueue
 	vecQ    dialogueQueue
-	iter    time.Duration
+	// esGroup / vecGroup 是两个消费组的**实际组名**（dev 按端口拆组时带后缀，
+	// 如 tako-dialogue-es-v1-8901）。lag 查询失败的备注用它——不能拿常量拼，
+	// dev 拆组后常量不再是 broker 上的真实组名。
+	esGroup  string
+	vecGroup string
+	iter     time.Duration
 }
 
 func newDialogueReconciler(store *DialogueStore, es *dialogueESClient, mil *dialogueMilvusClient,
-	esQ, vecQ dialogueQueue, interval time.Duration) *dialogueReconciler {
+	esQ, vecQ dialogueQueue, esGroup, vecGroup string, interval time.Duration) *dialogueReconciler {
 	return &dialogueReconciler{
-		store:   store,
-		esName:  es.index,
-		esList:  es,
-		milName: mil.coll,
-		milList: mil,
-		esQ:     esQ,
-		vecQ:    vecQ,
-		iter:    interval,
+		store:    store,
+		esName:   es.index,
+		esList:   es,
+		milName:  mil.coll,
+		milList:  mil,
+		esQ:      esQ,
+		vecQ:     vecQ,
+		esGroup:  esGroup,
+		vecGroup: vecGroup,
+		iter:     interval,
 	}
 }
 
@@ -291,10 +298,10 @@ func (r *dialogueReconciler) queueLag(ctx context.Context) (int64, int64, string
 	lagES, esNote := r.lagFor(ctx, r.esQ)
 	lagVec, vecNote := r.lagFor(ctx, r.vecQ)
 	if esNote != "" {
-		notes = append(notes, dialogueESGroup+": "+esNote)
+		notes = append(notes, r.esGroup+": "+esNote)
 	}
 	if vecNote != "" {
-		notes = append(notes, dialogueVectorGroup+": "+vecNote)
+		notes = append(notes, r.vecGroup+": "+vecNote)
 	}
 	return lagES, lagVec, strings.Join(notes, "; ")
 }

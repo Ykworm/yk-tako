@@ -49,6 +49,9 @@ type coordinationClaim struct {
 // 就地认领（claimed_in_place=true）不算协调身份（doc/82 §4-12）：那条通知的 claim_run_id 指向的
 // 是来源聊天 run，把它当成交付身份会让普通聊天 run 在 resume 时被裁成只读工具面。
 func (s *Store) CoordinationClaimForRun(ctx context.Context, runID RunID) (*coordinationClaim, error) {
+	if sqliteDB(s.db) {
+		return nil, nil
+	}
 	var row struct {
 		NotificationID  string `gorm:"column:notification_id"`
 		OrchestrationID string `gorm:"column:orchestration_id"`
@@ -78,6 +81,9 @@ SELECT n.id AS notification_id, n.orchestration_id, n.kind,
 // IsStaleCoordinationAttempt 报告这场 run 是否是某条通知的历史尝试、且已不是它当前的认领者
 // （doc/73 §6.4 第 2 条）：是的话不得 ClaimResume——旧交付不能借恢复复活。
 func (s *Store) IsStaleCoordinationAttempt(ctx context.Context, runID RunID) (bool, error) {
+	if sqliteDB(s.db) {
+		return false, nil
+	}
 	var one int
 	err := s.db.WithContext(ctx).Raw(`
 SELECT 1 FROM agent_notification_attempts a

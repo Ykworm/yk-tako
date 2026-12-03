@@ -64,19 +64,28 @@ type memoryQueue interface {
 
 // memoryQueueConfig 是队列的连接口径（全部来自环境变量，**不写死主机名与凭据**）。
 type memoryQueueConfig struct {
-	Brokers  []string
-	Topic    string
-	Group    string
-	User     string
-	Password string
-	Mech     string // scram-sha-256 | plain
+	Brokers []string
+	Topic   string
+	Group   string
+	// GroupAtEnd 表示本组首次启动（分区上没有已提交位移）时从分区末尾开始消费。
+	// 只对 dev 按端口拆分出的新组为真：kgo 对无位移分区的默认是回退到末尾前 1 分钟
+	//（RewindOffset），跨重启会重拉这段尾巴并逐条重查 DB；AtEnd 精确从末尾开始，
+	// 拉不到的消息里若有真实任务，由对账器每 30 秒补投兜底（doc/65 §4.6）。
+	// 线上组恒 false，行为与今天一致。
+	GroupAtEnd bool
+	User       string
+	Password   string
+	Mech       string // scram-sha-256 | plain
 }
 
 // memoryQueueConfigFromEnv 从环境变量读队列配置。
 //
 // 凭据只从环境变量读：仓库里不落密码、不进日志、不进错误文案。
 // broker 地址为空 = 没配 broker（调用方决定是「不启动消费者」还是「启动失败」）。
-func memoryQueueConfigFromEnv() memoryQueueConfig {
+//
+// suffix 非空（dev 按端口拆组）时消费组名追加该后缀（如 tako-memory-extractor-v1-8901）
+// 并置 GroupAtEnd；suffix 为空（线上 / 端口解析失败回退）= 原组名、无 AtEnd。
+func memoryQueueConfigFromEnv(suffix string) memoryQueueConfig {
 	brokers := []string{}
 	for _, b := range strings.Split(os.Getenv(memoryQueueEnvKey), ",") {
 		b = strings.TrimSpace(b)
@@ -88,13 +97,21 @@ func memoryQueueConfigFromEnv() memoryQueueConfig {
 	if mech == "" {
 		mech = "scram-sha-256"
 	}
+	group := memoryQueueGroup
+	atEnd := false
+	if suffix != "" {
+		// dev 拆组：本机同跑的多个 dev 实例各自成组，互不抢对方分区的消息。
+		group += suffix
+		atEnd = true
+	}
 	return memoryQueueConfig{
-		Brokers:  brokers,
-		Topic:    memoryQueueTopic,
-		Group:    memoryQueueGroup,
-		User:     os.Getenv(memoryQueueUserEnv),
-		Password: os.Getenv(memoryQueuePassEnv),
-		Mech:     mech,
+		Brokers:    brokers,
+		Topic:      memoryQueueTopic,
+		Group:      group,
+		GroupAtEnd: atEnd,
+		User:       os.Getenv(memoryQueueUserEnv),
+		Password:   os.Getenv(memoryQueuePassEnv),
+		Mech:       mech,
 	}
 }
 
@@ -528,14 +545,16 @@ func newMemoryWakeFunc(q memoryQueue) MemoryWakeFunc {
 //
 // 接线点在 cmd/yktako/main.go：pipeline 且 Extract=on 才调用；
 // 返回错误一律启动即退（broker 没配 / 不可达 / 认证失败 / topic 不存在）。
+// suffix 非空（dev 按端口拆组）时消费组名追加该后缀并首次从分区末尾消费（见
+// memoryQueueConfigFromEnv）；为空时线上组名与启动行为不变。
 //
 // 返回：
 //   - stop：停消费者与对账器（等两者退出；幂等）；
 //   - wake：给派工工具在登记提交后发叫醒用（newMemoryDispatchTool 的装配处传入；
 //     不接也行——对账器会补投，只是场中抽取多等最多一个对账周期）；
 //   - err：包装 ErrMemoryQueueUnavailable，错误文案不含密码。
-func StartMemoryConsumer(parent context.Context, store *Store, getModel MemoryModelFunc, counter TokenCounter) (stop func(), wake MemoryWakeFunc, err error) {
-	cfg := memoryQueueConfigFromEnv()
+func StartMemoryConsumer(parent context.Context, store *Store, getModel MemoryModelFunc, counter TokenCounter, suffix string) (stop func(), wake MemoryWakeFunc, err error) {
+	cfg := memoryQueueConfigFromEnv(suffix)
 	if len(cfg.Brokers) == 0 {
 		return nil, nil, fmt.Errorf("%w：没配 %s", ErrMemoryQueueUnavailable, memoryQueueEnvKey)
 	}

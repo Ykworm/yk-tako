@@ -1,6 +1,7 @@
 package runengine
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 
 	"yk-tako-eino/internal/httpapi"
 )
@@ -1233,4 +1235,321 @@ func TestContractFlowV2NotificationBytes(t *testing.T) {
 	if got != wantList {
 		t.Fatalf("Flow 通知列表字节 = %s\nwant %s", got, wantList)
 	}
+}
+
+// —— Cookie 会话契约（施工包 auth-cookie-session §8.1）——
+//
+// 期望字节不是手写的：2026-12-03 从隔离引擎（127.0.0.1:8943，PG tako_cookie）实跑抄下：
+//
+//	POST /api/auth/login 响应头新增
+//	Set-Cookie: tako_session=64hex; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax
+//	body data 字段序不变：accessToken→tokenType→expiresIn→refreshToken→user→activeTenant→memberships
+//	cookie 无效/过期/被撤一律 401 {"code":111102,"message":"请先登录","data":null}
+//	异源 Origin 的 POST → 403 {"code":111106,"message":"请求来源不被信任","data":null}
+//
+// 这一组要真库（PG+Redis）——newTestStore 与 identity_test.go 同一套底座；
+// 纯信封字节断言在文件开头，不打库。
+
+// newCookieAuthRouter 起一套带真实 Auth 的路由（PG/Redis 隔离库）。
+func newCookieAuthRouter(t *testing.T) (*gin.Engine, *Store) {
+	t.Helper()
+	s := newTestStore(t, testLease, testTTL)
+	t.Setenv("TAKO_JWT_SECRET", "contract-test-jwt-secret-32bytes-ok!")
+	a, err := NewAuth(s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewRouter(s, 200, false, nil, 3, a, ""), s
+}
+
+// seedCookieUser 直插一套账号（signup 等价物），返回登录邮箱与租户 id。
+func seedCookieUser(t *testing.T, s *Store, email string) (string, string) {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("strong-pass-1"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, tenant, _, err := s.Signup(context.Background(), email, string(hash))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user.Email, tenant.ID
+}
+
+func cookieLogin(t *testing.T, r *gin.Engine, email string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login",
+		strings.NewReader(`{"identifier":"`+email+`","password":"strong-pass-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// sessionCookieValue 取 login 响应里 tako_session 的值。
+func sessionCookieValue(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	for _, ck := range w.Result().Cookies() {
+		if ck.Name == webSessionCookie {
+			return ck.Value
+		}
+	}
+	t.Fatalf("login 响应没有 %s cookie", webSessionCookie)
+	return ""
+}
+
+// TestContractCookieLoginSetCookieBytes 钉住 login 的 Set-Cookie 属性与 body 字段序。
+// body 字段序 = 2026-12-03 隔离引擎实跑（改造前也是这个序——§4 要求 body 一字不动）；
+// cookie 值是 32 字节 crypto/rand 的 hex（64 个十六进制字符），属性四件套逐项断言。
+func TestContractCookieLoginSetCookieBytes(t *testing.T) {
+	r, s := newCookieAuthRouter(t)
+	email, _ := seedCookieUser(t, s, "cookie-login@example.com")
+	w := cookieLogin(t, r, email)
+	if w.Code != http.StatusOK {
+		t.Fatalf("login = %d %s", w.Code, w.Body.String())
+	}
+	var ck *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == webSessionCookie {
+			ck = c
+			break
+		}
+	}
+	if ck == nil {
+		t.Fatal("login 响应没有 tako_session Set-Cookie")
+	}
+	if len(ck.Value) != 64 {
+		t.Fatalf("cookie 值长度 = %d，want 64（32 字节 hex）", len(ck.Value))
+	}
+	if !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteLaxMode || ck.Path != "/" {
+		t.Fatalf("cookie 属性 = %+v（要 HttpOnly/Secure/Lax/Path=/）", ck)
+	}
+	// body data 字段序（实跑字节）：accessToken→tokenType→expiresIn→refreshToken→
+	// user→activeTenant→memberships。字段换个位置就是契约漂移。
+	body := w.Body.String()
+	order := []string{`"accessToken"`, `"tokenType"`, `"expiresIn"`, `"refreshToken"`,
+		`"user"`, `"activeTenant"`, `"memberships"`}
+	pos := -1
+	for _, k := range order {
+		i := strings.Index(body, k)
+		if i < 0 || i < pos {
+			t.Fatalf("login data 字段序漂移：%s 出现在 %d（前一个 %d）\nbody=%s", k, i, pos, body)
+		}
+		pos = i
+	}
+}
+
+// TestContractCookieAuthGate 钉住 cookie 路径鉴权的多种拒绝态与放行态：
+// 携带有效 cookie → 200；无 cookie / 伪造 sid / 被撤销 sid / 过期 sid / 会话租户失效
+// → 一律 401 {"code":111102,"message":"请先登录","data":null}（浏览器端不区分原因，施工包 §4）。
+func TestContractCookieAuthGate(t *testing.T) {
+	r, s := newCookieAuthRouter(t)
+	email, _ := seedCookieUser(t, s, "cookie-gate@example.com")
+
+	w := cookieLogin(t, r, email)
+	sid := sessionCookieValue(t, w)
+
+	me := func(cookieVal string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		if cookieVal != "" {
+			req.AddCookie(&http.Cookie{Name: webSessionCookie, Value: cookieVal})
+		}
+		r.ServeHTTP(w, req)
+		return w
+	}
+	const want401 = `{"code":111102,"message":"请先登录","data":null}`
+
+	if got := me(sid); got.Code != http.StatusOK {
+		t.Fatalf("有效 cookie → me = %d %s", got.Code, got.Body.String())
+	}
+	for name, val := range map[string]string{
+		"无cookie": "",
+		"伪造sid":  "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+	} {
+		if got := me(val); got.Code != http.StatusUnauthorized || got.Body.String() != want401 {
+			t.Fatalf("%s → me = %d %s\nwant %s", name, got.Code, got.Body.String(), want401)
+		}
+	}
+	// 撤销 sid → 401
+	if err := s.RevokeWebSession(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	if got := me(sid); got.Code != http.StatusUnauthorized || got.Body.String() != want401 {
+		t.Fatalf("撤销sid → me = %d %s", got.Code, got.Body.String())
+	}
+	// 过期 sid → 401（行还在，expires_at 已过）
+	sid2 := sessionCookieValue(t, cookieLogin(t, r, email))
+	if err := s.db.Model(&WebSession{}).Where("id = ?", sid2).
+		Update("expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := me(sid2); got.Code != http.StatusUnauthorized || got.Body.String() != want401 {
+		t.Fatalf("过期sid → me = %d %s", got.Code, got.Body.String())
+	}
+	// 会话行 tenant 失效（被移出工作区）→ 401：规则 4，不等业务端点炸
+	sid3 := sessionCookieValue(t, cookieLogin(t, r, email))
+	var row WebSession
+	if err := s.db.Where("id = ?", sid3).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Where("tenant_id = ? AND user_id = ?", row.TenantID, row.UserID).
+		Delete(&TenantMember{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := me(sid3); got.Code != http.StatusUnauthorized || got.Body.String() != want401 {
+		t.Fatalf("租户失效 → me = %d %s", got.Code, got.Body.String())
+	}
+}
+
+// TestContractOriginGuardBytes 钉住 Origin 校验（施工包 §8.1）：
+// 异源 Origin 的 POST → 403 111106；同源 / 无 Origin 放行；GET 不校验；
+// 同站不同端口（Lax 拦不住的 same-site）也必须拦。
+func TestContractOriginGuardBytes(t *testing.T) {
+	r, s := newCookieAuthRouter(t)
+	email, _ := seedCookieUser(t, s, "origin-guard@example.com")
+	post := func(origin string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login",
+			strings.NewReader(`{"identifier":"`+email+`","password":"strong-pass-1"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		r.ServeHTTP(w, req)
+		return w
+	}
+	const want403 = `{"code":111106,"message":"请求来源不被信任","data":null}`
+	// httptest.NewRequest 的默认 Host 是 example.com（无端口 → http 缺省 80）。
+	if got := post("http://evil.example"); got.Code != http.StatusForbidden || got.Body.String() != want403 {
+		t.Fatalf("异源 Origin → %d %s\nwant %s", got.Code, got.Body.String(), want403)
+	}
+	// Origin 解析不出（"null"，沙箱 iframe）→ 不信任。
+	if got := post("null"); got.Code != http.StatusForbidden || got.Body.String() != want403 {
+		t.Fatalf("Origin=null → %d %s", got.Code, got.Body.String())
+	}
+	if got := post("http://example.com"); got.Code != http.StatusOK {
+		t.Fatalf("同源 Origin → %d %s", got.Code, got.Body.String())
+	}
+	if got := post(""); got.Code != http.StatusOK {
+		t.Fatalf("无 Origin（curl）→ %d %s", got.Code, got.Body.String())
+	}
+	// GET 不校验：带异源 Origin 的 GET 照常走到鉴权（无凭证 401 111102）。
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.Header.Set("Origin", "http://evil.example")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized || w.Body.String() != `{"code":111102,"message":"请先登录","data":null}` {
+		t.Fatalf("GET+异源Origin → %d %s", w.Code, w.Body.String())
+	}
+	// 同站不同端口（example.com:9999 打 example.com）——Lax 拦不住的 same-site，这里必须拦。
+	if got := post("http://example.com:9999"); got.Code != http.StatusForbidden {
+		t.Fatalf("同站不同端口 → %d %s", got.Code, got.Body.String())
+	}
+}
+
+// TestContractCookieSwitchTenantRotation 钉住 switch-tenant 的 cookie 路径：
+// 成功 = sid 轮换（旧 sid 立即 401、新 sid 200）且响应 data 与 login 同形；
+// 非成员 → 403 111201（codeNotMember）不变；Bearer 路径（带 Authorization 头）行为不变。
+func TestContractCookieSwitchTenantRotation(t *testing.T) {
+	r, s := newCookieAuthRouter(t)
+	ctx := context.Background()
+	email, personalID := seedCookieUser(t, s, "cookie-switch@example.com")
+	var user User
+	if err := s.db.Where("email = ?", email).Take(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	team, _, err := s.CreateTeamTenant(ctx, user.ID, "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// CreateTeamTenant 已把创建者设为 owner；这里的成员行是它的自然产物，不必再插。
+
+	w := cookieLogin(t, r, email)
+	sid1 := sessionCookieValue(t, w)
+
+	switchReq := func(cookieVal string, body string, bearerToken string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/switch-tenant", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if cookieVal != "" {
+			req.AddCookie(&http.Cookie{Name: webSessionCookie, Value: cookieVal})
+		}
+		if bearerToken != "" {
+			req.Header.Set("Authorization", "Bearer "+bearerToken)
+		}
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// cookie 路径：换到团队工作区 → 200 + 新 Set-Cookie + data 与 login 同形。
+	got := switchReq(sid1, `{"tenantId":"`+team.ID+`"}`, "")
+	if got.Code != http.StatusOK {
+		t.Fatalf("switch(cookie) = %d %s", got.Code, got.Body.String())
+	}
+	sid2 := sessionCookieValue(t, got)
+	if sid2 == sid1 || sid2 == "" {
+		t.Fatalf("sid 没有轮换：old=%s new=%s", sid1, sid2)
+	}
+	if i, j := strings.Index(got.Body.String(), `"activeTenant"`), strings.Index(got.Body.String(), `"memberships"`); i < 0 || j < i {
+		t.Fatalf("switch 响应 data 字段序漂移：%s", got.Body.String())
+	}
+	meWith := func(cookieVal string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: webSessionCookie, Value: cookieVal})
+		r.ServeHTTP(w, req)
+		return w
+	}
+	if m := meWith(sid1); m.Code != http.StatusUnauthorized {
+		t.Fatalf("旧 sid 应 401，got %d %s", m.Code, m.Body.String())
+	}
+	if m := meWith(sid2); m.Code != http.StatusOK {
+		t.Fatalf("新 sid 应 200，got %d %s", m.Code, m.Body.String())
+	}
+	// 非成员 → 403 codeNotMember=111201 不变（施工包 §4 写的「111204」是笔误：
+	// 111204 是 codeNotOwner；既有字节以代码与实跑为准，一字不动）。
+	if _, _, _, err := s.Signup(ctx, "stranger-switch@example.com", user.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	sidS := sessionCookieValue(t, cookieLogin(t, r, "stranger-switch@example.com"))
+	got = switchReq(sidS, `{"tenantId":"`+team.ID+`"}`, "")
+	if got.Code != http.StatusForbidden || got.Body.String() != `{"code":111201,"message":"你不是这个工作区的成员","data":null}` {
+		t.Fatalf("非成员 switch = %d %s", got.Code, got.Body.String())
+	}
+	// Bearer 路径行为不变：带 Authorization 头 + body.refreshToken → 200（形状同 login）。
+	bearerBody := cookieLogin(t, r, email).Body.String()
+	rt := refreshTokenFromBody(t, bearerBody)
+	got = switchReq("", `{"tenantId":"`+personalID+`","refreshToken":"`+rt+`"}`, bearerTokenFromBody(t, bearerBody))
+	if got.Code != http.StatusOK {
+		t.Fatalf("switch(Bearer) = %d %s", got.Code, got.Body.String())
+	}
+}
+
+// bearerTokenFromBody / refreshTokenFromBody：从 login 响应体里抠 token（Bearer 路径
+// 回归断言用）。字段序契约由 TestContractCookieLoginSetCookieBytes 钉住。
+func bearerTokenFromBody(t *testing.T, body string) string {
+	t.Helper()
+	var parsed struct {
+		Data struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Data.AccessToken
+}
+
+func refreshTokenFromBody(t *testing.T, body string) string {
+	t.Helper()
+	var parsed struct {
+		Data struct {
+			RefreshToken string `json:"refreshToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Data.RefreshToken
 }

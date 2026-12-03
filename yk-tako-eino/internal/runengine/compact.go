@@ -44,6 +44,8 @@ import (
 	"strings"
 	"time"
 
+	"yk-tako-eino/internal/observability"
+
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/pkoukk/tiktoken-go"
@@ -399,7 +401,17 @@ func foldInput(ctx context.Context, system string, history []ModelMessage, curre
 	fileEffects map[string]string) (out []ModelMessage, stagedOut *StagedCompaction, err error) {
 	ctx, span := startStep(ctx, "tako.step.compact")
 	defer func() {
-		span.SetAttributes(attribute.String("tako.compact.trigger", compactTriggerFrom(ctx)))
+		trigger := compactTriggerFrom(ctx)
+		span.SetAttributes(attribute.String("tako.compact.trigger", trigger))
+		out := map[string]any{"trigger": trigger}
+		if err != nil {
+			out["error"] = err.Error()
+		} else if stagedOut != nil {
+			out["staged"] = true
+		} else {
+			out["staged"] = false
+		}
+		observability.SetObservationIO(span, map[string]any{"historyMessages": len(history)}, out)
 		finishSpan(span, err)
 	}()
 

@@ -251,7 +251,12 @@ func (s *Store) IssueRefreshToken(ctx context.Context, userID, tenantID string, 
 }
 
 // RotateRefreshToken 把一张还活着的 refresh 换成同 family 的新行。旧行记下 replaced_by。
-// 已经撤销的再拿来用，整组 family 一起撤销。
+// 已撤销的票再被拿来用，判罚分两态（施工包 auth-cookie-session §5 软化）：
+//   - replaced_by 有值 = 正常轮换的回放（多客户端/响应丢失重试）：只拒这一次，不撤 family
+//     ——双 tab 各持同一张旧票副本先后去刷，输家不该炸掉赢家的活票；
+//   - 无后继的撤销（Logout 整批撤、管理员吊销）= 盗窃信号：维持撤全家。
+//
+// expires_at 过期但未撤销的行维持现状：只回 ErrRefreshInvalid，不撤 family。
 func (s *Store) RotateRefreshToken(ctx context.Context, presentedHash string, ttl time.Duration) (string, string, error) {
 	raw, hash, id, _, err := newRefreshMaterial()
 	if err != nil {
@@ -269,7 +274,7 @@ func (s *Store) RotateRefreshToken(ctx context.Context, presentedHash string, tt
 		}
 		now := time.Now()
 		if row.RevokedAt != nil || !row.ExpiresAt.After(now) {
-			if row.RevokedAt != nil {
+			if row.RevokedAt != nil && row.ReplacedBy == "" {
 				if err := tx.Model(&RefreshToken{}).
 					Where("family_id = ? AND revoked_at IS NULL", row.FamilyID).
 					Update("revoked_at", now).Error; err != nil {

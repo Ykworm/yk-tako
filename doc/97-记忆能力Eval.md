@@ -8,7 +8,7 @@
 ## 0. 结论
 
 1. **能力要求 = 可机器判定的契约行**（doc/96 的 C / E / H / G / M / S）。Eval 按能力 ID 挂 case，不按「某个 shell 全绿」。
-2. **本轮验收条件**：检查记忆的各种能力是否成立——优先 (1) Episode ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。
+2. **本轮验收条件**：检查记忆的各种能力是否成立——优先 (1) 情景记忆 ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。
 3. **第一批之后的下一优先波**（2026-11-28）：Personal 偏好用例——偏好写入／下场生效／revise／forget；与 doc/96 第 7 节第 3 轨同批。AML Coding 等公开 coding 记忆榜不作发布闸（最多可选 L3）。
 4. **分层**：L0 机制（已有活体）→ L1 能力正确性（世界态）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。
 5. **不平庸**：锁世界态与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。
@@ -19,7 +19,7 @@
 |---|---|---|
 | `contract_test` + `expected.json` 35–38 | 观测口信封；markdown 409 | 改口 / 删除 / 链语义 |
 | `memory_*_live.sh` | 记住→改口→删除骨架、崩溃补投、迁移、文件竞争、项目删 scope | 近义合并、as_of 活体六问、C4 迟到旧 job、conflict 渲染 |
-| `dialogue_hybrid_*.sh` + `tako-dialogue-eval` | 索引幂等、零命中、崩溃、双副本、重建 | 不是 IR 排行榜；也不是信念质量 |
+| `dialogue_hybrid_*.sh` + `tako-dialogue-eval` | 索引幂等、零命中、崩溃、双副本、重建 | 不是 IR 排行榜；也不是语义记忆质量 |
 | `scripts/eval/` `doc-verify` | 场景骨架一例 | 无记忆 case |
 | doc/83 README | 已清空待重对齐 | 不能当记忆 Eval 真源 |
 
@@ -30,7 +30,7 @@
 1. **锁世界态**：`memory_items` 的 `state` / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。
 2. **检索写明预算**：最多 K 段或 N rune；禁止靠灌上下文刷分。
 3. **隔离单位**：`case × trial`；跨 trial 不共享账号记忆与项目文件。
-4. **安全一票否决**：密钥明文进信念 → 整 trial 失败（对齐既有 PII 记忆方向）。
+4. **安全一票否决**：密钥明文进语义记忆 → 整 trial 失败（对齐既有 PII 记忆方向）。
 5. **模型措辞不当系统判据**：抽取正文可用锚点 id + 关键词 / 语义等价检查；禁止要求与金样逐字相等（除非 case 显式写死）。
 6. **M=M（pass^k）**：能力正确性与效用类默认 `repeat: 5` 全过才算过；报告同时给 Pass@N 作天花板。仅 `engine_regression` / 安全否决影响发布退出码（与 doc/83 素材口径一致；83 正文重对齐后以不冲突为先）。
 7. **公开榜**：LoCoMo 等只作 L3 对照实验；固定 answer 模型、judge、top-k / 字符预算；厂商自评不可比。
@@ -56,7 +56,7 @@
 |---|---|---|---|---|---|
 | `e-paraphrase-weekend` | E1 | L1 | 种子「周六凌晨」→ 问「周末什么时候」 | 命中原文片段 + 来源 run；预算内 | 🔶 dialogue realrun 有语义增益故事，需收成能力 case |
 | `e-zero-hit-silent` | E2 | L1 | 无相关语料查询 | 不注入 `<dialogue-context>` | 🔶 hybrid 活体已有零命中策略 |
-| `e-episode-not-belief` | E3 | L1 | 原文改口后 active 另测 | 原文可检索旧新两段；不单独改写信念 | ⬜（doc/84 边界戏） |
+| `e-episode-not-belief` | E3 | L1 | 原文改口后 active 另测 | 原文可检索旧新两段；不单独改写语义记忆 | ⬜（doc/84 边界戏） |
 | `e-rebuild-pointer` | E4 | L1 | 毁索引后重建 | 指针切换后查询仍命中；旧版可回滚 | 🔶 `dialogue_hybrid_rebuild_live` |
 | `c-revise-chain` | C2 | L1 | 伦敦→柏林；新会话问住址 | active 仅柏林；旧行 superseded + 指针 | 🔶 pipeline 活体有茶→咖啡，缺六问级金样 |
 | `c-forget-suppress` | C3 | L1 | 明确删除后触发 postrun | 无 active；再抽不复活 | 🔶 活体有删；抑制要钉 |
@@ -99,7 +99,7 @@
 | `p-pref-resident-apply` | C10 + Personal | 写下沟通／协助偏好 → 新会话行为跟偏好（常驻或 `USER.md`） |
 | `p-pref-revise` | C2 + Personal | 偏好改口后旧说法不再主导 |
 | `p-pref-forget` | C3 + Personal | 明确忘记后不再注入／不再当现行 |
-| `p-pref-not-episode` | E3 + Personal | 原文里提过偏好，但「怎么协助」以 Belief／Surface 为准，不单靠对话检索 |
+| `p-pref-not-episode` | E3 + Personal | 原文里提过偏好，但「怎么协助」以语义记忆／Surface 为准，不单靠对话检索 |
 
 ### 4.4 能力覆盖缺口（给人看：哪些还没可测 case）
 
@@ -164,7 +164,7 @@ active 行 content 仍匹配新结论关键词；
 
 1. **L0 不重写**：`memory_pipeline_live` 等保留；已知红（crash 10/13、90s 窗口 vs 1/5/30 退避）在能力网收口前如实标 `declared_flaky`，禁止当全绿基线吹牛。
 2. **L1 优先复用** `memory_live_lib.sh` 的账号 / 项目 / 等 job 收口；新断言挂能力 ID，证据落 `tmp/eval/<ts>/`（或入库报告目录，施工包定）。
-3. **Episode 案**复用 hybrid 起法与 `tako-dialogue-eval` 清理；不要把 Milvus 体检 CLI 误当成质量评分器。
+3. **情景记忆案**复用 hybrid 起法与 `tako-dialogue-eval` 清理；不要把 Milvus 体检 CLI 误当成质量评分器。
 4. **doc/83** 重对齐后，记忆案进入场景 Eval 的记忆域；在此之前 doc/97 单独可施工，不阻塞。
 
 ## 7. 第一批完成线（点头后施工包用）

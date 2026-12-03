@@ -87,7 +87,7 @@ func (s *Server) publishEvent(ctx context.Context, tenantID, typ, id string) {
 // PublishEvent 是事件写入的真身：放 Store 上，因为**安装**（doc/52 C3）在端点、工具、
 // 续跑对账三处都可能收尾，并不总有一个 *Server。失败只记日志。
 func (st *Store) PublishEvent(ctx context.Context, tenantID, typ, id string) {
-	if tenantID == "" || id == "" {
+	if tenantID == "" || id == "" || st == nil || st.rdb == nil {
 		return
 	}
 	if err := st.rdb.XAdd(ctx, &redis.XAddArgs{
@@ -148,6 +148,26 @@ func (s *Server) getEvents(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	if s.store == nil || s.store.rdb == nil {
+		// durable 没有 Redis 事件流。连接保持打开并写注释心跳，聊天框不会因为这条流断掉而锁住。
+		if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
+			return
+		}
+		flusher.Flush()
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
+	}
 	key := keyEvents(p.TenantID)
 	lastID := strings.TrimSpace(c.GetHeader("Last-Event-ID"))
 	if lastID == "" {

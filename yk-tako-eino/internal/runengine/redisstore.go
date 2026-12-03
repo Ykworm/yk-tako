@@ -99,6 +99,9 @@ return 1
 // runliveStart 出生：在 AcquireRun 的 PG 事务内调用，失败 → 上层 ROLLBACK → 500 零痕迹
 // （Lua 原子：不会留半个键——这正是它被打成单条脚本的原因）。
 func (s *Store) runliveStart(ctx context.Context, runID RunID, epoch int64, startJSON string) error {
+	if s.rdb == nil {
+		return durableRunliveStartTx(s.db.WithContext(ctx), s.leaseTTL, runID, epoch, startJSON)
+	}
 	// KEYS[1]=tk:runlive；KEYS[2]=tk:runepoch
 	// ARGV[1]=start 帧 JSON；ARGV[2]=lease 毫秒（与 PG lease_until 同值）；ARGV[3]=出生令牌
 	_, err := acquireRedisScript.Run(ctx, s.rdb,
@@ -110,6 +113,9 @@ func (s *Store) runliveStart(ctx context.Context, runID RunID, epoch int64, star
 // seedResume 重建接管者的 Redis 现场（claim 提交后调用）：令牌换成新代、runlive 重置为
 // 一条 resume 帧。失败由调用方 AbandonClaim 补偿租约并回 500。
 func (s *Store) seedResume(ctx context.Context, runID RunID, epoch int64, frameJSON string) error {
+	if s.rdb == nil {
+		return s.durableSeedResume(ctx, runID, epoch, frameJSON)
+	}
 	_, err := seedResumeScript.Run(ctx, s.rdb,
 		[]string{keyRunlive(runID), keyRunepoch(runID)},
 		epoch, frameJSON, int64(s.leaseTTL/time.Millisecond)).Result()
@@ -120,6 +126,9 @@ func (s *Store) seedResume(ctx context.Context, runID RunID, epoch int64, frameJ
 // 注意：这步在 PG 事务 COMMIT **之后**调用（§8.4 endRun 行——DB 先定，Redis 随后收敛），
 // 所以哪怕 Redis 败了也不回滚；runlive 靠 300s TTL 自删，客户端从 log 拿全文兜住。
 func (s *Store) runliveFinish(ctx context.Context, runID RunID, terminalJSON string) (int, error) {
+	if s.rdb == nil {
+		return s.durableFinish(ctx, runID, terminalJSON)
+	}
 	// KEYS[1]=tk:runlive；KEYS[2]=tk:runepoch
 	// ARGV[1]=terminal 帧 JSON；ARGV[2]=收尾 TTL 秒（Store.ttl，dev=300s）
 	n, err := endRunRedisScript.Run(ctx, s.rdb,
@@ -136,6 +145,9 @@ func (s *Store) runliveFinish(ctx context.Context, runID RunID, terminalJSON str
 // 「从未存在」与「TTL 到期删除」故意不区分）。单批上限 W 与 log 共用同一条规则（planning §0 第 4 条）。
 // 读快照走一笔 TxPipeline：键在读与判存在之间过期会让 status 撒谎（gone 报成 generating）。
 func (s *Store) ReadFrames(ctx context.Context, runID RunID, from, w int) (frames []Frame, nextOffset int, exists bool, err error) {
+	if s.rdb == nil {
+		return s.durableReadFrames(ctx, runID, from, w)
+	}
 	frames = []Frame{}
 	nextOffset = from
 	key := keyRunlive(runID)
@@ -181,6 +193,9 @@ func (s *Store) ReadFrames(ctx context.Context, runID RunID, from, w int) (frame
 // 旧进程的帧不许混进接管者的现场）。这不是「run 已死」：PG 租约可能仍有效。
 // EventOffset 写侧不设——读时按 LIST index+1 注入（同 delta/start/terminal）。
 func (s *Store) AppendFrame(ctx context.Context, runID RunID, epoch int64, frame Frame) (accepted bool, err error) {
+	if s.rdb == nil {
+		return s.durableAppendFrame(ctx, runID, epoch, frame)
+	}
 	// 注意：frame 由调用方（worker）填 Kind（tool_call / tool_result / usage / 子代理 delta）和 payload 字段，
 	// 这里只做 JSON 序列化——存储层不关心帧内部长什么样。
 	frameJSON, err := json.Marshal(frame)

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -74,6 +75,9 @@ type Store struct {
 	// import dialogue。
 	workspaceDeletionPort WorkspaceDeletionPort
 	sessionMovedPort      SessionMovedPort
+	// stateLock 是 -durable 那份 SQLite 的文件锁。进程活着就占着，Close 时放开。
+	// Postgres 模式是 nil。
+	stateLock *os.File
 }
 
 // dialogueRetrievalCfg 是混合检索的运行配置（批次 1 后由 DialogueStore 持有）。
@@ -179,7 +183,11 @@ func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.
 
 // Close 收两半的连接（测试与换实例用；常驻进程不调）。
 func (s *Store) Close() error {
-	err := s.rdb.Close()
+	var err error
+	if s.rdb != nil {
+		err = s.rdb.Close()
+	}
+	s.releaseStateLock()
 	if sqlDB, dbErr := s.db.DB(); dbErr == nil && sqlDB != nil {
 		if closeErr := sqlDB.Close(); err == nil {
 			err = closeErr
@@ -227,7 +235,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 		// 已有会话先锁行。不归属整笔回滚，调用方看到的是 404/403，库里没有新 run。
 		var existing []Session
 		if err := tx.Raw(
-			`SELECT id, tenant_id, user_id, visibility, workspace_id FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`,
+			`SELECT id, tenant_id, user_id, visibility, workspace_id FROM sessions WHERE id = ? AND deleted_at IS NULL`+sqlForUpdate(tx),
 			sessionID).Scan(&existing).Error; err != nil {
 			return err
 		}
@@ -295,7 +303,11 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 		// 别的会话上租约已过的活行也占着项目闸。沿用同一条「lease 到了就翻 error」的清扫，
 		// 不另做看门狗。只清这个项目，且只清已经过期的行。
 		if ws, ok := runWorkspace.(string); ok && ws != "" {
-			if err := tx.Exec(
+			if sqliteDB(tx) {
+				if err := expireDeadRunsSQLite(tx, "workspace_id", ws); err != nil {
+					return err
+				}
+			} else if err := tx.Exec(
 				`WITH dead AS (
 				   UPDATE runs SET status = 'error', finished_at = now(), lease_until = NULL
 				    WHERE workspace_id = ? AND status = 'running' AND lease_until < now()
@@ -319,10 +331,11 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 		if err := tx.Exec(`SAVEPOINT project_gate`).Error; err != nil {
 			return err
 		}
+		leaseExpr, leaseArg := sqlLeaseUntil(tx, s.leaseTTL)
 		if err := tx.Exec(
 			`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, execution_mode, created_at)
-			 VALUES (?, ?, 'running', 1, now() + make_interval(secs => ?), ?, ?, now())`,
-			runID, sessionID, s.leaseTTL.Seconds(), runWorkspace, executionMode).Error; err != nil {
+			 VALUES (?, ?, 'running', 1, `+leaseExpr+`, ?, ?, now())`,
+			runID, sessionID, leaseArg, runWorkspace, executionMode).Error; err != nil {
 			if !isUniqueViolation(err) {
 				return err
 			}
@@ -355,8 +368,11 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 			logID, sessionID, sessionID, runID, user.MessageID, user.Text).Error; err != nil {
 			return err
 		}
-		// Redis 半殿后：三键出生（两键 + 令牌，同租约）。失败即回滚整笔——runlog 永不删行，
-		// 只靠不写来保「零痕迹」。
+		// 帧流殿后。Postgres 模式写 Redis；durable 写同一笔事务里的帧表。
+		// 失败即回滚整笔——runlog 永不删行，只靠不写来保「零痕迹」。
+		if s.rdb == nil {
+			return durableRunliveStartTx(tx, s.leaseTTL, runID, 1, string(startJSON))
+		}
 		return s.runliveStart(ctx, runID, 1, string(startJSON))
 	})
 	if err != nil {
@@ -384,6 +400,11 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 // AcquireRun 插新 run 前调用；协调交付的认领/重试也走同一扫尾——忙检查按「租约仍有效」
 // 判，而 one_live_run_per_session 只认 status='running'，不清就会撞索引永久重试。
 func expireDeadSessionRunsTx(tx *gorm.DB, sessionID SessionID) error {
+	if sqliteDB(tx) {
+		// 这份 SQLite 不接受「CTE 里直接 UPDATE」。同一笔事务、同一条连接上先 RETURNING 再删，
+		// 中间没有别的写者能插进来续约。
+		return expireDeadRunsSQLite(tx, "session_id", sessionID)
+	}
 	return tx.Exec(
 		`WITH dead AS (
 		   UPDATE runs SET status = 'error', finished_at = now(), lease_until = NULL
@@ -392,6 +413,20 @@ func expireDeadSessionRunsTx(tx *gorm.DB, sessionID SessionID) error {
 		 )
 		 DELETE FROM run_journal WHERE run_id IN (SELECT id FROM dead)`,
 		sessionID).Error
+}
+
+func expireDeadRunsSQLite(tx *gorm.DB, column string, arg any) error {
+	var ids []string
+	if err := tx.Raw(
+		`UPDATE runs SET status = 'error', finished_at = now(), lease_until = NULL
+		  WHERE `+column+` = ? AND status = 'running' AND lease_until < now()
+		  RETURNING id`, arg).Scan(&ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return tx.Exec(`DELETE FROM run_journal WHERE run_id IN ?`, ids).Error
 }
 
 // lockTenantGate 是**租户并发闸**（doc/43）：同一个租户内同时最多跑几场 run
@@ -422,8 +457,10 @@ func (s *Store) lockTenantGate(tx *gorm.DB, tenantID string) error {
 	}
 	// ① 互斥。hashtextextended 是 64 位哈希：撞了只是两个租户互相多等一下，
 	// 方向是安全的（绝不会放多）。
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, tenantID).Error; err != nil {
-		return err
+	if !sqliteDB(tx) {
+		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, tenantID).Error; err != nil {
+			return err
+		}
 	}
 	// ② 上限：tenants.max_concurrent_runs（缺行 → 0 → 下面落回默认 8）。
 	var quota struct {
@@ -963,16 +1000,20 @@ func (s *Store) StopRun(ctx context.Context, runID RunID) (status string, found 
 // Redis 半（runlive 与 runepoch 两键 PEXPIRE 回 lease）在 PG 说活之后才刷；令牌不符 = 本执行者已不是当前一代（false, nil），
 // Redis 败 → error，watchdog 下一拍重试（PG 半已续，多续一次无害）。
 func (s *Store) RenewLease(ctx context.Context, sessionID SessionID, runID RunID, epoch int64) (bool, error) {
+	leaseExpr, leaseArg := sqlLeaseUntil(s.db, s.leaseTTL)
 	res := s.db.WithContext(ctx).Exec(
-		`UPDATE runs SET lease_until = now() + make_interval(secs => ?)
+		`UPDATE runs SET lease_until = `+leaseExpr+`
 		 WHERE id = ? AND session_id = ? AND status = 'running' AND lease_until > now()
 		   AND lease_epoch = ?`,
-		s.leaseTTL.Seconds(), runID, sessionID, epoch)
+		leaseArg, runID, sessionID, epoch)
 	if res.Error != nil {
 		return false, res.Error
 	}
 	if res.RowsAffected == 0 {
 		return false, nil
+	}
+	if s.rdb == nil {
+		return s.durableRenewEpoch(ctx, runID, epoch)
 	}
 	n, err := renewRedisScript.Run(ctx, s.rdb,
 		[]string{keyRunlive(runID), keyRunepoch(runID)},
@@ -1008,16 +1049,16 @@ func (s *Store) ClaimResume(ctx context.Context, runID RunID, resumeMax int) (Re
 			SessionID  SessionID
 			Status     string
 			LeaseEpoch int64
-			Alive      bool
+			Alive      sqlBool
 		}
 		res := tx.Raw(`
 SELECT session_id, status, lease_epoch,
        COALESCE(lease_until IS NOT NULL AND lease_until > now(), false) AS alive
-  FROM runs WHERE id = ? FOR UPDATE`, runID).Scan(&row)
+  FROM runs WHERE id = ?`+sqlForUpdate(tx), runID).Scan(&row)
 		if res.Error != nil {
 			return res.Error
 		}
-		if res.RowsAffected == 0 {
+		if row.SessionID == "" && row.Status == "" {
 			return errRunNotFound
 		}
 		if row.Status != "running" {
@@ -1029,13 +1070,14 @@ SELECT session_id, status, lease_epoch,
 		if int(row.LeaseEpoch-1) >= resumeMax {
 			return errResumeExhausted
 		}
+		leaseExpr, leaseArg := sqlLeaseUntil(tx, s.leaseTTL)
 		if err := tx.Raw(
 			`UPDATE runs
 			    SET lease_epoch = lease_epoch + 1,
-			        lease_until = now() + make_interval(secs => ?),
+			        lease_until = `+leaseExpr+`,
 			        finished_at = NULL
 			  WHERE id = ? RETURNING lease_epoch`,
-			s.leaseTTL.Seconds(), runID).Scan(&claim.Epoch).Error; err != nil {
+			leaseArg, runID).Scan(&claim.Epoch).Error; err != nil {
 			return err
 		}
 		// 接管即告知：被接管的这一代（row.LeaseEpoch）按契约要有一条 task_interrupted 通知。
@@ -1059,8 +1101,12 @@ SELECT session_id, status, lease_epoch,
 // AbandonClaim 是 claim 后 Redis 种子失败的补偿（doc/30 §8.3）：把本代租约改成过期，
 // 让下一次 claim 立刻可接（epoch 不回退——令牌不能倒流，这次尝试消耗一次 resume 次数）。
 func (s *Store) AbandonClaim(ctx context.Context, runID RunID, epoch int64) error {
+	expr := `now() - interval '1 second'`
+	if sqliteDB(s.db) {
+		expr = `datetime('now', '-1 seconds')`
+	}
 	return s.db.WithContext(ctx).Exec(
-		`UPDATE runs SET lease_until = now() - interval '1 second'
+		`UPDATE runs SET lease_until = `+expr+`
 		  WHERE id = ? AND lease_epoch = ?`, runID, epoch).Error
 }
 

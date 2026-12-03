@@ -226,6 +226,10 @@ func (s *Server) listQuestions(c *gin.Context) {
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
 		return
 	}
+	if sqliteDB(s.store.db) {
+		writeEnvelope(c, http.StatusOK, codeOK, "", []questionView{})
+		return
+	}
 	rows, err := s.store.ListQuestions(c.Request.Context(), runID, status)
 	if err != nil {
 		internal(c, err)

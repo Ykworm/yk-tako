@@ -172,7 +172,7 @@ func (e *memoryExtractor) applyActions(ctx context.Context, job *MemoryJob, cand
 					return err
 				}
 			case memoryOpRemove:
-				n, err := e.removeAction(tx, a, byIndex, now)
+				n, err := e.removeAction(tx, job, a, byIndex, now)
 				if err != nil {
 					return err
 				}
@@ -249,7 +249,7 @@ func (e *memoryExtractor) insertAction(ctx context.Context, tx *gorm.DB, job *Me
 		Content:         a.Content,
 		Quote:           a.Quote,
 		State:           MemoryStateActive,
-		Source:          MemorySourceExtracted,
+		Source:          sourceFromJob(job),
 		SourceSessionID: job.SessionID,
 		SourceRunID:     job.RunID,
 		SourceSeq:       job.SourceSeq,
@@ -288,6 +288,9 @@ func (e *memoryExtractor) replaceAction(ctx context.Context, tx *gorm.DB, job *M
 	if err := e.checkEvidenceNotOlder(ctx, tx, job, targets); err != nil {
 		return 0, err
 	}
+	if err := rejectProgramMutateUserSource(job, targets); err != nil {
+		return 0, err
+	}
 	item := MemoryItem{
 		TenantID:        job.TenantID,
 		UserID:          job.UserID,
@@ -297,7 +300,7 @@ func (e *memoryExtractor) replaceAction(ctx context.Context, tx *gorm.DB, job *M
 		Content:         a.Content,
 		Quote:           a.Quote,
 		State:           MemoryStateActive,
-		Source:          MemorySourceExtracted,
+		Source:          sourceFromJob(job),
 		SourceSessionID: job.SessionID,
 		SourceRunID:     job.RunID,
 		SourceSeq:       job.SourceSeq,
@@ -356,6 +359,9 @@ func (e *memoryExtractor) mergeAction(ctx context.Context, tx *gorm.DB, job *Mem
 	if err := e.checkEvidenceNotOlder(ctx, tx, job, targets); err != nil {
 		return 0, err
 	}
+	if err := rejectProgramMutateUserSource(job, targets); err != nil {
+		return 0, err
+	}
 	item := MemoryItem{
 		TenantID:        job.TenantID,
 		UserID:          job.UserID,
@@ -365,7 +371,7 @@ func (e *memoryExtractor) mergeAction(ctx context.Context, tx *gorm.DB, job *Mem
 		Content:         a.Content,
 		Quote:           a.Quote,
 		State:           MemoryStateActive,
-		Source:          MemorySourceExtracted,
+		Source:          sourceFromJob(job),
 		SourceSessionID: job.SessionID,
 		SourceRunID:     job.RunID,
 		SourceSeq:       job.SourceSeq,
@@ -425,6 +431,10 @@ func (e *memoryExtractor) supersedeByResidentAction(tx *gorm.DB, a memoryAction,
 		if t.Item.Layer != MemoryLayerRecall {
 			return errors.New("supersede_by_resident 的目标必须是召回行")
 		}
+		// 常驻覆盖是程序整理：碰不到 source=user（doc/65 §4.2）。
+		if t.Item.Source == MemorySourceUser {
+			continue
+		}
 		if err := e.store.supersedeMemoryItemTx(tx, t.Item.ID, resident.Item.ID, now); err != nil {
 			return err
 		}
@@ -434,16 +444,16 @@ func (e *memoryExtractor) supersedeByResidentAction(tx *gorm.DB, a memoryAction,
 
 // removeAction：用户明确删除 → state=removed + removed_at。
 //
-// **source='user' 的行不被动**（用户自己说的那件事，用户自己删）。
-func (e *memoryExtractor) removeAction(tx *gorm.DB, a memoryAction, byIndex map[int]memoryExtractCandidate, now time.Time) (int, error) {
+// inrun（memory 工具登记）可以删 source=user——那是用户自己改口／忘掉；
+// postrun／tidy 不能删 source=user（程序整理不替用户动明说行）。
+func (e *memoryExtractor) removeAction(tx *gorm.DB, job *MemoryJob, a memoryAction, byIndex map[int]memoryExtractCandidate, now time.Time) (int, error) {
 	targets, err := e.resolveTargets(tx, a.Targets, byIndex)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, t := range targets {
-		if t.Item.Source == MemorySourceUser {
-			// 用户自己说的行不删（程序不替用户删他自己的原话）。
+		if t.Item.Source == MemorySourceUser && !jobAllowsMutateUserSource(job) {
 			continue
 		}
 		if err := e.store.removeMemoryItemTx(tx, t.Item.ID, now); err != nil {
@@ -504,6 +514,35 @@ func (e *memoryExtractor) targetLayer(job *MemoryJob) string {
 	default:
 		return MemoryLayerRecall
 	}
+}
+
+// sourceFromJob：inrun（用户经 memory 工具明说登记）→ source=user；
+// postrun／tidy → source=extracted。页面「来源」靠这个区分两路，不再糊成全是 extracted。
+func sourceFromJob(job *MemoryJob) string {
+	if job != nil && job.Kind == MemoryJobKindInrun {
+		return MemorySourceUser
+	}
+	return MemorySourceExtracted
+}
+
+// jobAllowsMutateUserSource：只有 inrun 能改口／删掉 source=user 的行（用户自己的下一句）；
+// postrun／tidy 是程序整理，碰不得。
+func jobAllowsMutateUserSource(job *MemoryJob) bool {
+	return job != nil && job.Kind == MemoryJobKindInrun
+}
+
+// rejectProgramMutateUserSource：postrun／tidy 若要对 source=user 做 replace／merge，整批拒绝——
+// 否则会插新行却 supersede 不掉旧行，留下双 active。
+func rejectProgramMutateUserSource(job *MemoryJob, targets []memoryExtractCandidate) error {
+	if jobAllowsMutateUserSource(job) {
+		return nil
+	}
+	for _, t := range targets {
+		if t.Item.Source == MemorySourceUser {
+			return fmt.Errorf("%s 不能替代 source=user 的行 %s（用户明说的行只能由 inrun 改口）", job.Kind, t.Item.ID)
+		}
+	}
+	return nil
 }
 
 // scopeOf 取目标行的可见域（replace/merge 沿用旧行的域，不让模型改归属）。

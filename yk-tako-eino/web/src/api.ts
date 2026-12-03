@@ -391,8 +391,8 @@ export function listWorkspaceFiles(
 
 // 项目内某个文件的字节出口：path 形如 workspaces/<wid>/<相对路径>（与 media 占位行同格式）。
 //
-// **不能**直接塞进 `<a href>`：/api/media 挂在 authn 上要 Bearer 头，浏览器直接导航
-// 不会带 Authorization（会 401）。下载得先 fetch 成 blob 再触发（见 ProjectsView）。
+// Cookie 会话下同源导航也会带凭证，但下载仍走 fetch→blob（下载命名、预览与错误处理
+// 都要在程序手里，见 ProjectsView），不直接塞 <a href>。
 export function workspaceFileUrl(workspaceId: string, relPath: string): string {
   return `/api/media?path=${encodeURIComponent(`workspaces/${workspaceId}/${relPath}`)}`
 }
@@ -697,7 +697,7 @@ export const CODE_ORCH_FINISHED = 117105 // 这个编排组已经结束，不能
 
 // 结果里的一个产物引用：path 是**相对项目根**的路径。取字节分两条出口（doc/74 §4.4）：
 // 隔离结果走 taskArtifactUrl（不可变结果版本）；shared 结果与「项目当前文件」走
-// workspaceFileUrl。两者都要 authFetch 带 Bearer 头，不能直接塞 <a href>。
+// workspaceFileUrl。两者都经 authFetch 取成 blob（下载命名/预览在程序手里），不直接塞 <a href>。
 export type TaskArtifact = { path: string; kind: string }
 
 // submit_task_result 提交的交接摘要；未提交的任务 result 是 null。
@@ -1014,7 +1014,7 @@ export function retryNotification(notificationId: string): Promise<NotificationR
 export const CODE_TASK_NOT_REPUBLISHABLE = 117112 // 这件任务现在不能重新发布
 
 // 隔离结果的不可变产物字节出口：按 Task 当前 resultRevision 读，不读主项目同路径文件。
-// 与 workspaceFileUrl 一样要 authFetch 带 Bearer 头；shared 任务打这个端点是 400 111002。
+// 取法同 workspaceFileUrl（authFetch → blob）；shared 任务打这个端点是 400 111002。
 export function taskArtifactUrl(taskId: string, relPath: string): string {
   return `/api/tasks/${encodeURIComponent(taskId)}/artifact?path=${encodeURIComponent(relPath)}`
 }

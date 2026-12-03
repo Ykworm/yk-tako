@@ -163,7 +163,7 @@ type Workspace struct {
 	Icon       string `gorm:"not null;default:''"`
 	Visibility string `gorm:"not null;default:private"`
 	// IsDefault 标记「当前租户 × 这个用户」的默认工作区。部分唯一索引保证每对至多一个。
-	IsDefault bool `gorm:"not null;default:false"`
+	IsDefault bool      `gorm:"not null;default:false"`
 	CreatedAt time.Time `gorm:"not null"`
 	// TouchedAt 是「这个项目最近一次被用户动过」的时间（建/改名/换图标刷新），列名 touched_at。
 	// 项目列表的展示顺序由它决定（最近动过的在前，客户端排序）。**刻意不叫 UpdatedAt**：
@@ -356,7 +356,7 @@ func lockWorkspace(tx *gorm.DB, id, tenantID, userID string) error {
 		ID string
 	}
 	err := tx.Raw(
-		`SELECT id FROM workspaces WHERE id = ? AND tenant_id = ? AND user_id = ? FOR UPDATE`,
+		`SELECT id FROM workspaces WHERE id = ? AND tenant_id = ? AND user_id = ?`+sqlForUpdate(tx),
 		id, tenantID, userID).Scan(&rows).Error
 	if err != nil {
 		return err
@@ -571,7 +571,7 @@ func (s *Store) DeleteSession(ctx context.Context, tenantID, userID string, id S
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []Session
 		if err := tx.Raw(
-			`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`,
+			`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL`+sqlForUpdate(tx),
 			id).Scan(&rows).Error; err != nil {
 			return err
 		}
@@ -1037,6 +1037,8 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 	}
 	if err := db.AutoMigrate(
 		&User{}, &Tenant{}, &TenantMember{}, &RefreshToken{}, &AuditLog{}, &TenantUsageDaily{},
+		// web_sessions：web 端 Cookie 会话行（施工包 auth-cookie-session §5），与身份表同一迁移处。
+		&WebSession{},
 		&TenantInvitation{}, &TenantAgent{}, &AgentDefault{}, &TenantSetting{}, &TenantStorage{},
 		&Workspace{}, &CleanerState{}, &RunTask{}, &RunQuestion{},
 		&SkillRow{}, &SkillDisable{},
@@ -1269,7 +1271,7 @@ func (s *Store) RunStatus(ctx context.Context, runID RunID, resumeMax int) (st R
 		SessionID  SessionID
 		Status     string
 		LeaseEpoch int64
-		Alive      bool
+		Alive      sqlBool
 	}
 	res := s.db.WithContext(ctx).Raw(`
 SELECT session_id, status, lease_epoch, COALESCE(lease_until > now(), false) AS alive
@@ -1277,7 +1279,7 @@ SELECT session_id, status, lease_epoch, COALESCE(lease_until > now(), false) AS 
 	if res.Error != nil {
 		return RunState{}, false, res.Error
 	}
-	if res.RowsAffected == 0 {
+	if row.SessionID == "" && row.Status == "" {
 		return RunState{}, false, nil
 	}
 	status := row.Status
@@ -1309,14 +1311,14 @@ SELECT session_id, status, lease_epoch, COALESCE(lease_until > now(), false) AS 
 // 不静默降级）。
 func (s *Store) InsertJournal(ctx context.Context, row RunJournal) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var one int
+		var ones []int
 		res := tx.Raw(
-			`SELECT 1 FROM runs WHERE id = ? AND status = 'running' AND lease_epoch = ? FOR SHARE`,
-			row.RunID, row.Epoch).Scan(&one)
+			`SELECT 1 FROM runs WHERE id = ? AND status = 'running' AND lease_epoch = ?`+sqlForShare(tx),
+			row.RunID, row.Epoch).Scan(&ones)
 		if res.Error != nil {
 			return res.Error
 		}
-		if res.RowsAffected == 0 {
+		if len(ones) == 0 {
 			return errJournalGateLost
 		}
 		return tx.Exec(

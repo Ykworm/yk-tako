@@ -190,7 +190,9 @@ func DialogueRetrievalConfigFromEnv() (DialogueRetrievalConfig, error) {
 	if cfg.MilvusDB == "" {
 		cfg.MilvusDB = "default"
 	}
-	qcfg := dialogueQueueConfigFromEnv("")
+	// 这里只复制凭据与 broker 口径（group 传空串、suffix 传空串——组名与 AtEnd 由
+	// StartDialogueRetrieval 造队列时才定，此处不参与）。
+	qcfg := dialogueQueueConfigFromEnv("", "")
 	cfg.QueueBrokers, cfg.QueueUser, cfg.QueuePassword, cfg.QueueMech =
 		qcfg.Brokers, qcfg.User, qcfg.Password, qcfg.Mech
 
@@ -336,7 +338,11 @@ func dialoguePrecheckAnalyzers(es *dialogueESClient) error {
 //
 // 返回 stop（幂等；停 relay、消费者、对账器并收连接）。mode=pg_search 或
 // TAKO_RAG=off 时返回 (nil, nil)：零新增行为。
-func (s *DialogueStore) StartDialogueRetrieval(parent context.Context) (stop func(), err error) {
+//
+// groupSuffix 是 dev 模式按引擎端口拆消费组用的后缀（如 "-8901"，装配点在
+// cmd/yktako/main.go 算）：非空时两个消费组名追加它并首次从分区末尾消费；
+// 为空（线上）时组名与启动行为不变。relay（只投不消）不受后缀影响。
+func (s *DialogueStore) StartDialogueRetrieval(parent context.Context, groupSuffix string) (stop func(), err error) {
 	cfg, err := DialogueRetrievalConfigFromEnv()
 	if err != nil {
 		return nil, err
@@ -385,21 +391,29 @@ func (s *DialogueStore) StartDialogueRetrieval(parent context.Context) (stop fun
 		return nil, fmt.Errorf("对话检索指针: %w", err)
 	}
 
+	// 实际（带后缀）消费组名：对账器的 lag 失败备注要用它——dev 拆组后常量不再是
+	// broker 上的真实组名。拼接规则与 dialogueQueueConfigFromEnv 一致（非空才拼）。
+	esGroup, vecGroup := dialogueESGroup, dialogueVectorGroup
+	if groupSuffix != "" {
+		esGroup += groupSuffix
+		vecGroup += groupSuffix
+	}
+
 	// 队列三实例：relay 一份（producer），两个消费者组各一份（producer+consumer）。
 	// topic 探测在构造内完成（broker 不可达/认证失败/topic 不存在 = 启动失败）。
-	qcfg := dialogueQueueConfigFromEnv("")
+	qcfg := dialogueQueueConfigFromEnv("", groupSuffix) // relay 只投不消：group 恒空，后缀无效果
 	relayQ, err := newDialogueRedpandaQueue(qcfg)
 	if err != nil {
 		mil.Close()
 		return nil, fmt.Errorf("dialogue relay 队列: %w", err)
 	}
-	esQ, err := newDialogueRedpandaQueue(dialogueQueueConfigFromEnv(dialogueESGroup))
+	esQ, err := newDialogueRedpandaQueue(dialogueQueueConfigFromEnv(dialogueESGroup, groupSuffix))
 	if err != nil {
 		relayQ.Close()
 		mil.Close()
 		return nil, fmt.Errorf("dialogue ES 消费者队列: %w", err)
 	}
-	vecQ, err := newDialogueRedpandaQueue(dialogueQueueConfigFromEnv(dialogueVectorGroup))
+	vecQ, err := newDialogueRedpandaQueue(dialogueQueueConfigFromEnv(dialogueVectorGroup, groupSuffix))
 	if err != nil {
 		relayQ.Close()
 		esQ.Close()
@@ -428,7 +442,7 @@ func (s *DialogueStore) StartDialogueRetrieval(parent context.Context) (stop fun
 	relay := newDialogueOutboxRelay(s, relayQ)
 	esCons := newDialogueConsumer(s, esQ, newDialogueESProcessor(s, es))
 	milCons := newDialogueConsumer(s, vecQ, newDialogueMilvusProcessor(s, mil, embedder, s.counter, cfg.Embedding))
-	reconciler := newDialogueReconciler(s, es, mil, esQ, vecQ, cfg.ReconcileInterval)
+	reconciler := newDialogueReconciler(s, es, mil, esQ, vecQ, esGroup, vecGroup, cfg.ReconcileInterval)
 	wg.Add(6)
 	go func() {
 		defer wg.Done()
@@ -459,7 +473,7 @@ func (s *DialogueStore) StartDialogueRetrieval(parent context.Context) (stop fun
 		reconciler.Run(ctx)
 	}()
 	log.Printf("dialogue retrieval: hybrid 已启动（relay + %s/%s 两组消费者 + 覆盖对账器（间隔 %s），topic=%s）",
-		dialogueESGroup, dialogueVectorGroup, cfg.ReconcileInterval, dialogueIndexTopic)
+		esGroup, vecGroup, cfg.ReconcileInterval, dialogueIndexTopic)
 	stop = func() {
 		// 先摘查询面：此后 Recall 的 hybrid 分支按 fail closed 处理（不注入、不退回
 		// pg_search），在途调用拿旧客户端报错也只是「本次不注入」。

@@ -81,16 +81,26 @@ type dialogueQueue interface {
 
 // dialogueQueueConfig 是队列的连接口径（全部来自环境变量，与 memory 共用同一组键）。
 type dialogueQueueConfig struct {
-	Brokers  []string
-	Topic    string
-	Group    string
-	User     string
-	Password string
-	Mech     string // scram-sha-256（默认）| plain
+	Brokers []string
+	Topic   string
+	Group   string
+	// GroupAtEnd 表示本组首次启动（分区上没有已提交位移）时从分区末尾开始消费。
+	// 只对 dev 按端口拆分出的新组为真：kgo 对无位移分区的默认是回退到末尾前 1 分钟
+	//（RewindOffset），跨重启会重拉这段尾巴并逐条重查 DB；AtEnd 精确从末尾开始，
+	// 拉不到的消息里若有真实任务，由对账器每 30 秒补投兜底（doc/84 §6.1，与
+	// doc/65 §4.6 同源）。线上组恒 false，行为与今天一致。
+	GroupAtEnd bool
+	User       string
+	Password   string
+	Mech       string // scram-sha-256（默认）| plain
 }
 
 // dialogueQueueConfigFromEnv 读队列配置。凭据只从环境变量读：不落仓库、不进日志、不进错误文案。
-func dialogueQueueConfigFromEnv(group string) dialogueQueueConfig {
+//
+// suffix 非空（dev 按端口拆组）且 group 非空时，消费组名追加该后缀
+// （如 tako-dialogue-es-v1-8901）并置 GroupAtEnd；suffix 为空（线上）= 原组名、无 AtEnd。
+// relay 队列（group 为空，只投不消）不受后缀影响。
+func dialogueQueueConfigFromEnv(group, suffix string) dialogueQueueConfig {
 	brokers := []string{}
 	for _, b := range strings.Split(os.Getenv(dialogueQueueEnvKey), ",") {
 		b = strings.TrimSpace(b)
@@ -102,7 +112,7 @@ func dialogueQueueConfigFromEnv(group string) dialogueQueueConfig {
 	if mech == "" {
 		mech = "scram-sha-256"
 	}
-	return dialogueQueueConfig{
+	cfg := dialogueQueueConfig{
 		Brokers:  brokers,
 		Topic:    dialogueIndexTopic,
 		Group:    group,
@@ -110,6 +120,11 @@ func dialogueQueueConfigFromEnv(group string) dialogueQueueConfig {
 		Password: os.Getenv(dialogueQueuePassEnv),
 		Mech:     mech,
 	}
+	if group != "" && suffix != "" {
+		cfg.Group = group + suffix
+		cfg.GroupAtEnd = true
+	}
+	return cfg
 }
 
 // dialogueSASLMech 认证机制（与 memory_redpanda.go 同一裁决：默认 SCRAM-SHA-256，
@@ -178,7 +193,7 @@ func newDialogueRedpandaQueue(cfg dialogueQueueConfig) (*redpandaDialogueQueue, 
 	// 隔离引擎实测），producer-only 构造，ConsumeBatch/ConsumerLag 对 nil consumer 自有防。
 	var consumer *kgo.Client
 	if cfg.Group != "" {
-		consumer, err = kgo.NewClient(
+		consumerOpts := []kgo.Opt{
 			kgo.SeedBrokers(cfg.Brokers...),
 			kgo.SASL(mech),
 			kgo.ConsumeTopics(cfg.Topic),
@@ -186,7 +201,17 @@ func newDialogueRedpandaQueue(cfg dialogueQueueConfig) (*redpandaDialogueQueue, 
 			// 手动提交：PG 没落定就不提交 offset（doc/84 §6.1）。
 			kgo.DisableAutoCommit(),
 			kgo.FetchMaxBytes(4<<20),
-		)
+		}
+		if cfg.GroupAtEnd {
+			// dev 按端口拆出的新组首次启动（分区上没有已提交位移）从分区末尾消费：
+			// kgo 对无位移分区的默认是回退到末尾前 1 分钟（RewindOffset），会重拉
+			// 这段尾巴并逐条重查 DB；AtEnd 精确从末尾开始。安全依据：拉不到的消息里
+			// 若有真实任务，停机期间由对账器每 30 秒补投兜底，不会丢（doc/84 §6.1，
+			// 与 doc/65 §4.6 同源）。组有了位移后 resume 语义照旧（AtEnd 只影响首次
+			// 无位移的分区）。线上组不加。
+			consumerOpts = append(consumerOpts, kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()))
+		}
+		consumer, err = kgo.NewClient(consumerOpts...)
 		if err != nil {
 			producer.Close()
 			return nil, fmt.Errorf("%w：建 consumer（group=%s）：%v", ErrDialogueQueueUnavailable, cfg.Group, err)

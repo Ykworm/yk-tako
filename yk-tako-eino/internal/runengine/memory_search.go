@@ -139,7 +139,8 @@ SELECT m.id, m.scope, m.layer, m.state, m.content, m.quote, m.created_at,
 // 不然模型会把「没查到」当成工具坏了。
 const searchMemoryDesc = `按关键词检索长期记忆（recall 层；resident 层每场必见，不进检索）。
 query 是检索词或短语（整句交给词法检索，不是语义搜索——换个说法的词可能查不到）。
-0 命中是正常结果，说明没有相关记忆。`
+0 命中是正常结果，说明没有相关记忆。
+命中后只复述条目／原话里有的事实；没有的细节（几点、适用范围）就说没登记过。这是在查已有记忆，不要再 ask_user 补范围，也不要把 scope 标签（user／workspace）扩写成用户没说过的断言。`
 
 // searchMemoryInput 是 search_memory 的入参。
 type searchMemoryInput struct {

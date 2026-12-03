@@ -58,10 +58,6 @@ dh_es_conf "$ENV_FILE"
 curl -s -o /dev/null -u "$DH_ES_USER:$DH_ES_PASS" "$DH_ES_URL" || fail_fast "ES 不可达"
 echo "✓ PG/ES/.env 就绪"
 
-dh_lf_conf "$ENV_FILE"
-T0_ISO="$(dh_now_iso)"
-echo "✓ Langfuse $DH_LF_URL / 时间窗起点 $T0_ISO"
-
 echo ""
 echo "===== 起环境（up.sh init × 2 + 引擎 A=hybrid B=pg_search）====="
 bash "$UP" init "$ENV_MAIN" | sed 's/^/  /' || fail_fast "init 主环境失败"
@@ -502,7 +498,7 @@ bash "$UP" start "$ENV_FAULT" --tag c --port "$PORT_C" --redis-db "$RDB_C" --mod
   | sed 's/^/  /' || fail_fast "故障引擎 C 重启失败"
 
 echo ""
-echo "═══ 场景 10：可观测（覆盖率真实 / 8 span / 无正文无密钥）═══"
+echo "═══ 场景 10：可观测（覆盖率真实 / trace 出口 / 无正文无密钥）═══"
 COV_JSON="$(dh_api_at "$BASE_C" "$DH_TOK" GET "/api/dev/dialogue-retrieval/status")"
 COV_PENDING="$(echo "$COV_JSON" | python3 -c 'import json,sys;print((json.load(sys.stdin)["data"]["coverage"]).get("pending"))' 2>/dev/null)"
 COV_RETRY="$(echo "$COV_JSON" | python3 -c 'import json,sys;print((json.load(sys.stdin)["data"]["coverage"]).get("retry"))' 2>/dev/null)"
@@ -511,37 +507,38 @@ COV_SQL="$(dh_sql "SELECT count(*) FROM dialogue_index_jobs WHERE status='pendin
 eq "$COV_PENDING" "$COV_SQL" "status 覆盖率与 SQL 真值一致（pending）"
 [ "${COV_LAG:-1}" = "0" ] && ok "消费积压归零（consumerLag=0）" || no "consumerLag=$COV_LAG 未归零"
 
-SPANS_OK=1
-for sp in dialogue.outbox.relay dialogue.index.es dialogue.index.embedding dialogue.index.milvus \
-          dialogue.recall.es dialogue.recall.embedding dialogue.recall.milvus dialogue.recall.rrf; do
-  n="$(dh_lf_span "$sp" "$T0_ISO")"
-  if [ "${n:-0}" -ge 1 ]; then ok "trace span $sp ×$n"
-  else no "trace 缺 span $sp"; SPANS_OK=0; fi
-done
+# 出口是火山云 APMPlus（OTLP/gRPC，无脚本读回 API，见 live_lib.sh 观测出口一节）：
+# 用管线探针证明「管道启用且采集端收下 flush」；按 span 名逐一到后端数条的断言
+# 随 Langfuse 出口一并退役，逐 span 落库靠 APMPlus 控制台人工抽验。
+TRACE_CHECK="$(dh_api_at "$BASE_C" "$DH_TOK" POST "/api/dev/trace-check")"
+TRACE_EXPORTED="$(echo "$TRACE_CHECK" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"].get("exported"))' 2>/dev/null)"
+[ "$TRACE_EXPORTED" = "True" ] && ok "trace-check exported=true（APMPlus 出口启用、flush 被收下）" \
+  || no "trace-check exported=$TRACE_EXPORTED（出口没通：$TRACE_CHECK）"
 
 LOG_C="${TMPDIR:-/tmp}/tako-dialogue-eval/$ENV_FAULT/eng_c.log"
 SECRET_EMB="$(grep -E '^TAKO_DIALOGUE_EMBEDDING_API_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
 SECRET_MIL="$(grep -E '^TAKO_MILVUS_TOKEN=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+SECRET_APM="$(grep -E '^TAKO_APMPLUS_APP_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
 LOG_CLEAN=1
 # 只挑「只出现在对话正文、从不进任何请求 URL」的短语。GIN 访问日志会回显脚本自己发的
 # q= 查询串（live4 的 Normandie 红就是它——查询词与种子词撞了，不是正文泄漏）；
 # 正文专属词 0 命中才算干净。
 for lg in "$LOG_A" "$LOG_C"; do
   for pat in "值班安排不用动" "备用泊位" "值班室留钥匙" "每小时 10% 递增" "拨开关 30 秒生效" \
-             "$DH_ES_PASS" "$SECRET_EMB" "$SECRET_MIL" "$DH_LF_SK"; do
+             "$DH_ES_PASS" "$SECRET_EMB" "$SECRET_MIL" "$SECRET_APM"; do
     [ -z "$pat" ] && continue
     if [ -f "$lg" ] && grep -q -- "$pat" "$lg" 2>/dev/null; then
       no "日志泄漏 [$pat] → $lg"; LOG_CLEAN=0
     fi
   done
 done
-[ "$LOG_CLEAN" = 1 ] && ok "两台引擎日志无正文、无 ES/embedding/Milvus/Langfuse 密钥"
+[ "$LOG_CLEAN" = 1 ] && ok "两台引擎日志无正文、无 ES/embedding/Milvus/APMPlus 密钥"
 Q_RAW="$(cat "$SCRATCH/last_query.json")"
 # 现契约（doc/101，expected.json 用例 85）：诊断响应含 passage 字段，正文对操作员可见。
 # 真正要防的泄漏是环境密钥进响应（与上面日志检查同组）；passage 的脱敏由 Go 测试
 # TestDialogueESProcessor「upsert脱敏与归属」钉住。
 Q_LEAK=0
-for pat in "$DH_ES_PASS" "$SECRET_EMB" "$SECRET_MIL" "$DH_LF_SK"; do
+for pat in "$DH_ES_PASS" "$SECRET_EMB" "$SECRET_MIL" "$SECRET_APM"; do
   [ -z "$pat" ] && continue
   echo "$Q_RAW" | grep -q -- "$pat" && { no "query 响应泄漏环境密钥"; Q_LEAK=1; }
 done

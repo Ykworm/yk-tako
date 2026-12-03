@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { authFetch, clearAuth, loginWithPassword, readToken, switchTenant } from './auth'
+import { authFetch, clearAuth, loginWithPassword, switchTenant } from './auth'
 
 const props = defineProps<{ token: string }>()
 const emit = defineEmits<{ leave: [] }>()
@@ -52,7 +52,7 @@ function expired(iso: string): boolean {
 }
 
 async function currentEmail(): Promise<string> {
-  if (!readToken()) return ''
+  // 登录与否只能问服务端（HttpOnly cookie JS 读不到）：未登录时 /me 回 401 → 空串。
   const res = await authFetch('/api/auth/me')
   const body = (await res.json().catch(() => null)) as { code?: number; data?: { email?: string } } | null
   if (!res.ok || !body || body.code !== 0) return ''

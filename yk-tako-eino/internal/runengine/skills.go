@@ -289,6 +289,10 @@ func (s *Server) getSkills(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if sqliteDB(s.store.db) {
+		writeEnvelope(c, http.StatusOK, codeOK, "", skillsResponse(nil, nil, nil, tenantStorageRoot(s.mediaRoot, p.TenantID)))
+		return
+	}
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	rows, invalid, err := s.store.ListSkills(ctx, p.TenantID)
 	if err != nil {

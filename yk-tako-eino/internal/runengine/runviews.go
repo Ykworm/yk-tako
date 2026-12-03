@@ -209,6 +209,10 @@ func (s *Server) getRunTasks(c *gin.Context) {
 	if denyRunRead(c, v) {
 		return
 	}
+	if sqliteDB(s.store.db) {
+		writeEnvelope(c, http.StatusOK, codeOK, "", runTasksData{RunID: runID, Rows: []runTaskRow{}})
+		return
+	}
 	rows, err := s.store.ListTasks(c.Request.Context(), runID)
 	if err != nil {
 		internal(c, err)

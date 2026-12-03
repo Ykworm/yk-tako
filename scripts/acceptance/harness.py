@@ -57,18 +57,28 @@ def env_file_value(key):
     return m.group(1).strip() if m else ""
 
 
-def call(method, path, body=None, token=None, raw=False):
-    """打一次引擎。返回 (http 码, 解析后的 json | 原始字符串 | 原始 bytes)。"""
+def call(method, path, body=None, token=None, raw=False, headers=None, resp_headers=None):
+    """打一次引擎。返回 (http 码, 解析后的 json | 原始字符串 | 原始 bytes)。
+
+    headers：额外请求头（cookie 路径用例带 Cookie、Origin 校验用例带 Origin）。
+    resp_headers：传 dict 时回填本次响应的全部头——Cookie 会话的 Set-Cookie 捕获用。
+    """
     req = urllib.request.Request(BASE + path, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
     data = json.dumps(body).encode() if body is not None else None
     try:
         with urllib.request.urlopen(req, data) as r:
-            code, payload = r.status, r.read()
+            code, payload, hdrs = r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
-        code, payload = e.code, e.read()
+        code, payload, hdrs = e.code, e.read(), e.headers
+    if resp_headers is not None:
+        resp_headers.clear()
+        for k, v in hdrs.items():
+            resp_headers[k] = v
     if raw:
         return code, payload
     try:

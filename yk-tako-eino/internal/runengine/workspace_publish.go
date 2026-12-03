@@ -32,6 +32,9 @@ import (
 // lockWorkspacePublicationTx 取 workspaceID 的发布协调 advisory lock（事务级，提交即放）。
 // 调用方必须先锁 workspace 行（或像 AcquireRun 那样先过可见性），保持全仓同序。
 func lockWorkspacePublicationTx(tx *gorm.DB, workspaceID string) error {
+	if sqliteDB(tx) {
+		return nil
+	}
 	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('workspace-pub:' || ?, 0))`, workspaceID).Error
 }
 
@@ -171,6 +174,9 @@ func checkFlowClaimPublicationTx(tx *gorm.DB, flowID string) error {
 // countLiveFlowWritersTx 与 doc/92 §13.1 的活写者谓词逐字一致。waiting_user/handed_off
 // 没有活写入者，不挡发布或新 run；queued 即使尚无 execution 也算活写者。
 func countLiveFlowWritersTx(tx *gorm.DB, workspaceID string) (int64, error) {
+	if sqliteDB(tx) {
+		return 0, nil
+	}
 	var live int64
 	err := tx.Raw(`SELECT COUNT(*) FROM flow_runs f
 	 WHERE f.workspace_id = ? AND f.deleted_at IS NULL

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type AgentRow, type McpItem, type McpServer, type RuntimeConfig, type ToolPolicy } from './configureApi'
-import { authState, loginWithPassword, readTenant, readToken } from './auth'
+import { authState, loginWithPassword, readTenant } from './auth'
 import ConfirmDialog from './ConfirmDialog.vue'
 import MembersView from './MembersView.vue'
 
@@ -10,7 +10,6 @@ const props = defineProps<{ page: 'agents' | 'team' }>()
 const account = ref('')
 const password = ref('')
 const showPassword = ref(false)
-const token = ref(readToken())
 const tenant = ref(readTenant())
 const banner = ref('')
 const note = ref('')
@@ -44,7 +43,6 @@ async function login() {
       banner.value = res.message
       return
     }
-    token.value = readToken()
     tenant.value = readTenant()
     password.value = ''
     await reload()

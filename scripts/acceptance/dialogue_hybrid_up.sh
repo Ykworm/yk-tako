@@ -164,7 +164,6 @@ export TAKO_MILVUS_COLLECTION='$DH_MILVUS_COLL'
 export TAKO_REDIS_ADDR='$REDIS_ADDR'
 export TAKO_JWT_SECRET='dev-only-jwt-secret-change-me-32bytes'
 export TAKO_DATA_KEY='data-key-aaaaaaaaaaaaaaaaaaaaaaaa32'
-export TAKO_LANGFUSE_SAMPLING='1'
 ${es_url:+export TAKO_ES_URL='$es_url';}
 ${embed_base:+export TAKO_DIALOGUE_EMBEDDING_BASE_URL='$embed_base';}
 ${milvus_uri:+export TAKO_MILVUS_URI='$milvus_uri';}

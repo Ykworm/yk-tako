@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ApiError,
   createWorkspace,
@@ -20,7 +20,11 @@ import ConfirmDialog from './ConfirmDialog.vue'
 import { broadcastMutation, onMutation } from './mutation'
 import { MD_BODY_CLASS, renderSafe } from './markdown'
 
-const props = defineProps<{ activeWorkspaceId: string | null }>()
+const props = defineProps<{
+  activeWorkspaceId: string | null
+  // 侧栏「新建项目」成功后由 App 递增：项目页开着时跟着重拉，避免只侧栏有、本页没有。
+  reloadNonce?: number
+}>()
 
 const emit = defineEmits<{
   'open-session': [id: string]
@@ -28,6 +32,9 @@ const emit = defineEmits<{
   'set-active': [workspaceId: string | null]
   'session-deleted': [id: string]
   'workspace-deleted': [payload: { id: string; sessionIds: string[] }]
+  // 创建成功后通知侧栏重拉：创建不走变更事件（doc/46 把 created 类留作后话），
+  // 本 tab 必须自己把新项目推进左侧树，否则项目页写完了侧栏还是旧清单。
+  'workspace-created': [workspace: Workspace]
   'clear-active': []
 }>()
 
@@ -140,6 +147,13 @@ async function load() {
 
 onMounted(load)
 
+watch(
+  () => props.reloadNonce,
+  (nonce, prev) => {
+    if (nonce && prev !== undefined && nonce !== prev) void load()
+  },
+)
+
 // 变更同步（doc/46 Loop A）：别的窗口删了会话/项目、改了名，本列表当场跟着变，
 // 不等人手动点「刷新」；load() 里还自带「落点项目没了就清落点」的自愈。
 // 图标变更走**就地更新**的小拉取，不落进兜底 load()——整表重拉会把展开态冲掉（doc/50）。
@@ -184,8 +198,11 @@ async function onCreate() {
   createError.value = ''
   try {
     const res = await createWorkspace(createName.value.trim())
-    projects.value.push(rowOf(res.workspace))
+    projects.value = sortWorkspacesForDisplay([...projects.value.map((p) => p.workspace), res.workspace]).map(
+      (w) => projects.value.find((p) => p.workspace.id === w.id) ?? rowOf(w),
+    )
     createName.value = ''
+    emit('workspace-created', res.workspace)
   } catch (e) {
     createError.value = errText(e, '创建失败')
   } finally {
@@ -248,8 +265,8 @@ async function toggleSessions(p: ProjectRow) {
 //   列表 = GET /api/workspaces/{id}/files?path=
 //   字节 = GET /api/media?path=workspaces/{wid}/<相对路径>（复用现成出口，不新开下载端点）
 //
-// 字节出口挂在 authn 上要 Bearer 头，所以**不能**直接塞进 <a href>——浏览器直接导航
-// 不带 Authorization（会 401）。取字节一律先 fetch 成 blob，再决定是预览还是下载。
+// 字节出口经 authFetch（cookie 自动带上），但下载仍先 fetch 成 blob——预览/下载的
+// 分流与命名要在程序手里。取字节一律先 blob，再决定是预览还是下载。
 
 function fmtSize(n: number): string {
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)}MB`

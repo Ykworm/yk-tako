@@ -55,7 +55,7 @@ import SkillsView from './SkillsView.vue'
 import TasksView from './TasksView.vue'
 import ToolsView from './ToolsView.vue'
 import TreeContextMenu from './TreeContextMenu.vue'
-import { authExpired, authFetch, authState, clearAuth, loginWithPassword, switchTenant, tenantState } from './auth'
+import { authBooted, authExpired, authFetch, authState, bootAuth, loginWithPassword, logout as authLogout, switchTenant, tenantState } from './auth'
 import { onMutation, ensureEventStream, closeEventStream, onEventStreamOpen, broadcastMutation } from './mutation'
 
 type Page = 'chat' | 'projects' | 'tasks' | 'skills' | 'tools' | 'agents' | 'team' | 'diagnostics'
@@ -1189,10 +1189,12 @@ function cancelTreeDelete() {
 // ── 侧栏「新建项目」：入口是头部 ＋，弹 CreateProjectDialog；接口与项目页同一个
 // POST /api/workspaces（api.ts 的 createWorkspace，import 里别名 createWorkspaceApi——
 // 本文件另有一个同名函数管「创建租户」）。成功后重拉侧栏树让新项目落进来；
-// 创建不广播变更事件，与项目页 onCreate 现状一致（别的 tab 下次重拉自然看到）。
+// 创建不广播变更事件（doc/46 把 created 类留作后话），本 tab 靠重拉对齐；
+// 项目页开着时再 bump projectsReloadNonce，避免只侧栏有、项目页没有。
 const projCreateOpen = ref(false)
 const projCreateBusy = ref(false)
 const projCreateError = ref('')
+const projectsReloadNonce = ref(0)
 
 function openProjectCreate() {
   projCreateOpen.value = true
@@ -1213,11 +1215,16 @@ async function confirmProjectCreate(name: string) {
     await createWorkspaceApi(name.trim())
     projCreateOpen.value = false
     await loadSidebarTree()
+    projectsReloadNonce.value++
   } catch (e) {
     projCreateError.value = e instanceof ApiError ? e.message : '创建失败'
   } finally {
     projCreateBusy.value = false
   }
+}
+
+function onWorkspaceCreated() {
+  void loadSidebarTree()
 }
 
 async function loadSidebarTree() {
@@ -1411,7 +1418,8 @@ async function doLogin() {
 }
 
 function logout() {
-  clearAuth()
+  // 先销服务端会话行（cookie 不销行的话，boot 探测会把会话「复活」），再清本地显示态。
+  void authLogout()
   // 处理项与跨页跳转都按账号算：换账号后旧 id 在新账号下必然 404，先清空。
   attentionItems.value = []
   attentionError.value = ''
@@ -2203,9 +2211,13 @@ watch([sessionId, treeGroups], () => {
   }
 }, { immediate: true })
 
-// 一轮 run 收口后刷新：子代理 wire 的 terminal 行是跑完才写的，忙时不重拉。
+// 一轮 run 收口后刷新：子代理 wire 的 terminal 行是跑完才写的，忙时不重拉；
+// 同拍 bump 右侧目录树——agent 刚写出的文件/文件夹还在组件缓存里，不重拉要手点刷新。
+const treeRefreshNonce = ref(0)
 watch(busy, (now, prev) => {
-  if (prev && !now) void loadSubagents()
+  if (!prev || now) return
+  void loadSubagents()
+  treeRefreshNonce.value++
 })
 
 function scrollBottom() {
@@ -2312,6 +2324,9 @@ watch(
 )
 
 onMounted(async () => {
+  // boot 登录态探测（Cookie 会话）：结果落在 authState，登录后的装载走下面 authState 的
+  // watch（false→true 那一拍）——这里不再按 sessionStorage 假定登录态。
+  void bootAuth()
   mobileMq = window.matchMedia('(max-width: 860px)')
   syncMobile()
   mobileMq.addEventListener('change', syncMobile)
@@ -2680,7 +2695,8 @@ async function loadOlderFromHint() {
     <div class="stage">
       <div v-if="dragActive" class="drop-hint" aria-hidden="true">松开，加到这条消息里</div>
 
-      <form v-if="!loggedIn" class="gate" @submit.prevent="doLogin">
+      <!-- boot 探测完成前不弹登录表单（authBooted）：否则每次刷新先闪一下登录页。 -->
+      <form v-if="authBooted && !loggedIn" class="gate" @submit.prevent="doLogin">
         <div class="gate-copy">
           <span class="mark lg" aria-hidden="true">t</span>
           <h1>tako</h1>
@@ -2730,11 +2746,13 @@ async function loadOlderFromHint() {
           v-else-if="page === 'projects'"
           :key="tenant.id"
           :active-workspace-id="activeWorkspaceId"
+          :reload-nonce="projectsReloadNonce"
           @open-session="openSessionFromProjects"
           @new-chat="startChatInProject"
           @set-active="setActiveWorkspace"
           @session-deleted="onSessionDeleted"
           @workspace-deleted="onWorkspaceDeleted"
+          @workspace-created="onWorkspaceCreated"
           @clear-active="setActiveWorkspace(null)"
         />
 
@@ -3361,6 +3379,7 @@ async function loadOlderFromHint() {
           :reload-nonce="dockReloadNonce"
           :dock-focus="dockFocus"
           :file-request="dockFileRequest"
+          :tree-refresh-nonce="treeRefreshNonce"
           :todo-run-id="latestRunId"
           :board-text="latestBoardText"
           @update:open="taskDockOpen = $event"

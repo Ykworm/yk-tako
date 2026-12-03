@@ -4,7 +4,12 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, listWorkspaceFiles, type WorkspaceFileEntry } from './api'
 
-const props = defineProps<{ workspaceId: string; activePath: string }>()
+const props = defineProps<{
+  workspaceId: string
+  activePath: string
+  // App 在一轮 run 收口后递增：目录缓存在组件内，不重拉就看不到 agent 刚写的文件/文件夹。
+  refreshNonce?: number
+}>()
 const emit = defineEmits<{ open: [path: string] }>()
 
 type Row = {
@@ -136,6 +141,28 @@ watch(
     rootLoaded.value = false
     build()
     void loadDir('.')
+  },
+)
+
+// 保留已展开路径：只清缓存再按原展开集重拉，避免收口刷新把用户刚打开的目录合上。
+watch(
+  () => props.refreshNonce,
+  async (nonce, prev) => {
+    if (!nonce || prev === undefined || nonce === prev) return
+    if (!props.workspaceId) return
+    const keep = [...expanded]
+    cache.clear()
+    loading.clear()
+    errors.clear()
+    rootError.value = ''
+    rootLoaded.value = false
+    build()
+    await loadDir('.', true)
+    for (const path of keep) {
+      expanded.add(path)
+      await loadDir(path, true)
+    }
+    build()
   },
 )
 

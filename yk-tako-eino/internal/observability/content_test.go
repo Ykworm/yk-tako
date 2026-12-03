@@ -1,10 +1,14 @@
 package observability
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/cloudwego/eino/schema"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestMessagesJSONTruncatesLongPart(t *testing.T) {
@@ -48,5 +52,39 @@ func TestParseCapture(t *testing.T) {
 		if parseCapture(v) {
 			t.Fatalf("%q should disable content capture", v)
 		}
+	}
+}
+
+func TestSetObservationIOWritesObservationKeys(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	defer func() {
+		otel.SetTracerProvider(prev)
+		_ = tp.Shutdown(context.Background())
+	}()
+
+	_, span := Tracer().Start(context.Background(), "tako.step.history")
+	SetObservationIO(span,
+		map[string]any{"sessionId": "s_1"},
+		map[string]any{"messages": 3, "resume": false},
+	)
+	span.End()
+
+	spans := exp.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %d, want 1", len(spans))
+	}
+	attrs := map[string]string{}
+	for _, kv := range spans[0].Attributes {
+		attrs[string(kv.Key)] = kv.Value.AsString()
+	}
+	if !strings.Contains(attrs[attrObservationInput], `"sessionId":"s_1"`) {
+		t.Fatalf("input = %q", attrs[attrObservationInput])
+	}
+	if !strings.Contains(attrs[attrObservationOutput], `"messages":3`) ||
+		!strings.Contains(attrs[attrObservationOutput], `"resume":false`) {
+		t.Fatalf("output = %q", attrs[attrObservationOutput])
 	}
 }

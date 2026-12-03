@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api } from './configureApi'
-import { readToken, rememberRole, switchTenant, tenantState } from './auth'
+import { authFetch, clearAuth, rememberRole, switchTenant, tenantState } from './auth'
 
 type Member = { userId: string; email: string; role: string; status: string }
 type Invite = { id: string; email: string; role: string; status: string; expiresAt: string }
@@ -262,52 +262,29 @@ async function transfer() {
   }
 }
 
-// 归档或离开一旦成功，当前这张 access token 就不再是这个工作区的成员，
-// 接着再调 switch-tenant 会 403。先切到个人工作区，再用切走前抄下来的团队 token 做这次操作。
-// 失败则切回来。Configure 用工作区 id 做 key，一切就重挂载，失败文案放 sessionStorage 让新页面读。
+// Cookie 化后没有第二张凭证可抄（前端不再持有任何 token，施工包 §9-3）：破坏性调用
+// 必须趁会话还指着团队时打——PathTenantMatch 要求 URL 租户 = 会话的 active 租户。
+// 成功后这个会话随成员资格一起失效（服务端规则：会话行 tenant 已不是有效成员 → 后续
+// 一律 401），清登录态让用户重新登录；重新登录按 default 租户解析，正好落在个人工作区。
+// 失败则会话还活着，原地展示错误即可。
 async function depart(method: string, path: string) {
   banner.value = ''
   busy.value = true
-  const teamToken = readToken()
-  const teamId = tenantId
   sessionStorage.removeItem(noticeKey)
   try {
-    const list = await api<{ tenants: { id: string; kind: string }[] }>('GET', '/api/tenants')
-    const personal = list.body.data?.tenants?.find((t) => t.kind === 'personal')
-    if (list.body.code !== 0 || !personal) {
-      fail(list.body.message || '找不到个人工作区')
-      busy.value = false
+    const res = await authFetch(path, { method })
+    const body = (await res.json().catch(() => null)) as { code?: number; message?: string } | null
+    if (res.ok && body?.code === 0) {
+      sessionStorage.setItem(noticeKey, method === 'DELETE' ? '工作区已归档，请重新登录' : '已离开工作区，请重新登录')
+      clearAuth()
       return
     }
-    const switched = await switchTenant(personal.id)
-    if (!switched.ok) {
-      fail(switched.message)
-      busy.value = false
-      return
-    }
-    const result = await callWithToken(method, path, teamToken)
-    if (result.ok) return
-    sessionStorage.setItem('tako.team.sub.' + teamId, 'members')
-    sessionStorage.setItem(noticeKey, result.message)
-    await switchTenant(teamId)
+    banner.value = body?.message || '请求失败'
   } catch {
-    sessionStorage.setItem('tako.team.sub.' + teamId, 'members')
-    sessionStorage.setItem(noticeKey, '连不上引擎')
-    await switchTenant(teamId)
+    banner.value = '连不上引擎'
+  } finally {
+    busy.value = false
   }
-}
-
-async function callWithToken(method: string, path: string, token: string): Promise<{ ok: boolean; message: string }> {
-  let res: Response
-  try {
-    res = await fetch(path, { method, headers: { Authorization: 'Bearer ' + token } })
-  } catch {
-    return { ok: false, message: '连不上引擎' }
-  }
-  if (res.status === 204) return { ok: true, message: '' }
-  const body = (await res.json().catch(() => null)) as { code?: number; message?: string } | null
-  if (res.ok && body && body.code === 0) return { ok: true, message: '' }
-  return { ok: false, message: body?.message || '请求失败' }
 }
 
 function leave() {

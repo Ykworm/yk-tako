@@ -266,7 +266,7 @@ type flowCatalogRow struct {
 // 查询失败 → failAssemble(500)，不静默少挂工具（少挂会让模型以为「本会话没有 Flow」）。
 func (s *Server) assembleFlowMounts(ctx context.Context, p principal, sourceSessionID SessionID) (flowMounts, *assembleError) {
 	mounts := flowMounts{}
-	if sourceSessionID == "" {
+	if sourceSessionID == "" || sqliteDB(s.store.db) {
 		return mounts, nil
 	}
 	var rows []flowCatalogRow

@@ -476,3 +476,35 @@ func TestRedpandaQueueFailsFastOnUnreachableBroker(t *testing.T) {
 		t.Fatal("错误文案泄露密码")
 	}
 }
+
+// TestMemoryQueueConfigSuffix：dev 按端口拆组只改组名与 AtEnd 口径——
+// 后缀 "-8901" → 组名带端口后缀且 GroupAtEnd=true（首次启动跳过历史消息重放，
+// 真实任务由对账器 30 秒补投兜底）；后缀为空（线上 / 端口解析失败回退）→
+// 原组名且 GroupAtEnd=false，行为与今天一致。topic 与凭据两种情况都不动。
+func TestMemoryQueueConfigSuffix(t *testing.T) {
+	t.Setenv(memoryQueueEnvKey, "127.0.0.1:9092")
+	t.Setenv(memoryQueueUserEnv, "probe-user")
+	t.Setenv(memoryQueuePassEnv, "probe-pass")
+
+	dev := memoryQueueConfigFromEnv("-8901")
+	if dev.Group != memoryQueueGroup+"-8901" {
+		t.Fatalf("Group = %q, want %q（dev 组名追加端口后缀）", dev.Group, memoryQueueGroup+"-8901")
+	}
+	if !dev.GroupAtEnd {
+		t.Fatal("带后缀的 dev 新组应 GroupAtEnd=true（首次启动从分区末尾消费）")
+	}
+	if dev.Topic != memoryQueueTopic || dev.User != "probe-user" || dev.Password != "probe-pass" {
+		t.Fatalf("后缀不该动 topic/凭据: %+v", dev)
+	}
+
+	prod := memoryQueueConfigFromEnv("")
+	if prod.Group != memoryQueueGroup {
+		t.Fatalf("Group = %q, want 原组名 %q（线上组名不变）", prod.Group, memoryQueueGroup)
+	}
+	if prod.GroupAtEnd {
+		t.Fatal("线上组不应加 AtEnd（首次消费行为与今天一致）")
+	}
+	if prod.Topic != memoryQueueTopic || prod.User != "probe-user" || prod.Password != "probe-pass" {
+		t.Fatalf("空后缀不该动 topic/凭据: %+v", prod)
+	}
+}

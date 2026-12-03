@@ -172,6 +172,48 @@ func SetTextJSON(span trace.Span, key string, text string) {
 	}
 }
 
+const (
+	attrObservationInput  = "tako.observation.input"
+	attrObservationOutput = "tako.observation.output"
+)
+
+// SetObservationIO writes step-span Input/Output summaries as JSON attributes
+// (counts, ids, flags) under backend-neutral tako.* keys—formerly Langfuse Preview
+// keys, retired with the Langfuse sink on 2026-12-03. Values are summaries, not
+// message bodies, so content capture does not gate them. Nil input or output
+// skips that key.
+func SetObservationIO(span trace.Span, input, output any) {
+	if span == nil {
+		return
+	}
+	truncated := false
+	if input != nil {
+		body, t := encodeObservationJSON(input)
+		if body != "" {
+			span.SetAttributes(attribute.String(attrObservationInput, body))
+		}
+		truncated = truncated || t
+	}
+	if output != nil {
+		body, t := encodeObservationJSON(output)
+		if body != "" {
+			span.SetAttributes(attribute.String(attrObservationOutput, body))
+		}
+		truncated = truncated || t
+	}
+	if truncated {
+		span.SetAttributes(attribute.Bool(truncAttr, true))
+	}
+}
+
+func encodeObservationJSON(v any) (string, bool) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", false
+	}
+	return capJSON(raw, nil)
+}
+
 func marshalParts(parts []contentPart) (string, bool) {
 	body, err := json.Marshal(parts)
 	if err != nil {

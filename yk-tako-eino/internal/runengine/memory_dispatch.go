@@ -28,19 +28,24 @@ import (
 )
 
 // memoryDispatchDesc 是 pipeline 模式 memory 工具的说明文案。
-// 刻意比 markdown 版短：这条工具只登记，不做判断——描述里多说一句「怎么记」反而会诱导模型
-// 替抽取器做判定（它看不到全部当前记忆）。
-const memoryDispatchDesc = `把用户明确说过的规矩记下来，以后每一场 run 都要遵守。
-targetLayer=resident 表示这条规矩每场都要看到；targetLayer=recall 表示事实类、需要时再检索。
+// 刻意比 markdown 版短：这条工具只登记，不做判断——描述里多说「怎么改口／删哪一条」会诱导模型
+// 替抽取器做判定（它看不到全部当前记忆）。但仍须写明：记住／改口／明确删除都靠本工具登记原话，
+// 禁止因「没有 delete 参数」就宣称不能删或支用户去管理界面。
+// 对象不清时先问具体指称（2026-12-02）：问卡选项写「哪一件事」，不要用「不关联项目」这类
+// 归属出口替用户选型——scope 由后台抽取器判，不在 master 问卡里提前定。
+const memoryDispatchDesc = `把用户关于记忆的明确原话登记下来：新规矩、改口、以及「别记了／删掉／忘掉」都用本工具。
+不要自己判断改哪一条或能否删除——后台会与当前已有记忆比对后写入或标删除。
+若原话没说清记的是哪一件事（例如「发布窗口」是当前项目、某个具体服务／产品，还是个人日程上的节点），先用 ask_user 问具体对象；选项写成具体指称，不要用「不关联项目／只当通用偏好／跨项目」这类归属出口替用户做选择。用户补清后，再登记含对象的那句原话（或用户补答的原文）。
+targetLayer=resident 表示相关规矩每场都要看到；targetLayer=recall 表示事实类、需要时再检索。删／改口时 targetLayer 填那条原先所在的层（常驻规矩用 resident，事实用 recall）；不确定时用 resident。
 quote 必须是用户原话（不要转述、不要加解释）。
-只登记，后台会与当前已有记忆比对后写入——所以本轮不会立刻生效，也**不要**对用户说「已经记住了」。`
+只登记，本轮不会立刻生效：不要对用户说「已经记住了」或「已经删掉了」；也不要说「工具不能删除」或让用户去记忆管理界面手删——没有那种界面，删除同样走本工具登记。`
 
 // memoryDispatchInput 是 pipeline 模式 memory 工具的入参。
 // 全部字段 omitempty（schema 层非必填）：条件必填（targetLayer 合法、quote 非空）在工具里校验——
 // schema 层必填会让「模型漏填」直接被 provider 拒掉，用户看不到为什么。
 type memoryDispatchInput struct {
-	TargetLayer string `json:"targetLayer,omitempty" jsonschema:"description=resident=每场 run 都要遵守的规矩；recall=事实类，需要时再检索到"`
-	Quote       string `json:"quote,omitempty" jsonschema:"description=用户原话（逐字，不要转述）；用户没说过的不要记"`
+	TargetLayer string `json:"targetLayer,omitempty" jsonschema:"description=resident=每场都要遵守的规矩（含删／改这类常驻约定）；recall=事实类，需要时再检索"`
+	Quote       string `json:"quote,omitempty" jsonschema:"description=用户原话（逐字）：记住／改口／别记了／删掉／忘掉都原样填这里，不要转述"`
 }
 
 // newMemoryDispatchTool 造 pipeline 模式的 memory 工具（只登记派工）。
@@ -107,8 +112,8 @@ func newMemoryDispatchTool(store *Store, wake ...MemoryWakeFunc) (tool.BaseTool,
 				Kind:      MemoryJobKindInrun,
 			})
 		}
-		// 回执只说「已受理」——写库发生在另一条链路上（doc/65 §4.5）。
-		return fmt.Sprintf("已受理：jobId=%s，targetLayer=%s。后台会与当前已有记忆比对后写入，本轮不会立刻生效——不要对用户说「已经记住了」。", jobID, layer), nil
+		// 回执只说「已受理」——写库／删除发生在另一条链路上（doc/65 §4.5）。
+		return fmt.Sprintf("已受理：jobId=%s，targetLayer=%s。后台会与当前已有记忆比对后写入或标删除，本轮不会立刻生效——不要对用户说「已经记住了」或「已经删掉了」；禁止说工具不能删除或让用户去记忆管理界面。", jobID, layer), nil
 	})
 }
 

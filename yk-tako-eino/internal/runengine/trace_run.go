@@ -64,9 +64,14 @@ func turnMessages(turn []TurnEntry, rootOnly bool) []*schema.Message {
 func (w *Worker) loadModelMessages(ctx context.Context, sessionID SessionID) ([]ModelMessage, error) {
 	ctx, span := startStep(ctx, "tako.step.history")
 	msgs, err := w.store.ModelMessages(ctx, sessionID)
+	resume := historyResumeFrom(ctx)
 	span.SetAttributes(
 		attribute.Int("tako.history.messages", len(msgs)),
-		attribute.Bool("tako.history.resume", historyResumeFrom(ctx)),
+		attribute.Bool("tako.history.resume", resume),
+	)
+	observability.SetObservationIO(span,
+		map[string]any{"sessionId": string(sessionID)},
+		map[string]any{"messages": len(msgs), "resume": resume},
 	)
 	finishSpan(span, err)
 	return msgs, err
@@ -105,6 +110,8 @@ func (w *Worker) finishRunSpan(ctx context.Context, span trace.Span, sessionID S
 		attribute.Int(attrInputTok, u.Input),
 		attribute.Int(attrOutputTok, u.Output),
 		attribute.Int(attrTotalTok, u.Input+u.Output),
+		attribute.Int(attrPromptTok, u.Input),
+		attribute.Int(attrCompletionTok, u.Output),
 		attribute.String("tako.usage.scope", "conversation"),
 	)
 	if modelRef == "" {
@@ -150,13 +157,20 @@ func traceIngress() gin.HandlerFunc {
 			attribute.String("http.request.method", c.Request.Method),
 			attribute.String("http.route", c.FullPath()),
 			attribute.String("url.path", c.Request.URL.Path),
+			// 旧版 HTTP semconv（v1.23 改名前）一并写：部分后端的入口分类器
+			// 只认旧键（doc/54 §2.7）。
+			attribute.String("http.method", c.Request.Method),
+			attribute.String("http.url", c.Request.Host+c.Request.URL.RequestURI()),
 		)
 		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
 		c.Request = c.Request.WithContext(withIngressStart(ctx, start))
 		defer span.End()
 		c.Next()
 		status := c.Writer.Status()
-		span.SetAttributes(attribute.Int("http.response.status_code", status))
+		span.SetAttributes(
+			attribute.Int("http.response.status_code", status),
+			attribute.Int("http.status_code", status),
+		)
 		if status >= 500 {
 			span.SetStatus(codes.Error, http.StatusText(status))
 		}
@@ -195,7 +209,8 @@ func (s *Server) devTraceCheck(c *gin.Context) {
 		attribute.String(attrModel, "trace-check"),
 		attribute.String("gen_ai.conversation.id", "trace-check"),
 		attribute.String("tako.run.id", "trace-check"),
-		attribute.String("cozeloop.span_type", "agent"),
+		attribute.String(attrSpanKind, "workflow"),
+		attribute.String(attrSystem, "tako"),
 	)
 	span.SetStatus(codes.Ok, "")
 	traceID := span.SpanContext().TraceID().String()

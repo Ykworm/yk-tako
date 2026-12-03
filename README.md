@@ -182,7 +182,7 @@ $PG … -c "SELECT count(*) FROM flow_agent_calls WHERE flow_id='<flowId>';"
 | 多租户与团队 | 注册登录、租户、成员邀请、模型配置、日 token 与并发容量、存储额度 | 一个员工一个项目；不做团队共享文件、计费、SSO 与 API Key 自服务 |
 | 前端 | 多会话并行、项目会话树、任务处理提醒、右侧工作区、后台命令视图、账号事件同步 | 事件只通知失效，页面仍须重拉权威状态 |
 | 可靠性 | run 租约与执行代次、journal、显式 resume、Task 通知恢复、后台命令失联对账 | 普通 run 由客户端显式续跑，不做服务端自动巡检接管 |
-| 可观测 | OTel GenAI span，CozeLoop / Langfuse 单发或双发 | 观测出口不是恢复或业务历史的权威来源，导出失败不影响 run |
+| 可观测 | OTel GenAI span → Langfuse | 观测出口不是恢复或业务历史的权威来源，导出失败不影响 run |
 | 技能与扩展 | 技能安装、更新、禁用、依赖检查、对话内确认；租户上传可执行文件 | 工具根进入子进程 PATH，不等于自动新增模型工具 schema；不做技能市场 |
 | 质量 | 单元契约检查、机器可重跑活体验收、公开基准双臂对照 | 场景化 Eval 仍待点头；公开基准不替代确定性回归 |
 
@@ -227,7 +227,7 @@ flowchart LR
     MEMORY --> PG
     MEMORY --> RP[Redpanda<br/>仅 pipeline 派送]
     MEMORY --> FS
-    WORKER --> OTEL[OTel<br/>CozeLoop / Langfuse]
+    WORKER --> OTEL[OTel<br/>Langfuse]
     REDIS -->|过程帧与变更通知| WEB
     PG -->|重拉权威状态| WEB
     FS -->|最终文件与输出| WEB
@@ -289,7 +289,7 @@ tako 的记忆不是「有没有」一个开关，而是两层职责，各管一
 **持续强化（长期方向，不随单个版本收口）**：
 
 - **Agent 安全**：沙箱（seatbelt / bwrap）、子代理权限边界、联网 HITL、密钥不出引擎——能力每长一寸，这块就跟着收紧一寸。
-- **可观测性**：OTel GenAI span（CozeLoop / Langfuse 双发）已落地，继续往覆盖更全、排障更快演进。
+- **可观测性**：OTel GenAI span（Langfuse）已落地，继续往覆盖更全、排障更快演进。
 
 **可能做（候选方向，均未拍板、不代表承诺，排序不分先后）**：
 

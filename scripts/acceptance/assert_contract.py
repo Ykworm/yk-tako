@@ -15,6 +15,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -47,8 +48,8 @@ def resolve_path(path, vars):
     return out
 
 
-def check_step(expect, http, body, vars, tally, label):
-    """比对一条期望。返回 True = 这条全过。"""
+def check_step(expect, http, body, vars, tally, label, resp_headers=None):
+    """比对一条期望。返回 True = 这条全过。resp_headers：响应头捕获/断言用（可缺省）。"""
     bad = []
 
     # 期望里也可以写 {var}（比如按 id 找数组里的那一项）。
@@ -60,6 +61,12 @@ def check_step(expect, http, body, vars, tally, label):
 
     if "http" in expect:
         want(http == expect["http"], f"HTTP {http} ≠ {expect['http']}")
+    if "resp_header_contains" in expect:
+        # 响应头断言（Cookie 会话的 Set-Cookie 属性）：头名不区分大小写，逐个子串必须都在。
+        spec = expect["resp_header_contains"]
+        hay = " ".join(v for k, v in (resp_headers or {}).items() if k.lower() == spec["header"].lower())
+        missing = [s for s in spec["contains"] if s not in hay]
+        want(not missing, f"响应头 {spec['header']} 缺 {missing}（实有 {hay[:160]!r}）")
     # 原始字节响应（artifact 端点不进信封）：body 是 bytes，逐字比 raw / 含 raw_contains。
     if isinstance(body, (bytes, bytearray)):
         text = bytes(body).decode("utf-8", "replace")
@@ -74,7 +81,14 @@ def check_step(expect, http, body, vars, tally, label):
         tally.ok(label)
         return True
     if not isinstance(body, dict):
-        bad.append(f"响应不是 JSON 信封：{body!r}")
+        # 204 无 body（logout）之类：期望里没要信封字段就不算红——判据跟着期望走。
+        wants_envelope = any(
+            k in expect
+            for k in ("code", "message", "data", "data_keys", "frame_kinds_contains",
+                      "rows_len_equals", "data_items_some", "data_contains")
+        )
+        if wants_envelope:
+            bad.append(f"响应不是 JSON 信封：{body!r}")
     else:
         if "code" in expect:
             want(body.get("code") == expect["code"], f"code {body.get('code')} ≠ {expect['code']}")
@@ -486,7 +500,21 @@ def run_case(case, key, tally, only_print, seed):
             token = vars.get(step["tokenVar"])
         else:
             token = vars.get("tok") if step.get("auth", True) else None
-        http, body = harness.call(step["method"], path, body_in, token, raw=bool(step.get("raw")))
+        # headers：额外请求头（cookie 路径用例带 Cookie、Origin 校验带 Origin）。
+        # 要捕获 Set-Cookie 的步给 resp_headers 传 dict 回收响应头。
+        extra_headers = subst(step.get("headers"), vars) or {}
+        want_resp_headers = bool(step.get("capture_headers") or step.get("expect", {}).get("resp_header_contains"))
+        resp_headers = {} if want_resp_headers else None
+        http, body = harness.call(step["method"], path, body_in, token,
+                                  raw=bool(step.get("raw")), headers=extra_headers,
+                                  resp_headers=resp_headers)
+
+        # capture_headers：把响应里某 cookie 的「name=value」存进 vars（下一步当 Cookie 头用）。
+        for name, cookie_name in (step.get("capture_headers") or {}).items():
+            raw_sc = " ".join(v for k, v in (resp_headers or {}).items() if k.lower() == "set-cookie")
+            m = re.search(rf'{re.escape(cookie_name)}=([^;\s]+)', raw_sc)
+            if m:
+                vars[name] = f"{cookie_name}={m.group(1)}"
 
         for name, expr in (step.get("capture") or {}).items():
             val = harness.pick(body, expr)
@@ -500,7 +528,7 @@ def run_case(case, key, tally, only_print, seed):
             print(f"  {label} {step['method']} {path} → HTTP {http} {shown}")
             continue
 
-        if not check_step(step.get("expect", {}), http, body, vars, tally, label):
+        if not check_step(step.get("expect", {}), http, body, vars, tally, label, resp_headers=resp_headers):
             return False
     return True
 
@@ -521,7 +549,7 @@ def main():
     have_model = bool(key)
 
     tally = harness.Tally()
-    base_vars = {}
+    base_vars = {"base": harness.BASE}  # Origin 校验的「同源」期望要用引擎地址本身
     print(f"引擎 {harness.BASE} · 清单 {MANIFEST.name} v{manifest.get('version')}")
     print()
     try:

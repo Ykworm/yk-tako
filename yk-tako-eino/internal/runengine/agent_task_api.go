@@ -237,6 +237,10 @@ func (s *Server) listWorkspaceAgentTasks(c *gin.Context) {
 		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
+	if sqliteDB(s.store.db) {
+		writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tasks": []any{}})
+		return
+	}
 	// sessionId 可选：非空时只看「本会话派发的」Task（doc/80）；空串 = 不限定。
 	views, err := s.store.ListWorkspaceTasks(c.Request.Context(), p, c.Param("id"), c.Query("sessionId"))
 	if err != nil {

@@ -10,8 +10,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/gin-gonic/gin"
+
+	"yk-tako-eino/internal/observability"
 )
 
 func TestRecallPreviewAndInjectShareComposer(t *testing.T) {
@@ -129,5 +136,82 @@ func TestRecallPreviewAndInjectShareComposer(t *testing.T) {
 	}
 	if memCalls != 2 {
 		t.Fatalf("失败路径 mem 调用 = %d, want 2（recallBlock + 预览各一次）", memCalls)
+	}
+}
+// TestRecallSpanObservationCarriesBlock（doc/54 §2.6，2026-12-03 用户拍板）：
+// 召回步骤 span 的 observation.output 默认带注入块真产物 + 计数；内容开关
+// （OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT）回退纯计数摘要。
+func TestRecallSpanObservationCarriesBlock(t *testing.T) {
+	const dlgBlock = "<dialogue-context>\n- 固定对话\n</dialogue-context>"
+
+	for _, tc := range []struct {
+		name       string
+		captureEnv string
+		wantBlock  bool
+	}{
+		{name: "capture_on_默认带真产物", captureEnv: "SPAN_ONLY", wantBlock: true},
+		{name: "capture_off_回退纯计数", captureEnv: "NO_CONTENT", wantBlock: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", tc.captureEnv)
+			observability.Setup(context.Background()) // 解析内容开关；无凭据 → 出口保持 noop
+
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			prev := otel.GetTracerProvider()
+			otel.SetTracerProvider(tp)
+			t.Cleanup(func() {
+				otel.SetTracerProvider(prev)
+				_ = tp.Shutdown(context.Background())
+			})
+
+			s := newTestStore(t, testLease, testTTL)
+			s.ConfigureMemory(MemoryConfig{
+				TenantID: "default", Workspace: "/tmp/ws-test",
+				Extract: true, Recall: true, RAG: true, Mode: MemoryModePipeline,
+			})
+			comp := NewRecallComposer()
+			comp.SetDialogueQuery(func(context.Context, string) (string, int, error) {
+				return dlgBlock, 1, nil
+			})
+			s.SetRecallComposer(comp)
+
+			if _, err := s.Recall(context.Background(), "固定查询"); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for len(exp.GetSpans()) == 0 && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			var recall *tracetest.SpanStub
+			stubs := exp.GetSpans()
+			for i := range stubs {
+				if stubs[i].Name == "tako.step.recall" {
+					recall = &stubs[i]
+					break
+				}
+			}
+			if recall == nil {
+				t.Fatal("没有捕获到 tako.step.recall span")
+			}
+			get := func(key string) string {
+				for _, kv := range recall.Attributes {
+					if string(kv.Key) == key {
+						return kv.Value.Emit()
+					}
+				}
+				return ""
+			}
+			out := get("tako.observation.output")
+			if !strings.Contains(out, `"injectedRunes"`) {
+				t.Fatalf("output 缺计数摘要: %s", out)
+			}
+			if tc.wantBlock && !strings.Contains(out, "固定对话") {
+				t.Fatalf("capture on 时 output 应带注入块真产物: %s", out)
+			}
+			if !tc.wantBlock && strings.Contains(out, "固定对话") {
+				t.Fatalf("capture off 时 output 不应带正文: %s", out)
+			}
+		})
 	}
 }

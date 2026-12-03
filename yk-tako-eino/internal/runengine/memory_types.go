@@ -34,7 +34,8 @@ const (
 	MemoryStateArchived   = "archived"
 )
 
-// 记忆来源：user=用户明说（程序整理不能合并/替代/淘汰）；extracted=普通推断行；
+// 记忆来源：user=inrun（用户经 memory 工具明说登记；程序整理不能合并/替代/淘汰，
+// 只有后续 inrun 改口／删除能动）；extracted=postrun／tidy 推断行；
 // model=直接工具写入的存量迁移行。
 const (
 	MemorySourceUser      = "user"
@@ -84,7 +85,7 @@ type MemoryItem struct {
 	// （冲突不自动选赢家，两行互写，召回时成对标记，交给用户裁决）。
 	SupersededBy *string `gorm:"index:memory_items_superseded_by"`
 	ConflictWith *string
-	// Source 是来源：user=用户明说（程序整理不得替代/淘汰），extracted=推断，model=工具写入。
+	// Source 是来源：user=inrun 明说登记（程序整理不得替代/淘汰），extracted=postrun/tidy 推断，model=迁移。
 	Source string `gorm:"not null;default:'extracted'"`
 	// 证据指针：source_run_id + source_seq 定位原话现场；证据时间由
 	// runlog_entries.created_at 推导（不取 runs.finished_at，doc/65 §4.2）。

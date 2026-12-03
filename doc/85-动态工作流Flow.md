@@ -537,7 +537,7 @@ Flow 在对话中显示一张普通卡：目标、状态、当前 phase、Agent 
 
 OTel 根 span 以 Flow 为生命周期，子 span 至少包括每个求值 step、宿主 Agent 调用、结果等待与重放核对；属性包括 flowId、stepSeq、callSeq、nodeKey、pendingCount、driverEpoch、子 runId、心跳状态与终态。持久执行历史由 Flow API 提供，不能只靠 Langfuse 重建。
 
-观测导出不参与业务裁决，导出失败不影响 Flow。Langfuse/CozeLoop 继续复用现有出口。
+观测导出不参与业务裁决，导出失败不影响 Flow。Langfuse 继续复用现有出口。
 
 ## 13. 可靠性与安全不变量
 

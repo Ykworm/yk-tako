@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"yk-tako-eino/internal/observability"
+
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -68,6 +70,22 @@ func (c *RecallComposer) ComposeWithSpan(ctx context.Context, query string) (res
 			attribute.Int("dialogue_hits", res.DialogueHits),
 			attribute.Int("injected_runes", res.InjectedRunes),
 		)
+		var in any
+		if observability.CaptureContent() && query != "" {
+			in = map[string]any{"query": query}
+		}
+		out := map[string]any{
+			"memoryHits":    res.MemoryHits,
+			"dialogueHits":  res.DialogueHits,
+			"injectedRunes": res.InjectedRunes,
+		}
+		// 真产物默认随 span 上传（2026-12-03 用户拍板）：召回这步的产出就是注入块
+		// 本身，只有计数没法回答「这步注入了什么」。受内容开关控制——NO_CONTENT
+		// 回退纯计数摘要；64KiB 属性截断照旧（SetObservationIO 内部 capJSON）。
+		if observability.CaptureContent() && res.Block != "" {
+			out["injectedBlock"] = res.Block
+		}
+		observability.SetObservationIO(span, in, out)
 		finishSpan(span, err)
 	}()
 	return c.Compose(ctx, query)

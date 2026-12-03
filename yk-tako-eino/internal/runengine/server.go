@@ -23,10 +23,10 @@ import (
 // Server 把存储层接到 v6 的 API 面上（19v6-01 §0 端点表）。
 // w 是 frames / log 两个拉取端点共用的单批上限（19v6-01 §0「拉取一律有界」，-batch-window 传入）。
 type Server struct {
-	store *Store
+	store        *Store
 	dialogueHTTP DialogueHTTP
-	w          int
-	worker        *Worker
+	w            int
+	worker       *Worker
 	// dev 是 -dev 开关（dev-only 端点的注册面）。从 NewRouter 的参数移到字段：
 	// main 现在拿 *Server 本体（Task 调度装配口），RouterFor 里还要用它。
 	dev bool
@@ -126,12 +126,20 @@ func NewRouter(store *Store, batchWindow int, dev bool, worker *Worker, resumeMa
 func (s *Server) RouterFor() *gin.Engine {
 	r := gin.New()
 	r.Use(gin.LoggerWithFormatter(accessLogLine), gin.Recovery())
-	r.POST("/api/auth/signup", s.auth.Signup)
+	// CSRF 补强（施工包 auth-cookie-session §3）：Cookie 会话上线后，不安全方法带
+	// 异源 Origin 一律 403 111106；无 Origin 的 curl/原生 App 不受影响。
+	r.Use(originGuard())
+	sqlite := s.store != nil && sqliteDB(s.store.db)
+	if !sqlite {
+		r.POST("/api/auth/signup", s.auth.Signup)
+	}
 	r.POST("/api/auth/login", s.auth.Login)
 	r.POST("/api/auth/refresh", s.auth.Refresh)
 	r.POST("/api/auth/logout", s.auth.RequireAuth(), s.auth.Logout)
 	r.GET("/api/auth/me", s.auth.RequireAuth(), s.auth.Me)
-	r.POST("/api/auth/switch-tenant", s.auth.RequireAuth(), s.auth.SwitchTenant)
+	if !sqlite {
+		r.POST("/api/auth/switch-tenant", s.auth.RequireAuth(), s.auth.SwitchTenant)
+	}
 	authn := s.auth.RequireAuth()
 	sys := s.auth.RequireSystemAdmin()
 	r.POST("/api/runs", traceIngress(), authn, s.postRuns)
@@ -139,7 +147,9 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.POST("/api/runs/:runId/resume", traceIngress(), authn, s.resumeRun)
 	// Dynamic Workflow / Flow（doc/85；施工包 §5.3）：读面 authn + 来源会话可见性，
 	// 写面 member（viewer 403 111203 由中间件回）。
-	s.registerFlowRoutes(r, authn, s.auth.RequireTenantRole("member"))
+	if !sqlite {
+		s.registerFlowRoutes(r, authn, s.auth.RequireTenantRole("member"))
+	}
 	r.GET("/api/runs/:runId", authn, s.getRunStatus)
 	// 等人机器（doc/47）：挂起中的问题/方案行。列表按 run 可见性；答案端点按行找到 run 再判权。
 	r.GET("/api/runs/:runId/questions", authn, s.listQuestions)
@@ -273,7 +283,9 @@ func (s *Server) RouterFor() *gin.Engine {
 	sysg.POST("/revoke", s.revokeAdmin)
 	sysg.GET("/audit-log", s.systemAudit)
 	if s.dev {
-		r.DELETE("/api/dev/reset", s.devReset)
+		if !sqlite {
+			r.DELETE("/api/dev/reset", s.devReset)
+		}
 		r.GET("/api/dev/runs/:runId/journal", s.devJournal)
 		r.POST("/api/dev/memory", authn, s.postDevMemory)
 		r.GET("/api/dev/memory-file", authn, s.getDevMemoryFile)

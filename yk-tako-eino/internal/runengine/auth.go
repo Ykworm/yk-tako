@@ -21,11 +21,15 @@ import (
 )
 
 // Auth 是身份面（doc/28 A0）。成功和失败都走 AGENTS.md 的 {code,message,data} 信封。
+// 登录态双轨（施工包 auth-cookie-session §3）：web 前端走 HttpOnly Cookie + web_sessions
+// 行（滑动过期）；curl / 未来原生 App 走 Bearer JWT + refresh 轮换，两者按「请求是否带
+// Authorization 头」区分，Bearer 路径字节与行为原样保留。
 type Auth struct {
 	store      *Store
 	dev        bool
 	issuer     *tokenIssuer
 	refreshTTL time.Duration
+	sessionTTL time.Duration
 }
 
 type tokenIssuer struct {
@@ -124,6 +128,11 @@ const (
 	codeInvalidToken     = 111103
 	codeTokenExpired     = 111104
 	codeBadRefresh       = 111105
+	// 111106：不安全方法（POST/PATCH/PUT/DELETE）带了 Origin 头但与 Host 不同源——
+	// SameSite=Lax 拦不住「同站不同端口」的跨站 POST（localhost:9999 对 127.0.0.1 引擎
+	// 是同站），Origin 校验补这个洞（施工包 auth-cookie-session §3 CSRF 行）。
+	// 现代浏览器对 POST 恒发 Origin；无 Origin 的非浏览器客户端（curl）放行。
+	codeOriginUntrusted = 111106
 	codeNotMember        = 111201
 	codeForbidden        = 111203
 	codeNotOwner         = 111204
@@ -294,11 +303,16 @@ func NewAuth(store *Store, dev bool) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
+	session, err := envDuration("TAKO_SESSION_TTL", 7*24*time.Hour)
+	if err != nil {
+		return nil, err
+	}
 	return &Auth{
 		store:      store,
 		dev:        dev,
 		issuer:     &tokenIssuer{secret: []byte(secret), ttl: ttl},
 		refreshTTL: refresh,
+		sessionTTL: session,
 	}, nil
 }
 
@@ -319,6 +333,43 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 		return 0, errors.New(key + "=" + raw + " 必须是正时长（如 15m、2s、30d）")
 	}
 	return d, nil
+}
+
+// web 会话 cookie（施工包 auth-cookie-session §3）：HttpOnly 让 JS 读不到；Secure 在
+// localhost/127.0.0.1 亦被 Chrome/Firefox 接受；SameSite=Lax + Origin 校验（originGuard）
+// 合起来挡 CSRF；不设 Domain = host-only，cookie 罐全浏览器一份，多 tab 天然统一。
+const webSessionCookie = "tako_session"
+
+func (a *Auth) setSessionCookie(c *gin.Context, sid string) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     webSessionCookie,
+		Value:    sid,
+		Path:     "/",
+		MaxAge:   int(a.sessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *Auth) clearSessionCookie(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     webSessionCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func webSessionFrom(c *gin.Context) string {
+	ck, err := c.Cookie(webSessionCookie)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(ck)
 }
 
 func (a *Auth) Signup(c *gin.Context) {
@@ -410,6 +461,14 @@ func (a *Auth) Login(c *gin.Context) {
 	data.AccessToken = access
 	data.ExpiresIn = exp
 	data.RefreshToken = refresh
+	// Cookie 会话（施工包 §4）：body 字节不动，新增的只有 web_sessions 行 + Set-Cookie。
+	// curl 等非浏览器客户端拿到 Set-Cookie 不消费，Bearer 路径照旧。
+	sid, err := a.store.CreateWebSession(c.Request.Context(), user.ID, data.ActiveTenant.ID, a.sessionTTL)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return
+	}
+	a.setSessionCookie(c, sid)
 	writeEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
@@ -464,6 +523,15 @@ func (a *Auth) Logout(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
+	// Cookie 会话销行（施工包 §4）：只销 cookie 指向的这一行（多设备各自登录各自退）；
+	// Bearer 路径的 logout 无 cookie 可销，跳过。响应仍是 204 无 body。
+	if sid := webSessionFrom(c); sid != "" {
+		if err := a.store.RevokeWebSession(c.Request.Context(), sid); err != nil {
+			a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			return
+		}
+	}
+	a.clearSessionCookie(c)
 	c.Status(http.StatusNoContent)
 }
 
@@ -490,6 +558,18 @@ func (a *Auth) SwitchTenant(c *gin.Context) {
 		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
+	// 双轨分叉（施工包 §4）：带 Authorization 头走 Bearer 路径（请求/响应字节不动），
+	// 否则走 Cookie 路径（body 只要求 tenantId，sid 轮换）。
+	if _, hasBearer := bearer(c.GetHeader("Authorization")); hasBearer {
+		a.switchTenantBearer(c, p)
+		return
+	}
+	a.switchTenantCookie(c, p)
+}
+
+// switchTenantBearer 现行 Bearer 行为原样：body 需要 tenantId+refreshToken，
+// SwitchDefaultTenant 校验成员资格并撤销这张 refresh。
+func (a *Auth) switchTenantBearer(c *gin.Context, p principal) {
 	var req struct {
 		TenantID     string `json:"tenantId"`
 		RefreshToken string `json:"refreshToken"`
@@ -520,6 +600,51 @@ func (a *Auth) SwitchTenant(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
+	a.replySession(c, user, "")
+}
+
+// switchTenantCookie Cookie 路径：body 只要求 {tenantId}；校验成员资格（非成员 403
+// codeNotMember 不变）→ 旧会话行 revoked + 新行（sid 轮换，旧 sid 立即失效，一个事务）
+// → 新 Set-Cookie → 响应 data 与 login 同形（token 字段对浏览器无意义但保持形状）。
+func (a *Auth) switchTenantCookie(c *gin.Context, p principal) {
+	var req struct {
+		TenantID string `json:"tenantId"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.TenantID) == "" {
+		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		return
+	}
+	sid := webSessionFrom(c)
+	if sid == "" {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	newSID, err := a.store.SwitchWebSessionTenant(c.Request.Context(), p.UserID, sid, req.TenantID, a.sessionTTL)
+	if errors.Is(err, ErrNotMember) {
+		writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+		return
+	}
+	if errors.Is(err, ErrRefreshInvalid) {
+		// 会话行已被并发换掉或本就失效：cookie 路径统一回「请先登录」（施工包 §4）。
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return
+	}
+	user, err := a.store.GetUserByID(c.Request.Context(), p.UserID)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return
+	}
+	a.replySession(c, user, newSID)
+}
+
+// replySession 出 sessionData 形状的响应体（login / switch-tenant 共用）；
+// sid 非空时附带 Set-Cookie（新会话）。token 三件套照旧填进 body——Bearer 客户端消费，
+// 浏览器忽略（施工包 §4：字段对 cookie 路径无意义但形状不变）。
+func (a *Auth) replySession(c *gin.Context, user User, sid string) {
 	data, access, exp, refresh, err := a.sessionFor(c, user)
 	if err != nil {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
@@ -528,6 +653,9 @@ func (a *Auth) SwitchTenant(c *gin.Context) {
 	data.AccessToken = access
 	data.ExpiresIn = exp
 	data.RefreshToken = refresh
+	if sid != "" {
+		a.setSessionCookie(c, sid)
+	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
@@ -564,66 +692,136 @@ func (a *Auth) CreateDevTenant(c *gin.Context) {
 	})
 }
 
+// RequireAuth 双轨鉴权（施工包 auth-cookie-session §5）：Authorization: Bearer 优先
+// （现行 JWT 校验一字不动），无 Bearer 时——
+//  1. /api/events 的 ?access_token=<jwt> 兜底（EventSource 带不了 Authorization 头，
+//     doc/46 §7 第 5 条；后端继续接受，前端已不再使用，退役另案）；
+//  2. 都没有 → Cookie 路径（tako_session → web_sessions 行）。
 func (a *Auth) RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw, ok := bearer(c.GetHeader("Authorization"))
-		if !ok {
-			// EventSource 带不了 Authorization 头（doc/46 §7 第 5 条）：/api/events 的浏览器
-			// 连接用 ?access_token=<jwt> 兜底。gin 默认日志只记 URL.Path 不带 query，token 短效、
-			// 不进持久日志；其余端点照旧走 Header，不受影响。
-			raw = strings.TrimSpace(c.Query("access_token"))
-			ok = raw != ""
-		}
-		if !ok {
-			writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
-			c.Abort()
+		if raw, ok := bearer(c.GetHeader("Authorization")); ok {
+			a.requireBearer(c, raw)
 			return
 		}
-		sub, tid, ver, err := a.issuer.parseAccessToken(raw)
-		if err != nil {
-			if errors.Is(err, jwt.ErrTokenExpired) {
-				writeEnvelope(c, http.StatusUnauthorized, codeTokenExpired, "登录已过期，请重新登录", nil)
-			} else {
-				writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
-			}
-			c.Abort()
+		if raw := strings.TrimSpace(c.Query("access_token")); raw != "" {
+			// gin 默认日志只记 URL.Path 不带 query，token 短效、不进持久日志；
+			// 其余端点照旧走 Header，不受影响。
+			a.requireBearer(c, raw)
 			return
 		}
-		user, err := a.store.GetUserByID(c.Request.Context(), sub)
-		if err != nil || user.Disabled || user.TokenVersion != ver || tid == "" {
-			writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
-			c.Abort()
-			return
-		}
-		okMember, err := a.store.HasActiveMembership(c.Request.Context(), user.ID, tid)
-		if err != nil {
-			a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-			c.Abort()
-			return
-		}
-		if !okMember {
-			writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
-			c.Abort()
-			return
-		}
-		role := ""
-		rows, err := a.store.ListMemberships(c.Request.Context(), user.ID)
-		if err != nil {
-			a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-			c.Abort()
-			return
-		}
-		for _, row := range rows {
-			if row.TenantID == tid {
-				role = row.Role
-				break
-			}
-		}
-		c.Set("tako.principal", principal{
-			UserID: user.ID, Email: user.Email, TenantID: tid, Role: role, SystemAdmin: user.IsSystemAdmin,
-		})
-		c.Next()
+		a.requireWebSession(c)
 	}
+}
+
+// requireBearer 现行 JWT 路径原样（只从 RequireAuth 里拆出来，一行未改语义）。
+func (a *Auth) requireBearer(c *gin.Context, raw string) {
+	sub, tid, ver, err := a.issuer.parseAccessToken(raw)
+	if err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			writeEnvelope(c, http.StatusUnauthorized, codeTokenExpired, "登录已过期，请重新登录", nil)
+		} else {
+			writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
+		}
+		c.Abort()
+		return
+	}
+	user, err := a.store.GetUserByID(c.Request.Context(), sub)
+	if err != nil || user.Disabled || user.TokenVersion != ver || tid == "" {
+		writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
+		c.Abort()
+		return
+	}
+	okMember, err := a.store.HasActiveMembership(c.Request.Context(), user.ID, tid)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		c.Abort()
+		return
+	}
+	if !okMember {
+		writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+		c.Abort()
+		return
+	}
+	role := ""
+	rows, err := a.store.ListMemberships(c.Request.Context(), user.ID)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		c.Abort()
+		return
+	}
+	for _, row := range rows {
+		if row.TenantID == tid {
+			role = row.Role
+			break
+		}
+	}
+	c.Set("tako.principal", principal{
+		UserID: user.ID, Email: user.Email, TenantID: tid, Role: role, SystemAdmin: user.IsSystemAdmin,
+	})
+	c.Next()
+}
+
+// requireWebSession Cookie 路径（施工包 §5 规则 1–6）：
+//  1. 读 cookie tako_session；无 → 401 codeMissingToken；
+//  2. 查行：revoked_at IS NULL 且 expires_at > now，否则 401；
+//  3. GetUserByID：不存在或 Disabled → 401；
+//  4. HasActiveMembership：无 → 401（会话行 tenant 已失效，不等业务端点炸）；
+//  5. 注入 principal（与 Bearer 路径同形状）→ Next；
+//  6. 滑动续期：距 last_seen_at > 60s 时顺延（节流写，失败不阻塞本次请求）。
+//
+// cookie 无效/过期/被撤一律 401 codeMissingToken「请先登录」：浏览器端不区分原因，
+// 不引入新码（施工包 §4）。token_version 的全局失效不在请求路径比对——现行代码没有
+// 任何写点，将来写点出现时按规则同时撤该用户全部会话行（RevokeUserWebSessions）。
+func (a *Auth) requireWebSession(c *gin.Context) {
+	sid := webSessionFrom(c)
+	if sid == "" {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		c.Abort()
+		return
+	}
+	row, err := a.store.GetActiveWebSession(c.Request.Context(), sid)
+	if err != nil {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		c.Abort()
+		return
+	}
+	user, err := a.store.GetUserByID(c.Request.Context(), row.UserID)
+	if err != nil || user.Disabled {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		c.Abort()
+		return
+	}
+	okMember, err := a.store.HasActiveMembership(c.Request.Context(), user.ID, row.TenantID)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		c.Abort()
+		return
+	}
+	if !okMember {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		c.Abort()
+		return
+	}
+	role := ""
+	rows, err := a.store.ListMemberships(c.Request.Context(), user.ID)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		c.Abort()
+		return
+	}
+	for _, r := range rows {
+		if r.TenantID == row.TenantID {
+			role = r.Role
+			break
+		}
+	}
+	if time.Since(row.LastSeenAt) > time.Minute {
+		a.store.TouchWebSession(c.Request.Context(), sid, a.sessionTTL)
+	}
+	c.Set("tako.principal", principal{
+		UserID: user.ID, Email: user.Email, TenantID: row.TenantID, Role: role, SystemAdmin: user.IsSystemAdmin,
+	})
+	c.Next()
 }
 
 func (a *Auth) sessionFor(c *gin.Context, user User) (sessionData, string, int, string, error) {

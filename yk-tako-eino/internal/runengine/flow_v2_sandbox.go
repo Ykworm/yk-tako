@@ -619,6 +619,18 @@ func darwinFlowProfile(cfg flowLauncherConfig) (string, error) {
 		fmt.Fprintf(&b, "(allow file-read* (literal %s))\n", quoteSeatbeltPath(device))
 	}
 	fmt.Fprintf(&b, "(allow file-write* (literal %s))\n", quoteSeatbeltPath("/dev/null"))
+	// Go 运行时（含 modernc.org/libc 的 netdb）在进程启动时会读这些文件；deny-default
+	// 下不放行会直接 panic（open /etc/protocols: operation not permitted），预检永远过不了。
+	// macOS 上 /etc → /private/etc，seatbelt 按解析后的 vnode 匹配，必须用 canonical 路径。
+	for _, file := range []string{"/etc/protocols", "/etc/services", "/etc/hosts", "/etc/resolv.conf", "/etc/passwd", "/etc/group"} {
+		if _, err := os.Stat(file); err == nil {
+			canon := canonicalSeatbeltPath(file)
+			fmt.Fprintf(&b, "(allow file-read* (literal %s))\n", quoteSeatbeltPath(canon))
+			if canon != file {
+				fmt.Fprintf(&b, "(allow file-read* (literal %s))\n", quoteSeatbeltPath(file))
+			}
+		}
+	}
 	readRoots := []string{"/usr", "/bin", "/sbin", "/lib", "/libexec", "/opt/homebrew", "/System/Library", "/Library/Apple/System/Library"}
 	readRoots = append(readRoots, cfg.ToolRoots...)
 	readRoots = append(readRoots, cfg.ContentRoot, cfg.RuntimeRoot)

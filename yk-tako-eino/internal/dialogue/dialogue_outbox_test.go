@@ -629,3 +629,30 @@ func TestDialogueConsumerVersionFilterIgnoredOldJob(t *testing.T) {
 		t.Fatalf("旧版本任务写了外部: upserts=%d deletes=%d", len(fakeES.upserts), len(fakeES.deletes))
 	}
 }
+
+// TestDialogueQueueConfigSuffix：dev 按端口拆组只改消费组名与 AtEnd 口径——
+// group 非空且后缀非空 → 组名带端口后缀且 GroupAtEnd=true（首次启动跳过历史消息
+// 重放，真实任务由对账器 30 秒补投兜底）；后缀为空（线上）→ 原组名且 GroupAtEnd=false；
+// relay 队列（group 空串，只投不消）不受后缀影响，Group 仍为空串。不打网络、不碰 DB。
+func TestDialogueQueueConfigSuffix(t *testing.T) {
+	dev := dialogueQueueConfigFromEnv(dialogueESGroup, "-8901")
+	if dev.Group != dialogueESGroup+"-8901" {
+		t.Fatalf("Group = %q, want %q（dev 组名追加端口后缀）", dev.Group, dialogueESGroup+"-8901")
+	}
+	if !dev.GroupAtEnd {
+		t.Fatal("带后缀的 dev 新组应 GroupAtEnd=true（首次启动从分区末尾消费）")
+	}
+
+	prod := dialogueQueueConfigFromEnv(dialogueESGroup, "")
+	if prod.Group != dialogueESGroup || prod.GroupAtEnd {
+		t.Fatalf("线上组不应受后缀影响: Group=%q GroupAtEnd=%v", prod.Group, prod.GroupAtEnd)
+	}
+
+	relay := dialogueQueueConfigFromEnv("", "-8901")
+	if relay.Group != "" || relay.GroupAtEnd {
+		t.Fatalf("relay 只投不消：Group=%q GroupAtEnd=%v, want 空串/false", relay.Group, relay.GroupAtEnd)
+	}
+	if relay.Topic != dialogueIndexTopic {
+		t.Fatalf("relay 的 topic = %q, want %q", relay.Topic, dialogueIndexTopic)
+	}
+}

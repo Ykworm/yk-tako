@@ -227,23 +227,8 @@ dh_mil_count() { # dh_mil_count <collection> [expr]
 }
 dh_mil_drop() { dh_eval drop -collection "$1"; }
 
-# ---------- Langfuse v2 ----------
-DH_LF_URL=""; DH_LF_PK=""; DH_LF_SK=""
-dh_lf_conf() { # dh_lf_conf <.env 路径>
-  local f="$1"
-  DH_LF_URL="$(grep -E '^LANGFUSE_BASE_URL=' "$f" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
-  DH_LF_PK="$(grep -E '^LANGFUSE_PUBLIC_KEY=' "$f" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
-  DH_LF_SK="$(grep -E '^LANGFUSE_SECRET_KEY=' "$f" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
-}
-
-# dh_lf_span <name> <from_iso> → 该时间窗后该 span 的观测条数（0=没有）
-dh_lf_span() {
-  local name="$1" from_iso="$2"
-  # --noproxy '*'：Qoder shell 注入的 HTTP(S)_PROXY 会掐断到 Langfuse 云的 curl
-  # （HTTP2 framing / SSL_ERROR_SYSCALL，live4 实测 8 个 span 全被误判 0）；直连可达。
-  curl -sS --noproxy '*' -u "$DH_LF_PK:$DH_LF_SK" \
-    "$DH_LF_URL/api/public/v2/observations?fields=core,basic&fromStartTime=$from_iso&name=$name&limit=1" \
-    2>/dev/null | python3 -c 'import json,sys
-try: print(len(json.load(sys.stdin).get("data",[])))
-except Exception: print(0)'
-}
+# ---------- 观测出口 ----------
+# 2026-12-03 起 trace 唯一出口是火山云 APMPlus（OTLP/gRPC，TAKO_APMPLUS_APP_KEY）。
+# APMPlus 没有 Basic-auth 式的脚本读回 API（控制台查询要走火山 IAM 签名），
+# 所以原「按 span 名到 Langfuse 数条数」的读回腿退役；span 是否到后端改由
+# 场景 10 的 POST /api/dev/trace-check（exported=true = 管道开且采集端收下 flush）+ 人工控制台抽验。

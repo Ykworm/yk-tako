@@ -22,7 +22,16 @@ func TestTenantEnvStripsPlatformKeys(t *testing.T) {
 	got := tenantEnvPairs(platform, map[string]string{
 		"DEEPSEEK_API_KEY": "tenant-secret",
 		"EMPTY_API_KEY":    "",
-	})
+	}, false)
+	kept := tenantEnvPairs(platform, nil, true)
+	keptSeen := map[string]string{}
+	for _, pair := range kept {
+		k, v, _ := cutPair(pair)
+		keptSeen[k] = v
+	}
+	if keptSeen["DEEPSEEK_API_KEY"] != "platform-secret" || keptSeen["TAKO_PROVIDER_FOO_API_KEY"] != "platform-custom" {
+		t.Fatalf("durable 应留下进程里的密钥，得到 %#v", keptSeen)
+	}
 	seen := map[string]string{}
 	for _, pair := range got {
 		k, v, _ := cutPair(pair)

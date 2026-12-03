@@ -27,6 +27,8 @@ const props = defineProps<{
   }
   // 父组件递增 nonce 请求打开某个文件（回复结尾的改动清单点进来）。
   fileRequest: { path: string; nonce: number }
+  // 一轮 run 收口后递增：转给目录树清缓存重拉，否则 agent 刚写的文件/文件夹要手点「刷新」。
+  treeRefreshNonce: number
   todoRunId: RunID | null
   boardText: string
 }>()
@@ -282,6 +284,7 @@ function itemKey(item: AttentionItem): string {
             <WorkspaceTree
               :workspace-id="workspaceId"
               :active-path="activeFile"
+              :refresh-nonce="treeRefreshNonce"
               @open="openFile"
             />
           </div>
@@ -312,6 +315,7 @@ function itemKey(item: AttentionItem): string {
           v-else-if="fixedTab === 'files'"
           :workspace-id="workspaceId"
           :active-path="activeFile"
+          :refresh-nonce="treeRefreshNonce"
           @open="openFile"
         />
         <template v-else-if="fixedTab === 'tasks'">

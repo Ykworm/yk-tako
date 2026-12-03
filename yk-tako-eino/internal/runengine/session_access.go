@@ -119,7 +119,7 @@ func (s *Store) SetSessionVisibility(ctx context.Context, id SessionID, p princi
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []Session
 		// 已软删的行不锁、不改。调用方看到的和没有这场会话一样。
-		if err := tx.Raw(`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&rows).Error; err != nil {
+		if err := tx.Raw(`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL`+sqlForUpdate(tx), id).Scan(&rows).Error; err != nil {
 			return err
 		}
 		if len(rows) == 0 {
@@ -145,7 +145,7 @@ func (s *Store) SetSessionIcon(ctx context.Context, id SessionID, p principal, i
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []Session
 		// 已软删的行不锁、不改。调用方看到的和没有这场会话一样。
-		if err := tx.Raw(`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&rows).Error; err != nil {
+		if err := tx.Raw(`SELECT id, tenant_id, user_id, visibility FROM sessions WHERE id = ? AND deleted_at IS NULL`+sqlForUpdate(tx), id).Scan(&rows).Error; err != nil {
 			return err
 		}
 		if len(rows) == 0 {
@@ -176,7 +176,7 @@ func (s *Store) SetSessionWorkspace(ctx context.Context, id SessionID, p princip
 		var rows []Session
 		// 已软删的行不锁、不改挂。调用方看到的和没有这场会话一样。
 		if err := tx.Raw(
-			`SELECT id, tenant_id, user_id, visibility, workspace_id FROM sessions WHERE id = ? AND deleted_at IS NULL FOR UPDATE`,
+			`SELECT id, tenant_id, user_id, visibility, workspace_id FROM sessions WHERE id = ? AND deleted_at IS NULL`+sqlForUpdate(tx),
 			id).Scan(&rows).Error; err != nil {
 			return err
 		}

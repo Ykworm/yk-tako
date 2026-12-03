@@ -1,7 +1,9 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-11-30（[doc/104](104-Go项目结构重构.md) **批次 1 · Dialogue 迁出已落地、已验收**：对话检索迁入 `internal/dialogue`，新增组合根 `internal/app` 与信封包 `internal/httpapi`，包边界机器检查入库；批次 2–4（Flow／编排／记忆）未施工。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
+> 最后核对：2026-12-03（**身份层 Cookie 会话已落地、机器验收绿、待用户验收**：web 前端登录态改 HttpOnly cookie + PG `web_sessions` 行，前端删除票管理；Bearer + refresh 轮换保留给 curl／原生 App，双轨按是否带 Authorization 头区分；新业务码 111106；refresh 轮换「旧票重现」判罚软化分两态；既有端点响应 JSON 字节零变化。落点 `internal/runengine/{auth,web_session_store,origin,identity_store,server}.go`、`web/src/{auth,mutation,App}`；契约用例 106–109、活体 `auth_cookie_live.sh`；细则见 doc/40 §4.2g、19v6-01 认证前置节与 doc/16 §2c 新行。**未 commit**。下行保留同日基线：）
+> 此前核对 2026-12-02（新增 [doc/106](106-三块运行形态.md) **第一包已施工、待验收**：产品按 server／client／durable 三块讨论。server = 现在的 `yktako` + Vue。第一包是 `yktako -durable`（本机 SQLite，不拨号中心 PG／Redis）上的一场聊天，活体脚本在 8971 通过。client、Electron、工具派到桌面、持久 Task 还没有。能力表未翻已落地。同日另有 [doc/105](105-deferred工具名录.md) **方案待点头、未施工**：deferred 工具（现状 = `mcp__` MCP 工具）加只含名字的常驻名录，载具 = `tool_search` 描述（门牌）；先见名、再用现有 `tool_search` 装载；不碰 client mode 终态／`mcp__`=deferred／激活集只活一场 run 三条裁定，四 API 契约字节零变化。未改变任何已落地能力状态。下行保留 2026-11-30 基线：）
+> 此前核对 2026-11-30（[doc/104](104-Go项目结构重构.md) **批次 1 · Dialogue 迁出已落地、已验收**：对话检索迁入 `internal/dialogue`，新增组合根 `internal/app` 与信封包 `internal/httpapi`，包边界机器检查入库；批次 2–4（Flow／编排／记忆）未施工。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
 > 代码路径均相对 `yk-tako-eino/`。
 
@@ -24,7 +26,7 @@
 **按任务查：**
 
 - 改运行引擎、API、存储：先读 19-v6 四篇，再查本表第 1 节。
-- 加工具、改子代理：`19v6-05`、`19v6-08`、`doc/23`、`doc/25`、`doc/26`、`doc/39`。
+- 加工具、改子代理：`19v6-05`、`19v6-08`、`doc/23`、`doc/25`、`doc/26`、`doc/39`；deferred 工具名录（先见名、再装载）见 `doc/105`（待点头）。
 - 改上下文压缩：`19v6-07`、`19v6-09`、`19v6-10`。
 - 改登录、租户、会话归属：`doc/28`、`doc/34`、`doc/35`。
 - 改响应信封／业务码表：`doc/40`（规则在根 `AGENTS.md`，码表在 doc/40 §4）。
@@ -36,7 +38,7 @@
 - 改视觉（配色／字阶／间距／圆角／侧栏三段／手机抽屉／气泡）：`doc/51`。
 - 加技能、改技能目录／加载／依赖／管理面：`doc/52`。
 - 改删除与档案清理（连带删会话、单场删除、保留窗口）：`doc/37`。
-- 改记忆、召回：现行实现 `doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）与 `doc/84`（对话原文 ES + Milvus，已落地）；**下一代能力与架构**见 `doc/96`（理想记忆体系，待点头），**能力驱动 Eval** 见 `doc/97`（待点头），**人手场景样例**见 `doc/99`；**对话检索诊断页（dev）**见 `doc/101`（端点契约现行）；**项目记忆诊断页（dev）**见 `doc/102`（端点契约现行）；**诊断页页面形态**以 `doc/103` 为准（三页签合一＋可收起侧栏，取代 101/102 的独立直达页形态）。`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；nanoMuse 借鉴：`doc/62`。
+- 改记忆、召回：现行实现 `doc/65`（已落地：`pipeline` = PG 两层 + 抽取代理 + Redpanda；`markdown` = `USER.md` / 项目 `runtime/memory/MEMORY.md` 同步直写）与 `doc/84`（对话原文 ES + Milvus，已落地）；**下一代能力与架构**见 `doc/96`（理想记忆体系，待点头），**能力驱动 Eval** 见 `doc/97`（待点头），**人手场景样例**见 `doc/99`（A–E 已试跑）与 `doc/107`（第二批 F–K，剧本已写）；**对话检索诊断页（dev）**见 `doc/101`（端点契约现行）；**项目记忆诊断页（dev）**见 `doc/102`（端点契约现行）；**诊断页页面形态**以 `doc/103` 为准（三页签合一＋可收起侧栏，取代 101/102 的独立直达页形态）。`doc/29` 的线一已被 doc/65 取代，线二 `dialogue_chunks` 仍现行；nanoMuse 借鉴：`doc/62`。
 - 改崩溃续跑：`doc/30`。
 - 改 Redis 临时键（移除 draft）：`doc/38`。
 - 改流式端点：`doc/31`。
@@ -57,7 +59,7 @@
 - 改 Flow call 收尾超时、结果路径预览、Replay 与业务失败谁盖谁、终稿对质：[doc/98](98-Flow收尾超时与结果可见性.md)（✅ 已落地，2026-11-28）。
 - 改 Flow 子代理与 Driver 的数据面／出生装配（黑板、窄凭据、控制通道、Driver 内 call 级模型代理；不做独立 proxy 服务）：并入 [doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 第 2 节第 14–19 条与第 3.4／第 5／第 8 节（原 doc/94 已删除）。
 - 改 Flow 结果的发布／交付文件引用：`doc/89`（已落地，2026-11-23；建立在 doc/85 v1 已施工的终态契约上）。
-- 改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：`doc/87`（方案待点头、未施工）。
+- 改桌面客户端（壳／调试面）、SQLite 单机化、桌面检索与记忆、桌面审批与 diff：`doc/87`（交互稿，待点头、未施工）。产品切块（server／client／durable，client 可执行本机工具，durable 不依赖中心库）以 [doc/106](106-三块运行形态.md) 为准（第一包 `yktako -durable` 已施工、待验收）。
 - 改后台命令（前台等待窗口／job 输出／停止／失联恢复）、`wait_task` 就地认领与路径账本：`doc/82`（已落地）。
 - 改目标可行性判断、继任编排组与 handoff：`doc/75`；改项目内容根、运行资源容器与整容器删除：`doc/76`（两篇 2026-11-13 已落地）。
 - 改对话页右侧任务面板（项目 Task 常驻、处理项就地打开）：`doc/77`（已落地）。
@@ -276,9 +278,9 @@
   - **F3 已落**：工具区前端 `web/src/ToolsView.vue`（列表带「被技能引用」、上传、同名覆盖确认、删除确认、无检测按钮），导航与路由接进 `App.vue`；技能详情每个缺失依赖旁「上传 <名字>」跳到工具区预填；`api.ts` 加三个端点封装，`mutation.ts` 补 `tools_changed` 事件类型，`ConfirmDialog` 加 `tone`／`busyText`；浏览器全流程验收 + `npm run typecheck`／`build` 绿
   - **G1 已落**：`.staging`／`.trash` 的 24h 清扫（`internal/runengine/tempsweep.go`，`tempDirTTL` + `sweepTempDirs(root, now)`）只在已有的锁内跑——技能安装／删除／租户重扫／全量重扫（每个根各清一次）、工具上传／删除；技能根与工具根同一规则，启动时不扫盘、失败只记日志（`TestSweepTempDirsByMtime`／`NoDirs`）。活体：两个根各造 25 小时前与刚建的条目 → 一次 `rescan`（技能根）与一次工具删除（工具根）之后旧条目消失、新条目留下；`rescan` 对账：造目录 → `added` 有它、删目录 → `removed` 一次、再扫 `removed:[]`、表里无重复行；并发装+扫三轮技能都不丢
 
-- **54** [运行级 OTel 追踪](54-运行级OTel追踪.md) ✅（已落地，2026-10-31）
-  - 落点：`yk-tako-eino/internal/observability/`（装配／内容序列化／开关）、`internal/runengine/{trace.go,trace_run.go,worker.go,journal.go,recall.go,compact.go,memory.go,server.go}`、`cmd/yktako/main.go`、`.env`（内容开关）
-  - 2026-10-31 立项并同日 A1–A9 落地。按 **OTel GenAI 语义**写 span（`gen_ai.*` 均为 Development），走 **OTLP/http protobuf** 上报 CozeLoop：run 根 `invoke_agent yktako`（CLIENT；usage 口径＝对话账本 `tako.usage.scope=conversation`，与 usage 帧求和逐值对账）、HTTP 入口 `POST /api/runs`（SERVER，`tako.run.start_delay_ms`）、每次模型调用 `chat <model>`（TTFT/TPOT/usage/内容）、每次根级工具 `execute_tool`，以及 `tako.step.{quota,workspace,history,recall,compact,finalize,memory_extract}` 内部步骤 span（召回下挂 `search_memory`/`retrieval`）；内容属性由 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` 控制（`.env` 默认 `SPAN_ONLY`，8KiB/文本段、64KiB/属性截断）；缺令牌/空间 ID 即 noop，导出失败只记日志、不影响 run。**实跑证据（2026-10-31）**：探针回 `exported:true`；真 run 日志打出 `traceId=`，含 `get_time` 调用的一轮 usage 帧求和 13717/112 与根 span 同源；`go test ./internal/runengine ./internal/observability` 全绿。**注**：`COZELOOP_WORKSPACE_ID` 必须是令牌所属工作区，不匹配时 OTLP 回 400。台账 `tmp/cozeloop/`（不入库）。**2026-11-01**：新增第二出口 Langfuse（`LANGFUSE_PUBLIC_KEY`／`LANGFUSE_SECRET_KEY`／`LANGFUSE_BASE_URL`；与 CozeLoop 可并存双发、可单发、都不配即 noop），实测 `gen_ai.*` 到 Langfuse 原生模型（AGENT／GENERATION／TOOL、sessionId、usage、工具入参回执）的映射与 v2 observations 读回路径，见该篇 §3.1
+- **54** [运行级 OTel 追踪](54-运行级OTel追踪.md) ✅（已落地，2026-10-31；**2026-12-03 唯一出口火山云 APMPlus**）
+  - 落点：`yk-tako-eino/internal/observability/`（装配／内容序列化／开关）、`internal/runengine/{trace.go,trace_run.go,worker.go,journal.go,recall_composer.go,compact.go,server.go}`、`cmd/yktako/main.go`、`.env`（`TAKO_APMPLUS_*` + 内容开关）
+  - 按 **OTel GenAI 语义**写 span，走 **OTLP/gRPC** 上报 **火山云 APMPlus**（`TAKO_APMPLUS_APP_KEY` 装进 `X-ByteAPM-AppKey` 头；`TAKO_APMPLUS_ENDPOINT` 默认 `apmplus-cn-beijing.volces.com:4317` 明文；APP_KEY 缺 = noop；APMPlus 无脚本读回 API，逐 span 落库靠 trace-check 探针 + 控制台人工抽验）。run 根 `invoke_agent yktako`、HTTP 入口、`chat`／`execute_tool`、以及 `tako.step.{quota,workspace,history,recall,compact,finalize}`；步骤摘要另写 `tako.observation.input/output`（原名 `langfuse.observation.*`，2026-12-03 改名；召回步骤 output 默认带注入块真产物、内容开关可关，其余步骤纯摘要）。内容开关 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`（默认 `SPAN_ONLY`）。**2026-12-02**：退役 CozeLoop 出口与 `cozeloop.span_type`（该后端已不可用）。**2026-12-03**：退役 Langfuse 出口（凭据读取、exporter、Basic 头均删除）。同日补 **APMPlus AI 视图伴生键**（照官方 `eino-ext/callbacks/apmplus` 约定：resource `apmplus.business_type`、`gen_ai.span.kind`、`gen_ai.response.model`、旧名 tokens、`gen_ai.session.id`、入口旧版 http 键；`execute_tool` 改 CLIENT）——详见 doc/54 §2.7。
 
 - **56** [Agent 测试与基准选型（方案·部分落地）](56-Agent测试与基准选型.md) 🔶（G1 已跑完出数，两臂配对 11-01，k=5 基线 11-02）
   - 落点：`scripts/bench/`（`row.schema.json` / `arms/tako.py` / `arms/dsh.py` / `judge.py` / `cases/gaia_l1_25.json` / `slice.py` / `run_bench.py` / `pricing.json` / `check-schema.sh`）；回填 `scripts/eval/`（doc/83-场景化Eval方案）仍未施工；不改 `internal/runengine/`
@@ -401,9 +403,13 @@
   - 文档复核补齐：accepted 重放只比较并确认，不重复落库，保留原 evaluating 尾行重求；规划 Instruction 替换工作正文，首次/恢复一致；options_json 保存 label 等字段，空 key 不撞唯一索引；删除缓存展示残留，补齐 incident 活体脚本。保留不同 toolCallId 可创建不同 Flow 的既定语义，新业务码施工后只在 doc/40 登记，不改变能力状态
   - 最终综合：base=85；从 86-GPT 移植 QuickJS-WASM 执行、求值轮次、未知副作用恢复前处理、严格 outputSchema/成功失败结果与 unjoined_calls，从 86-ds 吸收固定运行时前置能力验证。后续讨论已删去命名 Flow Agent 与同步子执行容量预留，同日拍定 QuickJS-WASM 纳入本期。两份 86 均已标记为候选记录、不作施工真源；纯 Go 内嵌 JS、revision 复用和 Flow 专属文件发布替换未进入最终稿。评分、取舍与验证见 `doc/log/2026-11-20-Flow-Arena最终综合.md`
 
-- **87** [桌面客户端方案](87-桌面客户端方案.md) ⬜（方案待点头，2026-11-21 立项；施工在独立分支、排服务端待做项之后）
+- **106** [三块运行形态：server、client、durable](106-三块运行形态.md) ⬜（2026-12-02 立项；第一包已施工、待验收，整条能力未标已落地）
+  - 落点：第一包 `yktako -durable`（`cmd/yktako/main.go`、`internal/runengine/durable_store.go`、`durable_live.go`）。现有 server 仍是 `NewServer`、`server.go`、`web/src/App.vue`。client 未施工
+  - 产品只按三块讨论：server 是已经存在的 Web Chat SaaS；client 是连接后端的桌面，可执行后端派来的本机工具，不自存 Agent／Task／run；durable 是可单独跑在任意服务器上的轻量运行时，用本机 SQLite／文件留下 Agent／Task／run，不经过中心 PG／Redis。这条线新增 durable，以及 client 能连上它。不另做 SaaS、不另做 Cloud Agent、不把现有 server 拆开、不把同一场 run 在两个后端之间搬运。doc/87 的壳与审批稿仍有效，其「客户端不执行工具」「桌面 = 整台引擎换 SQLite」不再作为产品定义。第一包 `tmp/106-durable最小一场/施工包.md` 已施工、待验收：durable 上一场聊天，页面用 `TAKO_ENGINE` 指过去。工具派到桌面与 Electron 不在这一包
+
+- **87** [桌面客户端方案](87-桌面客户端方案.md) ⬜（方案待点头，2026-11-21 立项；施工在独立分支、排服务端待做项之后。**2026-12-02：产品切块改由 [doc/106](106-三块运行形态.md) 说明**）
   - 落点：—（未施工。预计 `yk-tako-eino/desktop/`（Electron main/preload/打包，新目录）、`yk-tako-eino/web/`（`debug.html` 多页入口 + `src/debug/` + `contract.ts`；现有文件除 `vite.config.ts`/`package.json` 最小改动外不动）、`internal/runengine/`（SQLite 后端、检索 sqlite 模式两臂、审批 kind、diff 捕获）、`scripts/acceptance/`（新契约用例）；`AGENTS.md` 三处过期表述随落地修正）
-  - 同一引擎两种落点（服务端多租户 + 桌面单人本地）。桌面 = Electron 薄壳复用 `web/`（normal=现有 UI 原样；debug=独立入口 + 运行时开关，门 = 本地文件/环境变量）+ SQLite 单机化（GORM 换 modernc 纯 Go，Redis 临时键逐类去留，完成线 = 同一套契约验收全绿，服务端极简部署先受益）+ 检索 `sqlite` 模式（词法 FTS5 + bigram external-content 表、向量暴力扫——原样复用 doc/84 臂接口与 RRF）+ 记忆 markdown 档 + 桌面审批制与 diff/编辑（翻 doc/41 §3.1、doc/78 之案）。七项用户拍板见该篇 §2；SSE 过转发为动工前置 spike、判定标准与退路见该篇 §4.3。不变量：客户端不执行工具、run 与客户端解耦、契约真源唯一
+  - 交互稿仍写：Electron 薄壳复用 `web/`、调试入口、检索 sqlite 模式、记忆 markdown 档、桌面审批与 diff。七项用户拍板见该篇第 2 节。产品切块（client 可执行本机工具、durable 不是整台引擎换 SQLite）以 doc/106 为准，本篇「客户端不执行工具」不再作为现行定义
 
 - **89** [Flow 结果发布](89-Flow结果发布.md) ✅（2026-11-23 落地；Flow succeeded 后引擎把 final_result 发布成项目 content/ 下的 .md，交付 reply 带 file_ref 日志行可点开预览，blocked 可显式重发；来源 = doc/85 v1 手工验收 M7 的两个实测发现）
   - 落点：`internal/runengine/flow_publish.go`（发布与 CAS 状态机）、`flow_store.go`（`ReconcilePendingResultPublish`、`RepublishFlow`）、`flow_steps.go`（成功时同事务登记 pending）、`flow_api.go`（republish 端点）、`agent_task_delivery.go`（通知文案 + `file_ref` 程序帧）、`web/src/FlowView.vue` 与对话页（帧渲染、预览跳转、重试按钮）、`scripts/acceptance/flow_publish_live.sh`
@@ -440,9 +446,9 @@
   - 核心：`full` 直接放行；`autonomous` 查同 session 24h 已决定行，无则挂起；`ask_each` 每 call 首出网单独审；引擎旁路轮询 pending → Redis SSE；上游拒 `response_format` 时降档；校验前 `stripJSONFence`；接手复用 `recoveryOf`／abandon，不新开 REST
   - 完成线：三档策略活体、session 记忆不重复弹卡、围栏 JSON call succeeded、response_format 真接口结论登记、接手／放弃 API、信封四码进 expected／contract_test；2026-11-27 隔离 8943 活体全绿。2026-12-01 补：无上限等待＋终态收口器单测（`flow_net_gate_test.go`）与三场景活体全绿，REST 字节零变化
 
-- **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；**2026-11-28 钉推进优先级：Personal 切片优先**；编号不复用已删除的旧 doc/94 Flow 数据面稿）
+- **96** [理想记忆体系（能力优先 · 多载体 · 可独立）](96-理想记忆体系.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；**2026-11-28 钉推进优先级：Personal 切片优先**；**2026-12-02 记忆类型术语换业界通用词**：语义／情景／过程记忆，能力 ID 不变；编号不复用已删除的旧 doc/94 Flow 数据面稿）
   - 落点：—（未施工。目标态 `memorykernel/` + 宿主适配；现行实现仍见 doc/65、doc/84）
-  - 核心：能力表 C/E/H/G/M/S；Memory Kernel 长期形状；**M4 默认不变**，Personal 是记忆层切片；第 7.1 节临时不确定项（多模态、Episode 可纯 Milvus）未拍默认
+  - 核心：能力表 C/E/H/G/M/S；Memory Kernel 长期形状；**M4 默认不变**，Personal 是记忆层切片；第 7.1 节临时不确定项（多模态、情景记忆可纯 Milvus）未拍默认
   - 完成线：点头后另开施工包——P0 → doc/97 金样 → Personal → Kernel → 其后；AML Coding 不作闸；本文不授权改代码
 
 - **97** [记忆能力 Eval（能力契约驱动）](97-记忆能力Eval.md) ⬜（**方案待点头、未施工**，2026-11-26 立项；能力 ID 真源 doc/96；2026-11-28：第一批后下一波 = Personal；AML Coding 不作闸）
@@ -455,9 +461,12 @@
   - 核心：收尾时钟不吃 `Wait`；结果路径可预览；Replay 失败不盖 `agent_failed`；终稿非法 JSON 可对质；Flow 沙箱内 search/fetch 能落盘、`.` 可列 content；落盘失败时回执如实声明不含标题／链接／正文
   - 完成线：`go test ./internal/flowhost ./internal/runengine` + vet + build 全绿；单测覆盖各节（含失败回执新文案金样）
 
-- **99** [记忆能力场景样例（人手试跑剧本）](99-记忆能力场景样例.md) ⬜（**样例**，2026-11-28：给人跟着测；不是施工包、不是机器 Eval 真源）
+- **99** [记忆能力场景样例（人手试跑剧本）](99-记忆能力场景样例.md) 🔶（**样例**；2026-12-03：**人手 A–E 已试跑完成**；机器 case 未建；不是施工包、不是机器 Eval 真源）
   - 落点：—（不改代码；将来机器 case 从本文抄世界态）
-  - 核心：五案 A–E → doc/97 的 `c-revise-chain`／`c-forget-suppress`／`c-stale-job-lose`／`e-paraphrase-weekend`／`p-pref-resident-apply`
+  - 核心：五案 A–E → doc/97 的 `c-revise-chain`／`c-forget-suppress`／`c-stale-job-lose`／`e-paraphrase-weekend`／`p-pref-resident-apply`；完成标记见正文第 0 节；第二批见 [doc/107](107-记忆能力场景样例-第二批.md)
+- **107** [记忆能力场景样例 · 第二批（人手试跑剧本）](107-记忆能力场景样例-第二批.md) ⬜（**样例**，2026-12-03：承接 doc/99；人手未跑；不是施工包、不是机器 Eval 真源）
+  - 落点：—（不改代码；将来机器 case 从本文抄世界态）
+  - 核心：六案 F–K → Personal 改口／忘掉／不靠情景 + E2 零命中 + C5／C1 近义与闲聊 + C6 冲突可见
   - 完成线：人手可按种子→动作→过线走完；机器化仍归 doc/97
 
 - **100** [Flow 能力场景样例（人手试跑剧本）](100-Flow能力场景样例.md) ⬜（**样例**，2026-11-28：给人跟着测；不是施工包、不是机器 Eval 真源）
@@ -475,9 +484,9 @@
   - 核心：`-dev` 项目右键同源新标签页，保留 opener 继承登录态；固定项目、主体只读；当前用户跨项目 user＋当前项目 workspace 记忆；层／归属／状态筛选、默认 active 未过期、倒序分页与完整来源／生命周期详情；markdown 返回 118001 不伪装空列表；旧观测接口不变。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「Memory items」页签取代。**多选删除（2026-12-03）**：所有状态行都有勾选框、全选＝当前页、ConfirmDialog 确认后**物理删行**（用户两次拍定：「做真的 remove」＋「所有状态的都可以删除」；可见即删，重复删除回 not_found，doc/65 §4.3 不变量 2 已加注记）
   - 验收：后端真实 PG 测试、契约用例 105（25/25）、成功／空页／空证据字段／错误快闸与前端 Playwright 5/5 已通过；真实浏览器新标签页入口、登录态继承、原页状态保持、独立页无侧栏／导航／聊天操作与窄屏走查通过；对话检索状态失败不影响记忆菜单。核心全量契约 686 通过、2 个 ES 外部依赖不可用导致的失败、2 跳过；全量 Go 测试仍有一项既有迁移用例失败。**删除增量**：快闸 `TestDevMemoryItemsDelete*` 六个＋契约用例 110（全状态可删）
 
-- **103** [项目诊断页（dev · 三页签合一）](103-项目诊断页.md) ✅（**已落地、已验收**，2026-11-30）
-  - 落点：`web/src/{ProjectDiagnosticsView.vue,MemoryFilesView.vue,DialogueRetrievalView.vue,MemoryDiagnosticsView.vue,App.vue,TreeContextMenu.vue,api.ts}` + `web/e2e/project-diagnostics.spec.ts`；**后端零改动**
-  - 核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 `railOpen`，订阅 mutations＋SSE、跳过聊天机械）；`KeepAlive` 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 `GET /api/dev/memory-file`（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug
+- **103** [项目诊断页（dev · 三页签合一）](103-项目诊断页.md) ✅（**已落地、已验收**，2026-11-30；**2026-12-03 增补页签栏常驻项目名＋侧栏项目行点击就地切换＋高亮（§2.4），已施工待用户验收**）
+  - 落点：`web/src/{ProjectDiagnosticsView.vue,MemoryFilesView.vue,DialogueRetrievalView.vue,MemoryDiagnosticsView.vue,App.vue,TreeContextMenu.vue,api.ts}` + `web/e2e/project-diagnostics.spec.ts`；**后端零改动**（2026-12-03 的软删端点归 doc/102 §4.1）
+  - 核心：取代 doc/101/102 的页面形态——项目右键「项目诊断」同源新标签页开 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`，一页三页签（对话原文／Memory items／记忆文件）；恢复可收起项目侧栏（复用 `railOpen`，订阅 mutations＋SSE、跳过聊天机械）；`KeepAlive` 切页签保状态；诊断页内右键就地换项目；记忆文件页签接既有 `GET /api/dev/memory-file`（USER.md／项目 MEMORY.md 原文＋用量，parseError 用量未知）；顺带修收起态品牌行溢出 rail 致展开按钮被主面板盖住的全局布局 bug。**看准在诊断谁（2026-12-03）**：页签栏最左常驻「项目诊断 · <项目名>」＋workspaceId（三页签共用，此前只有 Memory items 页头写名）；诊断页侧栏项目行点击＝就地切换＋高亮（`data-testid=tree-project-diagnosing`），重复点当前行保持展开/收起，聊天页行为不变
   - 验收：前端 typecheck／build 绿；Playwright `project-diagnostics.spec.ts` 10/10；隔离引擎 8943＋Vite 5174 真实后端浏览器走查金色路径（截图 `tmp/103-项目诊断页/evidence/`）。既有无关失败 3 项（files／md-preview，ChatDock committed 代码＋真实数据 flaky，本任务 diff 不触及）
 
 - **104** [Go 项目结构重构：主循环留在一包，旁边四套系统拆出去](104-Go项目结构重构.md) 🔶（**批次 1 · Dialogue 迁出已落地、已验收**（2026-11-30）；批次 2–4（Flow／编排／记忆）未施工）
@@ -485,6 +494,12 @@
   - 核心：`NewWorker` 的工具清单和 handler 链保持各一个函数；对话检索、记忆、Flow、编排各自成包，工具清单只替换原位置，召回组合与跨域事务由 `app` 注入。Flow 整体一包，Task／workspace／后台 job 同归 orchestration。不建 `agent`、`tooling`、`skills`、`persistence`、`eventing`
   - 完成线：不改 HTTP／SSE／帧／业务码／SQL／表结构、工具顺序与恢复行为；包依赖机器检查、全量 Go 测试／vet／build、四套系统的活体和契约矩阵通过；本文不授权改代码
   - 批次 1 验收：完成线 14/14；8/8 活体 EXIT=0（含新增 lifecycle 的 ES/Milvus delete/move 实证）；契约矩阵 681 过/1 模式互斥失败（用例 86，非回归）；六端点与施工前逐字节一致；`go test ./...` 无新增红。附带修正：索引自愈排除已软删会话的 run（doc/84 §6.3 删除持久性，回归测试钉住）；验收断言新增「▲ 争议」色（误报不判红）
+
+- **105** [deferred 工具名录（先见名、再装载）](105-deferred工具名录.md) ⬜（方案待点头，2026-12-02 立项，未施工）
+  - 落点（预计）：`internal/runengine/toolsearch.go`（名录渲染进 `tool_search` 描述；未施工，点头后出施工包）
+  - 核心：deferred 目录（现状 ≡ `mcp__` MCP 工具）加一份**只含名字**的常驻名录，载具 = `tool_search` 描述（「门牌」）——装配点现成、可见性随门（没挂 `tool_search` 的子代理不见名录）、零新增注入通道；上限 200 条 + 溢出提示行；deferred=0 时描述逐字节同现状。装载语义不变：见名 ≠ 可用，点名 `tool_search` 后同 run 下一次调用即声明
+  - 不动：client mode 终态底座（19v6-06 §6）、`mcp__`=deferred 机械规则、激活集只活一场 run（19v6-05 §5）——三条裁定一字不改；不做名+描述摘要层、不做点名装载新工具、不做跨 run 持久化。四 API 契约字节零变化、`expected.json` 不动
+  - 推导：失败面从「不知道存在」收成「知道名但没装载／没搜中」（§3）；名录恒定前缀、缓存中性，14 条约 200 token、100 条约 1.2k token（§3.2 量级估算）；与复刻目标（摘要层先见名，19v6-06 §4.3）对齐；技能目录先例（doc/52 D28）同族对照
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

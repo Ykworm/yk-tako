@@ -22,8 +22,8 @@ import (
 	"gorm.io/gorm/logger"
 
 	"yk-tako-eino/internal/app"
-	"yk-tako-eino/internal/dialogue"
 	"yk-tako-eino/internal/config"
+	"yk-tako-eino/internal/dialogue"
 	"yk-tako-eino/internal/observability"
 	"yk-tako-eino/internal/runengine"
 )
@@ -119,6 +119,26 @@ func envOn(key string) bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv(key)), "off")
 }
 
+// engineListenPort 取监听地址的端口部分：最后一个冒号之后的数字串；
+// 无冒号（如 "8901"）或冒号后非纯数字 = 解析不出，返回空串。
+// dev 模式拿它给 Redpanda 消费组名拼后缀（本机同跑多个 dev 实例时各自成组）。
+func engineListenPort(addr string) string {
+	i := strings.LastIndex(addr, ":")
+	if i < 0 {
+		return ""
+	}
+	p := addr[i+1:]
+	if p == "" {
+		return ""
+	}
+	for _, r := range p {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return p
+}
+
 func main() {
 	// 内部模式必须先于 .env、普通 flags、模型配置和 PG/Redis 连接分流。内部进程
 	// 只拿各自的最小环境；未知 mode 与坏启动身份都直接非零退出。
@@ -142,6 +162,8 @@ func main() {
 	observability.Setup(context.Background())
 
 	engine := flag.String("engine", "127.0.0.1:8090", "listen address")
+	durable := flag.Bool("durable", false, "sqlite state on this machine; do not dial Postgres or Redis")
+	statePath := flag.String("state", "./durable-state/tako.db", "sqlite file for -durable; must not sit inside -workspace")
 	batch := flag.Int("batch-window", 200, "per-batch limit for frames/log reads")
 	dev := flag.Bool("dev", true, "register dev-only endpoints (reset)")
 	bootstrapAdmin := flag.String("bootstrap-admin-email", os.Getenv("TAKO_BOOTSTRAP_ADMIN_EMAIL"), "existing user email to mark system admin at startup")
@@ -355,15 +377,37 @@ func main() {
 	log.Printf("model %s (%s)", opened.Ref, opened.Protocol)
 
 	// fail fast 同理：Redis 与 PG 任一不可达就不进监听——四个端点全要动存储（闸在 PG、临时态在 Redis），
-	// 半死的进程只会给每个请求回 500。
-	store, err := app.OpenStore(ctx, *redisAddr, *pgDSN, runliveTTL, *leaseTTL, hooks)
-	if err != nil {
-		log.Fatal(err)
+	// 半死的进程只会给每个请求回 500。-durable 不拨这两处，状态在本机 SQLite。
+	var store *runengine.Store
+	var err error
+	if *durable {
+		email := strings.TrimSpace(os.Getenv("TAKO_DURABLE_EMAIL"))
+		password := os.Getenv("TAKO_DURABLE_PASSWORD")
+		if email == "" || password == "" {
+			log.Fatal("durable: 没给 TAKO_DURABLE_EMAIL 或 TAKO_DURABLE_PASSWORD")
+		}
+		store, err = runengine.OpenDurableStore(*statePath, *workspace, runliveTTL, *leaseTTL)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = store.SeedDurableOperator(ctx, email, password); err != nil {
+			log.Fatalf("durable operator: %v", err)
+		}
+		// 聊天装配要读出厂子代理。规格来自 agents/*.md，不是租户密钥。
+		if err = store.SeedAgentDefaults(ctx, *agentsDir); err != nil {
+			log.Fatalf("agent defaults: %v", err)
+		}
+		log.Printf("durable state %s (postgres and redis are not dialed; runlive ttl %s, lease %s renew %s)", *statePath, runliveTTL, *leaseTTL, *leaseRenew)
+	} else {
+		store, err = app.OpenStore(ctx, *redisAddr, *pgDSN, runliveTTL, *leaseTTL, hooks)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := store.SeedAgentDefaults(ctx, *agentsDir); err != nil {
+			log.Fatalf("agent defaults: %v", err)
+		}
+		log.Printf("redis %s + pg %s (runlive ttl %s, lease %s renew %s)", *redisAddr, *pgDSN, runliveTTL, *leaseTTL, *leaseRenew)
 	}
-	if err := store.SeedAgentDefaults(ctx, *agentsDir); err != nil {
-		log.Fatalf("agent defaults: %v", err)
-	}
-	log.Printf("redis %s + pg %s (runlive ttl %s, lease %s renew %s)", *redisAddr, *pgDSN, runliveTTL, *leaseTTL, *leaseRenew)
 	// 密钥缺失在这里退，不让后面的抽取循环先跑起来再被 Fatal 掐掉。
 	auth, err := runengine.NewAuth(store, *dev)
 	if err != nil {
@@ -456,24 +500,36 @@ func main() {
 		memCfg.Extract = false
 		memCfg.Recall = false
 	}
+	if *durable {
+		memCfg.Extract = false
+		memCfg.Recall = false
+		memCfg.RAG = false
+	}
 	store.ConfigureMemory(memCfg)
 
 	// 批次 1：对话检索侧由 app 组合根装配，注入 Store 的召回组合器与事务端口。
 	// counter 可能为 nil（compact-window=0），但 embedding 分批需要计数器，这里兜底建一个。
-	if counter == nil {
-		if counter, err = runengine.NewCl100kCounter(); err != nil {
-			log.Fatalf("dialogue counter (cl100k): %v", err)
+	// -durable 不接外部检索，也不建 dialogue 的表。
+	var dialogueStop func()
+	var dialogueStore *dialogue.DialogueStore
+	if !*durable {
+		if counter == nil {
+			if counter, err = runengine.NewCl100kCounter(); err != nil {
+				log.Fatalf("dialogue counter (cl100k): %v", err)
+			}
 		}
-	}
-	dialogueStore, err := app.ComposeDialogue(ctx, store.Postgres(), store, memCfg, counter)
-	if err != nil {
-		log.Fatalf("dialogue composition: %v", err)
+		dialogueStore, err = app.ComposeDialogue(ctx, store.Postgres(), store, memCfg, counter)
+		if err != nil {
+			log.Fatalf("dialogue composition: %v", err)
+		}
 	}
 
 	// 线二的 pg_search 索引（doc/29 §5.4）：RAG 开且 preload/扩展缺失 = 启动即退；
 	// RAG 关完全不碰扩展（建表由 OpenStore 的 AutoMigrate 照常完成）。
-	if err := dialogueStore.EnsureDialogueIndex(ctx); err != nil {
-		log.Fatalf("dialogue index: %v", err)
+	if dialogueStore != nil {
+		if err := dialogueStore.EnsureDialogueIndex(ctx); err != nil {
+			log.Fatalf("dialogue index: %v", err)
+		}
 	}
 	// 线二重建（doc/29 §11 D3）：显式清空派生副本，索引循环从 complete 的 runs 反查重建。
 	// RAG 关时索引循环不启动——清空后没人重建，所以旗标与开关互斥，手误启动即退。
@@ -497,12 +553,15 @@ func main() {
 	// 与 TAKO_MODEL 的启动 fail fast 不同：主模型没有可降级对象，子代理规格有）。
 	modelRegistry := config.NewModelRegistry(config.Environ())
 	tenantModels := runengine.NewTenantModels(modelRegistryResolver{modelRegistry}, os.Environ(), opened.Ref)
+	if *durable {
+		tenantModels.UsePlatformKeys()
+	}
 	store.SetTenantModels(tenantModels)
 
 	// 开发期：.env／进程环境的 *_API_KEY 与主模型 ref（opened.Ref）同步进
 	// TAKO_DEV_TEST_EMAIL 个人租户（配置页不好用时改 .env 再启动即可）。-dev 默认开；
 	// 也可 TAKO_SYNC_ENV_SECRETS=on。同步失败只打日志，不挡启动。
-	if *dev || envOn("TAKO_SYNC_ENV_SECRETS") {
+	if !*durable && (*dev || envOn("TAKO_SYNC_ENV_SECRETS")) {
 		if n, err := store.SyncEnvRuntimeFromDevEnv(ctx, opened.Ref); err != nil {
 			log.Printf("env runtime sync: %v", err)
 		} else if n == 0 {
@@ -514,8 +573,10 @@ func main() {
 	// 旧 memory_items 行迁成 recall/workspace、旧列与旧表清掉。**可重入**——第二次启动
 	// 整步跳过（每一步都以「输入还在不在」为闸），不会重复搬、不会把 teamInstructions 追加两遍。
 	// 迁移失败 = 启动失败：带着半迁移的库继续跑，两种模式的记忆语义就是错的。
-	if err := store.MigrateMemorySchema(ctx); err != nil {
-		log.Fatalf("memory migrate: %v", err)
+	if !*durable {
+		if err := store.MigrateMemorySchema(ctx); err != nil {
+			log.Fatalf("memory migrate: %v", err)
+		}
 	}
 
 	// 记忆的视图与 BM25 索引（doc/65 §4.1/§4.4）：pipeline 且 Extract/Recall 任一开才需要；
@@ -524,6 +585,16 @@ func main() {
 	if memCfg.Mode == runengine.MemoryModePipeline && (memCfg.Extract || memCfg.Recall) {
 		if err := store.EnsureMemoryIndexes(ctx); err != nil {
 			log.Fatalf("memory index: %v", err)
+		}
+	}
+
+	// dev 模式的 Redpanda 消费组名追加引擎端口后缀（-dev && !-durable && 端口可解析）：
+	// 本机同跑两个 dev 实例时各自成组，落在对方分区上的叫醒消息不会被拿自己的库查 job
+	// 后按「任务不存在」误 ack。后缀为空（线上 / -durable / 端口解析不出）= 现组名、行为不变。
+	queueGroupSuffix := ""
+	if *dev && !*durable {
+		if port := engineListenPort(*engine); port != "" {
+			queueGroupSuffix = "-" + port
 		}
 	}
 
@@ -544,7 +615,7 @@ func main() {
 			}
 			return inst.Chat, nil
 		}
-		stop, wake, err := runengine.StartMemoryConsumer(ctx, store, getModel, counter)
+		stop, wake, err := runengine.StartMemoryConsumer(ctx, store, getModel, counter, queueGroupSuffix)
 		if err != nil {
 			log.Fatalf("memory consumer: %v", err)
 		}
@@ -557,15 +628,16 @@ func main() {
 	// = 启动失败（fail fast，不静默降级）；pg_search 模式整个跳过、不碰外部。
 	// 必须先于线二索引循环启动：StartDialogueRetrieval 返回后 hybrid 开关才置位，
 	// 索引循环登记的 job 才有 relay 去投递。
-	dialogueStop, err := dialogueStore.StartDialogueRetrieval(ctx)
-	if err != nil {
-		log.Fatalf("dialogue retrieval: %v", err)
-	}
-
-	// 线二索引循环（doc/29 §5.2）：RAG 关时不启动；反查「complete 且未入 dialogue_chunks」，
-	// 删行/漏写由下一轮自愈，不建 outbox。
-	if memCfg.RAG {
-		go dialogueStore.RunDialogueIndexer(ctx)
+	if dialogueStore != nil {
+		dialogueStop, err = dialogueStore.StartDialogueRetrieval(ctx, queueGroupSuffix)
+		if err != nil {
+			log.Fatalf("dialogue retrieval: %v", err)
+		}
+		// 线二索引循环（doc/29 §5.2）：RAG 关时不启动；反查「complete 且未入 dialogue_chunks」，
+		// 删行/漏写由下一轮自愈，不建 outbox。
+		if memCfg.RAG {
+			go dialogueStore.RunDialogueIndexer(ctx)
+		}
 	}
 
 	// agent 装配（T1）失败也是启动错误：装配不出来 = 主循环跑不了，fail fast 一贯式。
@@ -588,23 +660,31 @@ func main() {
 	// 正确性由 PG 行锁、条件更新与唯一索引承担。interval <= 0 只关**循环**，装配仍挂上：
 	// 人工重试端点要借它的装配口真正启动一场恢复 run（doc/73 §4.2），循环关掉不该让它 500。
 	srv := runengine.NewServer(store, *batch, *dev, worker, *resumeMax, auth, sysSkillsAbs)
-	app.WireDialogueHTTP(srv, store, dialogueStore)
+	if dialogueStore != nil {
+		app.WireDialogueHTTP(srv, store, dialogueStore)
+	}
 	srv.SetTaskInputTimeout(*taskInputTimeout)
-	ts := runengine.NewTaskScheduler(store, worker, *taskInterval)
-	srv.AttachTaskScheduler(ts)
-	if *taskInterval > 0 {
-		stopTask := ts.Start(ctx)
-		_ = stopTask // 进程生命周期与 main 一致（log.Fatal 退出）
-		log.Printf("task scheduler: interval %s, input timeout %s", *taskInterval, *taskInputTimeout)
+	if !*durable {
+		ts := runengine.NewTaskScheduler(store, worker, *taskInterval)
+		srv.AttachTaskScheduler(ts)
+		if *taskInterval > 0 {
+			stopTask := ts.Start(ctx)
+			_ = stopTask // 进程生命周期与 main 一致（log.Fatal 退出）
+			log.Printf("task scheduler: interval %s, input timeout %s", *taskInterval, *taskInputTimeout)
+		} else {
+			log.Printf("task scheduler loop off (-task-interval <= 0; notification retry still works)")
+		}
 	} else {
-		log.Printf("task scheduler loop off (-task-interval <= 0; notification retry still works)")
+		log.Printf("durable: task scheduler off")
 	}
 	// 后台命令的工程参数（施工包 §4/§5）：前台等待窗口、共用等待窗口与租约/对账时长都由旗标注入。
 	// 必须在 worker 跑第一条 bash 之前生效——所以放在装配好的 worker 之后、真正服务之前。
 	runengine.ConfigureBashJobs(*bashForegroundWait, *waitWindow, *jobLeaseTTL, *jobLeaseRenew, *jobReconcileInterval)
 	// 后台命令对账/清理循环（doc/82 §7）：与 TaskScheduler 同形，每副本一个、显式启动。
 	// interval <= 0 只关对账循环；停止与查询端点照常可用（它们不依赖这个循环）。
-	if *jobReconcileInterval > 0 {
+	if *durable {
+		log.Printf("durable: job supervisor off")
+	} else if *jobReconcileInterval > 0 {
 		stopJobs := store.StartJobSupervisor(ctx)
 		_ = stopJobs
 		log.Printf("job supervisor: reconcile %s, foreground wait %s, wait window %s", *jobReconcileInterval, *bashForegroundWait, *waitWindow)
@@ -617,61 +697,69 @@ func main() {
 	var flowRuntime *runengine.FlowV2Runtime
 	var cancelFlow context.CancelFunc
 	var stopFlow func()
-	flowBuildID, err := currentFlowBuildID()
-	if err != nil {
-		log.Fatalf("flow build identity: %v", err)
-	}
-	if configuredRoot := strings.TrimSpace(os.Getenv("TAKO_FLOW_WORKSPACE_ROOT")); configuredRoot != "" {
-		configuredRoot, err = filepath.Abs(configuredRoot)
-		if err != nil || filepath.Clean(configuredRoot) != filepath.Clean(wsAbs) {
-			log.Fatalf("TAKO_FLOW_WORKSPACE_ROOT must match -workspace (%s)", wsAbs)
+	var flowCtx context.Context
+	if !*durable {
+		flowBuildID, err := currentFlowBuildID()
+		if err != nil {
+			log.Fatalf("flow build identity: %v", err)
 		}
-	}
-	flowRuntime, err = assembleFlowRuntime(store, flowRuntimeOptions{
-		Interval: *flowInterval, MaxDrivers: *flowMaxDrivers, Heartbeat: *flowHeartbeat,
-		Lease: *flowLease, DrainTimeout: *flowDrainTimeout, StopGrace: *flowStopGrace,
-		CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
-		NetNSPrefix: *flowNetNSPrefix, BinaryBuildID: flowBuildID, WorkspaceRoot: wsAbs,
-		DriverEnv: flowDriverLaunchEnvironment(*pgDSN, flowBuildID, wsAbs, flowRuntimeOptions{
-			Heartbeat: *flowHeartbeat, StopGrace: *flowStopGrace,
+		if configuredRoot := strings.TrimSpace(os.Getenv("TAKO_FLOW_WORKSPACE_ROOT")); configuredRoot != "" {
+			configuredRoot, err = filepath.Abs(configuredRoot)
+			if err != nil || filepath.Clean(configuredRoot) != filepath.Clean(wsAbs) {
+				log.Fatalf("TAKO_FLOW_WORKSPACE_ROOT must match -workspace (%s)", wsAbs)
+			}
+		}
+		flowRuntime, err = assembleFlowRuntime(store, flowRuntimeOptions{
+			Interval: *flowInterval, MaxDrivers: *flowMaxDrivers, Heartbeat: *flowHeartbeat,
+			Lease: *flowLease, DrainTimeout: *flowDrainTimeout, StopGrace: *flowStopGrace,
 			CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
-			NetNSPrefix: *flowNetNSPrefix,
-		}),
-	})
-	if err != nil {
-		log.Fatalf("flow runtime assembly: %v", err)
+			NetNSPrefix: *flowNetNSPrefix, BinaryBuildID: flowBuildID, WorkspaceRoot: wsAbs,
+			DriverEnv: flowDriverLaunchEnvironment(*pgDSN, flowBuildID, wsAbs, flowRuntimeOptions{
+				Heartbeat: *flowHeartbeat, StopGrace: *flowStopGrace,
+				CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
+				NetNSPrefix: *flowNetNSPrefix,
+			}),
+		})
+		if err != nil {
+			log.Fatalf("flow runtime assembly: %v", err)
+		}
+		if err := flowRuntime.Ready(); err != nil {
+			log.Fatalf("flow runtime preflight: %v", err)
+		}
+		if err := flowRuntime.ReconcileStartup(ctx); err != nil {
+			log.Fatalf("flow startup reconciliation: %v", err)
+		}
+		if err := attachFlowRuntime(srv, flowRuntime); err != nil {
+			log.Fatalf("flow HTTP attachment: %v", err)
+		}
+		// Flow 联网审批 SSE 旁路（95-flow-net-hitl）：Driver 是 PG-only，引擎轮询 pending
+		// 行转 Redis 事件流，前端才能弹审批卡。终态收口器同形态并列：run 收场/行缺失的
+		// pending 审批删行并补发 resolved(flow_ended)，前端掉卡。
+		stopNetRelay := store.RunFlowNetApprovalRelay(ctx)
+		_ = stopNetRelay
+		stopNetFinalizer := store.RunFlowNetApprovalFinalizer(ctx)
+		_ = stopNetFinalizer
+		flowCtx, cancelFlow = context.WithCancel(context.Background())
+	} else {
+		log.Printf("durable: flow runtime off")
 	}
-	if err := flowRuntime.Ready(); err != nil {
-		log.Fatalf("flow runtime preflight: %v", err)
-	}
-	if err := flowRuntime.ReconcileStartup(ctx); err != nil {
-		log.Fatalf("flow startup reconciliation: %v", err)
-	}
-	if err := attachFlowRuntime(srv, flowRuntime); err != nil {
-		log.Fatalf("flow HTTP attachment: %v", err)
-	}
-	// Flow 联网审批 SSE 旁路（95-flow-net-hitl）：Driver 是 PG-only，引擎轮询 pending
-	// 行转 Redis 事件流，前端才能弹审批卡。终态收口器同形态并列：run 收场/行缺失的
-	// pending 审批删行并补发 resolved(flow_ended)，前端掉卡。
-	stopNetRelay := store.RunFlowNetApprovalRelay(ctx)
-	_ = stopNetRelay
-	stopNetFinalizer := store.RunFlowNetApprovalFinalizer(ctx)
-	_ = stopNetFinalizer
-	flowCtx, cancel := context.WithCancel(context.Background())
-	cancelFlow = cancel
 	r := srv.RouterFor()
 	// 优雅退出（doc/84 施工包 §6.2）：SIGINT/SIGTERM 先停 hybrid 检索后台（relay/两个消费者
 	// 把手头的批处理完、写回 job 状态），再收 HTTP 监听。改用 http.Server 才有 Shutdown 可调。
 	httpSrv := &http.Server{Addr: *engine, Handler: r}
 	listener, err := net.Listen("tcp", *engine)
 	if err != nil {
-		cancelFlow()
+		if cancelFlow != nil {
+			cancelFlow()
+		}
 		log.Fatalf("listen %s: %v", *engine, err)
 	}
 	// 监听成功后才开始 Claim；端口被占等启动失败不能留下已经拉起的 Driver。
-	stopFlow = flowRuntime.Start(flowCtx)
-	log.Printf("flow runtime ready: interval=%s lease=%s maxDrivers=%d drain=%s stopGrace=%s",
-		*flowInterval, *flowLease, *flowMaxDrivers, *flowDrainTimeout, *flowStopGrace)
+	if flowRuntime != nil {
+		stopFlow = flowRuntime.Start(flowCtx)
+		log.Printf("flow runtime ready: interval=%s lease=%s maxDrivers=%d drain=%s stopGrace=%s",
+			*flowInterval, *flowLease, *flowMaxDrivers, *flowDrainTimeout, *flowStopGrace)
+	}
 	listenErr := make(chan error, 1)
 	go func() {
 		if e := httpSrv.Serve(listener); e != nil && !errors.Is(e, http.ErrServerClosed) {
