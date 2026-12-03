@@ -12,6 +12,11 @@
 #   R1b 对话块落库（dialogue_chunks 恰 1 行、正文含用户原话）+ ES 该 run 恰 1 篇
 #   R1c 混合召回命中：用与原文**词面不同**的查询（周末什么时候上线 ↔ 发布窗口定在周六凌晨三点），
 #       dev query（带 workspaceId）合并结果必须含该 run —— 向量臂真跑通。
+#       （doc/108，2026-12-04 拍板：线二每轮 push 注入退役，检索改成模型主动调用的
+#       search_dialogue 工具——「被召回」的非模型断言面就是这条 dev 诊断端点同款查询；
+#       模型是否主动调工具属模型行为，登记在 expected.json declared_not_asserted。）
+#   R1d push 退役断言：同查询打 GET /api/memory/recall（注入预览端点）——run 起跑不再
+#       自动查 dialogue，dialogueHits 恒 0、块不含 <dialogue-context>（doc/108 §3.4 拍定语义）。
 #
 # 全链路真跑：POST /api/runs 打真模型（deepseek/deepseek-flash）；引擎自身索引循环走
 # chunk → outbox → relay → 双消费 → ES/Zilliz（embedding 真调）。
@@ -125,10 +130,20 @@ case "$PASSAGE" in
 esac
 eq "$(dh_es_count "$DH_ES_INDEX" '{"query":{"term":{"run_id":"'"$RID1"'"}}}')" "1" "ES 该 run 恰 1 篇"
 
-echo "  -- R1c 混合召回命中（词面不同的查询）--"
+echo "  -- R1c 混合召回命中（词面不同的查询，dev 诊断端点同款）--"
 # 「周末什么时候上线」与原文「发布窗口定在周六凌晨三点」词面不重叠：BM25 会漏，靠向量臂命中。
 dh_wait_query_hit "$BASE_R" "$TOK" "$WS1" "周末什么时候上线" "$RID1" 180 \
-  && ok "真 run 的对话被 hybrid 召回命中（向量臂真跑通）" \
+  && ok "真 run 的对话被 hybrid 召回命中（向量臂真跑通，dev query 同款查询）" \
   || no "真 run 的对话 180s 未被 hybrid 召回命中"
+
+echo "  -- R1d push 退役：recall 预览端点不再自动查 dialogue --"
+# doc/108 §3.4 拍定语义：Composer 摘除 dialogue 半边后，预览端点（与 Worker 注入同一个
+# Composer）的 dialogueHits 恒 0、块不含 <dialogue-context>——字段保留不删，值语义变化。
+# 注意 gin 会把 < > 转义成 \u003c，先解码再查块内容。
+RECALL_R1="$(dh_recall_block "$BASE_R" "$TOK" "周末什么时候上线")"
+eq "$(dh_recall_hits "$RECALL_R1")" "0" "recall 预览 dialogueHits=0（push 退役，doc/108）"
+dh_recall_block_text "$RECALL_R1" | grep -q '<dialogue-context>' \
+  && no "预览块仍有 <dialogue-context>（push 没摘干净）" \
+  || ok "预览块不含 <dialogue-context>"
 
 dh_summary

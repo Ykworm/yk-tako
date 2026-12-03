@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # dialogue_hybrid_live.sh — 历史对话混合检索（doc/84）基本组活体验收：
-#   场景 1  语义增益（pg_search 对照臂漏检，hybrid 向量臂命中）
+#   场景 1  语义增益（hybrid 向量臂命中；pg_search 对照面随 push 退役登记，doc/108）
 #   场景 2  跨会话可查；跨项目/跨租户/伪造 workspaceId 不可见
-#   场景 4  引用带来源标注；Milvus 零命中（断链）→ 整块不发（fail-closed）
+#   场景 4  引用带来源标注（dev query 数据层）；Milvus 零命中（断链）→ 无块可发（fail-closed）
 #   场景 5  重复投递/重复消费/乱序旧版本 → 幂等收敛
 #   场景 6  ES/embedding/Milvus 故障 → 退避、死信、查询端 119001–119004、恢复收敛
 #   场景 10 可观测：status 覆盖率真实、trace 8 个 span、日志/响应无正文无密钥
@@ -105,7 +105,7 @@ dh_q() {
 }
 
 echo ""
-echo "═══ 场景 1：语义增益（对照臂 pg_search 先跑，hybrid 后跑）═══"
+echo "═══ 场景 1：语义增益（hybrid 向量臂命中语义查询）═══"
 # 种子正文按 doc/84 §0 的原始故事（「发布窗口改到周六凌晨」vs「周末什么时候上线」），
 # 且与 query 无任何词面重叠（连「什么时候」都不出现）——对照组的漏检才是语义漏检，
 # 不是种子自己把 BM25 的共现词递了刀。
@@ -117,20 +117,29 @@ dh_wait_jobs_settled "$RID1" 180 && ok "S1 索引任务收敛（done）" || no "
 dh_wait_query_hit "$BASE_A" "$TOK1" "$WS1" "周末什么时候上线" "$RID1" 120 \
   && ok "hybrid 端到端：查询「周末什么时候上线」命中 S1" || no "hybrid 120s 未命中 S1"
 
-# 对照臂先行：pg_search 控制臂必须语义漏检
+# 对照臂（pg_search）的检索入口已随 doc/108 改版：线二每轮 push 注入退役后，recall 预览端点
+# （与 Worker 注入同一个 Composer）不再发 dialogue 查询——dialogueHits 恒 0、块不含
+# <dialogue-context>，这是拍定语义不是故障。pg_search 召回现在只活在 search_dialogue 工具里
+# （模型行为，无非模型 HTTP 断言面）→「pg_search 语义漏检对照」登记退役；
+# 「词法臂阳性」（原文词查询必须命中，证明漏检是语义问题不是索引缺失）改在 hybrid 引擎的
+# dev query 词法臂（ES BM25）上做，检索链同源。
 B_MISS_BLOCK="$(dh_recall_block "$BASE_B" "$TOK1" "周末什么时候上线")"
-B_MISS_HITS="$(dh_recall_hits "$B_MISS_BLOCK")"
-B_MISS_BLK_TXT="$(dh_recall_block_text "$B_MISS_BLOCK")"
-echo "$B_MISS_BLK_TXT" | grep -q '<dialogue-context>' && B_MISS_BLOCK_HIT=1 || B_MISS_BLOCK_HIT=0
-eq "$B_MISS_HITS" "0" "pg_search 对照臂：同查询 dialogueHits（语义漏检）"
-eq "$B_MISS_BLOCK_HIT" "0" "pg_search 对照臂：无 <dialogue-context> 注入块"
-[ "$B_MISS_HITS" != "0" ] && registered "S1 对照臂意外命中（BM25 分词跨过了语义差）——按实际结果对质，不算通过"
+eq "$(dh_recall_hits "$B_MISS_BLOCK")" "0" "pg_search 对照臂：recall 预览 dialogueHits=0（push 退役，doc/108）"
+dh_recall_block_text "$B_MISS_BLOCK" | grep -q '<dialogue-context>' \
+  && no "pg_search 对照臂：预览块仍有 <dialogue-context>（push 没摘干净）" \
+  || ok "pg_search 对照臂：预览块不含 <dialogue-context>"
+registered "S1「pg_search 语义漏检对照」退役：pg_search 召回只活在 search_dialogue 工具（模型行为），无非模型断言面（doc/108）"
 
-# 对照臂阳性：原文词查询必须能找到（证明漏检是语义问题，不是索引缺失）
-B_POS_BLOCK="$(dh_recall_block "$BASE_B" "$TOK1" "发布窗口 周六凌晨")"
-B_POS_HITS="$(dh_recall_hits "$B_POS_BLOCK")"
-if [ "${B_POS_HITS:-0}" -ge 1 ]; then ok "pg_search 对照臂阳性：原文词查询命中（索引本身正常）"
-else no "pg_search 对照臂阳性失败：原文词都找不到，对照无效，需排查"; fi
+# 词法臂阳性：原文词查询必须命中（证明后面的语义增益是臂能力问题，不是索引缺失）
+dh_q "$BASE_A" "$TOK1" "$WS1" "发布窗口 周六凌晨" > /dev/null
+if python3 - "$SCRATCH/last_query.json" "$RID1" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+lex=[m["runId"] for m in (d.get("data") or {}).get("lexical") or []]
+sys.exit(0 if sys.argv[2] in lex else 1)
+PY
+then ok "词法臂阳性：原文词查询命中（ES BM25 索引本身正常）"
+else no "词法臂阳性失败：原文词都找不到，对照无效，需排查"; fi
 
 # hybrid 臂：向量臂与合并都命中
 dh_q "$BASE_A" "$TOK1" "$WS1" "周末什么时候上线" > "$SCRATCH/s1_merged.txt"
@@ -179,23 +188,37 @@ FAKE_CODE="$(echo "$FAKE_BODY" | python3 -c 'import json,sys;print(json.load(sys
 eq "$FAKE_CODE" "114001" "伪造 workspaceId=114001 → 404 114001"
 
 echo ""
-echo "═══ 场景 4：来源标注 + 断链 fail-closed（Milvus 零命中 → 整块不发）═══"
-# recall 预览端点没有 run 上下文 → 只匹配 workspace_id 为空的 chunk（代码行为），用无归属种子。
-DH_TEN="$TEN1"; DH_UID="$UID1"   # 回到租户1：S5 的无归属种子要落在租户1 名下
-dh_seed_run "$SID5" "$RID5" "NULL" \
+echo "═══ 场景 4：来源标注 + 断链 fail-closed（Milvus 零命中 → 无块可发）═══"
+# doc/108（2026-12-04 拍板）改版说明：线二 push 注入退役后，「注入块长什么样」的非模型断言面
+# 只剩 dev query（同一条查询链的预览，返回 sessionId/passage/finishedAt 数据层字段）；渲染行
+# 格式（`(日期, 会话 sid, run rid) 原文`、300 rune 截断、3 条上限、「仅供参考」说明行）由
+# internal/dialogue 的渲染单测钉住，活体侧走模型工具行为（expected.json declared_not_asserted）。
+# S5 种子从「无归属 NULL」改挂 ws1：旧 recall 预览的「无 run 上下文匹配空 workspace」行为
+# 已随 push 一起退役；挂 ws1 让断链前后的向量臂可见性有真实对照（先见后删再恢复）。
+DH_TEN="$TEN1"; DH_UID="$UID1"   # 回到租户1：S5 要落在租户1 名下（dh_seed_run 按 DH_TEN/DH_UID 落行）
+dh_seed_run "$SID5" "$RID5" "'$WS1'" \
   "港口装载顺序怎么定" "Normandie 港口的装载顺序按涨潮时间排，提前 2 小时封区" \
   "封区期间怎么办" "封区期间走备用泊位，值班室留钥匙"
-dh_wait_jobs_settled "$RID5" 180 && ok "S5（无项目归属）索引任务收敛" || no "S5 180s 未收敛"
-RECALL1="$(dh_recall_block "$BASE_A" "$TOK1" "Normandie 装载顺序")"
-S4_HITS="$(dh_recall_hits "$RECALL1")"
-RECALL1_BLK="$(dh_recall_block_text "$RECALL1")"
-if [ "${S4_HITS:-0}" -ge 1 ]; then ok "recall 端点 dialogueHits≥1（向量臂命中无归属 run）"
-else no "recall dialogueHits=$S4_HITS，S5 未被召回"; fi
-echo "$RECALL1_BLK" | grep -q '<dialogue-context>' && ok "注入块存在" || no "注入块缺失"
-echo "$RECALL1_BLK" | grep -q '仅供参考' && ok "引用块带「仅供参考」边界声明" || no "缺「仅供参考」声明"
-echo "$RECALL1_BLK" | grep -q "会话 $SID5" && ok "引用行带会话坐标" || no "引用行缺会话坐标"
-echo "$RECALL1_BLK" | grep -q "run $RID5" && ok "引用行带 run 坐标" || no "引用行缺 run 坐标"
-echo "$RECALL1_BLK" | grep -qE '\- \(20[0-9]{2}-[0-9]{2}-[0-9]{2}' && ok "引用行带日期（run 定稿时间）" || no "引用行缺日期"
+dh_wait_jobs_settled "$RID5" 180 && ok "S5 索引任务收敛" || no "S5 180s 未收敛"
+dh_wait_query_hit "$BASE_A" "$TOK1" "$WS1" "港口装载顺序怎么定" "$RID5" 120 \
+  && ok "S5 被 hybrid 召回命中（dev query 同款查询，词法+向量）" \
+  || no "S5 120s 未命中"
+dh_q "$BASE_A" "$TOK1" "$WS1" "Normandie 装载顺序" >/dev/null
+if python3 - "$SCRATCH/last_query.json" "$RID5" "$SID5" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+rid, sid = sys.argv[2], sys.argv[3]
+hit=[h for h in (d.get("lexical") or [])+(d.get("vector") or []) if h.get("runId")==rid]
+ok=len(hit)>=1 and all(h.get("sessionId")==sid and (h.get("passage") or "").find("Normandie")>=0 for h in hit) and any(h.get("finishedAt") for h in hit)
+sys.exit(0 if ok else 1)
+PY
+then ok "命中项带来源标注数据（sessionId/passage/finishedAt，渲染坐标的数据层）"
+else no "命中项缺 sessionId/passage/finishedAt 来源数据"; fi
+RECALL_S4="$(dh_recall_block "$BASE_A" "$TOK1" "Normandie 装载顺序")"
+eq "$(dh_recall_hits "$RECALL_S4")" "0" "recall 预览 dialogueHits=0（push 退役，doc/108）"
+dh_recall_block_text "$RECALL_S4" | grep -q '<dialogue-context>' \
+  && no "预览块仍有 <dialogue-context>（push 没摘干净）" \
+  || ok "预览块不含 <dialogue-context>"
 
 echo "  -- 注入故障：删掉 S5 的 Milvus 行（ES 保持完好）--"
 dh_eval delete -collection "$DH_MILVUS_COLL" -run-ids "$RID5" | sed 's/^/    /'
@@ -212,25 +235,25 @@ for i in $(seq 1 45); do
 done
 if [ "$MIL_GONE" = 1 ]; then
   ok "Milvus 行已删（S5 外部向量文档清空）"
-  RECALL2="$(dh_recall_block "$BASE_A" "$TOK1" "Normandie 装载顺序")"
-  S4_HITS2="$(dh_recall_hits "$RECALL2")"
-  eq "${S4_HITS2:-x}" "0" "断链后 dialogueHits=0（向量臂零命中）"
-  RECALL2_BLK="$(dh_recall_block_text "$RECALL2")"
-  echo "$RECALL2_BLK" | grep -q '<dialogue-context>' && no "断链后仍有注入块（fail-closed 被破坏）" \
-    || ok "断链后整块不发（fail-closed）：无 <dialogue-context>"
-  dh_q "$BASE_A" "$TOK1" "$WS1" "周末什么时候上线" >/dev/null
+  # fail-closed 在查询链里（doc/84 §7.3）：向量臂零命中 → 不 RRF、merged 空、不生成任何块——
+  # 即使 ES 词法臂还命中 S5。dev query 把三段摆出来可直接对质：词法臂仍有 S5（ES 完好）、
+  # 向量臂无 S5、merged 空；引擎日志同时出现「不注入任何检索块」。
+  dh_q "$BASE_A" "$TOK1" "$WS1" "Normandie 装载顺序" >/dev/null
   if python3 - "$SCRATCH/last_query.json" "$RID5" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))["data"]
 rid=sys.argv[2]
+lex=[h.get("runId") for h in d.get("lexical") or []]
 vec=d.get("vector") or []; mg=d.get("merged") or []
-# 断链语义：被删向量的 S5 不得出现在向量臂或 merged（向量臂对其它 run
-# 返回 topK 近邻是正常行为——相似度无及格线，不断言 vec 整体为空）。
-bad=[h.get("runId") for h in vec+mg if h.get("runId")==rid]
-sys.exit(1 if bad else 0)
+ok = (rid in lex) and all(h.get("runId")!=rid for h in vec) and not mg
+sys.exit(0 if ok else 1)
 PY
-  then ok "dev query 同步确认：S5 不在向量臂/merged（断链不造假；其它 run 近邻属正常）"
-  else no "dev query 断链行为不符（S5 出现在向量臂或 merged）"; fi
+  then ok "断链 fail-closed（dev query 三段对质）：词法臂仍有 S5、向量臂无 S5、merged 空（向量臂零命中不融合，doc/84 §7.3）"
+  else no "断链 fail-closed 行为不符（应为：词法有 S5 / 向量无 S5 / merged 空）"; fi
+  LOG_A_S4="${TMPDIR:-/tmp}/tako-dialogue-eval/$ENV_MAIN/eng_a.log"
+  tail -200 "$LOG_A_S4" 2>/dev/null | grep -q '不注入任何检索块' \
+    && ok "引擎日志出现「不注入任何检索块」（fail-closed 实跑）" \
+    || no "引擎日志未见 fail-closed 记录"
 else
   registered "断链注入未生效（Zilliz 冷启动 delete 90s 未收敛）——fail-closed 三查不可测，登记跳过"
 fi
@@ -240,10 +263,9 @@ dh_sql "UPDATE dialogue_index_jobs SET status='pending', published_at=NULL, done
         lease_until=NULL, attempts=0, next_attempt_at=now()
   WHERE run_id='$RID5' AND target='milvus'"
 dh_wait_jobs_settled "$RID5" 120 && ok "S5 milvus 任务重新收敛" || no "S5 milvus 重投 120s 未收敛"
-RECALL3="$(dh_recall_block "$BASE_A" "$TOK1" "Normandie 装载顺序")"
-S4_HITS3="$(dh_recall_hits "$RECALL3")"
-[ "${S4_HITS3:-0}" -ge 1 ] && ok "恢复后引用块回来了（幂等重写不产生第二份）" \
-  || no "恢复后 recall 仍为 0"
+dh_wait_query_hit "$BASE_A" "$TOK1" "$WS1" "Normandie 装载顺序" "$RID5" 120 \
+  && ok "恢复后引用数据回来了（幂等重写不产生第二份，dev query 同款查询）" \
+  || no "恢复后 S5 120s 未被召回"
 dh_eval count -collection "$DH_MILVUS_COLL" -expr "run_id == \"$RID5\"" \
   > "$SCRATCH/s4_mil.txt" 2>/dev/null
 eq "$(cat "$SCRATCH/s4_mil.txt" 2>/dev/null)" "1" "S5 在 Milvus 恰好 1 行（无重复外键文档）"

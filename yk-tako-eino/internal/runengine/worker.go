@@ -270,6 +270,21 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 			}
 		}
 	}
+	// 对话检索工具入池（doc/108，2026-12-04 拍板）：线二召回从每轮 push 改 pull——
+	// 模型主动调 search_dialogue 查历史对话原文，检索链（port → RecallDialogue）与可见性
+	// 口径不变。注册门控：RAG=on 且组合根注入了检索口；RAG=off 时工具不进工具面
+	// （模型不可见）。RAG 与记忆模式无关（线二自己的开关，markdown 模式下也照常装配）。
+	if store != nil {
+		if cfg := store.MemoryConfig(); cfg.RAG {
+			if port := store.DialogueRecallPort(); port != nil {
+				sdt, err := newSearchDialogueTool(port)
+				if err != nil {
+					return nil, err
+				}
+				pool = append(pool, wrapToolErrors(sdt))
+			}
+		}
+	}
 	// 历史查找工具入池（H1，doc/21）：memory 之后 append——身份从 ctx 的 noteBox 取
 	// （session/run），只读 runlog_entries（工具参数里没有会话号）；H3 起吃 workspace 根
 	// （截断落盘写 <workspace>/.tako/search/）。
@@ -1026,7 +1041,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 			}
 			merged, accepted, err := w.drain(ctx, runID, epoch, agent, entry, mo.MessageStream, box)
 			if merged != nil {
-				}
+			}
 			if err != nil {
 				log.Printf("stream %s/%s: %v", sessionID, runID, err)
 				status = "error"

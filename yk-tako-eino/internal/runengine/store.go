@@ -68,13 +68,17 @@ type Store struct {
 	// 空 = 没有文件面（单测直接构造 Store），摘要退化为 pending/未运行。
 	workspaceRoot string
 	flowStopGrace time.Duration
-	// recallComposer 由 app 注入：memory 与 dialogue 两半查询函数都在 Composer 里组装。
+	// recallComposer 由 app 注入：memory 半边的每轮注入查询在 Composer 里组装
+	// （线二 dialogue 半边已退役——doc/108，对话检索改走 searchDialoguePort 的工具）。
 	recallComposer *RecallComposer
 	// workspaceDeletionPort / sessionMovedPort 由 app 注入，把对话检索的副作用
 	// 从 runengine 的通用事务里拆出去。批次 1 仍通过函数端口同包调用，避免 runengine
 	// import dialogue。
 	workspaceDeletionPort WorkspaceDeletionPort
 	sessionMovedPort      SessionMovedPort
+	// searchDialoguePort 由 app 注入（doc/108）：对话检索工具的查询口。真身是
+	// dialogue.DialogueStore.RecallDialogue（同签名实现接口），runengine 不 import dialogue。
+	searchDialoguePort DialogueRecallPort
 	// stateLock 是 -durable 那份 SQLite 的文件锁。进程活着就占着，Close 时放开。
 	// Postgres 模式是 nil。
 	stateLock *os.File
@@ -141,6 +145,22 @@ func (s *Store) SetSessionMovedPort(p SessionMovedPort) {
 	if s != nil {
 		s.sessionMovedPort = p
 	}
+}
+
+// SetDialogueRecallPort 注入对话检索工具的查询口（app 在 RAG=on 时装配，doc/108）。
+func (s *Store) SetDialogueRecallPort(p DialogueRecallPort) {
+	if s != nil {
+		s.searchDialoguePort = p
+	}
+}
+
+// DialogueRecallPort 返回已注入的对话检索口；未注入（RAG=off / -durable）返回 nil，
+// Worker 装配据此把 search_dialogue 挡在工具面外。
+func (s *Store) DialogueRecallPort() DialogueRecallPort {
+	if s == nil {
+		return nil
+	}
+	return s.searchDialoguePort
 }
 
 // Postgres 返回底层 PG 连接（仅组合根 app 使用，不得把 *Store 传给 dialogue）。

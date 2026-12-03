@@ -1,6 +1,6 @@
 {
   "version": "2026-12-03",
-  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）",
+  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）",
   "note": [
     "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
     "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -2210,7 +2210,7 @@
       "case": "用例 38",
       "tier": "core",
       "needs": "pipeline-mode",
-      "desc": "pipeline 召回口（doc/40 A7-5 信封）：data 键序 block→dialogueHits→injectedRunes→memoryHits（gin.H 字母序）；无命中全零空 block；缺 q 400 111001。要 pipeline 引擎",
+      "desc": "pipeline 召回口（doc/40 A7-5 信封）：data 键序 block→dialogueHits→injectedRunes→memoryHits（gin.H 字母序）；无命中全零空 block；缺 q 400 111001。要 pipeline 引擎。值语义（doc/108，2026-12-04 拍板）：线二 push 注入退役后 dialogueHits 恒 0、block 不含 dialogue-context——字段保留不删，检索入口改为模型主动调用的 search_dialogue 工具",
       "steps": [
         {
           "op": "signup",
@@ -10876,7 +10876,6 @@
     }
   ],
   "declared_not_asserted": {
-    "用例 30": "禁用对 run 的生效面（doc/52 E2）——目录里消失、use_skill/read_skill 回 116107、正在跑的 run 盒子不回缩，都只在真跑模型时出现，core tier 没有 HTTP 入口；纯函数与存储侧由 go test 的 skills_test.go（SetSkillDisabled 幂等、ListSkillDisables）与 skilltools_test.go（116107 信封逐字）钉住，活体字节见 19v6-04 用例 30",
     "用例 5": "单批上限 W —— 要用 -batch-window 3 特殊起引擎才造得出截断，默认 W=200 下这条断言没有意义；改引擎起法后手工重放",
     "用例 6": "工具循环（get_time）—— 断模型会不会真的去调工具，换个模型就飘；帧 kind 全集由 go test 的契约测试钉住",
     "用例 7": "委派子代理 —— 同上，模型是否委派不稳定；回传裁剪的机制断言在 doc/39 的活体抽验里",
@@ -10890,8 +10889,10 @@
     "用例 23": "看板跨 run 续做与执行权恢复（doc/52 B6/D34/D35）——「上一场」段要模型真去调 TaskList、执行权恢复要真跑 bash、崩溃段要 kill -9 与租约过期，模型行为与进程时序都不稳；纯函数与存储侧由 go test 钉住（TestPreviousBoardRunAndSkillNames / TestPreviousBoardView / TestRestoreSkillRoots / TestSkillBoxLastUsedOrder），活体字节见 19v6-04 用例 23",
     "用例 24": "技能正文折叠标记与技能记录块（doc/52 B7/B8，D33/D31/D30）—— marker 要模型先 use_skill 再 TaskCreate、记录块要真折一次才进摘要，「下一枪正文是 marker」「摘要里有 <!-- tako:skill-ops v1 -->」「trim 是整块替换」都只在真跑 + 真压的 run 里出现，core tier 没有 HTTP 路径；纯函数侧（marker 重写、slimSkillBlocks 的只读不换、extract/inherit/merge/render 逐字、与 D33 marker 共存、三档块收口）由 go test 的 skillslim_test.go / skillops_test.go / compact_test.go 钉住，活体清单元件见 19v6-04 用例 24",
     "用例 27": "对话内安装（doc/52 C3，D20/D24）—— skill_install 全程只提议：pending 行要模型真的调这个工具才造得出（换模型就飘），approve/cancel 的落盘要看 pending 行 id，core tier 没有「造一条 kind=install 行」的 HTTP 入口；纯函数与存储侧由 go test 的 skillask_test.go 钉住（staging 路径包含/EvalSymlinks、按提案选择、过期、discard），活体字节（viewer 403 111203、owner 200、重复 approve 409 115101、三种文本、use_skill 的 <skill …>、SSE 的 skills_changed）见 19v6-04 用例 27",
+    "用例 30": "禁用对 run 的生效面（doc/52 E2）——目录里消失、use_skill/read_skill 回 116107、正在跑的 run 盒子不回缩，都只在真跑模型时出现，core tier 没有 HTTP 入口；纯函数与存储侧由 go test 的 skills_test.go（SetSkillDisabled 幂等、ListSkillDisables）与 skilltools_test.go（116107 信封逐字）钉住，活体字节见 19v6-04 用例 30",
     "用例 31": "工具上传的超限分支（doc/52 D36 F1）——>128MB 要在 core tier 里现造 129MB 请求体（机器真源里每条用例都会重跑，代价不成比例），只做活体验证：413 116118，盘上无新增；max_storage_bytes 限额走 SQL 步真断言（429 113001）。staging 清理与 .trash 旧目录靠行为证明（覆盖后 bytes 变、.trash 多一个目录），活体字节见 19v6-04 用例 31",
     "用例 34": "提问分段与问答读口（doc/47 §5.5）——要模型真的调 ask_user 才造得出带 `segments` 的 assistant 行与带 `toolCallId`/`answer` 的问答行，模型行为不稳（同用例 11 先例）；core tier 没有「造一条带 segments 的 runlog 行」的 HTTP 入口。响应形状由 go test 快闸逐字钉住：TestContractLogQuestionSegmentsBytes（segments 键序、无 segments 时省略）与 TestContractQuestionViewBytes（toolCallId/answer 键序），存储侧由 TestEndRunLandsQuestionSegments 钉住（含提问仍一条 assistant 行、end 是 rune 偏移、无提问 run payload 不变），活体字节见 19v6-04 用例 34",
+    "用例 38": "模型主动调用 search_dialogue 的工具结果块（<dialogue-context> 渲染字节）——doc/108 拍板后检索入口是模型主动调用的工具，「模型是否调它」属模型行为不稳定（换个模型就飘）。非模型兜底：工具面存在性由 go test TestSearchDialogueRegistrationGate（RAG=on+port 注入才进池、RAG=off 不进）与 TestContractToolTiering（direct 档）钉住；渲染块字节由 internal/dialogue 渲染单测逐字钉住；检索链命中由用例 84/85（dev query）与本目录 dialogue_hybrid_*_live.sh 判红",
     "用例 39": "记忆工具回执与抽取落行的端到端（doc/65 §13.3-1）——「模型会不会真调 memory 工具、targetLayer 给什么」随模型飘，快闸没有 HTTP 入口能造；工具回执字节、inrun 受理、postrun 收拢、supersede/remove 指针与 BM25 召回由 scripts/acceptance/memory_pipeline_live.sh 判红（真 broker + 真模型），markdown 侧由 memory_markdown_live.sh 判红",
     "用例 40": "消费者崩溃补投恰好一次（doc/65 §13.3-2）——要 kill -9 正在处理任务的引擎 + 真 broker 重投，快闸造不出；kill -9、租约过期补投、A→B→A 不被去重吞由 scripts/acceptance/memory_redpanda_crash.sh 判红",
     "用例 41": "文件锁竞争与原子替换（doc/65 §13.3-4）——要两个隔离引擎共连同一 PG/共享 workspace 才造得出跨进程竞争；flock 串行、写前版本拒绝、kill -9 释放由 scripts/acceptance/memory_file_race.sh 判红，存储侧不变量由 go test 的 memory_filelock_test.go 钉住",
@@ -10901,9 +10902,9 @@
     "用例 64": "迁移命令、真实模型重规划与故障场景（doc/75 §10.2；doc/76 §6）——存量迁移与幂等、真模型对「不可行／不确定／同组可修订」的判定、Git／Directory 两类 Provider 的结果复用、创建各窗口 kill -9、双副本只创建一个继任组与旧 epoch 防写，都要真模型＋真 Git／文件现场＋特殊起引擎／双实例才造得出，core tier 没有对应 HTTP 路径；由 scripts/acceptance/project_layout_live.sh、project_layout_migration_live.sh、goal_replan_live.sh、goal_replan_crash_live.sh 判红，纯函数与存储侧由 go test 的 project_layout_test.go / project_cleanup_test.go / agent_task_successor_test.go 钉住",
     "用例 85": "111001（JSON 坏体）的信封字节由快闸 TestContractDialogueQueryBytes 钉住；隔离引擎已 curl 取证（tmp/84-历史对话混合检索/p4-curl证据.md §5），清单没有 raw-body 表达进不了断言器。",
     "用例 86": "119001–119004（ES/Milvus/embedding 宕机与维度漂移的 503/409 失败信封）要外部依赖真宕才造得出，健康隔离引擎打不出；映射语义由 go test 的 dialogue_clients_test.go 钉住，信封字节由快闸 TestContractDialogueQueryBytes 钉住（文案即哨兵错误原文）。",
+    "用例 93": "executionMode 合法值 agent/flow 的 202 需要可执行模型与真实规划 run；core tier 本条只断言非法值 400 111002。合法值落列与 202 三键字节由 Flow/run 活体覆盖，不以静态 SQL 冒充执行。",
     "用例 95": "Flow Driver 的 OS 进程组清扫、Linux cgroup 硬限与 macOS RSS 软杀属于运行环境边界；本条隔离实例不重启、不杀进程，不能仅凭静态 waiting_user/succeeded 行证明。旧版 QuickJS/Node 预检已随 v1 执行链删除。运行环境由 Flow sandbox/crash 活体套件验证，静态 API 只证明终态读面不要求执行记录存在。",
     "用例 96": "start_flow 幂等与回执恢复依赖真实模型行为与 kill 窗口：由 flow_crash_live.sh 活体判红（创建事务已提交/未提交两窗口、PG 按 source_run_id 计数=1、模型输入含原 toolCallId 回执），快闸只钉纯函数层。",
-    "用例 93": "executionMode 合法值 agent/flow 的 202 需要可执行模型与真实规划 run；core tier 本条只断言非法值 400 111002。合法值落列与 202 三键字节由 Flow/run 活体覆盖，不以静态 SQL 冒充执行。",
     "用例 97": "思考帧 reasoning（19v6-01 §2）——断言器（assert_contract.py）用 TAKO_MODEL 默认的 deepseek/deepseek-flash，不是 reasoning 模型，跑不出这条帧；帧 kind 词表由快闸 TestContractFrameKindVocabulary 钉住（10 种，含 reasoning），单帧字节由快闸 TestContractReasoningFrameBytes 钉住（期望字节取自 2026-11-23 deepseek/deepseek-reasoner 隔离引擎 8943 实跑），reasoning 只进 runlive、不落库、不计入 box.addFrames 计数；实跑实录（会出思考的模型出帧、非 reasoning 模型零帧）见 19v6-04 用例 97"
   }
 }

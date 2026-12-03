@@ -1,7 +1,8 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-12-03（**身份层 Cookie 会话已落地、机器验收绿、待用户验收**：web 前端登录态改 HttpOnly cookie + PG `web_sessions` 行，前端删除票管理；Bearer + refresh 轮换保留给 curl／原生 App，双轨按是否带 Authorization 头区分；新业务码 111106；refresh 轮换「旧票重现」判罚软化分两态；既有端点响应 JSON 字节零变化。落点 `internal/runengine/{auth,web_session_store,origin,identity_store,server}.go`、`web/src/{auth,mutation,App}`；契约用例 106–109、活体 `auth_cookie_live.sh`；细则见 doc/40 §4.2g、19v6-01 认证前置节与 doc/16 §2c 新行。**未 commit**。下行保留同日基线：）
+> 最后核对：2026-12-04（**对话召回改工具已落地、机器验收绿、待用户验收**：线二对话召回从「每轮 run 自动 push 注入 `<dialogue-context>`」改为「模型主动调用的常驻工具 `search_dialogue`」——真 run 实测不相关对话被误注入（两臂无相关度门槛 + 语料小），参考实现（openai-agents-python / kimi-code）均不做每轮自动检索。落点 `internal/runengine/dialoguetool.go`（`DialogueRecallPort` 端口 + 工具）、`internal/app/app.go`（摘 `SetDialogueQuery`、注入 port）、`internal/runengine/{store,worker}.go`（装配门控 RAG=on）、`internal/config/model.go`（系统提示词提醒）；检索链与渲染一字不动。快闸 `TestSearchDialogue*` + `TestContractToolTiering`；契约用例 38 描述与 `declared_not_asserted` 同批；隔离引擎全量契约 755 过（唯一红 `84-dialogue-status#1` 与改前 HEAD 引擎同签名——既有套件时序，单跑 84 绿）；活体脚本 `dialogue_hybrid_realrun_live.sh`/`dialogue_hybrid_live.sh`/`memory_pipeline_live.sh` 随改；细则见 doc/108、doc/29 §6、doc/84 §7/§8.2。**未 commit**。下行保留同日 Cookie 基线：）
+> 此前核对 2026-12-03（**身份层 Cookie 会话已落地、机器验收绿、待用户验收**：web 前端登录态改 HttpOnly cookie + PG `web_sessions` 行，前端删除票管理；Bearer + refresh 轮换保留给 curl／原生 App，双轨按是否带 Authorization 头区分；新业务码 111106；refresh 轮换「旧票重现」判罚软化分两态；既有端点响应 JSON 字节零变化。落点 `internal/runengine/{auth,web_session_store,origin,identity_store,server}.go`、`web/src/{auth,mutation,App}`；契约用例 106–109、活体 `auth_cookie_live.sh`；细则见 doc/40 §4.2g、19v6-01 认证前置节与 doc/16 §2c 新行。**未 commit**。下行保留同日基线：）
 > 此前核对 2026-12-02（新增 [doc/106](106-三块运行形态.md) **第一包已施工、待验收**：产品按 server／client／durable 三块讨论。server = 现在的 `yktako` + Vue。第一包是 `yktako -durable`（本机 SQLite，不拨号中心 PG／Redis）上的一场聊天，活体脚本在 8971 通过。client、Electron、工具派到桌面、持久 Task 还没有。能力表未翻已落地。同日另有 [doc/105](105-deferred工具名录.md) **方案待点头、未施工**：deferred 工具（现状 = `mcp__` MCP 工具）加只含名字的常驻名录，载具 = `tool_search` 描述（门牌）；先见名、再用现有 `tool_search` 装载；不碰 client mode 终态／`mcp__`=deferred／激活集只活一场 run 三条裁定，四 API 契约字节零变化。未改变任何已落地能力状态。下行保留 2026-11-30 基线：）
 > 此前核对 2026-11-30（[doc/104](104-Go项目结构重构.md) **批次 1 · Dialogue 迁出已落地、已验收**：对话检索迁入 `internal/dialogue`，新增组合根 `internal/app` 与信封包 `internal/httpapi`，包边界机器检查入库；批次 2–4（Flow／编排／记忆）未施工。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
 > 状态口径：✅ 已落地 · 🔶 部分落地／待收口 · ⬜ 未做 · 存档 = 历史材料，不作施工面。
@@ -159,7 +160,7 @@
   - 落点：`auth.go`、`identity_store.go`、`members_store.go`、`tenant_api.go`、`scope.go`、`pgstore.go`
   - 2026-10-21 收口。A0–A6 共 30 拍已落地并 curl 验收，随 `9c21b66` 入库。团队前端不在本篇（doc/36 已落地）；A7 那一档里「旧成功体换信封」已由 [doc/40](40-响应信封统一.md) 于 2026-10-22 落地，**计费、API key、SSO、组织共享、审计导出整批已拍不做**（2026-10-22 用户裁，与运行时关系不大的商业化、合规项，§15；2026-10-23 复核维持）
 
-- **29** [长期记忆与对话召回](29-长期记忆.md) ✅（**线一 2026-11-10 起被 [doc/65](65-记忆两层方案.md) 取代；线二 dialogue_chunks 仍现行**）
+- **29** [长期记忆与对话召回](29-长期记忆.md) ✅（**线一 2026-11-10 起被 [doc/65](65-记忆两层方案.md) 取代；线二 dialogue_chunks 仍现行**；**2026-12-04 召回入口改 `search_dialogue` 工具（doc/108），§6 召回入口与 §7.2④ 预览语义随改**）
   - 落点：线二现行 = `dialogue.go`、`worker.go`；线一旧实现（`recall.go` 的 Go 侧词法召回、PG 轮询抽取循环）已退役
   - A1–B4 全落地；两条加工线共用 runlog。**2026-10-22**：召回块改进「本轮输入」并写回 mh 的 seq=1（runlog 仍纯原话）→ mid-run 折叠不再抹掉它；块带 created time；计入折叠预算。折叠链本身未改
 
@@ -390,6 +391,7 @@
   - 学习清单：[Tako Agent 全课程学习知识点表](83-场景化Eval方案/Tako-EvalOps学习知识点表.md)：覆盖模型、Runtime、Context、Tool／Skill、Memory 与 EvalOps，含概念解释、5 分制价值、当前功能状态；User 自评列留空
 
 - **84** [历史对话混合检索方案](84-历史对话混合检索方案.md) ✅（**2026-11-20 落地**：`internal/runengine/dialogue_*.go`、`cmd/tako-dialogue-eval`、`scripts/acceptance/dialogue_hybrid_*.sh`；四组活体全绿——基本 75／崩溃 27／双副本 34／重建 28，红 0）
+  - **2026-12-04（doc/108）**：查询链调用方从每轮 Composer 注入改为 `search_dialogue` 工具（链路/权限/RRF/fail-closed/渲染不动）；预览端点 `dialogueHits` 恒 0；「被召回命中」的非模型断言面 = dev 诊断端点同款查询（realrun 脚本 R1d 随改）
   - 落点：`internal/runengine/dialogue_{retrieval,retrieval_api,es,milvus,embedding,rrf,index_jobs,outbox_relay,es_consumer,milvus_consumer,rebuild,reconcile,recall_hybrid}.go`（父 `dialogue.go` 索引循环扩 outbox 登记）、`cmd/tako-dialogue-eval/main.go`、`scripts/acceptance/dialogue_hybrid_{up,live_lib,live,crash_live,two_replicas_live,rebuild_live,realrun_live}.sh` 与 `dialogue_hybrid_chaos_proxy.py`；契约快闸在 `internal/runengine/dialogue_*_test.go` 与 `contract_test.go`
   - 只处理 `dialogue_chunks` 历史对话原文：`pg_search` 与 ES 是词法臂二选一，pgvector 与 Milvus 是向量臂二选一。PG 对话块与 outbox 两类目标任务同事务提交，Redpanda 按 run_id 分区，ES/Milvus 独立消费者组幂等写入；两路 Top-10 经 RRF 合并并按 tenant/user/workspace 过滤，前 3 段带来源会话、run、日期和原文片段注入。active 代码逻辑不改；Milvus 零命中时即使 ES 有候选也不注入，命中必须标“仅供参考”
   - 完成线：真实 embedding 与 ES/Milvus 跑通语义增益、项目内跨 session、消息重复/乱序、更新/删除、双副本、`kill -9` 补建和版本化重建；新增 PG `dialogue_index_jobs`（outbox）、Redpanda topic、活跃指针表、dev `query/status` 与 119xxx 错误码。无真实 embedding 或任一组活体未过，不得宣布完成。初始化只清对话数据（含 `memory_items`），账号、项目与硬指令配置保留；active 代码逻辑不变并重新起链，递增 `index_version` 忽略旧消息，不做旧对话 backfill
@@ -500,6 +502,11 @@
   - 核心：deferred 目录（现状 ≡ `mcp__` MCP 工具）加一份**只含名字**的常驻名录，载具 = `tool_search` 描述（「门牌」）——装配点现成、可见性随门（没挂 `tool_search` 的子代理不见名录）、零新增注入通道；上限 200 条 + 溢出提示行；deferred=0 时描述逐字节同现状。装载语义不变：见名 ≠ 可用，点名 `tool_search` 后同 run 下一次调用即声明
   - 不动：client mode 终态底座（19v6-06 §6）、`mcp__`=deferred 机械规则、激活集只活一场 run（19v6-05 §5）——三条裁定一字不改；不做名+描述摘要层、不做点名装载新工具、不做跨 run 持久化。四 API 契约字节零变化、`expected.json` 不动
   - 推导：失败面从「不知道存在」收成「知道名但没装载／没搜中」（§3）；名录恒定前缀、缓存中性，14 条约 200 token、100 条约 1.2k token（§3.2 量级估算）；与复刻目标（摘要层先见名，19v6-06 §4.3）对齐；技能目录先例（doc/52 D28）同族对照
+
+- **108** [对话召回改工具](108-对话召回改工具.md) ✅（**已落地、机器验收绿、待用户验收**，2026-12-04）
+  - 落点：`internal/runengine/dialoguetool.go`（`DialogueRecallPort` + `search_dialogue`）、`internal/app/app.go`（摘 `SetDialogueQuery` push 块、注 port）、`internal/runengine/{store,worker}.go`、`internal/config/model.go`（提示词提醒）
+  - 线二每轮 push 注入退役：`RecallComposer` 不再挂 dialogue 半边，每轮 run 起跑不发 ES/Milvus 查询；同一条检索链（`RecallDialogue`）改由模型主动调用的 `search_dialogue` 工具触发（direct 档、RAG=on 且 port 注入才注册；命中返回渲染块原样、零命中「没有检索到相关历史对话。」、错误「错误：…」回注）
+  - 不变：`<dialogue-context>` 渲染字节、可见性口径、hybrid 索引栈、诊断端点与诊断页、线一 memory 注入、SSE 帧契约；变的值语义：`GET /api/memory/recall` 预览 `dialogueHits` 恒 0（用例 38 同批）；模型是否主动调工具登记在 `declared_not_asserted`，非模型兜底 = 注册门控单测 + 工具面分档快闸
 
 ## 2. 历史存档（`doc/archive/`，不作施工面）
 

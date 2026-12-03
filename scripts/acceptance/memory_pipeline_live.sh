@@ -92,15 +92,16 @@ eq "咖啡行 active 归零" "0" "$(active_rows 咖啡)"
 eq "咖啡行以 removed 留痕（没物理删）" "removed" "$(ml_sql "SELECT state FROM memory_items WHERE id='$COF_ID'")"
 eq "recall 不再回咖啡" "0" "$(recall_hits "喜欢喝咖啡")"
 
-# ── 5. 下一场新会话只见当前态 + 对话 BM25 召回仍在 ────────────────────────────────
+# ── 5. 下一场新会话只见当前态 + 对话检索的 push 注入已退役 ────────────────────────
 ml_run '我喜欢喝什么？只回答饮品名，不知道就说不知道。'
 ml_wait_terminal 120 || no "run4 没到 terminal"
 ml_frames
 echo "  新会话回答（当前态已删，模型应答不知道或泛答）：$(ml_answer | head -c 120)"
+# doc/108（2026-12-04 拍板）：线二对话召回的每轮 push 注入退役，检索改成模型主动调用的
+# search_dialogue 工具。预览端点与 Worker 注入同一个 Composer——dialogue 半边摘除后
+# dialogueHits 恒 0、块不含 dialogue-context；这里断言的就是这个拍定语义（不是故障）。
 DH=$(curl -sS "$B/api/memory/recall?q=喜欢喝茶" -H "Authorization: Bearer $TOK" | jq -r '.data.dialogueHits')
-if [ "${DH:-0}" -ge 1 ] 2>/dev/null; then
-  ok "对话 BM25 召回仍命中历史对话（dialogueHits=$DH）"
-else no "对话召回没命中（dialogueHits=${DH:-?}）"; fi
+eq "${DH:-?}" "0" "对话 push 注入退役：recall 预览 dialogueHits=0（doc/108）"
 
 eq "全程没有 failed 记忆任务" "0" "$(ml_sql "SELECT count(*) FROM memory_jobs WHERE tenant_id='$TEN' AND status='failed'")"
 ml_summary
