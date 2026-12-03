@@ -1199,6 +1199,8 @@ export type DialogueMergedHit = {
 
 export type DialogueQueryResult = {
   mode: 'hybrid'
+  /** 空 query = browse（两臂按完成时间倒序浏览，score=0、merged 空）；非空 = search（RRF 真算分） */
+  queryMode: 'search' | 'browse'
   binding: 'ready' | 'stale'
   lexical: DialogueArmHit[]
   vector: DialogueArmHit[]

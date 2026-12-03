@@ -350,18 +350,28 @@ func dialogueBrowseInExpr(runIDs []string) string {
 	return fmt.Sprintf(`run_id in [%s]`, strings.Join(quoted, ","))
 }
 
+// dialogueMilvusQueryFunc 是 Milvus Query 的执行面（签名与 client.Client.Query 一致）。
+// 真实现传 c.cli.Query；单测打桩不触网（施工包 §9.1.2：两段逻辑打桩接口面）。
+type dialogueMilvusQueryFunc func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error)
+
 // BrowseLatest 浏览模式检索（空查询诊断用，doc/84 §8.3）：两段 Query（SDK v2.4.2 无
-// ORDER BY）。第一段 Query 元数据（run_id/run_finished_at/indexed_at）至多
-// dialogueMilvusBrowseScanCap 行（doTransient 兜 serverless 冷启动）；客户端按
-// dialogueBrowseSortRows 排序截前 topK 个 run_id；第一段空集直接返回，不发第二段。
-// 第二段 `run_id in [...]` 取 passage 等字段（Query in 不保序，用 map 按第一段顺序重组）。
-// Score 一律 0（浏览没有相关性分数）。
+// ORDER BY）。第一段 Query 元数据至多 dialogueMilvusBrowseScanCap 行；第二段按
+// 第一段顺序取 passage。Score 一律 0（浏览没有相关性分数）。
 func (c *dialogueMilvusClient) BrowseLatest(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueVecHit, error) {
-	expr := dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID, indexVersion)
+	return browseLatestWith(ctx, c.cli.Query, c.coll,
+		dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID, indexVersion), topK)
+}
+
+// browseLatestWith 是 BrowseLatest 的两段执行体（Query 执行面可注入，单测打桩不触网）。
+// 第一段：Query 元数据（run_id/run_finished_at/indexed_at），WithLimit 扫描上限，
+// doTransient 兜 serverless 冷启动；客户端按 dialogueBrowseSortRows 排序截前 topK 个 run_id；
+// 第一段空集 → 直接返回空集，不发第二段。
+// 第二段：`run_id in [...]` 取 passage 等字段（Query in 不保序，用 map 按第一段顺序重组）。
+func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, coll, expr string, topK int) ([]dialogueVecHit, error) {
 	var rs client.ResultSet
 	if err := doTransient(ctx, func() error {
 		var qerr error
-		rs, qerr = c.cli.Query(ctx, c.coll, []string{}, expr,
+		rs, qerr = query(ctx, coll, []string{}, expr,
 			[]string{"run_id", "run_finished_at", "indexed_at"},
 			client.WithLimit(dialogueMilvusBrowseScanCap))
 		return qerr
@@ -414,7 +424,7 @@ func (c *dialogueMilvusClient) BrowseLatest(ctx context.Context, tenantID, works
 	var rs2 client.ResultSet
 	if err := doTransient(ctx, func() error {
 		var qerr error
-		rs2, qerr = c.cli.Query(ctx, c.coll, []string{}, dialogueBrowseInExpr(runIDs),
+		rs2, qerr = query(ctx, coll, []string{}, dialogueBrowseInExpr(runIDs),
 			[]string{"run_id", "session_id", "passage", "run_finished_at", "indexed_at"},
 			client.WithLimit(int64(topK)))
 		return qerr

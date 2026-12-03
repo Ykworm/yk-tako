@@ -24,11 +24,15 @@ import (
 )
 
 // fakeDialogueLexSearcher 打桩词法臂：记下查询参数供断言，按 preset 回命中或错误。
+// browse* 字段与 Browse 方法是浏览模式（施工包 §9.1.3/§9.1.4）专用面。
 type fakeDialogueLexSearcher struct {
-	hits    []dialogueLexHit
-	err     error
-	healthy error
-	calls   int
+	hits        []dialogueLexHit
+	err         error
+	healthy     error
+	calls       int
+	browseHits  []dialogueLexHit
+	browseErr   error
+	browseCalls int
 
 	gotQuery   string
 	gotTenant  string
@@ -37,6 +41,13 @@ type fakeDialogueLexSearcher struct {
 	gotSession string
 	gotVersion int64
 	gotTopK    int
+
+	gotBrowseTenant  string
+	gotBrowseWS      string
+	gotBrowseUser    string
+	gotBrowseSession string
+	gotBrowseVersion int64
+	gotBrowseTopK    int
 }
 
 func (f *fakeDialogueLexSearcher) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
@@ -46,24 +57,48 @@ func (f *fakeDialogueLexSearcher) Search(ctx context.Context, query, tenantID, w
 	return f.hits, f.err
 }
 
+func (f *fakeDialogueLexSearcher) Browse(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+	f.browseCalls++
+	f.gotBrowseTenant, f.gotBrowseWS, f.gotBrowseUser, f.gotBrowseSession, f.gotBrowseVersion, f.gotBrowseTopK =
+		tenantID, workspaceID, userID, sessionID, indexVersion, topK
+	return f.browseHits, f.browseErr
+}
+
 func (f *fakeDialogueLexSearcher) Healthy(ctx context.Context) error { return f.healthy }
 
 // fakeDialogueVecSearcher 打桩向量臂。
 type fakeDialogueVecSearcher struct {
-	hits    []dialogueVecHit
-	err     error
-	healthy error
-	dim     int
-	calls   int
+	hits        []dialogueVecHit
+	err         error
+	healthy     error
+	dim         int
+	calls       int
+	browseHits  []dialogueVecHit
+	browseErr   error
+	browseCalls int
 
 	gotExpr string
 	gotTopK int
+
+	gotBrowseTenant  string
+	gotBrowseWS      string
+	gotBrowseUser    string
+	gotBrowseSession string
+	gotBrowseVersion int64
+	gotBrowseTopK    int
 }
 
 func (f *fakeDialogueVecSearcher) Search(ctx context.Context, vec []float32, expr string, topK int) ([]dialogueVecHit, error) {
 	f.calls++
 	f.gotExpr, f.gotTopK = expr, topK
 	return f.hits, f.err
+}
+
+func (f *fakeDialogueVecSearcher) BrowseLatest(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueVecHit, error) {
+	f.browseCalls++
+	f.gotBrowseTenant, f.gotBrowseWS, f.gotBrowseUser, f.gotBrowseSession, f.gotBrowseVersion, f.gotBrowseTopK =
+		tenantID, workspaceID, userID, sessionID, indexVersion, topK
+	return f.browseHits, f.browseErr
 }
 
 func (f *fakeDialogueVecSearcher) Healthy(ctx context.Context) error { return f.healthy }
@@ -339,23 +374,12 @@ func TestDevDialogueRetrievalQueryOff(t *testing.T) {
 	}
 }
 
-// query 守卫序：JSON 坏 → 111001；query 空 → 111002；limit 非法 → 111002；
-// 项目不可见 → 404 114001。全部 data:null。
+// query 守卫序（2026-12-03 起 query 空 = 浏览模式，不再是守卫）：JSON 坏 → 111001；
+// limit 非法 → 111002；项目不可见 → 404 114001。全部 data:null。
+// 空 query 的 200 browse 形状在 TestDevDialogueRetrievalQueryBrowse。
 func TestDevDialogueRetrievalQueryGuards(t *testing.T) {
 	db, ds, _, _, _ := newHybridDialogue(t)
 	h := newDevDialogueHandlers(t, db, ds, t.TempDir())
-
-	t.Run("空query_111002", func(t *testing.T) {
-		w := dialogueAPICall(t, h, http.MethodPost, "/api/dev/dialogue-retrieval/query",
-			`{"query":"   "}`)
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400", w.Code)
-		}
-		want := `{"code":111002,"message":"query 不能为空","data":null}`
-		if w.Body.String() != want {
-			t.Fatalf("111002 字节 = %s\nwant %s", w.Body.String(), want)
-		}
-	})
 
 	t.Run("limit非法_111002", func(t *testing.T) {
 		for _, raw := range []string{`{"query":"x","limit":0}`, `{"query":"x","limit":21}`, `{"query":"x","limit":"9"}`} {
@@ -391,8 +415,9 @@ func TestDevDialogueRetrievalQueryGuards(t *testing.T) {
 	})
 }
 
-// hybrid 成功：data 键序 mode → lexical → vector → merged（结构体字段序即字节序）；
-// merged 的 rrfScore 与 sources 按 RRF 结果；limit 缺省 10、显式 20 贯通到两臂 topK。
+// hybrid 成功：data 键序 mode → queryMode → binding → lexical → vector → merged
+// （结构体字段序即字节序）；queryMode=search；merged 的 rrfScore 与 sources 按 RRF 结果；
+// limit 缺省 10、显式 20 贯通到两臂 topK。
 func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	ctx := context.Background()
 	db, ds, lex, vec, _ := newHybridDialogue(t)
@@ -423,7 +448,7 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", w.Code, w.Body.String())
 	}
-	want := `{"code":0,"message":"","data":{"mode":"hybrid","binding":"ready","lexical":[{"runId":"r1","sessionId":"s1","passage":"p1","score":2.5,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null},{"runId":"r2","sessionId":"s2","passage":"p2","score":1.5,"finishedAt":null,"indexedAt":null}],"vector":[{"runId":"r1","sessionId":"","passage":"","score":0.9,"finishedAt":null,"indexedAt":null}],"merged":[{"runId":"r1","sessionId":"s1","passage":"p1","rrfScore":` +
+	want := `{"code":0,"message":"","data":{"mode":"hybrid","queryMode":"search","binding":"ready","lexical":[{"runId":"r1","sessionId":"s1","passage":"p1","score":2.5,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null},{"runId":"r2","sessionId":"s2","passage":"p2","score":1.5,"finishedAt":null,"indexedAt":null}],"vector":[{"runId":"r1","sessionId":"","passage":"","score":0.9,"finishedAt":null,"indexedAt":null}],"merged":[{"runId":"r1","sessionId":"s1","passage":"p1","rrfScore":` +
 		strconv.FormatFloat(2.0/61.0, 'f', -1, 64) +
 		`,"sources":["lexical","vector"],"finishedAt":"2026-11-20T10:00:00Z"},{"runId":"r2","sessionId":"s2","passage":"p2","rrfScore":` +
 		strconv.FormatFloat(1.0/62.0, 'f', -1, 64) +
@@ -433,10 +458,11 @@ func TestDevDialogueRetrievalQueryShape(t *testing.T) {
 	}
 	body := w.Body.String()
 	idx := []int{
-		strings.Index(body, `"mode"`), strings.Index(body, `"lexical"`),
+		strings.Index(body, `"mode"`), strings.Index(body, `"queryMode"`),
+		strings.Index(body, `"binding"`), strings.Index(body, `"lexical"`),
 		strings.Index(body, `"vector"`), strings.Index(body, `"merged"`),
 	}
-	if idx[0] < 0 || idx[0] > idx[1] || idx[1] > idx[2] || idx[2] > idx[3] {
+	if idx[0] < 0 || idx[0] > idx[1] || idx[1] > idx[2] || idx[2] > idx[3] || idx[3] > idx[4] || idx[4] > idx[5] {
 		t.Fatalf("data 键序错: %v in %s", idx, body)
 	}
 	if lex.gotTopK != 10 || vec.gotTopK != 10 {
@@ -488,6 +514,130 @@ func TestDevDialogueRetrievalQuerySources(t *testing.T) {
 	if !strings.Contains(string(envBody.Data), `"sources":["lexical","vector"]`) {
 		t.Fatalf("两臂同 run 的 sources:\n%s", envBody.Data)
 	}
+}
+
+// 空 query = 浏览模式（施工包 §9.1.4）：200、queryMode=browse、两臂从 browse 结果填
+// （score 已为 0）、merged 空切片不塌 null；带 sessionId 且不属于项目仍 404 112001；
+// 走的是 Browse/BrowseLatest 桩而不是 Search/RRF。
+func TestDevDialogueRetrievalQueryBrowse(t *testing.T) {
+	ctx := context.Background()
+	db, ds, lex, vec, emb := newHybridDialogue(t)
+
+	if err := db.WithContext(ctx).Create(&runengine.Workspace{
+		ID: "ws_probe", TenantID: testTenantID, UserID: testUserID,
+		Name: "探测", CreatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	workspaceID := "ws_probe"
+	if err := db.WithContext(ctx).Create(&runengine.Session{
+		ID: "s1", TenantID: testTenantID, UserID: testUserID,
+		WorkspaceID: &workspaceID, Kind: "chat",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	fin := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	lex.browseHits = []dialogueLexHit{
+		{RunID: "r1", SessionID: "s1", Passage: "最近原文", Score: 0, FinishedAt: &fin},
+	}
+	vec.browseHits = []dialogueVecHit{{RunID: "r1", SessionID: "s1", Passage: "最近原文", Score: 0, FinishedAt: &fin}}
+	h := newDevDialogueHandlers(t, db, ds, t.TempDir())
+
+	w := dialogueAPICall(t, h, http.MethodPost, "/api/dev/dialogue-retrieval/query?scope=project",
+		`{"query":"","workspaceId":"ws_probe","limit":10}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("空 query status = %d %s", w.Code, w.Body.String())
+	}
+	want := `{"code":0,"message":"","data":{"mode":"hybrid","queryMode":"browse","binding":"ready","lexical":[{"runId":"r1","sessionId":"s1","passage":"最近原文","score":0,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null}],"vector":[{"runId":"r1","sessionId":"s1","passage":"最近原文","score":0,"finishedAt":"2026-11-20T10:00:00Z","indexedAt":null}],"merged":[]}}`
+	if w.Body.String() != want {
+		t.Fatalf("browse 形状 = %s\nwant %s", w.Body.String(), want)
+	}
+	// browse 不调 embedding、不 RRF：embedding 桩 0 次、Search 桩 0 次、Fused 空。
+	if len(emb.calls) != 0 || lex.calls != 0 || vec.calls != 0 {
+		t.Fatalf("browse 不该走 search/embedding: emb=%d lex=%d vec=%d", len(emb.calls), lex.calls, vec.calls)
+	}
+	if lex.browseCalls != 1 || vec.browseCalls != 1 {
+		t.Fatalf("browse 两臂各应查一次: lex=%d vec=%d", lex.browseCalls, vec.browseCalls)
+	}
+	if lex.gotBrowseTopK != 10 || vec.gotBrowseTopK != 10 {
+		t.Fatalf("limit 贯通 browse: lex=%d vec=%d", lex.gotBrowseTopK, vec.gotBrowseTopK)
+	}
+	if lex.gotBrowseUser != "" || vec.gotBrowseUser != "" {
+		t.Fatalf("scope=project 应不限人: lex user=%q vec user=%q", lex.gotBrowseUser, vec.gotBrowseUser)
+	}
+
+	// 空 query + 不属于项目的 sessionId：仍是 404 112001（会话校验在 browse 分支之前）。
+	w = dialogueAPICall(t, h, http.MethodPost, "/api/dev/dialogue-retrieval/query?scope=project",
+		`{"query":"","workspaceId":"ws_probe","sessionId":"s_missing"}`)
+	if w.Code != http.StatusNotFound || w.Body.String() != `{"code":112001,"message":"找不到这个会话","data":null}` {
+		t.Fatalf("空 query 未知会话 = %d %s", w.Code, w.Body.String())
+	}
+}
+
+// browse 两臂的绑定检查与召回链同款（施工包 §9.1.3）：指针已切 → 空结果 + Bound=false、
+// 两臂不真查、embedding 0 次；ptr=nil 上抛错误。Fused 恒空切片（browse 不 RRF）。
+func TestDialogueHybridBrowseArms(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("绑定stale", func(t *testing.T) {
+		db, ds, lex, vec, emb := newHybridDialogue(t)
+		if err := db.Exec(`UPDATE dialogue_retrieval_pointer
+			SET es_index = 'tako_dialogue_new', milvus_collection = 'tako_dialogue_new' WHERE id = 1`).Error; err != nil {
+			t.Fatal(err)
+		}
+		ptr, err := ds.dialoguePointer(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := dialogueHybridBrowseArms(ctx, ds.dialogueHybrid(), ptr, testTenantID, "", "", "", 10)
+		if err != nil {
+			t.Fatalf("绑定错位不是失败: %v", err)
+		}
+		if result.Bound || len(result.Lexical) != 0 || len(result.Vector) != 0 || result.Fused == nil || len(result.Fused) != 0 {
+			t.Fatalf("stale 应空结果 Bound=false Fused 空切片: %+v", result)
+		}
+		if lex.browseCalls != 0 || vec.browseCalls != 0 || len(emb.calls) != 0 {
+			t.Fatalf("stale 不该真查/调 embedding: lex=%d vec=%d emb=%d", lex.browseCalls, vec.browseCalls, len(emb.calls))
+		}
+	})
+
+	t.Run("正常透传", func(t *testing.T) {
+		_, ds, lex, vec, emb := newHybridDialogue(t)
+		lex.browseHits = []dialogueLexHit{{RunID: "r1", Passage: "p", Score: 0}}
+		vec.browseHits = []dialogueVecHit{{RunID: "r1", Passage: "p", Score: 0}}
+		ptr, err := ds.dialoguePointer(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := dialogueHybridBrowseArms(ctx, ds.dialogueHybrid(), ptr, testTenantID, "u1", "w1", "s1", 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Bound || len(result.Lexical) != 1 || len(result.Vector) != 1 {
+			t.Fatalf("两臂结果透传: %+v", result)
+		}
+		if result.Fused == nil || len(result.Fused) != 0 {
+			t.Fatalf("browse 不 RRF，Fused 应空切片而非 nil: %#v", result.Fused)
+		}
+		if len(emb.calls) != 0 {
+			t.Fatalf("browse 不调 embedding: %d 次", len(emb.calls))
+		}
+		if lex.gotBrowseTenant != testTenantID || lex.gotBrowseWS != "w1" || lex.gotBrowseUser != "u1" ||
+			lex.gotBrowseSession != "s1" || lex.gotBrowseTopK != 5 {
+			t.Fatalf("词法臂 browse 参数: tenant=%q ws=%q user=%q session=%q topK=%d",
+				lex.gotBrowseTenant, lex.gotBrowseWS, lex.gotBrowseUser, lex.gotBrowseSession, lex.gotBrowseTopK)
+		}
+		if vec.gotBrowseSession != "s1" || vec.gotBrowseTopK != 5 {
+			t.Fatalf("向量臂 browse 参数: session=%q topK=%d", vec.gotBrowseSession, vec.gotBrowseTopK)
+		}
+	})
+
+	t.Run("ptr-nil上抛", func(t *testing.T) {
+		_, ds, _, _, _ := newHybridDialogue(t)
+		if _, err := dialogueHybridBrowseArms(ctx, ds.dialogueHybrid(), nil, testTenantID, "", "", "", 10); err == nil {
+			t.Fatal("ptr=nil 应上抛错误")
+		}
+	})
 }
 
 // status 形状：非 hybrid 只回 mode 与 coverage（pointer/lexical/vector 缺席）；

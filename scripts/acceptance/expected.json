@@ -7517,7 +7517,7 @@
       "case": "用例 85",
       "tier": "core",
       "needs": "dialogue_hybrid",
-      "desc": "对话检索诊断 query（doc/84 §6.2；doc/101）：SQL 播种一条 complete run，等真实索引链收敛；项目诊断固定 scope=project，返回 binding 与两臂的 sessionId/passage/finishedAt/indexedAt，以及 merged 的融合结果；空 query / limit 超界 111002、伪造项目 404 114001、未知会话 404 112001、未登录 401 111102。守卫次序 119005→111001→111002→114001→执行",
+      "desc": "对话检索诊断 query（doc/84 §6.2；doc/101）：SQL 播种一条 complete run，等真实索引链收敛；项目诊断固定 scope=project，返回 binding 与两臂的 sessionId/passage/finishedAt/indexedAt，以及 merged 的融合结果；2026-12-03 起空 query = 浏览模式（queryMode=browse，两臂按完成时间倒序最近入库、score=0、merged 空），limit 超界仍 111002、伪造项目 404 114001、未知会话 404 112001、未登录 401 111102。守卫次序 119005→111001→111002(仅 limit)→114001→执行",
       "steps": [
         {
           "method": "POST",
@@ -7569,6 +7569,7 @@
             "message": "",
             "data_keys": [
               "mode",
+              "queryMode",
               "binding",
               "lexical",
               "vector",
@@ -7576,6 +7577,7 @@
             ],
             "data": {
               "mode": "hybrid",
+              "queryMode": "search",
               "binding": "ready",
               "lexical": [
                 {
@@ -7615,17 +7617,50 @@
         },
         {
           "method": "POST",
-          "path": "/api/dev/dialogue-retrieval/query",
+          "path": "/api/dev/dialogue-retrieval/query?scope=project",
           "body": {
             "workspaceId": "{wid}",
             "query": "",
             "limit": 10
           },
           "expect": {
-            "http": 400,
-            "code": 111002,
-            "message": "query 不能为空",
-            "data": null
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data_keys": [
+              "mode",
+              "queryMode",
+              "binding",
+              "lexical",
+              "vector",
+              "merged"
+            ],
+            "data": {
+              "mode": "hybrid",
+              "queryMode": "browse",
+              "binding": "ready",
+              "lexical": [
+                {
+                  "runId": "{rid}",
+                  "sessionId": "{sid}",
+                  "passage": "$any",
+                  "score": 0,
+                  "finishedAt": "$any",
+                  "indexedAt": "$any"
+                }
+              ],
+              "vector": [
+                {
+                  "runId": "{rid}",
+                  "sessionId": "{sid}",
+                  "passage": "$any",
+                  "score": 0,
+                  "finishedAt": "$any",
+                  "indexedAt": "$any"
+                }
+              ],
+              "merged": []
+            }
           }
         },
         {
@@ -7687,6 +7722,7 @@
             "message": "",
             "data_keys": [
               "mode",
+              "queryMode",
               "binding",
               "lexical",
               "vector",
@@ -7694,6 +7730,7 @@
             ],
             "data": {
               "mode": "hybrid",
+              "queryMode": "search",
               "binding": "ready"
             }
           }

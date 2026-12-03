@@ -34,6 +34,13 @@ const (
 	dialogueQueryLimitMax     = 20
 )
 
+// queryMode 词表（doc/84 §8.3）：query 非空 = search（BM25/COSINE/RRF 真算分）；
+// query 空 = browse（两臂按对话完成时间倒序浏览最近 limit 条，score=0、merged 空）。
+const (
+	DialogueQueryModeSearch = "search"
+	DialogueQueryModeBrowse = "browse"
+)
+
 // dialogueQueryRequest 是 POST query 的请求体。limit 用 RawMessage 自己解析：
 // 「limit 非法」按施工包沿用 111002，而不是 gin 绑定失败的 111001。
 type dialogueQueryRequest struct {
@@ -43,13 +50,15 @@ type dialogueQueryRequest struct {
 	Limit       json.RawMessage `json:"limit"`
 }
 
-// 响应 data 结构（键序即字节序，契约机器真源按它钉）。
+// 响应 data 结构（键序即字节序，契约机器真源按它钉）。QueryMode 在 Mode 之后：
+// curl 对质时能自证当前是 search 还是 browse，不靠「score 全 0 且 merged 空」猜（D6）。
 type dialogueQueryData struct {
-	Mode    string                    `json:"mode"`
-	Binding string                    `json:"binding"`
-	Lexical []dialogueQueryArmItem    `json:"lexical"`
-	Vector  []dialogueQueryArmItem    `json:"vector"`
-	Merged  []dialogueQueryMergedItem `json:"merged"`
+	Mode      string                    `json:"mode"`
+	QueryMode string                    `json:"queryMode"`
+	Binding   string                    `json:"binding"`
+	Lexical   []dialogueQueryArmItem    `json:"lexical"`
+	Vector    []dialogueQueryArmItem    `json:"vector"`
+	Merged    []dialogueQueryMergedItem `json:"merged"`
 }
 
 type dialogueQueryArmItem struct {
@@ -131,10 +140,6 @@ func (h *Handlers) DevDialogueRetrievalQuery(c *gin.Context) {
 		return
 	}
 	query := strings.TrimSpace(req.Query)
-	if query == "" {
-		writeEnvelope(c, http.StatusBadRequest, runengine.CodeBadInput, "query 不能为空", nil)
-		return
-	}
 	limit, ok := dialogueQueryLimit(req.Limit)
 	if !ok {
 		writeEnvelope(c, http.StatusBadRequest, runengine.CodeBadInput, "limit 必须是 1–20 的整数", nil)
@@ -166,8 +171,18 @@ func (h *Handlers) DevDialogueRetrievalQuery(c *gin.Context) {
 		writeInternal(c, err)
 		return
 	}
-	result, err := dialogueHybridSearchArms(c.Request.Context(), rt, ptr, query,
-		sc.TenantID, userID, ws.ID, sessionID, limit)
+	// query 空 = 浏览模式（D1）：两臂按对话完成时间倒序取最近 limit 条，score=0、merged 空；
+	// query 非空 = 原检索路径（RRF 真算分）。两条路互斥，绑定检查在各自 arms 函数里同款。
+	queryMode := DialogueQueryModeSearch
+	var result dialogueHybridSearchResult
+	if query == "" {
+		queryMode = DialogueQueryModeBrowse
+		result, err = dialogueHybridBrowseArms(c.Request.Context(), rt, ptr,
+			sc.TenantID, userID, ws.ID, sessionID, limit)
+	} else {
+		result, err = dialogueHybridSearchArms(c.Request.Context(), rt, ptr, query,
+			sc.TenantID, userID, ws.ID, sessionID, limit)
+	}
 	if err != nil {
 		if status, code, msg, ok := dialogueRetrievalHTTPError(err); ok {
 			writeEnvelope(c, status, code, msg, nil)
@@ -182,11 +197,12 @@ func (h *Handlers) DevDialogueRetrievalQuery(c *gin.Context) {
 		binding = "stale"
 	}
 	data := dialogueQueryData{
-		Mode:    DialogueModeHybrid,
-		Binding: binding,
-		Lexical: make([]dialogueQueryArmItem, 0, len(result.Lexical)),
-		Vector:  make([]dialogueQueryArmItem, 0, len(result.Vector)),
-		Merged:  make([]dialogueQueryMergedItem, 0, len(result.Fused)),
+		Mode:      DialogueModeHybrid,
+		QueryMode: queryMode,
+		Binding:   binding,
+		Lexical:   make([]dialogueQueryArmItem, 0, len(result.Lexical)),
+		Vector:    make([]dialogueQueryArmItem, 0, len(result.Vector)),
+		Merged:    make([]dialogueQueryMergedItem, 0, len(result.Fused)),
 	}
 	for _, hit := range result.Lexical {
 		data.Lexical = append(data.Lexical, dialogueQueryArmItem{

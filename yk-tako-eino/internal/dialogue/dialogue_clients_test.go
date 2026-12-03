@@ -8,7 +8,8 @@ import (
 //
 // 外部客户端（ES/embedding）全部走 httptest 假服务（单元测试不触网、不打真模型）；
 // Milvus 不测网络路径（SDK 调用面在 P0 实测与 P5 活体验收覆盖），单测钉住：
-// schema 形状、维度解析、标量过滤表达式、维度校验（不触网即拒）与 119004 映射。
+// schema 形状、维度解析、标量过滤表达式、维度校验（不触网即拒）与 119004 映射；
+// 浏览两段 Query（browseLatestWith 的 Query 执行面打桩，同样不触网）。
 // 消费者用 fake 索引/fake embedder 钉三件事：先持久化后提交、重复消息只写一次外部、
 // 失败分组只回退它自己的任务。
 
@@ -25,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/milvus-io/milvus-sdk-go/v2/entity"
 )
 
@@ -376,6 +378,102 @@ func TestDialogueESClientContract(t *testing.T) {
 		}
 	})
 
+	// 浏览请求体（施工包 §9.1.1）：match_all + 同一套归属 filter + 服务端 sort + size，
+	// indexVersion<=0 不过代次的口径与 Search 一致；命中 Score 一律覆写 0。
+	t.Run("Browse请求体与Score覆写", func(t *testing.T) {
+		var gotBody map[string]any
+		c, _ := newFakeESServer(t, idx, func(seq int, r esReq) (int, string) {
+			if !strings.HasSuffix(r.Path, "/_search") {
+				return 404, `{}`
+			}
+			if err := json.Unmarshal([]byte(r.Body), &gotBody); err != nil {
+				t.Errorf("browse body: %v", err)
+			}
+			return 200, `{"hits":{"hits":[
+				{"_id":"r_1","_score":3.14,"_source":{"run_id":"r_1","session_id":"s_1","passage":"最近","index_version":1,"run_finished_at":"2026-11-20T10:00:00Z","indexed_at":"2026-11-20T10:05:00Z"}}]}}`
+		})
+		hits, err := c.Browse(ctx, "t1", "w1", "", "", 1, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != 1 || hits[0].RunID != "r_1" {
+			t.Fatalf("hits = %+v", hits)
+		}
+		if hits[0].Score != 0 {
+			t.Fatalf("browse Score 应覆写 0，实得 %v（BM25 在浏览下无意义，D5）", hits[0].Score)
+		}
+		if hits[0].FinishedAt == nil || hits[0].IndexedAt == nil {
+			t.Fatalf("时间元数据应带回: %+v", hits[0])
+		}
+		if gotBody["size"] != float64(7) || gotBody["track_total_hits"] != false {
+			t.Fatalf("size/track_total_hits = %v / %v", gotBody["size"], gotBody["track_total_hits"])
+		}
+		query := gotBody["query"].(map[string]any)["bool"].(map[string]any)
+		must := query["must"].([]any)
+		if len(must) != 1 {
+			t.Fatalf("must = %v, want 单个 match_all", must)
+		}
+		if _, ok := must[0].(map[string]any)["match_all"]; !ok {
+			t.Fatalf("must[0] 应是 match_all: %v", must[0])
+		}
+		// filter 与 Search 同尺：tenant + workspace + 活跃代次（indexVersion=1 → 三条 term）。
+		filter := query["filter"].([]any)
+		if len(filter) != 3 {
+			t.Fatalf("filter 条数 = %d, want 3: %v", len(filter), filter)
+		}
+		sort := gotBody["sort"].([]any)
+		if len(sort) != 2 {
+			t.Fatalf("sort = %v, want 两条（run_finished_at desc missing _last + indexed_at desc）", sort)
+		}
+		fin := sort[0].(map[string]any)["run_finished_at"].(map[string]any)
+		if fin["order"] != "desc" || fin["missing"] != "_last" {
+			t.Fatalf("run_finished_at sort = %v", fin)
+		}
+		idxSort := sort[1].(map[string]any)["indexed_at"].(map[string]any)
+		if idxSort["order"] != "desc" {
+			t.Fatalf("indexed_at sort = %v", idxSort)
+		}
+
+		// indexVersion<=0 不过代次（与 Search 同口径）：filter 只剩两条。
+		gotBody = nil
+		c2, _ := newFakeESServer(t, idx, func(seq int, r esReq) (int, string) {
+			_ = json.Unmarshal([]byte(r.Body), &gotBody)
+			return 200, `{"hits":{"hits":[]}}`
+		})
+		if _, err := c2.Browse(ctx, "t1", "w1", "", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		filter2 := gotBody["query"].(map[string]any)["bool"].(map[string]any)["filter"].([]any)
+		if len(filter2) != 2 {
+			t.Fatalf("indexVersion<=0 的 filter 条数 = %d, want 2: %v", len(filter2), filter2)
+		}
+	})
+
+	// 404 index_not_found 自愈一次后重试（Browse 与 Search 共用 dialogueESDoSearch）。
+	t.Run("Browse索引缺失自愈", func(t *testing.T) {
+		c, log := newFakeESServer(t, idx, func(seq int, r esReq) (int, string) {
+			if strings.HasSuffix(r.Path, "/_refresh") {
+				return 200, `{}`
+			}
+			if strings.HasSuffix(r.Path, "/_search") {
+				if seq == 0 {
+					return 404, `{"error":{"type":"index_not_found_exception","reason":"no such index"}}`
+				}
+				return 200, `{"hits":{"hits":[]}}`
+			}
+			if r.Method == http.MethodPut {
+				return 400, `{"error":{"type":"resource_already_exists_exception","reason":"x"}}`
+			}
+			return 404, `{}`
+		})
+		if _, err := c.Browse(ctx, "t1", "w1", "", "", 1, 10); err != nil {
+			t.Fatalf("404 自愈 browse: %v", err)
+		}
+		if reqs := log.snapshot(); len(reqs) != 3 {
+			t.Fatalf("请求数 = %d, want 3（browse→建索引→重试）", len(reqs))
+		}
+	})
+
 	t.Run("启动预检断言ik真实生效", func(t *testing.T) {
 		// 正例：P0 实测字节——ik_max_word("数据库端口 5433") 含 数据库/端口/5433，
 		// ik_smart("周末") 含 周末。
@@ -687,6 +785,182 @@ func TestDialogueMilvusShape(t *testing.T) {
 	if !errors.As(serr, &ce) || ce.Class != dlgErrMilvusDimMismatch {
 		t.Fatalf("search 维度错 = %v", serr)
 	}
+}
+
+// TestDialogueMilvusBrowseLatest：两段 Query 逻辑（施工包 §9.1.2；Query 执行面打桩不触网）。
+// 覆盖：空集短路（不发第二段）、排序截断（run_finished_at desc、0 排最后、indexed_at 兜底）、
+// 第二段 in 乱序回包按第一段顺序重组、run_id 转义进 in 表达式、Score 一律 0。
+func TestDialogueMilvusBrowseLatest(t *testing.T) {
+	ctx := context.Background()
+
+	// scanCall 是一次 Query 调用的记录。
+	type scanCall struct {
+		expr     string
+		outFields []string
+		limit    int64
+	}
+	// makeQuery 构造两段桩：第 n 次调用返回 preset。
+	makeQuery := func(t *testing.T, stages []client.ResultSet, onCall func(call scanCall)) dialogueMilvusQueryFunc {
+		return func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error) {
+			opt := &client.SearchQueryOption{}
+			for _, o := range opts {
+				o(opt)
+			}
+			call := scanCall{expr: expr, outFields: outputFields, limit: opt.Limit}
+			if onCall != nil {
+				onCall(call)
+			}
+			// 用 outFields 区分两段（第一段 3 字段、第二段 5 字段）。
+			stage := 0
+			if len(outputFields) == 5 {
+				stage = 1
+			}
+			if stage >= len(stages) {
+				t.Errorf("第 %d 段 Query 超出预期次数（expr=%q）", stage, expr)
+				return nil, nil
+			}
+			return stages[stage], nil
+		}
+	}
+
+	metaStage := func(runIDs []string, finished, indexed []int64) client.ResultSet {
+		return client.ResultSet{
+			entity.NewColumnVarChar("run_id", runIDs),
+			entity.NewColumnInt64("run_finished_at", finished),
+			entity.NewColumnInt64("indexed_at", indexed),
+		}
+	}
+	fullStage := func(runIDs, sessions, passages []string) client.ResultSet {
+		return client.ResultSet{
+			entity.NewColumnVarChar("run_id", runIDs),
+			entity.NewColumnVarChar("session_id", sessions),
+			entity.NewColumnVarChar("passage", passages),
+			entity.NewColumnInt64("run_finished_at", make([]int64, len(runIDs))),
+			entity.NewColumnInt64("indexed_at", make([]int64, len(runIDs))),
+		}
+	}
+
+	t.Run("空集短路不发第二段", func(t *testing.T) {
+		calls := 0
+		q := makeQuery(t, []client.ResultSet{metaStage(nil, nil, nil)}, func(call scanCall) {
+			calls++
+			if call.limit != dialogueMilvusBrowseScanCap {
+				t.Errorf("第一段 limit = %d, want 扫描上限 %d", call.limit, dialogueMilvusBrowseScanCap)
+			}
+			if !strings.Contains(call.expr, `tenant_id == "t1"`) {
+				t.Errorf("第一段 expr = %q（缺归属过滤）", call.expr)
+			}
+			if got := strings.Join(call.outFields, ","); got != "run_id,run_finished_at,indexed_at" {
+				t.Errorf("第一段 outFields = %q", got)
+			}
+		})
+		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != 0 {
+			t.Fatalf("空集 hits = %+v", hits)
+		}
+		if hits == nil {
+			t.Fatal("空集应是非 nil 空切片（JSON 回 [] 不塌 null）")
+		}
+		if calls != 1 {
+			t.Fatalf("第一段调用 = %d, want 1（第二段不发）", calls)
+		}
+	})
+
+	t.Run("排序截断与第二段乱序重组", func(t *testing.T) {
+		var secondExpr string
+		var stageCalls int
+		q := makeQuery(t, []client.ResultSet{
+			// 第一段：故意乱序 —— r_mid(11/2)、r_new(11/3)、r_old(11/1)、r_zero(无值)
+			metaStage(
+				[]string{"r_mid", "r_new", "r_old", "r_zero"},
+				[]int64{1793111200, 1793197600, 1793024800, 0},
+				[]int64{5, 6, 4, 99},
+			),
+			// 第二段：in 不保序，回包顺序与第一段不同
+			fullStage([]string{"r_zero", "r_new", "r_old", "r_mid"},
+				[]string{"s4", "s2", "s1", "s3"},
+				[]string{"无完成时间", "最新", "最旧", "中间"}),
+		}, func(call scanCall) {
+			stageCalls++
+			if len(call.outFields) == 5 {
+				secondExpr = call.expr
+				if call.limit != 2 {
+					t.Errorf("第二段 limit = %d, want topK=2", call.limit)
+				}
+			}
+		})
+		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// topK=2：run_finished_at 降序取 r_new(11/3)、r_mid(11/2)；r_zero 0 排最后不入选。
+		if len(hits) != 2 || hits[0].RunID != "r_new" || hits[1].RunID != "r_mid" {
+			t.Fatalf("排序截断 = %+v, want [r_new r_mid]", hits)
+		}
+		// 重组按第一段顺序（第二段回包是 r_zero/r_new/r_old/r_mid）。
+		if hits[0].Passage != "最新" || hits[1].Passage != "中间" {
+			t.Fatalf("乱序重组后 passage = %q / %q", hits[0].Passage, hits[1].Passage)
+		}
+		if hits[0].SessionID != "s2" || hits[1].SessionID != "s3" {
+			t.Fatalf("session 透传 = %q / %q", hits[0].SessionID, hits[1].SessionID)
+		}
+		for _, h := range hits {
+			if h.Score != 0 {
+				t.Fatalf("browse Score 应 0: %+v", h)
+			}
+		}
+		// 第二段 in 表达式按第一段排序后的顺序、run_id 逐项加引号。
+		if secondExpr != `run_id in ["r_new","r_mid"]` {
+			t.Fatalf("第二段 expr = %q", secondExpr)
+		}
+		if stageCalls != 2 {
+			t.Fatalf("两段各应一次: %d", stageCalls)
+		}
+	})
+
+	t.Run("run_id转义", func(t *testing.T) {
+		var secondExpr string
+		q := makeQuery(t, []client.ResultSet{
+			metaStage([]string{`r"a\b`}, []int64{100}, []int64{1}),
+			fullStage([]string{`r"a\b`}, []string{"s"}, []string{"p"}),
+		}, func(call scanCall) {
+			if len(call.outFields) == 5 {
+				secondExpr = call.expr
+			}
+		})
+		if _, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10); err != nil {
+			t.Fatal(err)
+		}
+		if secondExpr != `run_id in ["r\"a\\b"]` {
+			t.Fatalf("转义后 expr = %q", secondExpr)
+		}
+	})
+
+	t.Run("零完成时间排最后", func(t *testing.T) {
+		q := makeQuery(t, []client.ResultSet{
+			metaStage([]string{"r_zero", "r_new"}, []int64{0, 100}, []int64{9, 1}),
+			fullStage([]string{"r_new"}, []string{"s"}, []string{"p"}),
+		}, nil)
+		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != 1 || hits[0].RunID != "r_new" {
+			t.Fatalf("0 值应排最后: %+v", hits)
+		}
+	})
+
+	t.Run("第一段错误上抛", func(t *testing.T) {
+		q := func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error) {
+			return nil, errors.New("server unavailable")
+		}
+		if _, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10); err == nil {
+			t.Fatal("第一段失败应上抛")
+		}
+	})
 }
 
 // TestDialogueMilvusErrorClassify：doTransient 的错误分类（doc/84 §6.2 机器词表的

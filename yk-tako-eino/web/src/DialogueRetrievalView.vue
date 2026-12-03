@@ -96,7 +96,6 @@ async function run() {
   const controller = new AbortController()
   queryController = controller
   const text = query.value.trim()
-  if (!text) tab.value = 'chunks'
   running.value = true
   runError.value = ''
   hybridResult.value = null
@@ -113,7 +112,8 @@ async function run() {
       if (seq === runSeq) chunkResult.value = result
     }),
   ]
-  if (hybrid.value && text) {
+  // 空查询也发 query 端点（后端空 query = 浏览模式，三路同尺出内容；不再强切 PG tab）。
+  if (hybrid.value) {
     requests.push(queryDialogueRetrieval({
       query: text,
       workspaceId: workspaceId.value,
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
           {{ running ? '查询中…' : browsing ? '刷新列表' : '查询' }}
         </button>
       </div>
-      <p v-if="browsing" class="notice">查询文本留空时，按对话完成时间倒序分页浏览 PG 原文块；ES 与 Milvus 检索需要查询文本。</p>
+      <p v-if="browsing" class="notice">查询文本留空时，三路都按对话完成时间倒序浏览最近入库；ES 与 Milvus 浏览不分页。</p>
       <p v-if="!hybrid && status" class="notice">当前为 PG 检索模式，ES 与 Milvus 两臂不可用；仍可查询 PG 原文块。</p>
       <p v-if="loadError" class="notice">{{ loadError }}</p>
     </section>
@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
         <p v-if="hybridResult.binding === 'stale'" class="warning">索引指针已切换，当前实例尚未重绑；这不是零命中。</p>
         <p v-if="!hybridResult.lexical.length" class="empty">0 条命中</p>
         <article v-for="hit in hybridResult.lexical" :key="hit.runId" class="hit">
-          <div class="hit-meta"><strong>{{ hit.runId }}</strong><span>BM25 {{ hit.score.toFixed(6) }}</span></div>
+          <div class="hit-meta"><strong>{{ hit.runId }}</strong><span>{{ browsing ? '最近入库' : `BM25 ${hit.score.toFixed(6)}` }}</span></div>
           <p class="hit-ids">sessionId: {{ hit.sessionId || '—' }} · 来源时间：{{ formatTime(hit.finishedAt) }} · 索引时间：{{ formatTime(hit.indexedAt) }}</p>
           <pre>{{ hit.passage }}</pre>
         </article>
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
         <p v-if="hybridResult.binding === 'stale'" class="warning">索引指针已切换，当前实例尚未重绑；这不是零命中。</p>
         <p v-if="!hybridResult.vector.length" class="empty">0 条命中</p>
         <article v-for="hit in hybridResult.vector" :key="hit.runId" class="hit">
-          <div class="hit-meta"><strong>{{ hit.runId }}</strong><span>COSINE {{ hit.score.toFixed(6) }}</span></div>
+          <div class="hit-meta"><strong>{{ hit.runId }}</strong><span>{{ browsing ? '最近入库' : `COSINE ${hit.score.toFixed(6)}` }}</span></div>
           <p class="hit-ids">sessionId: {{ hit.sessionId || '—' }} · 来源时间：{{ formatTime(hit.finishedAt) }} · 索引时间：{{ formatTime(hit.indexedAt) }}</p>
           <pre>{{ hit.passage }}</pre>
         </article>

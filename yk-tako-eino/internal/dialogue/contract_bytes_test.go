@@ -43,15 +43,22 @@ func TestContractDialogueStatusBytes(t *testing.T) {
 
 func TestContractDialogueQueryBytes(t *testing.T) {
 	data := dialogueQueryData{
-		Mode: DialogueModeHybrid, Binding: "ready",
+		Mode: DialogueModeHybrid, QueryMode: DialogueQueryModeSearch, Binding: "ready",
 		Lexical: []dialogueQueryArmItem{},
 		Vector:  []dialogueQueryArmItem{},
 		Merged:  []dialogueQueryMergedItem{},
 	}
 	got := mustDialogueJSON(t, httpapi.Envelope{Code: runengine.CodeOK, Message: "", Data: data})
-	const wantEmpty = `{"code":0,"message":"","data":{"mode":"hybrid","binding":"ready","lexical":[],"vector":[],"merged":[]}}`
+	const wantEmpty = `{"code":0,"message":"","data":{"mode":"hybrid","queryMode":"search","binding":"ready","lexical":[],"vector":[],"merged":[]}}`
 	if got != wantEmpty {
 		t.Fatalf("query empty = %s\nwant %s", got, wantEmpty)
+	}
+	// 浏览形状（2026-12-03 起 query 空 = browse）：键序 mode→queryMode→binding→…，与 search 同构。
+	data.QueryMode = DialogueQueryModeBrowse
+	got = mustDialogueJSON(t, httpapi.Envelope{Code: runengine.CodeOK, Message: "", Data: data})
+	const wantBrowse = `{"code":0,"message":"","data":{"mode":"hybrid","queryMode":"browse","binding":"ready","lexical":[],"vector":[],"merged":[]}}`
+	if got != wantBrowse {
+		t.Fatalf("query browse = %s\nwant %s", got, wantBrowse)
 	}
 	for _, g := range []struct {
 		code    int
@@ -60,7 +67,8 @@ func TestContractDialogueQueryBytes(t *testing.T) {
 	}{
 		{CodeDialogueRetrievalOff, ErrDialogueRetrievalOff.Error(), `{"code":119005,"message":"当前未启用历史对话混合检索","data":null}`},
 		{runengine.CodeBadJSON, "请求格式不对", `{"code":111001,"message":"请求格式不对","data":null}`},
-		{runengine.CodeBadInput, "query 不能为空", `{"code":111002,"message":"query 不能为空","data":null}`},
+		// 2026-12-03 起 query 空 = 浏览不再 400；111002 只剩 limit 非法这一种。
+		{runengine.CodeBadInput, "limit 必须是 1–20 的整数", `{"code":111002,"message":"limit 必须是 1–20 的整数","data":null}`},
 	} {
 		got = mustDialogueJSON(t, httpapi.Envelope{Code: g.code, Message: g.message, Data: nil})
 		if got != g.want {
