@@ -474,7 +474,7 @@
   - 核心：四案 A–D → 成功发布＋父会话追问／停止后恢复轮／`ask_each` 联网／放弃终态
   - 完成线：人手可按种子→动作→过线走完；假模型活体绿不替代本篇
 
-- **101** [对话检索诊断页（dev · 按项目）](101-对话检索诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30）
+- **101** [对话检索诊断页（dev · 按项目）](101-对话检索诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30；**空查询三路浏览 2026-12-03 落地**：query 空 = `queryMode:"browse"`，ES/Milvus 两臂按完成时间倒序回最近入库（score=0、merged 空、不分页），契约见 doc/84 §8.3，用例 85 同批翻转）
   - 落点：`internal/runengine/{dialogue_retrieval_api.go,dialogue.go,dialogue_es.go,dialogue_milvus.go,dialogue_recall_hybrid.go,session_access.go,server.go}` + `web/src/{DialogueRetrievalView.vue,TreeContextMenu.vue,App.vue,api.ts}`
   - 核心：`-dev` 项目右键新标签页入口；整宽路径（容器／content／runtime）可复制；status 默认收起、异常红色；ES／Milvus／PG 整宽标签页；workspace 锁死；可选 session＋查询；查询串留空按完成时间倒序分页浏览 PG；不混 `memory_items`。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「对话原文」页签取代
   - 验收：契约用例 85（12/12）与 103–104、相关 Go 单测／vet、前端 typecheck／build 已通过；真实“周末”语义查询命中“周六凌晨”，浏览器走查路径、折叠、标签、PG 倒序两页分页通过，诊断页 Playwright 2/2 通过。全量测试有一项既有 `TestUpgradePathOnRealLegacySchema` 失败
