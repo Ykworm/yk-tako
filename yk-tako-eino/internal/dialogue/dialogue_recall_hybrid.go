@@ -11,6 +11,9 @@ package dialogue
 //     任一臂失败 → 错误上抛（调用方记日志、run 继续，不静默退回 pg_search）。
 //   - 观测（doc/84 §6.5）：词法/embedding/向量/RRF 四个 span，只记模型、候选数、
 //     版本、失败分类——不记正文、向量原文或密钥。
+//   - dialogueHybridBrowseArms：空查询浏览的两臂执行（doc/84 §8.3），只挂 dev 诊断
+//     端点——同款绑定检查，不脱敏、不调 embedding、不 RRF、不加 span；召回链
+//     （dialogueHybridSearch / recallDialogueHybrid）行为一行不动。
 
 import (
 	"yk-tako-eino/internal/runengine"
@@ -30,14 +33,18 @@ const dialogueRecallCandidates = 10
 
 // dialogueLexSearcher 是词法臂的查询面（真实现 *dialogueESClient；单测打桩）。
 // indexVersion 过滤活跃代次（dialogue_retrieval_pointer 的真源值）。
+// Browse 是浏览模式（空查询诊断用，doc/84 §8.3），dev 诊断端点专用。
 type dialogueLexSearcher interface {
 	Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
+	Browse(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error)
 	Healthy(ctx context.Context) error
 }
 
 // dialogueVecSearcher 是向量臂的查询面（真实现 *dialogueMilvusClient；单测打桩）。
+// BrowseLatest 是浏览模式（空查询诊断用，doc/84 §8.3），dev 诊断端点专用。
 type dialogueVecSearcher interface {
 	Search(ctx context.Context, vec []float32, expr string, topK int) ([]dialogueVecHit, error)
+	BrowseLatest(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueVecHit, error)
 	Healthy(ctx context.Context) error
 	Dim() int
 }
@@ -107,6 +114,9 @@ func (s *DialogueStore) recallDialogueHybrid(ctx context.Context, raw string) (i
 		attribute.String(attrOperation, "retrieval"),
 		attribute.String("gen_ai.data_source.id", "dialogue_hybrid"),
 		attribute.Int("gen_ai.retrieval.top_k", dialogueRecallItemsMax),
+		// APMPlus AI 视图伴生键（doc/54 §2.7）：召回按 retriever 归类。
+		attribute.String("gen_ai.span.kind", "retriever"),
+		attribute.String("runinfo.component", "Retriever"),
 	)
 	observability.SetTextJSON(lineSpan, "gen_ai.retrieval.query.text", raw)
 	hits, err := s.recallDialogueHybridItems(lineCtx, rt, raw)
@@ -208,6 +218,38 @@ func dialogueHybridSearchArms(ctx context.Context, rt *dialogueHybridRuntime, pt
 		attribute.Int("dialogue.merged", len(result.Fused)),
 	)
 	finishSpan(rrfSpan, nil)
+	return result, nil
+}
+
+// dialogueHybridBrowseArms 是空查询浏览的两臂执行（dev 诊断专用，doc/84 §8.3）：
+// 绑定检查与 dialogueHybridSearchArms 同款（stale 记同款日志、返回空结果 Bound=false）；
+// 不调 embedding（无查询文本可向量化）、不 RRF（Fused 保持空切片——浏览结果不融合）、
+// 不加 OTel span（dev 诊断不进召回链观测口径）。两臂顺序执行，错误上抛
+// （调用方按 119001/119002 映射；browse 不可能出 119003/119004）。
+// 禁止改动 dialogueHybridSearch / dialogueHybridSearchArms / recallDialogueHybrid
+// 的现有行为——浏览只挂 dev 诊断端点，召回链行为一行不动（施工包 D9）。
+func dialogueHybridBrowseArms(ctx context.Context, rt *dialogueHybridRuntime, ptr *DialogueRetrievalPointer,
+	tenantID, userID, workspaceID, sessionID string, topK int) (dialogueHybridSearchResult, error) {
+	result := dialogueHybridSearchResult{Lexical: []dialogueLexHit{}, Vector: []dialogueVecHit{}, Fused: []dialogueHybridHit{}}
+	if ptr == nil {
+		return result, errors.New("dialogue_retrieval_pointer 未初始化（hybrid 装配未执行？）")
+	}
+	if ptr.EsIndex != rt.esIndex || ptr.MilvusCollection != rt.milColl {
+		log.Printf("dialogue recall: 指针已切到 es=%s mil=%s，检索客户端仍绑 %s/%s（重启后重绑）——本次不注入",
+			ptr.EsIndex, ptr.MilvusCollection, rt.esIndex, rt.milColl)
+		return result, nil
+	}
+	result.Bound = true
+	lexHits, lerr := rt.es.Browse(ctx, tenantID, workspaceID, userID, sessionID, ptr.IndexVersion, topK)
+	if lerr != nil {
+		return result, lerr
+	}
+	result.Lexical = lexHits
+	vecHits, verr := rt.mil.BrowseLatest(ctx, tenantID, workspaceID, userID, sessionID, ptr.IndexVersion, topK)
+	if verr != nil {
+		return result, verr
+	}
+	result.Vector = vecHits
 	return result, nil
 }
 

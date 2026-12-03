@@ -14,6 +14,7 @@ package dialogue
 
 import (	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -311,6 +312,213 @@ func dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID string, index
 		parts = append(parts, fmt.Sprintf(`index_version == %d`, indexVersion))
 	}
 	return strings.Join(parts, " && ")
+}
+
+// dialogueMilvusBrowseScanCap 是浏览模式第一段扫描的行数上限（doc/84 §8.3，长期契约）：
+// Milvus Query（SDK v2.4.2）没有 ORDER BY，「最近 N 条」的保证范围 = 过滤集前 1000 条——
+// 第一段 Query 只取元数据，客户端排序截断；过滤集超过 1000 行时更旧的行不参与排序。
+const dialogueMilvusBrowseScanCap = 1000
+
+// dialogueBrowseMetaRow 是浏览第一段（元数据扫描）的一行。
+type dialogueBrowseMetaRow struct {
+	RunID      string
+	FinishedAt int64 // unix 秒，0 = 无值
+	IndexedAt  int64
+}
+
+// dialogueBrowseSortRows 按 run_finished_at 降序（0 = 无值排最后）、indexed_at 降序排序，
+// 截前 topK 行——与 ES 浏览的 sort 语义同尺（doc/84 §8.3：浏览排序 = 对话完成时间倒序）。
+func dialogueBrowseSortRows(rows []dialogueBrowseMetaRow, topK int) []dialogueBrowseMetaRow {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].FinishedAt != rows[j].FinishedAt {
+			return rows[i].FinishedAt > rows[j].FinishedAt
+		}
+		return rows[i].IndexedAt > rows[j].IndexedAt
+	})
+	if len(rows) > topK {
+		rows = rows[:topK]
+	}
+	return rows
+}
+
+// dialogueBrowseInExpr 组第二段的主键 in 表达式（run_id 逐项过 milvusQuoteExpr）。
+func dialogueBrowseInExpr(runIDs []string) string {
+	quoted := make([]string, 0, len(runIDs))
+	for _, id := range runIDs {
+		quoted = append(quoted, fmt.Sprintf(`"%s"`, milvusQuoteExpr(id)))
+	}
+	return fmt.Sprintf(`run_id in [%s]`, strings.Join(quoted, ","))
+}
+
+// BrowseLatest 浏览模式检索（空查询诊断用，doc/84 §8.3）：两段 Query（SDK v2.4.2 无
+// ORDER BY）。第一段 Query 元数据（run_id/run_finished_at/indexed_at）至多
+// dialogueMilvusBrowseScanCap 行（doTransient 兜 serverless 冷启动）；客户端按
+// dialogueBrowseSortRows 排序截前 topK 个 run_id；第一段空集直接返回，不发第二段。
+// 第二段 `run_id in [...]` 取 passage 等字段（Query in 不保序，用 map 按第一段顺序重组）。
+// Score 一律 0（浏览没有相关性分数）。
+func (c *dialogueMilvusClient) BrowseLatest(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueVecHit, error) {
+	expr := dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID, indexVersion)
+	var rs client.ResultSet
+	if err := doTransient(ctx, func() error {
+		var qerr error
+		rs, qerr = c.cli.Query(ctx, c.coll, []string{}, expr,
+			[]string{"run_id", "run_finished_at", "indexed_at"},
+			client.WithLimit(dialogueMilvusBrowseScanCap))
+		return qerr
+	}); err != nil {
+		return nil, err
+	}
+	rows := make([]dialogueBrowseMetaRow, 0, len(rs))
+	if len(rs) > 0 {
+		var runCol entity.Column
+		for _, candidate := range rs {
+			if candidate.Name() == "run_id" {
+				runCol = candidate
+				break
+			}
+		}
+		if runCol == nil {
+			runCol = rs[0]
+		}
+		finCol, idxCol := int64Column(rs, "run_finished_at"), int64Column(rs, "indexed_at")
+		for i := 0; i < runCol.Len(); i++ {
+			var row dialogueBrowseMetaRow
+			if v, gerr := runCol.Get(i); gerr == nil {
+				if s, ok := v.(string); ok {
+					row.RunID = s
+				}
+			}
+			if finCol != nil {
+				if iv, gerr := finCol.GetAsInt64(i); gerr == nil {
+					row.FinishedAt = iv
+				}
+			}
+			if idxCol != nil {
+				if iv, gerr := idxCol.GetAsInt64(i); gerr == nil {
+					row.IndexedAt = iv
+				}
+			}
+			if row.RunID != "" {
+				rows = append(rows, row)
+			}
+		}
+	}
+	rows = dialogueBrowseSortRows(rows, topK)
+	if len(rows) == 0 {
+		return []dialogueVecHit{}, nil
+	}
+	runIDs := make([]string, 0, len(rows))
+	for _, r := range rows {
+		runIDs = append(runIDs, r.RunID)
+	}
+	var rs2 client.ResultSet
+	if err := doTransient(ctx, func() error {
+		var qerr error
+		rs2, qerr = c.cli.Query(ctx, c.coll, []string{}, dialogueBrowseInExpr(runIDs),
+			[]string{"run_id", "session_id", "passage", "run_finished_at", "indexed_at"},
+			client.WithLimit(int64(topK)))
+		return qerr
+	}); err != nil {
+		return nil, err
+	}
+	type browseRow struct {
+		sessionID  string
+		passage    string
+		finishedAt int64
+		indexedAt  int64
+	}
+	byRun := make(map[string]browseRow, len(rs2))
+	if len(rs2) > 0 {
+		var runCol entity.Column
+		for _, candidate := range rs2 {
+			if candidate.Name() == "run_id" {
+				runCol = candidate
+				break
+			}
+		}
+		if runCol == nil {
+			runCol = rs2[0]
+		}
+		sesCol := varCharColumn(rs2, "session_id")
+		pasCol := varCharColumn(rs2, "passage")
+		finCol, idxCol := int64Column(rs2, "run_finished_at"), int64Column(rs2, "indexed_at")
+		for i := 0; i < runCol.Len(); i++ {
+			var row browseRow
+			if s, ok := varColumnString(sesCol, i); ok {
+				row.sessionID = s
+			}
+			if pasCol != nil {
+				if s, ok := varColumnString(pasCol, i); ok {
+					row.passage = s
+				}
+			}
+			if finCol != nil {
+				if iv, gerr := finCol.GetAsInt64(i); gerr == nil {
+					row.finishedAt = iv
+				}
+			}
+			if idxCol != nil {
+				if iv, gerr := idxCol.GetAsInt64(i); gerr == nil {
+					row.indexedAt = iv
+				}
+			}
+			if v, gerr := runCol.Get(i); gerr == nil {
+				if s, ok := v.(string); ok && s != "" {
+					byRun[s] = row
+				}
+			}
+		}
+	}
+	hits := make([]dialogueVecHit, 0, len(runIDs))
+	for _, id := range runIDs {
+		row, ok := byRun[id]
+		if !ok {
+			// 第二段丢行（不该发生：in 的键集就是第一段的 run_id）——保序跳过，不虚构。
+			continue
+		}
+		hits = append(hits, dialogueVecHit{
+			RunID:      id,
+			Score:      0,
+			SessionID:  row.sessionID,
+			Passage:    row.passage,
+			FinishedAt: milvusTimePtr(row.finishedAt),
+			IndexedAt:  milvusTimePtr(row.indexedAt),
+		})
+	}
+	return hits, nil
+}
+
+// varColumnString 取 VarChar 列第 i 行的字符串值。
+func varColumnString(col entity.Column, i int) (string, bool) {
+	if col == nil {
+		return "", false
+	}
+	v, err := col.Get(i)
+	if err != nil {
+		return "", false
+	}
+	s, ok := v.(string)
+	return s, ok
+}
+
+// varCharColumn 从 ResultSet 里按名取 VarChar 列（缺则 nil）。
+func varCharColumn(rs client.ResultSet, name string) entity.Column {
+	for _, candidate := range rs {
+		if candidate.Name() == name {
+			return candidate
+		}
+	}
+	return nil
+}
+
+// int64Column 从 ResultSet 里按名取 Int64 列（缺则 nil）。
+func int64Column(rs client.ResultSet, name string) entity.Column {
+	for _, candidate := range rs {
+		if candidate.Name() == name {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // Search 向量检索（doc/84 §5.5：COSINE + HNSW 查询 ef=64，Top-10；expr 为标量过滤）。
