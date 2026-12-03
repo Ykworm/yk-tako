@@ -43,6 +43,18 @@ type devMemoryItemResponse struct {
 	RemovedAt       *time.Time `json:"removedAt"`
 }
 
+// devMemoryItemsDeleteData 是批量删除的响应体；键序固定 deleted → skipped。
+type devMemoryItemsDeleteData struct {
+	Deleted []string              `json:"deleted"`
+	Skipped []devMemoryDeleteSkip `json:"skipped"`
+}
+
+// devMemoryDeleteSkip 是「这条没删」的逐条说明：id → reason（not_found | not_active）。
+type devMemoryDeleteSkip struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
 func (s *Server) devMemoryItems(c *gin.Context) {
 	p, ok := s.requirePrincipal(c)
 	if !ok {
@@ -137,5 +149,66 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 		Mode:        string(MemoryModePipeline),
 		Items:       out,
 		Total:       total,
+	})
+}
+
+// devMemoryItemsDelete 是 Memory items 页签的多选删除口（doc/102 §4.1；2026-12-03 用户两次拍定：
+// 「删除所选要做真的 remove」＝物理删行，「所有状态的都可以删除」＝可见即删，不分状态）。
+//
+// 顺序照 devMemoryItems：身份 → 解析 body → 参数校验 → 项目可见性（404）→ 模式（409）→
+// store 批量物理删除（可见即删，skip 只剩 not_found）→ 200。
+func (s *Server) devMemoryItemsDelete(c *gin.Context) {
+	p, ok := s.requirePrincipal(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		WorkspaceID string   `json:"workspaceId"`
+		IDs         []string `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		return
+	}
+	workspaceID := strings.TrimSpace(req.WorkspaceID)
+	if workspaceID == "" {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
+		return
+	}
+	ids := make([]string, 0, len(req.IDs))
+	for _, id := range req.IDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			ids = append(ids, trimmed)
+		}
+	}
+	if len(ids) == 0 {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 不能为空", nil)
+		return
+	}
+	if len(ids) > devMemoryItemsLimitMax {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 一次最多 200 条", nil)
+		return
+	}
+	sc := dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"}
+	c.Request = c.Request.WithContext(withScope(c.Request.Context(), sc))
+	ws, ok := diagnosticWorkspace(c, s, workspaceID)
+	if !ok {
+		return
+	}
+	if !s.memoryPipelineOnly(c) {
+		return
+	}
+	deleted, skipped, err := s.store.RemoveVisibleMemoryItems(c.Request.Context(), p, ws.ID, ids)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	out := make([]devMemoryDeleteSkip, 0, len(skipped))
+	for _, skip := range skipped {
+		out = append(out, devMemoryDeleteSkip{ID: skip.ID, Reason: skip.Reason})
+	}
+	writeEnvelope(c, http.StatusOK, codeOK, "", devMemoryItemsDeleteData{
+		Deleted: deleted,
+		Skipped: out,
 	})
 }

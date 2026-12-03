@@ -285,6 +285,102 @@ func (s *Store) RemoveMemoryItem(ctx context.Context, id string) error {
 		id).Error
 }
 
+// MemoryDeleteSkip 是批量删除里被跳过的一条：ID 与原因（只有 not_found；
+// not_active 随 2026-12-03「全状态可删」退役）。
+type MemoryDeleteSkip struct {
+	ID     string
+	Reason string
+}
+
+// 批量删除的 skip 词表（机器真源，只有这一个值）：
+//
+//	not_found  id 不在可见范围（不存在、他人 user 记忆、其他项目、其他租户）——
+//	           **不可见一律 not_found，不区分原因，不暴露存在性**。
+//	           （2026-12-03 用户拍定「所有状态的都可以删除」：可见即删，不分状态，
+//	           原先的 not_active 跳过分支随之退役。）
+const MemoryDeleteSkipNotFound = "not_found"
+
+// RemoveVisibleMemoryItems 批量**物理删除**可见的记忆行——**所有状态都删**
+// （active／superseded／archived／removed 一视同仁；2026-12-03 用户两次拍定：
+// 先「删除所选要做真的 remove」不走墓碑，再「所有状态的都可以删除」。语义真源 doc/102 §4.1）。
+//
+// 语义：
+//   - ids 去重保序（空串跳过）；deleted 与 skipped 各自按去重后的请求序排列；
+//   - 可见性谓词复用 memoryVisibilitySQL（tenant + 本人 user 记忆跨项目 + 本项目 workspace 记忆）；
+//     看不见的 id 一律回 not_found，不区分「不存在」与「别人的」，不暴露存在性；
+//   - 单事务：先 SELECT 可见 id 集合，再 DELETE ... WHERE id IN (可见集合)；
+//   - 行删了就是删了：没有 removed_at 留痕，任何状态视图都不再出现这些行。
+//     代价是墓碑抑制随之消失——若同事实的在途抽取 job 尚未收口，可能把该事实重新写回；
+//     本口只服务 dev 观测与清测试垃圾，可接受（doc/102 §4.1 如实记了这条边界）。
+//
+// markdown 模式返回 ErrMemoryModeUnsupported（防御；handler 已先挡）。
+func (s *Store) RemoveVisibleMemoryItems(ctx context.Context, p principal, workspaceID string, ids []string) ([]string, []MemoryDeleteSkip, error) {
+	deleted := []string{}
+	skipped := []MemoryDeleteSkip{}
+	if s.markdownMode() {
+		return deleted, skipped, ErrMemoryModeUnsupported
+	}
+	seen := make(map[string]struct{}, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return deleted, skipped, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
+	vis := memoryVisibilitySQL()
+	visibleByID := make(map[string]struct{}, len(unique))
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []struct {
+			ID string
+		}
+		args := make([]any, 0, 3+len(unique))
+		args = append(args, p.TenantID, p.UserID, workspaceID)
+		for _, id := range unique {
+			args = append(args, id)
+		}
+		if err := tx.Raw(
+			`SELECT id FROM memory_items WHERE `+vis+` AND id IN (`+placeholders+`)`,
+			args...).Scan(&rows).Error; err != nil {
+			return err
+		}
+		for _, row := range rows {
+			visibleByID[row.ID] = struct{}{}
+		}
+		if len(visibleByID) == 0 {
+			return nil
+		}
+		delPlaceholders := strings.TrimSuffix(strings.Repeat("?,", len(visibleByID)), ",")
+		delArgs := make([]any, 0, len(visibleByID))
+		for id := range visibleByID {
+			delArgs = append(delArgs, id)
+		}
+		return tx.Exec(
+			`DELETE FROM memory_items WHERE id IN (`+delPlaceholders+`)`,
+			delArgs...).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, id := range unique {
+		if _, visible := visibleByID[id]; visible {
+			deleted = append(deleted, id)
+		} else {
+			skipped = append(skipped, MemoryDeleteSkip{ID: id, Reason: MemoryDeleteSkipNotFound})
+		}
+	}
+	return deleted, skipped, nil
+}
+
 // ArchiveMemoryItem 把一行 active 记忆标成 archived（过期或程序整理退场）。
 //
 // 同样只进不复活；source='user' 的行不被程序整理淘汰（同 SupersedeMemoryItem）。

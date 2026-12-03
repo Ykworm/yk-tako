@@ -385,3 +385,107 @@ test('非 dev 引擎不显示项目诊断入口', async ({ page }) => {
   await project.click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: '项目诊断', exact: true })).toHaveCount(0)
 })
+test('诊断页页签栏显示项目名，点侧栏项目行就地切换并高亮', async ({ page }) => {
+  const { memoryRequests } = await mockDiagnosticApi(page)
+  await login(page)
+  // 不带 workspaceId 进诊断页：页签栏显示占位「未指定项目」。
+  await page.goto('/diagnostics')
+  await expect(page.getByTestId('diag-project-name')).toContainText('未指定项目')
+
+  const rows = page.locator('.tree-project')
+  await expect(rows.first()).toBeVisible()
+  // 点第一个项目行 → 就地切换：URL 带上它的 id，页签栏换名（mock /project 回固定名），行高亮。
+  await rows.first().click()
+  const firstWid = new URL(page.url()).searchParams.get('workspaceId') ?? ''
+  expect(firstWid).toBeTruthy()
+  await expect(page.getByTestId('diag-project-name')).toContainText('E2E 诊断项目')
+  await expect(page.locator('[data-testid=tree-project-diagnosing]')).toHaveCount(1)
+
+  await shellTabs(page).nth(1).click()
+  await expect(page.locator('.memory-card')).toHaveCount(10)
+  await expect.poll(() => memoryRequests.at(-1)?.searchParams.get('workspaceId')).toBe(firstWid)
+
+  // 点第二个项目行 → 高亮移动、URL 与后续请求都跟到新项目；当前行再点保持展开/收起。
+  const second = rows.nth(1)
+  await second.click()
+  const secondWid = new URL(page.url()).searchParams.get('workspaceId') ?? ''
+  expect(secondWid).toBeTruthy()
+  expect(secondWid).not.toBe(firstWid)
+  await expect(page.locator('[data-testid=tree-project-diagnosing]')).toHaveCount(1)
+  await expect(page.locator('[data-testid=tree-project-diagnosing]')).toHaveText(/.+/)
+  await expect.poll(() => memoryRequests.at(-1)?.searchParams.get('workspaceId')).toBe(secondWid)
+  // 重复点当前诊断项目行：保持既有展开/收起语义，不换诊断对象、不爆 URL。
+  await rows.nth(1).click()
+  await expect(page.locator('[data-testid=tree-project-diagnosing]')).toHaveCount(1)
+  expect(new URL(page.url()).searchParams.get('workspaceId')).toBe(secondWid)
+})
+
+test('Memory items 多选删除：勾选与全选本页、物理删除确认、所有状态都有勾选框', async ({ page }) => {
+  // 有状态夹具：5 条 active + 1 条 superseded + 2 条 removed，全部可勾选；delete 模拟物理删行（id 从所有视图消失）。
+  const rows: MemoryDiagnosticItem[] = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      id: `mem_del_${i}`, layer: 'recall' as const, scope: 'workspace' as const, state: 'active' as const,
+      workspace: W, content: `要删的 ${i}`, quote: '', source: 'extracted' as const,
+      sourceSessionId: '', sourceRunId: '', sourceSeq: i + 1, supersededBy: null, conflictWith: null,
+      validFrom: null, expiresAt: null, createdAt: new Date(Date.UTC(2026, 11, 1, 12 - i)).toISOString(),
+      updatedAt: new Date(Date.UTC(2026, 11, 1, 12 - i)).toISOString(), leftActiveAt: null, removedAt: null,
+    })),
+    { id: 'mem_sup', layer: 'resident', scope: 'workspace', state: 'superseded', workspace: W, content: '历史行', quote: '', source: 'extracted', sourceSessionId: '', sourceRunId: '', sourceSeq: 0, supersededBy: 'mem_del_0', conflictWith: null, validFrom: null, expiresAt: null, createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString(), updatedAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString(), leftActiveAt: new Date(Date.UTC(2026, 11, 1, 11)).toISOString(), removedAt: null },
+    { id: 'mem_rm_0', layer: 'recall', scope: 'workspace', state: 'removed', workspace: W, content: '早删的', quote: '', source: 'user', sourceSessionId: '', sourceRunId: '', sourceSeq: 0, supersededBy: null, conflictWith: null, validFrom: null, expiresAt: null, createdAt: new Date(Date.UTC(2026, 11, 1, 9)).toISOString(), updatedAt: new Date(Date.UTC(2026, 11, 1, 9)).toISOString(), leftActiveAt: new Date(Date.UTC(2026, 11, 1, 9, 30)).toISOString(), removedAt: new Date(Date.UTC(2026, 11, 1, 9, 30)).toISOString() },
+    { id: 'mem_rm_1', layer: 'recall', scope: 'workspace', state: 'removed', workspace: W, content: '早删的 2', quote: '', source: 'user', sourceSessionId: '', sourceRunId: '', sourceSeq: 0, supersededBy: null, conflictWith: null, validFrom: null, expiresAt: null, createdAt: new Date(Date.UTC(2026, 11, 1, 8)).toISOString(), updatedAt: new Date(Date.UTC(2026, 11, 1, 8)).toISOString(), leftActiveAt: new Date(Date.UTC(2026, 11, 1, 8, 30)).toISOString(), removedAt: new Date(Date.UTC(2026, 11, 1, 8, 30)).toISOString() },
+  ]
+  const deletedIds: string[] = []
+
+  await page.route('**/api/dev/dialogue-retrieval/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/project')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: envelope({ workspaceId: W, name: '删除夹具项目', containerDir: '/tmp/e2e/del', contentDir: '/tmp/e2e/del/content', runtimeDir: '/tmp/e2e/del/runtime', layoutReady: true, needsMigration: false }) })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: envelope({ mode: 'pg_search', pointer: null, lexical: null, vector: null, coverage: { pending: 0, running: 0, retry: 0, failed: 0, consumerLag: -1, oldestPendingAt: null } }) })
+  })
+  // GET 列表（先注册），POST 删除（后注册 = 优先匹配，见 Playwright 路由次序）。
+  await page.route('**/api/dev/memory/items?*', async (route) => {
+    const url = new URL(route.request().url())
+    const limit = Number(url.searchParams.get('limit') ?? 10)
+    const offset = Number(url.searchParams.get('offset') ?? 0)
+    const filtered = rows.filter((row) => row.state === (url.searchParams.get('state') ?? 'active') && !(row.state === 'active' && deletedIds.includes(row.id)))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: envelope({ workspaceId: W, mode: 'pipeline', items: filtered.slice(offset, offset + limit), total: filtered.length }) })
+  })
+  await page.route('**/api/dev/memory/items/delete', async (route) => {
+    const body = route.request().postDataJSON() as { workspaceId: string; ids: string[] }
+    deletedIds.push(...body.ids)
+    return route.fulfill({ status: 200, contentType: 'application/json', body: envelope({ deleted: body.ids, skipped: [] }) })
+  })
+
+  await login(page)
+  await page.goto(path)
+  await shellTabs(page).nth(1).click()
+
+  // 默认视图筛 state=active：5 条 active 行全部带勾选框；未勾选时删除按钮禁用。
+  const checks = page.getByTestId('memory-row-check')
+  await expect(checks).toHaveCount(5)
+  await expect(page.getByTestId('memory-delete-selected')).toBeDisabled()
+
+  // 勾 2 条 → 确认弹窗 → 物理删除成功提示、列表摘掉、勾选清空。
+  await checks.nth(0).check()
+  await checks.nth(1).check()
+  await expect(page.getByTestId('memory-delete-selected')).toHaveText('删除所选 (2)')
+  await page.getByTestId('memory-delete-selected').click()
+  await expect(page.getByRole('dialog')).toContainText('物理删除')
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByTestId('memory-delete-note')).toContainText('已删除 2 条')
+  await expect(page.getByTestId('memory-row-check')).toHaveCount(3)
+  await expect(page.getByTestId('memory-delete-selected')).toBeDisabled()
+
+  // 全选＝当前页：剩余 3 条 active 全中。
+  await page.getByTestId('memory-select-all').check()
+  await expect(page.getByTestId('memory-delete-selected')).toHaveText('删除所选 (3)')
+
+  // superseded／removed 行同样有勾选框，可单独勾选删除（2026-12-03 用户拍定全状态可删）。
+  await page.getByLabel('状态').selectOption('superseded')
+  await expect(page.locator('.memory-card')).toHaveCount(1)
+  await expect(page.getByTestId('memory-row-check')).toHaveCount(1)
+  await page.getByLabel('状态').selectOption('removed')
+  await expect(page.locator('.memory-card')).toHaveCount(2)
+  await expect(page.getByTestId('memory-row-check')).toHaveCount(2)
+})

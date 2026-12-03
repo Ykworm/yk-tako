@@ -1315,6 +1315,24 @@ export function listDevMemoryItems(input: {
   return request<MemoryDiagnosticsResult>(`/api/dev/memory/items?${params}`, { signal: input.signal })
 }
 
+// 批量物理删除（doc/102 §4.1；2026-12-03 用户两次拍定：「做真的 remove」物理删行、
+// 「所有状态的都可以删除」可见即删）：不可见/已不存在的 id 回 not_found 跳过。
+export type DevMemoryDeleteSkip = { id: string; reason: 'not_found' }
+export type DevMemoryDeleteResult = { deleted: string[]; skipped: DevMemoryDeleteSkip[] }
+
+export function deleteDevMemoryItems(input: {
+  workspaceId: string
+  ids: string[]
+  signal?: AbortSignal
+}): Promise<DevMemoryDeleteResult> {
+  return request<DevMemoryDeleteResult>(`/api/dev/memory/items/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId: input.workspaceId, ids: input.ids }),
+    signal: input.signal,
+  })
+}
+
 export type DevMemoryFile = {
   target: 'user' | 'workspace'
   fileName: string

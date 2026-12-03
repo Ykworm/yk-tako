@@ -470,10 +470,10 @@
   - 核心：`-dev` 项目右键新标签页入口；整宽路径（容器／content／runtime）可复制；status 默认收起、异常红色；ES／Milvus／PG 整宽标签页；workspace 锁死；可选 session＋查询；查询串留空按完成时间倒序分页浏览 PG；不混 `memory_items`。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「对话原文」页签取代
   - 验收：契约用例 85（12/12）与 103–104、相关 Go 单测／vet、前端 typecheck／build 已通过；真实“周末”语义查询命中“周六凌晨”，浏览器走查路径、折叠、标签、PG 倒序两页分页通过，诊断页 Playwright 2/2 通过。全量测试有一项既有 `TestUpgradePathOnRealLegacySchema` 失败
 
-- **102** [项目记忆诊断页（dev · 只读）](102-记忆诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30）
+- **102** [项目记忆诊断页（dev · 只读＋批量删除）](102-记忆诊断页.md) ✅（**已落地、已验收；页面形态被 doc/103 取代，端点契约与诊断内容仍现行**，2026-11-30；**2026-12-03 增补多选删除 `POST /api/dev/memory/items/delete`（§4.1，物理删行、全状态可删，用例 110），已施工待用户验收**）
   - 落点：`internal/runengine/{memory_diagnostics_api.go,memory_store.go,server.go,memory_diagnostics_test.go,contract_test.go}` + `web/src/{MemoryDiagnosticsView.vue,TreeContextMenu.vue,App.vue,api.ts}` + `web/e2e/memory-diagnostics.spec.ts`
-  - 核心：`-dev` 项目右键同源新标签页，保留 opener 继承登录态；固定项目、只读；当前用户跨项目 user＋当前项目 workspace 记忆；层／归属／状态筛选、默认 active 未过期、倒序分页与完整来源／生命周期详情；markdown 返回 118001 不伪装空列表；旧观测接口不变。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「Memory items」页签取代
-  - 验收：后端真实 PG 测试、契约用例 105（25/25）、成功／空页／空证据字段／错误快闸与前端 Playwright 5/5 已通过；真实浏览器新标签页入口、登录态继承、原页状态保持、独立页无侧栏／导航／聊天操作与窄屏走查通过；对话检索状态失败不影响记忆菜单。核心全量契约 686 通过、2 个 ES 外部依赖不可用导致的失败、2 跳过；全量 Go 测试仍有一项既有迁移用例失败
+  - 核心：`-dev` 项目右键同源新标签页，保留 opener 继承登录态；固定项目、主体只读；当前用户跨项目 user＋当前项目 workspace 记忆；层／归属／状态筛选、默认 active 未过期、倒序分页与完整来源／生命周期详情；markdown 返回 118001 不伪装空列表；旧观测接口不变。**页面形态**（独立直达页、无侧栏）已被 doc/103 合一页「Memory items」页签取代。**多选删除（2026-12-03）**：所有状态行都有勾选框、全选＝当前页、ConfirmDialog 确认后**物理删行**（用户两次拍定：「做真的 remove」＋「所有状态的都可以删除」；可见即删，重复删除回 not_found，doc/65 §4.3 不变量 2 已加注记）
+  - 验收：后端真实 PG 测试、契约用例 105（25/25）、成功／空页／空证据字段／错误快闸与前端 Playwright 5/5 已通过；真实浏览器新标签页入口、登录态继承、原页状态保持、独立页无侧栏／导航／聊天操作与窄屏走查通过；对话检索状态失败不影响记忆菜单。核心全量契约 686 通过、2 个 ES 外部依赖不可用导致的失败、2 跳过；全量 Go 测试仍有一项既有迁移用例失败。**删除增量**：快闸 `TestDevMemoryItemsDelete*` 六个＋契约用例 110（全状态可删）
 
 - **103** [项目诊断页（dev · 三页签合一）](103-项目诊断页.md) ✅（**已落地、已验收**，2026-11-30）
   - 落点：`web/src/{ProjectDiagnosticsView.vue,MemoryFilesView.vue,DialogueRetrievalView.vue,MemoryDiagnosticsView.vue,App.vue,TreeContextMenu.vue,api.ts}` + `web/e2e/project-diagnostics.spec.ts`；**后端零改动**

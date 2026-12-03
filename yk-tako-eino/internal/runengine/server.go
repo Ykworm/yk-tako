@@ -278,6 +278,7 @@ func (s *Server) RouterFor() *gin.Engine {
 		r.POST("/api/dev/memory", authn, s.postDevMemory)
 		r.GET("/api/dev/memory-file", authn, s.getDevMemoryFile)
 		r.GET("/api/dev/memory/items", authn, s.devMemoryItems)
+		r.POST("/api/dev/memory/items/delete", authn, s.devMemoryItemsDelete)
 		r.POST("/api/dev/workspace/file", authn, s.postDevFile)
 		r.GET("/api/dev/workspace/file", authn, s.getDevFile)
 		r.POST("/api/dev/workspace/bash", authn, s.postDevBash)

@@ -1048,6 +1048,21 @@ function onTreeMenuDiagnose() {
   closeTreeMenu()
 }
 
+// 诊断页里项目行点击 = 就地切换诊断项目并展开它的会话组；点的是当前项目则照旧展开/收起。
+// 聊天页行为不变（仍是 toggleProject）。loose（未归项目）不是真项目行，不切换（同 openTreeProjectMenu 规矩）。
+function onTreeProjectClick(g: TreeGroup) {
+  if (directDiagnostic && g.key !== 'loose' && workspaceByKey(g.key)) {
+    if (g.key !== diagnosticWorkspaceId.value) {
+      setDiagnosticWorkspace(g.key)
+      const next = new Set(collapsed.value)
+      next.delete(g.key)
+      collapsed.value = next
+      return
+    }
+  }
+  toggleProject(g.key)
+}
+
 // icon 的键在组件上要随目标换而重挂（内部「菜单 ↔ 网格」态才复位）。
 const treeMenuKey = computed(() => {
   const t = treeMenu.value?.target
@@ -2544,8 +2559,10 @@ async function loadOlderFromHint() {
             <button
               type="button"
               class="tree-project"
+              :class="{ diagnosing: directDiagnostic && g.key === diagnosticWorkspaceId }"
+              :data-testid="directDiagnostic && g.key === diagnosticWorkspaceId ? 'tree-project-diagnosing' : undefined"
               :aria-expanded="!collapsed.has(g.key)"
-              @click="toggleProject(g.key)"
+              @click="onTreeProjectClick(g)"
               @contextmenu.prevent="openTreeProjectMenu($event, g)"
             >
               <!-- 设了图标就用它当行首（用户挑的标记比通用文件夹更有辨识度）；没设沿用文件夹。 -->
@@ -3911,6 +3928,11 @@ async function loadOlderFromHint() {
 }
 .tree-project:hover {
   background: var(--hover);
+}
+/* 诊断页：当前正在诊断的项目行（点击其他行即切换诊断对象）。视觉语言对齐 .recent-item.on。 */
+.tree-project.diagnosing {
+  background: var(--bg-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .tree-new {
   flex: none;

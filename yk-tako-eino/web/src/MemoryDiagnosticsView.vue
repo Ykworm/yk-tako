@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError, getDialogueRetrievalProject, listDevMemoryItems, type MemoryDiagnosticItem } from './api'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { ApiError, deleteDevMemoryItems, getDialogueRetrievalProject, listDevMemoryItems, type MemoryDiagnosticItem } from './api'
+import ConfirmDialog from './ConfirmDialog.vue'
 
 const props = defineProps<{ workspaceId: string }>()
 const workspaceId = computed(() => props.workspaceId.trim())
@@ -18,6 +19,14 @@ const markdownUnavailable = ref(false)
 const statusOpen = ref(false)
 const selected = ref<MemoryDiagnosticItem | null>(null)
 const detail = ref<HTMLDialogElement | null>(null)
+// 多选删除（doc/102 §4.1；2026-12-03 用户两次拍定：「做真的 remove」物理删行、「所有状态的都可以删除」）：
+// 勾选对当前页所有状态的行生效，翻页/换筛选/换项目即清空。
+const selectedIds = ref(new Set<string>())
+const deleteBusy = ref(false)
+const deleteError = ref('')
+const deleteNote = ref('')
+const confirmOpen = ref(false)
+const selectAllEl = ref<HTMLInputElement | null>(null)
 let controller: AbortController | null = null
 let requestSeq = 0
 
@@ -27,6 +36,66 @@ const rangeText = computed(() => items.value.length
   ? `${offset.value + 1}–${offset.value + items.value.length}`
   : '0–0')
 const projectTitle = computed(() => projectName.value || workspaceId.value || '未指定项目')
+
+// 所有状态都可选可删（active／superseded／archived／removed 一视同仁，skip 只剩 not_found）。
+const selectedPageIds = computed(() =>
+  items.value.filter((item) => selectedIds.value.has(item.id)).map((item) => item.id))
+const allPageSelected = computed(() =>
+  items.value.length > 0 && selectedPageIds.value.length === items.value.length)
+const deleteConfirmBody = computed(() =>
+  `将把所选 ${selectedPageIds.value.length} 条记忆从 memory_items 表物理删除（不可恢复，含 superseded／archived／removed 历史行）。不可见或已不存在的行会被跳过。`)
+
+watchEffect(() => {
+  if (selectAllEl.value) {
+    selectAllEl.value.indeterminate = selectedPageIds.value.length > 0 && !allPageSelected.value
+  }
+})
+
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+
+// 全选＝当前页（2026-12-03 用户拍定）：只作用于本页 active 行，删完翻页继续。
+function toggleSelectAll() {
+  const next = new Set<string>()
+  if (!allPageSelected.value) for (const item of items.value) next.add(item.id)
+  selectedIds.value = next
+}
+
+async function doDelete() {
+  if (!selectedPageIds.value.length || deleteBusy.value) return
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    const result = await deleteDevMemoryItems({ workspaceId: workspaceId.value, ids: selectedPageIds.value })
+    let note = `已删除 ${result.deleted.length} 条`
+    if (result.skipped.length) {
+      const detail = result.skipped.length <= 5
+        ? '：' + result.skipped
+            .map((s) => `${s.id}（不存在或不可见）`)
+            .join('、')
+        : ''
+      note += `，跳过 ${result.skipped.length} 条${detail}`
+    }
+    deleteNote.value = note
+    clearSelection()
+    // 删完回第一页：留在原页码会因 total 变小而漂移错位。
+    offset.value = 0
+    await loadItems()
+    confirmOpen.value = false
+  } catch (cause) {
+    deleteError.value = cause instanceof Error ? cause.message : '删除失败'
+  } finally {
+    deleteBusy.value = false
+  }
+}
 
 function formatTime(value: string | null): string {
   if (!value) return '—'
@@ -42,6 +111,7 @@ function abortPending() {
 
 async function loadItems() {
   abortPending()
+  clearSelection()
   items.value = []
   total.value = 0
   error.value = ''
@@ -79,6 +149,7 @@ async function loadItems() {
 
 function onFilter() {
   offset.value = 0
+  deleteNote.value = ''
   void loadItems()
 }
 
@@ -115,6 +186,8 @@ onMounted(() => {
 
 watch(() => props.workspaceId, () => {
   offset.value = 0
+  deleteNote.value = ''
+  deleteError.value = ''
   void loadProjectName()
   void loadItems()
 })
@@ -174,25 +247,52 @@ onBeforeUnmount(() => abortPending())
 
     <div class="result-head">
       <h2>记忆条目</h2>
-      <p class="result-count" aria-live="polite">共 {{ total }} 条，显示 {{ rangeText }} 条</p>
+      <div class="result-tools">
+        <p class="result-count" aria-live="polite">共 {{ total }} 条，显示 {{ rangeText }} 条</p>
+        <label v-if="items.length" class="select-all">
+          <input ref="selectAllEl" type="checkbox" data-testid="memory-select-all" :checked="allPageSelected" @change="toggleSelectAll" />
+          全选本页
+        </label>
+        <button
+          type="button"
+          class="delete-selected"
+          data-testid="memory-delete-selected"
+          :disabled="!selectedPageIds.length || loading || deleteBusy"
+          @click="deleteError = ''; confirmOpen = true"
+        >删除所选 ({{ selectedPageIds.length }})</button>
+      </div>
     </div>
 
+    <p v-if="deleteNote" class="delete-note" role="status" data-testid="memory-delete-note">{{ deleteNote }}</p>
+    <p v-if="deleteError && !confirmOpen" class="error-banner" role="alert">{{ deleteError }}</p>
     <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
     <p v-else-if="loading" class="empty-state" role="status">正在读取记忆…</p>
     <p v-else-if="!items.length" class="empty-state">当前筛选条件下没有记忆条目。</p>
 
     <div v-else class="memory-list">
-      <button v-for="item in items" :key="item.id" type="button" class="memory-card" @click="openItem(item)">
-        <div class="memory-card-head">
-          <span class="badge">{{ item.layer }}</span>
-          <span class="badge">{{ item.scope }}</span>
-          <span class="badge" :class="item.state">{{ item.state }}</span>
-          <code>{{ item.id }}</code>
-          <time :datetime="item.createdAt">{{ formatTime(item.createdAt) }}</time>
-        </div>
-        <p class="memory-preview">{{ item.content }}</p>
-        <div class="memory-source"><span>来源：{{ item.source }}</span><span>项目：{{ item.workspace || '—' }}</span><span>查看完整详情 →</span></div>
-      </button>
+      <div v-for="item in items" :key="item.id" class="memory-row" :class="{ checked: selectedIds.has(item.id) }">
+        <!-- 勾选框对所有状态的行出现（2026-12-03 用户拍定「所有状态的都可以删除」；doc/102 §4.1）。 -->
+        <label class="memory-check">
+          <input
+            type="checkbox"
+            data-testid="memory-row-check"
+            :checked="selectedIds.has(item.id)"
+            :aria-label="`选中记忆 ${item.id}`"
+            @change="toggleSelect(item.id)"
+          />
+        </label>
+        <button type="button" class="memory-card" @click="openItem(item)">
+          <div class="memory-card-head">
+            <span class="badge">{{ item.layer }}</span>
+            <span class="badge">{{ item.scope }}</span>
+            <span class="badge" :class="item.state">{{ item.state }}</span>
+            <code>{{ item.id }}</code>
+            <time :datetime="item.createdAt">{{ formatTime(item.createdAt) }}</time>
+          </div>
+          <p class="memory-preview">{{ item.content }}</p>
+          <div class="memory-source"><span>来源：{{ item.source }}</span><span>项目：{{ item.workspace || '—' }}</span><span>查看完整详情 →</span></div>
+        </button>
+      </div>
     </div>
 
     <nav v-if="!markdownUnavailable && total" class="pagination" aria-label="记忆分页">
@@ -230,6 +330,17 @@ onBeforeUnmount(() => abortPending())
         <footer class="detail-foot"><button type="button" @click="closeDetail">关闭</button></footer>
       </article>
     </dialog>
+
+    <ConfirmDialog
+      v-if="confirmOpen"
+      title="删除所选记忆"
+      :body="deleteConfirmBody"
+      confirm-text="删除"
+      :busy="deleteBusy"
+      :error="deleteError"
+      @confirm="doDelete"
+      @cancel="confirmOpen = false"
+    />
   </main>
 </template>
 
@@ -265,10 +376,20 @@ select { min-width: 8.5rem; border: 1px solid var(--line-strong); border-radius:
 button:disabled { opacity: .5; cursor: not-allowed; }
 .scope-help { max-width: 1100px; margin: .8rem auto 1.5rem; color: var(--muted); font-size: var(--text-xs); }
 .result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
+.result-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; }
+.select-all { display: flex; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--text-sm); cursor: pointer; }
+.delete-selected { border: 1px solid var(--danger); border-radius: 7px; background: transparent; color: var(--danger); padding: .4rem .7rem; cursor: pointer; }
+.delete-selected:hover:not(:disabled) { background: var(--danger-soft); }
+.delete-note { max-width: 1100px; margin: 0 auto .8rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-raised); color: var(--ink); padding: .6rem .9rem; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .result-count { margin: 0; color: var(--muted); font-size: var(--text-sm); }
 .error-banner { max-width: 1100px; margin: 0 auto; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-soft); color: var(--danger); padding: .8rem 1rem; }
 .empty-state { max-width: 1100px; margin: 0 auto; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted); text-align: center; padding: 3rem 1rem; }
 .memory-list { max-width: 1100px; margin: auto; display: grid; gap: .7rem; }
+.memory-row { display: flex; align-items: stretch; gap: .55rem; }
+.memory-row .memory-card { flex: 1; min-width: 0; }
+.memory-row.checked .memory-card { border-color: var(--accent); }
+.memory-check { display: flex; align-items: center; padding-left: .15rem; cursor: pointer; }
+.memory-check input { width: 1rem; height: 1rem; cursor: pointer; }
 .memory-card { display: block; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); color: var(--ink); text-align: left; padding: .9rem 1rem; cursor: pointer; }
 .memory-card:hover { border-color: var(--accent); }
 .memory-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; color: var(--muted); font-size: var(--text-xs); }

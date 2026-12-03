@@ -1,6 +1,6 @@
 {
  "version": "2026-11-28",
- "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批",
+ "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；项目诊断页补强与记忆多选物理删除（doc/102 §4.1、doc/103）用例 110 同批（2026-12-03）",
  "note": [
   "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
   "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -10068,7 +10068,215 @@
      "expect": {"http": 404, "code": 114001, "message": "找不到这个项目", "data": null}
     }
    ]
-  }
+  },
+ {
+  "id": "110-memory-items-delete",
+  "case": "用例 110",
+  "tier": "core",
+  "needs": "pipeline-mode",
+  "desc": "项目记忆诊断批量物理删除（doc/102 §4.1，2026-12-03 用户两次拍定：「做真的 remove」物理删行、「所有状态的都可以删除」）：可见即删（active／superseded／archived／removed 一视同仁，无墓碑不可恢复）；不可见一律 not_found 不暴露存在性；未登录 401、workspaceId/ids 参数守卫、他人项目 404；删后任何状态视图都不再有这些行，重复删除同一 id 回 not_found",
+  "steps": [
+   {
+    "op": "signup",
+    "no_model": true
+   },
+   {
+    "method": "POST",
+    "path": "/api/workspaces",
+    "body": {
+     "name": "acc-memory-delete"
+    },
+    "capture": {
+     "wid": "data.workspace.id"
+    },
+    "expect": {
+     "http": 201,
+     "code": 0,
+     "message": ""
+    }
+   },
+   {
+    "op": "invite_viewer"
+   },
+   {
+    "sql": "INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote, state, source, created_at, updated_at) SELECT v.id, '{ten}', (SELECT id FROM users WHERE email = CASE v.uid WHEN 'owner' THEN '{email}' ELSE '{viewerEmail}' END), '{wid}', v.layer, v.scope, v.content, v.quote, v.state, 'user', now() - v.age * interval '1 minute', now() - v.age * interval '1 minute' FROM (VALUES ('mem_110_05', 'owner', 'recall', 'workspace', '留下的召回', '留下的原文', 'active', 1), ('mem_110_01', 'owner', 'resident', 'workspace', '要删的常驻', '常驻原文', 'active', 2), ('mem_110_02', 'owner', 'recall', 'workspace', '要删的召回', '召回原文', 'active', 3), ('mem_110_03', 'owner', 'recall', 'workspace', '已替代历史', '历史原文', 'superseded', 4), ('mem_110_04', 'viewer', 'recall', 'user', '他人的用户记忆', '', 'active', 5)) AS v(id, uid, layer, scope, content, quote, state, age)",
+    "expect_sql_success": true
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "auth": false,
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": [
+      "mem_110_01"
+     ]
+    },
+    "expect": {
+     "http": 401,
+     "code": 111102,
+     "message": "请先登录",
+     "data": null
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "body": {
+     "ids": [
+      "mem_110_01"
+     ]
+    },
+    "expect": {
+     "http": 400,
+     "code": 111002,
+     "message": "workspaceId 不能为空",
+     "data": null
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": []
+    },
+    "expect": {
+     "http": 400,
+     "code": 111002,
+     "message": "ids 不能为空",
+     "data": null
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": [
+      "  "
+     ]
+    },
+    "expect": {
+     "http": 400,
+     "code": 111002,
+     "message": "ids 不能为空",
+     "data": null
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "tokenVar": "viewerTok",
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": [
+      "mem_110_01"
+     ]
+    },
+    "expect": {
+     "http": 404,
+     "code": 114001,
+     "message": "找不到这个项目",
+     "data": null
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": [
+      "mem_110_01",
+      "mem_110_02",
+      "mem_110_03",
+      "mem_110_04",
+      "mem_110_missing"
+     ]
+    },
+    "expect": {
+     "http": 200,
+     "code": 0,
+     "message": "",
+     "data": {
+      "deleted": [
+       "mem_110_01",
+       "mem_110_02",
+       "mem_110_03"
+      ],
+      "skipped": [
+       {
+        "id": "mem_110_04",
+        "reason": "not_found"
+       },
+       {
+        "id": "mem_110_missing",
+        "reason": "not_found"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/dev/memory/items?workspaceId={wid}",
+    "expect": {
+     "http": 200,
+     "code": 0,
+     "message": "",
+     "data": {
+      "workspaceId": "{wid}",
+      "mode": "pipeline",
+      "total": 1,
+      "items": [
+       {
+        "id": "mem_110_05",
+        "state": "active"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/dev/memory/items?workspaceId={wid}&state=removed",
+    "expect": {
+     "http": 200,
+     "code": 0,
+     "message": "",
+     "data": {
+      "total": 0,
+      "items": []
+     }
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/dev/memory/items/delete",
+    "body": {
+     "workspaceId": "{wid}",
+     "ids": [
+      "mem_110_01",
+      "mem_110_01"
+     ]
+    },
+    "expect": {
+     "http": 200,
+     "code": 0,
+     "message": "",
+     "data": {
+      "deleted": [],
+      "skipped": [
+       {
+        "id": "mem_110_01",
+        "reason": "not_found"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
  ],
  "declared_not_asserted": {
   "用例 30": "禁用对 run 的生效面（doc/52 E2）——目录里消失、use_skill/read_skill 回 116107、正在跑的 run 盒子不回缩，都只在真跑模型时出现，core tier 没有 HTTP 入口；纯函数与存储侧由 go test 的 skills_test.go（SetSkillDisabled 幂等、ListSkillDisables）与 skilltools_test.go（116107 信封逐字）钉住，活体字节见 19v6-04 用例 30",
