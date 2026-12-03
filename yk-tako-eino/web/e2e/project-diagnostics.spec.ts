@@ -197,6 +197,101 @@ test('对话原文空查询按完成时间倒序分页，切会话清空旧结�
   expect(last?.searchParams.get('sessionId')).toBe(S)
 })
 
+// 空查询三路浏览（施工包 §9.3）：hybrid 下空 query 也发 query 端点，ES/Milvus tab 出内容，
+// 分数位显示「最近入库」；不强切 PG tab（当前 tab 保持 ES）。
+test('hybrid 空查询三路都出内容，分数位显示「最近入库」', async ({ page }) => {
+  const queryRequests: { url: URL; body: unknown }[] = []
+  const browseRows = dialogueRows.slice(0, 3).map((row) => ({
+    runId: row.runId,
+    sessionId: row.sessionId,
+    passage: row.passage,
+    score: 0,
+    finishedAt: row.finishedAt,
+    indexedAt: row.indexedAt,
+  }))
+
+  await page.route('**/api/dev/dialogue-retrieval/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/project')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: envelope({ workspaceId: W, name: 'E2E 诊断项目', containerDir: '/tmp/e2e/container', contentDir: '/tmp/e2e/container/content', runtimeDir: '/tmp/e2e/container/runtime', layoutReady: true, needsMigration: false }),
+      })
+    }
+    if (url.pathname.endsWith('/status')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: envelope({
+          mode: 'hybrid',
+          pointer: { indexVersion: 1, esIndex: 'tako_dialogue_e2e', milvusCollection: 'tako_dialogue_e2e' },
+          lexical: { kind: 'elasticsearch', index: 'tako_dialogue_e2e', healthy: true },
+          vector: { kind: 'milvus', collection: 'tako_dialogue_e2e', healthy: true, embeddingModel: 'e2e-embed', dimensions: 4 },
+          coverage: { pending: 0, running: 0, retry: 0, failed: 0, consumerLag: 0, oldestPendingAt: null },
+        }),
+      })
+    }
+    if (url.pathname.endsWith('/query')) {
+      const body = route.request().postDataJSON() as { query?: string }
+      queryRequests.push({ url, body })
+      const isBrowse = !body.query?.trim()
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: envelope({
+          mode: 'hybrid',
+          queryMode: isBrowse ? 'browse' : 'search',
+          binding: 'ready',
+          lexical: isBrowse ? browseRows : browseRows.map((row) => ({ ...row, score: 1.5 })),
+          vector: isBrowse ? browseRows : browseRows.map((row) => ({ ...row, score: 0.9 })),
+          merged: [],
+        }),
+      })
+    }
+    if (url.pathname.endsWith('/chunks')) {
+      const limit = Number(url.searchParams.get('limit') ?? 10)
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: envelope({ items: dialogueRows.slice(offset, offset + limit), total: dialogueRows.length }),
+      })
+    }
+    return route.continue()
+  })
+
+  await login(page)
+  await page.goto(path)
+
+  // 默认 PG tab 有内容；切 ES tab：空查询下列表条数 > 0（断言 1）。
+  await expect(page.locator('.result-count')).toContainText('共 7 条')
+  await page.getByRole('tab', { name: 'ES 词法' }).click()
+  await expect(page.locator('.hit')).toHaveCount(3)
+
+  // 断言 2：分数位文案「最近入库」（不是 BM25 分数）。
+  await expect(page.locator('.hit-meta span').first()).toHaveText('最近入库')
+
+  // Milvus tab 同样出内容且分数位是「最近入库」。
+  await page.getByRole('tab', { name: 'Milvus 语义' }).click()
+  await expect(page.locator('.hit')).toHaveCount(3)
+  await expect(page.locator('.hit-meta span').first()).toHaveText('最近入库')
+
+  // 空查询确实发了 query 端点且 query 为空串。
+  expect(queryRequests.length).toBeGreaterThanOrEqual(1)
+  expect(queryRequests[0].body).toMatchObject({ query: '' })
+
+  // 输入查询后分数位恢复 BM25/COSINE 分数（当前停在 Milvus 标签，先切回 ES 断 BM25，
+  // 再回 Milvus 断 COSINE——两臂各自的分数位都要恢复）。
+  await page.getByLabel('查询文本').fill('发布')
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await page.getByRole('tab', { name: 'ES 词法' }).click()
+  await expect(page.locator('.hit-meta span').first()).toHaveText('BM25 1.500000')
+  await page.getByRole('tab', { name: 'Milvus 语义' }).click()
+  await expect(page.locator('.hit-meta span').first()).toHaveText('COSINE 0.900000')
+  expect(queryRequests.at(-1)?.body).toMatchObject({ query: '发布' })
+})
+
 test('Memory items 默认 active、筛选翻回第一页、稳定分页', async ({ page }) => {
   const { memoryRequests } = await mockDiagnosticApi(page)
   await login(page)

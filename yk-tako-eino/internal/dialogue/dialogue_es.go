@@ -221,10 +221,10 @@ func (c *dialogueESClient) Delete(ctx context.Context, runID string) error {
 		Cause: fmt.Errorf("delete http %d: %s", status, clipDialogueText(string(body), 200))}
 }
 
-// dialogueESSearchBody 组查询体：bool filter（归属等值 + 活跃代次）+ match（BM25），
-// size=topK。index_version 在 mapping 里是 keyword，term 过滤用十进制串。
+// dialogueESFilters 组归属等值 + 活跃代次过滤（Search 与 Browse 共用，doc/84 §5.4/§8.3）。
+// index_version 在 mapping 里是 keyword，term 过滤用十进制串。
 // indexVersion<=0 不过代次（仅限诊断用例；召回链永远带指针的真源值）。
-func dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) map[string]any {
+func dialogueESFilters(tenantID, workspaceID, userID, sessionID string, indexVersion int64) []any {
 	filter := []any{
 		map[string]any{"term": map[string]any{"tenant_id": tenantID}},
 		map[string]any{"term": map[string]any{"workspace_id": workspaceID}},
@@ -239,43 +239,48 @@ func dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID string
 		filter = append(filter, map[string]any{"term": map[string]any{
 			"index_version": strconv.FormatInt(indexVersion, 10)}})
 	}
+	return filter
+}
+
+// dialogueESSearchBody 组查询体：bool filter（归属等值 + 活跃代次）+ match（BM25），
+// size=topK。
+func dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) map[string]any {
 	return map[string]any{
 		"size":             topK,
 		"track_total_hits": false,
 		"query": map[string]any{
 			"bool": map[string]any{
-				"filter": filter,
+				"filter": dialogueESFilters(tenantID, workspaceID, userID, sessionID, indexVersion),
 				"must":   []any{map[string]any{"match": map[string]any{"passage": query}}},
 			},
 		},
 	}
 }
 
-// Search BM25 词法检索（doc/84 §5.4：最多 topK 条候选；返回 run_id/score/index_version/
-// 脱敏 passage 与来源元数据）。索引缺失自愈一次后仍失败才报错。
-func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
-	body := dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID, indexVersion, topK)
-	status, respBody, err := c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body)
-	if err != nil {
-		return nil, err
+// dialogueESBrowseBody 组浏览体（空查询诊断用，doc/84 §8.3）：must match_all + 同一套
+// 归属过滤 + 服务端排序（run_finished_at 降序、无值排最后；indexed_at 降序兜底），
+// size=topK。排序在 ES 侧做，一次请求拿到「真·最近 N 条」。浏览没有查询词，BM25
+// 分数无意义——Score 由调用方一律覆写 0。
+func dialogueESBrowseBody(tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) map[string]any {
+	return map[string]any{
+		"size":             topK,
+		"track_total_hits": false,
+		"query": map[string]any{
+			"bool": map[string]any{
+				"filter": dialogueESFilters(tenantID, workspaceID, userID, sessionID, indexVersion),
+				"must":   []any{map[string]any{"match_all": map[string]any{}}},
+			},
+		},
+		"sort": []any{
+			map[string]any{"run_finished_at": map[string]any{"order": "desc", "missing": "_last"}},
+			map[string]any{"indexed_at": map[string]any{"order": "desc"}},
+		},
 	}
-	if status < 200 || status >= 300 {
-		if retried, rerr := c.ensureOnce(ctx, status, respBody); rerr != nil {
-			return nil, rerr
-		} else if retried {
-			status, respBody, err = c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if status < 200 || status >= 300 {
-			if ce := dialogueClassifyHTTPStatus(status, dlgErrESUnavailable, dlgErrESPermanent); ce != nil {
-				return nil, ce
-			}
-			return nil, &dialogueClientError{Class: dlgErrESPermanent, Permanent: true,
-				Cause: fmt.Errorf("search http %d: %s", status, clipDialogueText(string(respBody), 200))}
-		}
-	}
+}
+
+// dialogueParseLexHits 解析 _search 响应（Search 与 Browse 共用同一 _source 结构）。
+// 2xx 但响应解析不动：非法响应 = 永久错误（死信，不退避重试同一形状）。
+func dialogueParseLexHits(respBody []byte) ([]dialogueLexHit, error) {
 	var parsed struct {
 		Hits struct {
 			Hits []struct {
@@ -286,7 +291,6 @@ func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspac
 		} `json:"hits"`
 	}
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		// 2xx 但响应解析不动：非法响应 = 永久错误（死信，不退避重试同一形状）。
 		return nil, &dialogueClientError{Class: dlgErrESPermanent, Permanent: true, Cause: err}
 	}
 	hits := make([]dialogueLexHit, 0, len(parsed.Hits.Hits))
@@ -308,6 +312,53 @@ func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspac
 			hit.IndexedAt = &t
 		}
 		hits = append(hits, hit)
+	}
+	return hits, nil
+}
+
+// dialogueESDoSearch 发一次 _search 并按既有纪律处理：404 index_not_found 自愈一次
+// （EnsureIndex 后重试），非 2xx 走 dialogueClassifyHTTPStatus 分类。Search 与 Browse 共用。
+func (c *dialogueESClient) dialogueESDoSearch(ctx context.Context, body map[string]any, op string) ([]dialogueLexHit, error) {
+	status, respBody, err := c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		if retried, rerr := c.ensureOnce(ctx, status, respBody); rerr != nil {
+			return nil, rerr
+		} else if retried {
+			status, respBody, err = c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if status < 200 || status >= 300 {
+			if ce := dialogueClassifyHTTPStatus(status, dlgErrESUnavailable, dlgErrESPermanent); ce != nil {
+				return nil, ce
+			}
+			return nil, &dialogueClientError{Class: dlgErrESPermanent, Permanent: true,
+				Cause: fmt.Errorf("%s http %d: %s", op, status, clipDialogueText(string(respBody), 200))}
+		}
+	}
+	return dialogueParseLexHits(respBody)
+}
+
+// Search BM25 词法检索（doc/84 §5.4：最多 topK 条候选；返回 run_id/score/index_version/
+// 脱敏 passage 与来源元数据）。索引缺失自愈一次后仍失败才报错。
+func (c *dialogueESClient) Search(ctx context.Context, query, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+	return c.dialogueESDoSearch(ctx, dialogueESSearchBody(query, tenantID, workspaceID, userID, sessionID, indexVersion, topK), "search")
+}
+
+// Browse 浏览模式检索（空查询诊断用，doc/84 §8.3）：match_all + 归属过滤 + 服务端排序，
+// size=topK，一次请求拿到「真·最近 N 条」。浏览没有查询词，BM25 分数无意义——
+// Score 一律覆写 0。索引缺失自愈与错误分类与 Search 同款。
+func (c *dialogueESClient) Browse(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueLexHit, error) {
+	hits, err := c.dialogueESDoSearch(ctx, dialogueESBrowseBody(tenantID, workspaceID, userID, sessionID, indexVersion, topK), "browse")
+	if err != nil {
+		return nil, err
+	}
+	for i := range hits {
+		hits[i].Score = 0
 	}
 	return hits, nil
 }
