@@ -240,6 +240,15 @@ func (e *memoryExtractor) insertAction(ctx context.Context, tx *gorm.DB, job *Me
 	if suppressed {
 		return "", nil
 	}
+	// **同 run inrun 覆盖**：本 run 已由 inrun（source=user）落过同 scope 的同一事实时，
+	// postrun 不得再 insert 近义第二条（Case L：本项目的… / 当前项目的… 双写）。
+	covered, err := isSameRunInrunCoveredTx(tx, job, a.Scope, a.Content)
+	if err != nil {
+		return "", fmt.Errorf("同 run inrun 覆盖检查失败（不 fail-open）：%w", err)
+	}
+	if covered {
+		return "", nil
+	}
 	item := MemoryItem{
 		TenantID:        job.TenantID,
 		UserID:          job.UserID,
@@ -675,6 +684,117 @@ func isRemovedContentTx(tx *gorm.DB, job *MemoryJob, scope, content string) (boo
 		return false, err
 	}
 	return n > 0, nil
+}
+
+// isSameRunInrunCoveredTx：postrun 正要 insert 的内容，是否已被**同一 run 的 inrun**
+//（source=user、同 tenant／scope／source_run_id）写成过同一事实（任意状态）。
+// 有 → 跳过 insert，避免「本项目的…」+「当前项目的…」双活／双删。
+// 只约束 postrun；inrun 自己的多条 insert、别的 run 的抽取不走这条。
+// 查询失败 → 上抛（不 fail-open）。
+func isSameRunInrunCoveredTx(tx *gorm.DB, job *MemoryJob, scope, content string) (bool, error) {
+	if job == nil || job.Kind != MemoryJobKindPostrun || job.RunID == "" {
+		return false, nil
+	}
+	var existing []string
+	err := tx.Raw(
+		`SELECT content FROM memory_items
+		  WHERE tenant_id = ? AND scope = ? AND source_run_id = ? AND source = ?`,
+		job.TenantID, scope, job.RunID, MemorySourceUser).Scan(&existing).Error
+	if err != nil {
+		return false, err
+	}
+	for _, c := range existing {
+		if memorySameFact(c, content) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// memorySameFact：两条记忆正文是否同一事实（纯 Go，不依赖分词扩展）。
+// 归一后全等、去掉常见「本／当前项目」前缀后全等，或 bigram Jaccard ≥ 0.75 → 是。
+func memorySameFact(a, b string) bool {
+	na, nb := normalizeMemoryFact(a), normalizeMemoryFact(b)
+	if na == "" || nb == "" {
+		return false
+	}
+	if na == nb {
+		return true
+	}
+	ca, cb := stripProjectLead(na), stripProjectLead(nb)
+	if ca != "" && ca == cb {
+		return true
+	}
+	left, right := ca, cb
+	if left == "" {
+		left = na
+	}
+	if right == "" {
+		right = nb
+	}
+	return bigramJaccard(left, right) >= 0.75
+}
+
+func normalizeMemoryFact(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "　", "")
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case ' ', '\t', '\n', '\r',
+			'。', '，', '、', '；', '：', '！', '？',
+			'.', ',', ';', ':', '!', '?',
+			'（', '）', '(', ')', '【', '】', '[', ']',
+			'"', '\'', '“', '”', '‘', '’', '…', '—', '-', '_':
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var projectLeadPrefixes = []string{
+	"本项目的", "当前项目的", "这个项目的", "该项目的",
+	"本项目", "当前项目", "这个项目", "该项目",
+}
+
+func stripProjectLead(s string) string {
+	for _, p := range projectLeadPrefixes {
+		if strings.HasPrefix(s, p) {
+			return strings.TrimPrefix(s, p)
+		}
+	}
+	return s
+}
+
+func bigramJaccard(a, b string) float64 {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) < 2 || len(rb) < 2 {
+		if a == b && a != "" {
+			return 1
+		}
+		return 0
+	}
+	setA := map[string]struct{}{}
+	for i := 0; i+1 < len(ra); i++ {
+		setA[string(ra[i:i+2])] = struct{}{}
+	}
+	setB := map[string]struct{}{}
+	for i := 0; i+1 < len(rb); i++ {
+		setB[string(rb[i:i+2])] = struct{}{}
+	}
+	inter := 0
+	for k := range setA {
+		if _, ok := setB[k]; ok {
+			inter++
+		}
+	}
+	union := len(setA) + len(setB) - inter
+	if union == 0 {
+		return 0
+	}
+	return float64(inter) / float64(union)
 }
 
 // memoryWordSetTx 取一段文本的词集（pg_search 的 chinese_lindera 分词；**跑在写事务里**）。

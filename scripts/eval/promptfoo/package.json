@@ -1,0 +1,13 @@
+{
+  "name": "tako-promptfoo-eval",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Promptfoo runner suites for tako memory eval (configs in-repo; results under tmp/)",
+  "scripts": {
+    "eval": "mkdir -p ../../../tmp/promptfoo-results && promptfoo eval -c promptfooconfig.yaml -o ../../../tmp/promptfoo-results/latest.json",
+    "view": "promptfoo view"
+  },
+  "devDependencies": {
+    "promptfoo": "^0.127.0"
+  }
+}

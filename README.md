@@ -254,7 +254,7 @@ tako 的记忆不是「有没有」一个开关，而是两层职责，各管一
 | 维度 | `pipeline` | `markdown` |
 |---|---|---|
 | 长期记忆位置 | PG `memory_items` 的 resident / recall 两层 | 用户 `USER.md` + 项目 `runtime/memory/MEMORY.md` |
-| 写入 | inrun / postrun 作业，统一抽取代理处理 | 主 Agent 调 memory 工具，同步 add / replace / remove / batch |
+| 写入 | inrun / postrun 作业，统一抽取代理处理（`TAKO_MEMORY_POSTRUN` 默认 on，可 `off` 关掉定稿兜底；同 run inrun 已写过的事实 postrun 不再近义双写） | 主 Agent 调 memory 工具，同步 add / replace / remove / batch |
 | 派送与故障 | Redpanda 正常派送，PG jobs、前置条件与对账器处理补投和崩溃 | 无 MQ；锁内重读、跨副本 advisory lock 与原子替换 |
 | 读取 | 常驻读取、BM25 召回、`search_memory` 时点与历史链 | 后续回合直接读取文件，不启动 BM25 |
 | 项目删除 | 清当前项目 workspace 范围记忆与相关 jobs，保留 user 行 | 项目 MEMORY.md 随容器清理，用户 USER.md 保留 |

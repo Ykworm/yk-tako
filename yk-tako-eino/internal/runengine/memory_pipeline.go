@@ -29,6 +29,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/cloudwego/eino/components/model"
@@ -244,9 +245,18 @@ func (e *memoryExtractor) buildInput(ctx context.Context, job *MemoryJob) (strin
 	return e.buildRunlogInput(ctx, job)
 }
 
+// memoryClockNow 是抽取输入里的「当前时间」锚点（测时可变）。相对日期换算 RFC3339 靠它。
+var memoryClockNow = func() time.Time { return time.Now().UTC() }
+
+// memoryNowLine 写进抽取输入开头，给模型把「下周五」换成绝对时间。
+func memoryNowLine() string {
+	return "【当前时间（UTC，换算相对日期用）】" + memoryClockNow().Format(time.RFC3339) + "\n"
+}
+
 // buildInrunInput 取锚点原话前后各 10 条。
 func (e *memoryExtractor) buildInrunInput(ctx context.Context, job *MemoryJob) (string, error) {
 	var b strings.Builder
+	b.WriteString(memoryNowLine())
 	b.WriteString("【用户刚说的话】" + clipMemoryText(job.Quote, memoryQuoteCap) + "\n")
 	anchor := job.SourceSeq
 	var entries []RunlogEntry
@@ -270,6 +280,7 @@ func (e *memoryExtractor) buildRunlogInput(ctx context.Context, job *MemoryJob) 
 		return "", err
 	}
 	var b strings.Builder
+	b.WriteString(memoryNowLine())
 	for _, en := range entries {
 		b.WriteString(runlogLine(en))
 		b.WriteString("\n")
@@ -465,6 +476,7 @@ func (e *memoryExtractor) finalActions(ctx context.Context, m model.BaseChatMode
 }
 
 // renderMemoryEntries 把新条目渲染给模型（筛选与最终裁决共用同一份）。
+// 必须带上 valid_from／expires_at：裁决步要照抄这两个字段，渲染丢了模型就只能填 null。
 func renderMemoryEntries(entries []memoryEntry) (string, error) {
 	var b strings.Builder
 	for i, en := range entries {
@@ -472,9 +484,18 @@ func renderMemoryEntries(entries []memoryEntry) (string, error) {
 		if en.Quote != "" {
 			b.WriteString("（原话：" + en.Quote + "）")
 		}
+		b.WriteString(fmt.Sprintf(" valid_from=%s expires_at=%s",
+			memoryTimeField(en.ValidFrom), memoryTimeField(en.ExpiresAt)))
 		b.WriteString("\n")
 	}
 	return b.String(), nil
+}
+
+func memoryTimeField(p *string) string {
+	if p == nil || strings.TrimSpace(*p) == "" {
+		return "null"
+	}
+	return strings.TrimSpace(*p)
 }
 
 // callModel 调一次模型（temperature=0，让同一输入给同一结果）。
@@ -531,14 +552,17 @@ func stripCodeFence(raw string) string {
 // 这一步从输入里抽出「这一场要写进记忆的条目」——形状按 doc/65 §4.7：
 // scope/content/quote/valid_from/expires_at 五样，layer 与来源指针由程序补。
 // 记住 / 改口 / 删除三种意图都先抽成条目，动作裁决留给最终调用。
-const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话现场（场中：用户刚说的话及其上下文；定稿后：整场 run 的轨迹）。
+const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话现场（场中：用户刚说的话及其上下文；定稿后：整场 run 的轨迹）。输入开头有【当前时间（UTC）】，换算「下周」「下周五」等相对日期时用它。
 从中抽出**这一场要写进长期记忆的新条目**，输出纯 JSON（可带 ` + "```json" + ` 围栏）：
 {"entries":[{"scope":"user|workspace","content":"一条记忆，一句完整的话","quote":"支撑它的用户原话，没有就空串","valid_from":null,"expires_at":null}]}
 规则：
 - scope=user：跟这个人走、跨项目都成立的偏好或事实；scope=workspace：只在本项目成立的约定。
 - content 一条只说一件事，来自对话里明确说过的话或它的直接蕴含；不要推演、不要写没依据的话。
 - 用户要删除或改掉某条旧记忆时也抽出来：content 写成「删除：要删的事」或「改口：新说法」。
-- 有效期只在用户明确说了才填（RFC3339 格式），没说就 null。
+- **时间字段（五样里的 valid_from／expires_at）**：
+  - 用户明确说了起点／有效期（含「从下周一开始」「有效期到下周五」等相对说法）→ **必须**填对应字段为 RFC3339（UTC），按【当前时间】换算；例：当前是 2026-12-04，用户说「有效期到下周五」→ expires_at 写成该周五的 UTC 时刻，不是把期限只写进 content；
+  - **禁止**只把期限写进 content 正文而让字段留 null；
+  - 用户完全没提时间 → 两字段都保持 null（上面形状里的默认）。
 - 没有值得记的就输出 {"entries":[]}。
 - 不要写密钥、token、密码。`
 
@@ -560,7 +584,7 @@ const memoryScreenPrompt = `你是 tako 的记忆筛选器。给你这次要写�
 // covered_by_resident / supersede_by_resident / remove。
 //
 // 目标一律用**候选序号**（我给的编号），不要写数据库 id。
-const memoryFinalPrompt = `你是 tako 的记忆裁决器。给你这次抽出的**新条目**，以及与它们相关的已有记忆（带编号）。
+const memoryFinalPrompt = `你是 tako 的记忆裁决器。给你这次抽出的**新条目**（含 valid_from／expires_at），以及与它们相关的已有记忆（带编号）。
 判断最终动作，输出**动作列表**（纯 JSON，可带 ` + "```json" + ` 围栏）：
 {"actions":[{"op":"insert|replace|merge|conflict|covered_by_resident|supersede_by_resident|remove","targets":[编号],"resident":编号,"scope":"user|workspace","content":"新正文","quote":"用户原话","valid_from":null,"expires_at":null}]}
 规则：
@@ -574,7 +598,7 @@ const memoryFinalPrompt = `你是 tako 的记忆裁决器。给你这次抽出�
 - merge/conflict 的 targets 必须是**两条不同的已有记忆**（#编号）——新条目不是已有记忆，不能当目标；只有一条相关记忆时用不了这两个操作。
 - 新条目与某条已有记忆是同一件事、且那条记忆仍然正确 → 不用动作（{"actions":[]}），已有记忆就是当前态。
 - targets 里的编号必须是我给的编号，不要编，不要写数据库 id。
-- insert/replace/merge 的 scope/content/quote 按新条目照抄或按它收敛，不要另起炉灶。
+- insert/replace/merge 的 scope／content／quote／**valid_from／expires_at** 按新条目照抄或按它收敛：新条目时间字段非 null 时**原样带上，不得改成 null**；新条目是 null 才写 null。上面形状里的 null 只是字段占位，不是「永远填空」。
 - 动作最多 20 条。没有要动的就输出 {"actions":[]}。
 - 不要写密钥、token、密码。`
 

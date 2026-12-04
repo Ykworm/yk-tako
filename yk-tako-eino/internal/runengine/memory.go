@@ -38,6 +38,10 @@ type MemoryConfig struct {
 	Recall    bool
 	RAG       bool
 	Mode      MemoryMode
+	// Postrun：run 定稿时是否登记 postrun 兜底抽取。nil＝默认做（与「未设环境变量＝on」同口径）；
+	// 显式 false＝不登记。主入口用 TAKO_MEMORY_POSTRUN（envOn）。与 Extract 正交：
+	// Extract=off 时本来不会登记；Extract=on 且 Postrun=false 时仍可挂 inrun／消费者，只是定稿不派 postrun。
+	Postrun *bool
 }
 
 // ConfigureMemory 在启动装配期调一次（workspace 绝对化之后）。TenantID 空 = default。
@@ -50,6 +54,14 @@ func (s *Store) ConfigureMemory(cfg MemoryConfig) {
 
 // MemoryConfig 返回当前配置（只读快照）。
 func (s *Store) MemoryConfig() MemoryConfig { return s.memoryCfg }
+
+// PostrunEnabled：是否在 EndRun 登记 postrun。nil 指针＝默认做。
+func (c MemoryConfig) PostrunEnabled() bool {
+	if c.Postrun == nil {
+		return true
+	}
+	return *c.Postrun
+}
 
 // 记忆任务的生命周期常量（doc/29 §4.5）。任务行结构与状态迁移在
 // memory_types.go / memory_store.go；这里只留租约与重试参数。

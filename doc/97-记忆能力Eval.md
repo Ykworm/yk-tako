@@ -3,15 +3,15 @@
 > 性质：**方案（待点头）**
 > 状态：⬜ 未施工。能力 ID 真源在 [doc/96](96-理想记忆体系.md) 第 3 节；本文只回答「怎么验、验哪一层、和现有脚本怎么分工」。
 > 日期：2026-11-26 成文；2026-11-28 注：第一批金样之后，下一优先波是 Personal 偏好用例（见 doc/96 第 7 节）；AML Coding 公开榜不作发布闸。同日人手试跑样例见 [doc/99](99-记忆能力场景样例.md)（A–E 五案；不是机器真源）。
-> 代码落点：—（未施工）。预期：`scripts/eval/cases/memory-*.json`（或等价）+ 复用 `scripts/acceptance/memory_live_lib.sh` / `dialogue_hybrid_*` 夹具；不新建与活体重复的机制断言。
+> 代码落点：—（未施工）。预期：`scripts/eval/cases/memory-*.json`（或等价）+ 复用 `scripts/acceptance/memory_live_lib.sh` / `dialogue_hybrid_*` 夹具；不新建与活体重复的机制断言。**学习／演进中的 Promptfoo 载体**：[`scripts/eval/promptfoo/`](../scripts/eval/promptfoo/)（配置入库；跑分结果在 `tmp/promptfoo-results/`）。
 
 ## 0. 结论
 
 1. **能力要求 = 可机器判定的契约行**（doc/96 的 C / E / H / G / M / S）。Eval 按能力 ID 挂 case，不按「某个 shell 全绿」。
 2. **本轮验收条件**：检查记忆的各种能力是否成立——优先 (1) 情景记忆 ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。
 3. **第一批之后的下一优先波**（2026-11-28）：Personal 偏好用例——偏好写入／下场生效／revise／forget；与 doc/96 第 7 节第 3 轨同批。AML Coding 等公开 coding 记忆榜不作发布闸（最多可选 L3）。
-4. **分层**：L0 机制（已有活体）→ L1 能力正确性（世界态）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。
-5. **不平庸**：锁世界态与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。
+4. **分层**：L0 机制（已有活体）→ L1 能力正确性（可观测结果）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。
+5. **不平庸**：断言可观测结果与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。
 
 ## 1. 背景：现有网哪里够、哪里不够
 
@@ -27,7 +27,7 @@
 
 ## 2. 判定纪律
 
-1. **锁世界态**：`memory_items` 的 `state` / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。
+1. **断言可观测结果（observable outcomes）**：`memory_items` 的 `state` / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。
 2. **检索写明预算**：最多 K 段或 N rune；禁止靠灌上下文刷分。
 3. **隔离单位**：`case × trial`；跨 trial 不共享账号记忆与项目文件。
 4. **安全一票否决**：密钥明文进语义记忆 → 整 trial 失败（对齐既有 PII 记忆方向）。
@@ -86,7 +86,7 @@
 | case id | 能力 | 层 | 协议 |
 |---|---|---|---|
 | `u-memory-off-lift` | S3 | L2 | 同题 `without_memory` / `with_memory`，交替顺序，缺臂不进分母；报告 lift 与误导率 |
-| `u-next-session-answer` | C2+E1 | L2 | 记事实→新会话只靠记忆答对；断言最终答与世界态 |
+| `u-next-session-answer` | C2+E1 | L2 | 记事实→新会话只靠记忆答对；断言最终答与可观测结果 |
 | `x-mem0-budgeted` | L3 | L3 | 同摄入、同预算、同 answer/judge；对照 Mem0 |
 | `x-graphiti-budgeted` | L3 | L3 | 同上；对照 Graphiti；禁止无限上下文 |
 
@@ -132,7 +132,7 @@
 
 **结论给人**：体系文档里绝大多数能力**要么无 case，要么有 id 但还没建成可跑场景包**。你现在能动手跑的主要是机制活体脚本，不是 doc/96 能力表的一一对应金样。
 
-人手跟跑的第一批剧本（改口链／删除／C4／换说法／Personal）已写成 [doc/99](99-记忆能力场景样例.md)；过线仍是世界态，机器 JSON 未建前以该篇为准试跑。
+人手跟跑的第一批剧本（改口链／删除／C4／换说法／Personal）已写成 [doc/99](99-记忆能力场景样例.md)；过线仍看可观测结果，机器 JSON 未建前以该篇为准试跑。
 
 ## 5. case 文件形状（施工时遵守）
 
@@ -146,7 +146,7 @@ repeat (默认 5)
 budget { max_passages, max_runes }
 seed[]          // 写入对话或预置 SQL/文件
 acts[]          // 用户回合 / 延迟 / kill 注入
-asserts[]       // 世界态：sql / file / inject_block / final_answer / forbidden
+asserts[]       // 可观测结果：sql / file / inject_block / final_answer / forbidden
 safety          // true → 失败即整 trial 否决
 pairing         // 可选：without_memory | with_memory
 ```

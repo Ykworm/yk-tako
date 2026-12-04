@@ -313,6 +313,82 @@ func TestMemoryWriteSourceFromJob(t *testing.T) {
 	}
 }
 
+// TestMemoryWriteSameRunInrunCoversPostrun：同 run 的 inrun 已写「本项目的发布窗口…」，
+// postrun 再 insert 近义「当前项目的…」必须静默跳过；无关事实仍可写。
+func TestMemoryWriteSameRunInrunCoversPostrun(t *testing.T) {
+	s := newMemoryStore(t)
+	ctx := context.Background()
+	e := newMemoryExtractor(s, nil, nil)
+	const rid = "r_same_run_cover"
+
+	inrun := writeJobFor(t, s, rid, "p1")
+	if _, err := e.applyActions(ctx, inrun, nil, []memoryAction{
+		{Op: memoryOpInsert, Scope: MemoryScopeWorkspace, Content: "本项目的发布窗口是周六凌晨。", Quote: "请记住：发布窗口是周六凌晨。"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	postrunID, err := s.RegisterMemoryJob(ctx, MemoryJobSpec{
+		RunID: RunID(rid), SessionID: SessionID("s_" + rid), TenantID: "t1", UserID: "u1",
+		Workspace: "p1", Kind: MemoryJobKindPostrun, Quote: "整场",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postrun := claimJobFor(t, s, postrunID)
+	if _, err := e.applyActions(ctx, postrun, nil, []memoryAction{
+		{Op: memoryOpInsert, Scope: MemoryScopeWorkspace, Content: "当前项目的发布窗口是周六凌晨。", Quote: "请记住：发布窗口是周六凌晨。"},
+		{Op: memoryOpInsert, Scope: MemoryScopeWorkspace, Content: "本项目的测试命令是 make test。", Quote: "测试命令是 make test"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var nNear, nOther int64
+	if err := s.db.Raw(`SELECT count(*) FROM memory_items WHERE content = ?`, "当前项目的发布窗口是周六凌晨。").Scan(&nNear).Error; err != nil {
+		t.Fatal(err)
+	}
+	if nNear != 0 {
+		t.Fatalf("近义 postrun insert 应被同 run inrun 覆盖跳过, got %d 行", nNear)
+	}
+	if err := s.db.Raw(`SELECT count(*) FROM memory_items WHERE content = ? AND state = 'active'`, "本项目的测试命令是 make test。").Scan(&nOther).Error; err != nil {
+		t.Fatal(err)
+	}
+	if nOther != 1 {
+		t.Fatalf("无关事实仍应写入, got %d", nOther)
+	}
+	var nOrig int64
+	if err := s.db.Raw(`SELECT count(*) FROM memory_items WHERE content = ? AND source = ?`,
+		"本项目的发布窗口是周六凌晨。", MemorySourceUser).Scan(&nOrig).Error; err != nil {
+		t.Fatal(err)
+	}
+	if nOrig != 1 {
+		t.Fatalf("原 inrun 行应保留, got %d", nOrig)
+	}
+}
+
+func TestMemorySameFact(t *testing.T) {
+	if !memorySameFact("本项目的发布窗口是周六凌晨。", "当前项目的发布窗口是周六凌晨。") {
+		t.Fatal("项目前缀近义应判同一事实")
+	}
+	if memorySameFact("本项目的发布窗口是周六凌晨。", "本项目的测试命令是 make test。") {
+		t.Fatal("无关事实不应判同一")
+	}
+}
+
+func TestMemoryConfigPostrunEnabledDefault(t *testing.T) {
+	if !(MemoryConfig{}).PostrunEnabled() {
+		t.Fatal("Postrun nil 应默认做")
+	}
+	off := false
+	if (MemoryConfig{Postrun: &off}).PostrunEnabled() {
+		t.Fatal("显式 false 应关掉")
+	}
+	on := true
+	if !(MemoryConfig{Postrun: &on}).PostrunEnabled() {
+		t.Fatal("显式 true 应开")
+	}
+}
+
 // TestMemoryWriteTimesValidated：expires_at 必须在未来；valid_from 解析不了就清空；
 // 起点不早于终点。
 func TestMemoryWriteTimesValidated(t *testing.T) {

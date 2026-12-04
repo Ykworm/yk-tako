@@ -892,7 +892,8 @@ ON CONFLICT (tenant_id, day) DO UPDATE SET tokens = tenant_usage_daily.tokens + 
 			//
 			// 幂等靠 dedup_key（postrun:<run_id>）：重复定稿（续跑再定稿）复用同一行，
 			// 不产生第二条任务。run_id 因此**不再全局唯一**（一个 run 可有 inrun/postrun/tidy 多条）。
-			if s.memoryCfg.Extract && s.memoryCfg.Workspace != "" {
+			// Postrun 开关（默认开）：Extract=on 仍可只跑 inrun，关掉定稿兜底。
+			if s.memoryCfg.Extract && s.memoryCfg.PostrunEnabled() && s.memoryCfg.Workspace != "" {
 				var owner struct {
 					TenantID    string
 					UserID      string

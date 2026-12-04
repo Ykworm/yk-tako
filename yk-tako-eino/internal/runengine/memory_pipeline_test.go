@@ -306,6 +306,47 @@ func TestMemoryFinalTooManyActionsRejected(t *testing.T) {
 	}
 }
 
+// TestRenderMemoryEntriesIncludesTimes：裁决输入必须带上 valid_from／expires_at，
+// 否则模型只能照着示例填 null（案 N 全库时间字段为空的病灶）。
+func TestRenderMemoryEntriesIncludesTimes(t *testing.T) {
+	exp := "2026-12-12T15:59:59Z"
+	out, err := renderMemoryEntries([]memoryEntry{
+		{Scope: MemoryScopeUser, Content: "下周一去上海出差", Quote: "有效期到下周五", ExpiresAt: &exp},
+		{Scope: MemoryScopeUser, Content: "喜欢喝茶", Quote: "记住喝茶"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "expires_at="+exp) {
+		t.Fatalf("应渲染 expires_at：\n%s", out)
+	}
+	if !strings.Contains(out, "valid_from=null") || !strings.Contains(out, "expires_at=null") {
+		t.Fatalf("无时间的条目应显式 null：\n%s", out)
+	}
+	if !strings.Contains(memoryFinalPrompt, "valid_from／expires_at") {
+		t.Fatal("裁决提示必须要求照抄时间字段")
+	}
+	if !strings.Contains(memoryExtractPrompt, "禁止") || !strings.Contains(memoryExtractPrompt, "RFC3339") {
+		t.Fatal("抽取提示必须禁止只写进 content、要求 RFC3339")
+	}
+	// 形状行保持 null 占位，具体时刻只出现在规则例句里，避免示范偏置。
+	shapeLine := `{"entries":[{"scope":"user|workspace","content":"一条记忆，一句完整的话","quote":"支撑它的用户原话，没有就空串","valid_from":null,"expires_at":null}]}`
+	if !strings.Contains(memoryExtractPrompt, shapeLine) {
+		t.Fatal("抽取形状行应保持 expires_at:null 占位，不写死日期")
+	}
+}
+
+func TestMemoryNowLineUsesUTC(t *testing.T) {
+	fixed := time.Date(2026, 12, 4, 4, 8, 0, 0, time.UTC)
+	old := memoryClockNow
+	memoryClockNow = func() time.Time { return fixed }
+	defer func() { memoryClockNow = old }()
+	line := memoryNowLine()
+	if !strings.Contains(line, "2026-12-04T04:08:00Z") {
+		t.Fatalf("锚点 = %q", line)
+	}
+}
+
 // TestMemoryProcessReplaySkipsAnalysis：批次已提交的任务重放 → 不打模型、不新增行
 // （doc/65 §4.8：看到已提交标记直接收尾）。
 func TestMemoryProcessReplaySkipsAnalysis(t *testing.T) {

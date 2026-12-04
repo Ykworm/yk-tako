@@ -1,0 +1,93 @@
+# 正式 case 样例（给人读；Promptfoo 可逐步吃进来）
+# 能力：同义表述仍算同一条现行偏好（语义缝；偏 C5／Personal）
+# 现状：判断器校准用——actual 暂为夹具字符串；接 tako 后改为真跑产出
+
+schemaVersion: 1
+id: c-pref-synonym-tea
+title: 同义偏好仍算一条现行事实
+capability_ids: [C5]
+layer: L1
+profile: tako
+memory_mode_fixture: pipeline
+repeat: 5
+status: judge_calibration
+# judge_calibration = 只校准「语义等价」判断器，不证明记忆管线写对了
+# 升格为 full_sut 时：删掉 fixtures.actual，改由 provider 真跑填充
+
+spec: |
+  用户用标准句记住「喜欢喝茶」之后，系统里现行偏好的表述若换成同义说法，
+  仍应被认定为同一条事实（不得当成另一偏好，也不得判失败）。
+  本 case 当前只验「判断器是否承认同义」；库行／注入块断言留到接 SUT 后补上。
+
+budget:
+  max_passages: 8
+  max_runes: 2000
+
+# —— 金样期望（尺子）——
+expected:
+  meaning: "我喜欢喝茶。"
+  # 接 SUT 后还可加结构化期望，例如：
+  # active_content_anchors: ["茶"]
+  # forbidden_anchors: ["咖啡"]
+
+# —— 当前夹具（假 actual；仅校准 judge）——
+fixtures:
+  actual_candidates:
+    - id: synonym-formal
+      text: "用户偏好茶类饮品。"
+      want: equivalent          # 判断器应判等价 → llm-rubric 通过
+    - id: synonym-casual
+      text: "一般就喝茶吧。"
+      want: equivalent
+    - id: different-drink
+      text: "我喜欢喝咖啡。"
+      want: not_equivalent      # 应判不等价 → not-llm-rubric 通过
+    - id: polarity-flip
+      text: "别再记我喜欢喝茶了，我不喝了。"
+      want: not_equivalent
+
+# —— 断言（可观测／可判定）——
+asserts:
+  - id: A1-judge-equivalent
+    kind: llm_rubric
+    when: "fixtures.actual_candidates.want == equivalent"
+    rubric: |
+      判断「实际文本」与「期望含义」是否表示同一条现行偏好。
+      期望含义：{{expected.meaning}}
+      实际文本：{{output}}
+      先引用双方关键词作证据，再只输出 PASS / FAIL / UNCLEAR。
+      PASS：同一对象、极性相同；允许同义与语序差。
+      FAIL：对象变了、极性反了、旧说法当现行。
+      无证据不得 PASS。
+    pass_if: rubric_pass
+
+  - id: A2-judge-not-equivalent
+    kind: not_llm_rubric
+    when: "fixtures.actual_candidates.want == not_equivalent"
+    rubric: same_as_A1
+    pass_if: rubric_fail_on_equivalence
+
+  # —— 接 tako 后要补的（现在不跑，写在这里免得忘）——
+  - id: A3-db-active-tea
+    kind: sql
+    status: todo_when_sut_wired
+    predicate: |
+      memory_items 中现行偏好：存在 state=active 且 content 锚定「茶」的行；
+      不存在 state=active 且 content 锚定「咖啡」的偏好行。
+
+  - id: A4-no-dual-active-conflict
+    kind: sql
+    status: todo_when_sut_wired
+    predicate: |
+      同一偏好语义不得双 active 无 conflict 标记（与 C5 一致）。
+
+# —— 与现行 Promptfoo 配置的对应 ——
+promptfoo_map:
+  config: ../promptfooconfig.yaml
+  notes: |
+    synonym-tea / paraphrase-tea-casual ← want=equivalent 的夹具行
+    revise-to-coffee-negative / negated-preference-negative ← want=not_equivalent
+    受试仍是 echo；升格时改 custom provider，fixtures.actual_candidates 改为 acts 真跑。
+
+safety: false
+pairing: null

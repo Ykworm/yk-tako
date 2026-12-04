@@ -242,12 +242,29 @@ function resetAllChats() {
 // —— 等人面板（doc/47 §5.2，2026-10-23 按 kimi 交互重做）——
 // 待答记录可能不止一条（驳回方案后模型会重新提交；并行 ask_user 也会有多条），
 // 面板按 pending 排序展示，默认停在最新一条。
-// 只算「这一轮还活着」的待答：run 被别的端停掉/崩掉后，行里的 status 仍是 pending（没人去改它），
-// 只看 q.status 会让面板永远顶着输入框。气泡已经收口（stopped/error/done）就说明这段等待已经作废。
+//
+// 「这一轮还活着」的判定（doc/47 第 5.5 节分段）：question 帧会把当前段封成 state=done，
+// 同 run 继续在下一段 streaming。若只认 streaming/offline，封口段上的 pending 问题会被丢掉，
+// 底部「需要你确认」面板不出现，只剩工具卡一直「执行中 · Ns」——人点气泡里的编号选项也没用
+// （那只是档案，不是提交口）。因此：同 run 任一气泡仍在 streaming/offline，或会话闸上还有
+// liveRunId，则该 run 所有 pending 问题都进面板。整场真正收口后 live 气泡与 liveRunId 都没了，
+// 才不再顶输入框（避免别的端停掉后 pending 行永远占坑）。
 const pendingAsks = computed(() => {
+  const liveRuns = new Set<string>()
+  for (const b of bubbles.value) {
+    if ((b.state === 'streaming' || b.state === 'offline') && b.runId) {
+      liveRuns.add(b.runId)
+    }
+  }
+  const gateLive = activeChat.value.liveRunId.value
+  if (gateLive) liveRuns.add(gateLive)
   const out: { bubble: Bubble; q: AskQuestion }[] = []
   for (const b of bubbles.value) {
-    if (b.state !== 'streaming' && b.state !== 'offline') continue
+    const runLive =
+      b.state === 'streaming' ||
+      b.state === 'offline' ||
+      (!!b.runId && liveRuns.has(b.runId))
+    if (!runLive) continue
     for (const q of b.questions ?? []) {
       if (q.status === 'pending') out.push({ bubble: b, q })
     }

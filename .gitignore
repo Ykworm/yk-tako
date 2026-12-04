@@ -18,6 +18,9 @@ yk-tako-eino/yktako
 # 执行台账（planning.md / todos.md），用户验收完即清理，不进版本库
 tmp/
 
+# Promptfoo 本地依赖（配置在 scripts/eval/promptfoo，结果在 tmp/promptfoo-results）
+scripts/eval/promptfoo/node_modules/
+
 # 本地证书与私钥（部署用，不入库）
 /certs/
 

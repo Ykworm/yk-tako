@@ -114,7 +114,8 @@ func intEnv(key string, fallback int) int {
 	return n
 }
 
-// envOn 读长期记忆的三个开关（doc/29 §8）：未设置或空 = on，字面 "off" 才关（大小写不敏感）。
+// envOn 读长期记忆开关（doc/29 第 8 节／doc/65）：未设置或空 = on，字面 "off" 才关（大小写不敏感）。
+// 用于 TAKO_MEMORY_EXTRACT／TAKO_MEMORY_RECALL／TAKO_MEMORY_POSTRUN／TAKO_RAG 等。
 func envOn(key string) bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv(key)), "off")
 }
@@ -486,6 +487,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("TAKO_MEMORY_MODE: %v", err)
 	}
+	postrunOn := envOn("TAKO_MEMORY_POSTRUN")
 	memCfg := runengine.MemoryConfig{
 		TenantID:  "default",
 		Workspace: wsAbs,
@@ -493,17 +495,22 @@ func main() {
 		Recall:    envOn("TAKO_MEMORY_RECALL"),
 		RAG:       envOn("TAKO_RAG"),
 		Mode:      memMode,
+		Postrun:   &postrunOn,
 	}
 	// markdown 模式：只装配文件工具——抽取消费者、memory_jobs、postrun、每回合 BM25 召回
 	// 全不启动。环境变量即使还写着 on 也不生效（下面那行日志会显示 extract=false recall=false）。
 	if memCfg.Mode == runengine.MemoryModeMarkdown {
 		memCfg.Extract = false
 		memCfg.Recall = false
+		off := false
+		memCfg.Postrun = &off
 	}
 	if *durable {
 		memCfg.Extract = false
 		memCfg.Recall = false
 		memCfg.RAG = false
+		off := false
+		memCfg.Postrun = &off
 	}
 	store.ConfigureMemory(memCfg)
 
@@ -543,7 +550,7 @@ func main() {
 		}
 		log.Printf("rebuild-dialogue: 清空 dialogue_chunks %d 行，等待索引循环重建", n)
 	}
-	log.Printf("memory: mode=%s extract=%v recall=%v rag=%v", memCfg.Mode, memCfg.Extract, memCfg.Recall, memCfg.RAG)
+	log.Printf("memory: mode=%s extract=%v postrun=%v recall=%v rag=%v", memCfg.Mode, memCfg.Extract, memCfg.PostrunEnabled(), memCfg.Recall, memCfg.RAG)
 
 	// C5-A7：摘要预算上限的硬顶（正整数 tok；缺省/0 = 不顶；解析失败/负由 intEnv fail fast）。
 	maxOutput := intEnv("TAKO_MODEL_MAX_OUTPUT", 0)

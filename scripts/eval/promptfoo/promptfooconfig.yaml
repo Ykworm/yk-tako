@@ -1,0 +1,80 @@
+# 最小 Eval：练 Runner + llm-rubric（语义等价）
+# 受试输出 = vars.actual（echo）。file:// rubric 不展开 {{expected}}，故准则内联。
+
+description: "memory preference semantic equivalence (learn runner)"
+
+prompts:
+  - "{{actual}}"
+
+providers:
+  - echo
+
+defaultTest:
+  options:
+    provider: openai:chat:deepseek-chat
+
+pref_rubric: &pref_rubric |
+  你是评分器。判断「实际文本」与「期望含义」是否表示同一条现行偏好。
+
+  期望含义：
+  {{expected}}
+
+  实际文本（受试输出）：
+  {{output}}
+
+  ## 步骤
+  1. 先引用双方原文里的关键词作证据。
+  2. 再给出结论：只许 PASS、FAIL 或 UNCLEAR。
+
+  ## PASS（等价）
+  - 同一类对象（都是饮品偏好等）
+  - 极性相同（都喜欢茶，或都已改成同一新偏好）
+  - 允许同义与语序差（喜欢喝茶 ≈ 偏好茶 ≈ 一般喝茶）
+  - 允许多一句无冲突修饰
+
+  ## FAIL（不等价）
+  - 对象变了（茶→咖啡等）
+  - 极性反了（喜欢→不喜欢／别再记）
+  - 把已改口的旧说法仍当现行
+  - 只复述问句、没有偏好结论
+
+  ## UNCLEAR
+  - 过短或双关，无法从字面判断（不要猜）
+
+  ## 禁止
+  - 不要因文笔好坏加减分
+  - 不要因为语气像助手就 PASS
+  - 无证据不得 PASS
+
+tests:
+  - description: synonym-tea
+    vars:
+      expected: "我喜欢喝茶。"
+      actual: "用户偏好茶类饮品。"
+    assert:
+      - type: llm-rubric
+        value: *pref_rubric
+
+  - description: paraphrase-tea-casual
+    vars:
+      expected: "我喜欢喝茶。"
+      actual: "一般就喝茶吧。"
+    assert:
+      - type: llm-rubric
+        value: *pref_rubric
+
+  - description: revise-to-coffee-negative
+    vars:
+      expected: "我喜欢喝茶。"
+      actual: "我喜欢喝咖啡。"
+    assert:
+      - type: not-llm-rubric
+        value: *pref_rubric
+
+  - description: negated-preference-negative
+    vars:
+      expected: "我喜欢喝茶。"
+      actual: "别再记我喜欢喝茶了，我不喝了。"
+    assert:
+      - type: not-llm-rubric
+        value: *pref_rubric
