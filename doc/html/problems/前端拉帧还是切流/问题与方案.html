@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="前端拉帧还是切流加一条流但不把正确性交给它">前端拉帧还是切流：加一条流，但不把正确性交给它</h1>
 <blockquote>
-<p>模块：运行引擎 · API 面与前端（doc/31）｜状态：<strong>端点已落地</strong>（2026-10-18 A1–A4）；<strong>前端未切流</strong>（刻意）｜证据：<code>doc/31-sse流式端点.md</code>、<code>internal/runengine/server.go</code></p>
+<p>模块：运行引擎 · API 面与前端（doc/31）｜状态：<strong>端点已落地</strong>（2026-10-18 A1–A4）；<strong>前端已切流</strong>（2026-12-05，见 <a href="../../31-sse流式端点.html">doc/31</a> §11；2026-10-18 的原裁定「不切」保留在 §5 作历史）｜证据：<code>doc/31-sse流式端点.md</code>、<code>internal/runengine/server.go</code>、<code>web/src/{chat.ts,api.ts}</code></p>
 </blockquote>
 <h2 id="1-场景与病灶">1. 场景与病灶</h2>
 <p>一个外部消费方（curl 脚本、SDK、别的产品进程）想在终端里打字机式展示 tako 的回复。现在的四 API 是纯拉——没有任何一条路能让服务端把「有新帧了」主动送到一个还挂在连接上的消费方手里。</p>
@@ -149,8 +149,8 @@
 <tbody>
 <tr>
 <td>web 前端切不切流</td>
-<td><strong>不切</strong></td>
-<td>拉路已验收；流是优化不是需求。前端今天仍走 frames 轮询（<code>web/src/chat.ts</code> 无 SSE 消费）</td>
+<td><strong>不切</strong>（2026-10-18 原裁定）→ <strong>【2026-12-05 已切】</strong></td>
+<td>原裁定：拉路已验收；流是优化不是需求。2026-12-05 起 web 对话页看生成中帧走 <code>GET /api/runs/{id}/stream</code>（命名事件 <code>frame</code>/<code>gone</code>），收口仍拿 log 定稿行对账；后台实例不挂流、每 2 秒查一次会话状态，切回时从第 1 帧重放——见 <a href="../../31-sse流式端点.html">doc/31</a> §11，落点 <code>web/src/{chat.ts,api.ts}</code></td>
 </tr>
 <tr>
 <td>会话级流 / 多 run 聚合流 / 历史流</td>
@@ -240,8 +240,9 @@
 <p><strong>活体验收（2026-10-18，五场）</strong>：金路径 <code>start → delta… → terminal</code> 后连接自动关闭；Ctrl-C 后带 <code>Last-Event-ID: N</code> 重连首帧 offset = N+1；已过期 runId 得到一条 <code>event: gone</code> 即关；error run 的 terminal <code>status:"error"</code> 后关闭；长工具执行挂 20s 至少一条 <code>: ping</code>。单测 4 件 + 全量 runengine 15.1s 绿 + vet 干净。</p>
 <h2 id="7-现状">7. 现状</h2>
 <ul>
-<li><strong>仍有效</strong>：「拉是正确性，流是优化」；第五端点是纯增量；字节与 frames 同形状、游标同源；定时 tail；心跳；前端不切流。</li>
-<li><strong>演进方向（未做）</strong>：Redis pub/sub 唤醒 tail（等空转成本实测）；web 前端切流（独立拍，待拍项 1）。</li>
+<li><strong>仍有效</strong>：「拉是正确性，流是优化」；第五端点是纯增量；字节与 frames 同形状、游标同源；定时 tail；心跳。</li>
+<li><strong>已翻（2026-12-05）</strong>：web 前端切流——对话页看生成中帧走流，收口仍以拉路 log 对账；见 <a href="../../31-sse流式端点.html">doc/31</a> §11。</li>
+<li><strong>演进方向（未做）</strong>：Redis pub/sub 唤醒 tail（等空转成本实测）。</li>
 <li><strong>同族问题</strong>：帧面与游标语义 → <a href="../崩溃后这场run算什么状态/问题与方案.html">崩溃后这场 run 算什么状态</a>；前端怎么重建半截气泡 → <a href="../界面验收双轨/问题与方案.html">界面验收双轨</a>；变更同步的通道 → <a href="../变更同步用事件通道/问题与方案.html">变更同步用事件通道</a>。</li>
 </ul>
 

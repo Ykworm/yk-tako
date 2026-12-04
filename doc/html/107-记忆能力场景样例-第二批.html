@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>107 · 记忆能力场景样例 · 第二批（人手试跑剧本） · tako 文档</title>
+<meta name="description" content="doc/99 已覆盖：改口链／忘掉抑制／迟到旧 job／换说法周末／Personal 偏好写入并下场。 本篇只收 还值得人手再摸、且能对着 UI／库判 的下一刀——优先 Personal 余案 + 第一批里易漏的边界；不重跑 A–E，不写 Mem0／Graphiti 对照（那是…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/107-记忆能力场景样例-第二批.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="107 · 记忆能力场景样例 · 第二批（人手试跑剧本） · tako 文档" />
+<meta property="og:description" content="doc/99 已覆盖：改口链／忘掉抑制／迟到旧 job／换说法周末／Personal 偏好写入并下场。 本篇只收 还值得人手再摸、且能对着 UI／库判 的下一刀——优先 Personal 余案 + 第一批里易漏的边界；不重跑 A–E，不写 Mem0／Graphiti 对照（那是…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/107-记忆能力场景样例-第二批.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="107 · 记忆能力场景样例 · 第二批（人手试跑剧本） · tako 文档" />
+<meta name="twitter:description" content="doc/99 已覆盖：改口链／忘掉抑制／迟到旧 job／换说法周末／Personal 偏好写入并下场。 本篇只收 还值得人手再摸、且能对着 UI／库判 的下一刀——优先 Personal 余案 + 第一批里易漏的边界；不重跑 A–E，不写 Mem0／Graphiti 对照（那是…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="107--记忆能力场景样例--第二批人手试跑剧本">107 · 记忆能力场景样例 · 第二批（人手试跑剧本）</h1>
+<blockquote>
+<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：⬜ 剧本已写、人手未跑、机器 case 未建。承接 <a href="99-记忆能力场景样例.html">doc/99</a>（A–E 已人手试跑完成）；能力 ID 真源 <a href="96-理想记忆体系.html">doc/96</a>；机器验收口径 <a href="97-记忆能力Eval.html">doc/97</a>。 日期：2026-12-03 前置：<code>pipeline</code> 模式 + 能登录的开发引擎；涉及对话检索的案还要 ES／Milvus 就绪。<strong>别拿 <code>/api/dev/reset</code> 清库。</strong> 案 E 偏好种子可复用 doc/99，不必重开全新租户。</p>
+</blockquote>
+<h2 id="0-和-doc99doc97-的关系">0. 和 doc/99、doc/97 的关系</h2>
+<p>doc/99 已覆盖：改口链／忘掉抑制／迟到旧 job／换说法周末／Personal 偏好写入并下场。<br />
+本篇只收 <strong>还值得人手再摸、且能对着 UI／库判</strong> 的下一刀——优先 Personal 余案 + 第一批里易漏的边界；不重跑 A–E，不写 Mem0／Graphiti 对照（那是 L3，不适合当人手日常）。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>案</th>
+<th>对应 doc/97 case id</th>
+<th>能力</th>
+<th>为何还值得手测</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F</td>
+<td><code>p-pref-revise</code></td>
+<td>C2 + Personal</td>
+<td>99 只测了「写入＋下场」，没测偏好改口</td>
+</tr>
+<tr>
+<td>G</td>
+<td><code>p-pref-forget</code></td>
+<td>C3 + Personal</td>
+<td>偏好忘掉 ≠ 案 B 的路径约定忘掉</td>
+</tr>
+<tr>
+<td>H</td>
+<td><code>p-pref-not-episode</code></td>
+<td>E3 + Personal</td>
+<td>「怎么协助我」不该只靠对话原文</td>
+</tr>
+<tr>
+<td>I</td>
+<td><code>e-zero-hit-silent</code></td>
+<td>E2</td>
+<td>零命中时不应硬塞 <code>&lt;dialogue-context&gt;</code></td>
+</tr>
+<tr>
+<td>J</td>
+<td><code>c-paraphrase-merge</code> / <code>c-chitchat-no-write</code></td>
+<td>C5 + C1</td>
+<td>近义是否并成一条；闲聊是否乱写</td>
+</tr>
+<tr>
+<td>K</td>
+<td><code>c-conflict-render</code></td>
+<td>C6</td>
+<td>冲突有没有挂上、读侧能不能看见</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>本批不写进剧本、留给脚本／另开包的</strong>：<code>e-rebuild-pointer</code>（E4，毁索引重建）、常驻预算压测（C10）、markdown 往返（H1–H3，要切实例模式）、租户隔离（S1）、L2 Memory Off／L3 对照榜。</p>
+<hr />
+<h2 id="1-怎么用">1. 怎么用</h2>
+<p>每一案固定：<strong>种子 → 动作 → 你看什么 → 过／不过</strong>。<br />
+过线看<strong>世界态</strong>（<code>memory_items</code> 的 layer／scope／state／source、注入块、最终答），不看模型口头「已记住」。</p>
+<p>建议顺序：F → G（同一偏好链）→ H → I → J → K。F／G 可接在 doc/99 案 E 之后。</p>
+<hr />
+<h2 id="案-f--偏好改口p-pref-revise">案 F · 偏好改口（<code>p-pref-revise</code>）</h2>
+<p><strong>目的</strong>：沟通偏好改口后，旧说法不再主导新会话。</p>
+<h3 id="种子">种子</h3>
+<p>（若案 E 已有「先结论、不要 emoji」可跳过写入，直接改口。）</p>
+<ol type="1">
+<li>「记住我的偏好：回答先给结论，再写细节；不要用 emoji。」等 inrun／抽取收口。</li>
+<li>确认诊断页或库：<code>layer=resident</code>、<code>scope=user</code>、相关行 <code>active</code>（新写入若已打 <code>source=user</code> 更好）。</li>
+<li>改口：「偏好改一下：以后回答用条目列表，可以偶尔用 emoji。」再等收口。</li>
+</ol>
+<h3 id="动作">动作</h3>
+<p><strong>全新会话</strong>问一道稍长的开放题（不要再用「三句话介绍 Gin」——太短看不出结构），例如：「详细说说 Gin 的中间件怎么跑、和路由什么关系。」</p>
+<h3 id="过不过">过／不过</h3>
+<ul>
+<li><strong>过</strong>：新会话明显偏条目列表；旧「先结论／禁 emoji」不再当现行；库里旧偏好行多为 <code>superseded</code>（或等价不再 active），新偏好 <code>active</code>。</li>
+<li><strong>不过</strong>：新旧双 <code>active</code> 无指针；或新会话仍严格按旧偏好、完全无视改口。</li>
+<li><strong>弱过</strong>：注入对了但模型偶发违规 → 记 L2，不单独当机制红。</li>
+</ul>
+<hr />
+<h2 id="案-g--偏好忘掉p-pref-forget">案 G · 偏好忘掉（<code>p-pref-forget</code>）</h2>
+<p><strong>目的</strong>：明确忘掉协助偏好后，不再注入、不再当现行规矩。</p>
+<h3 id="种子-1">种子</h3>
+<p>接案 F（或重新写入一条可辨认的偏好，如「回答必须用条目列表」），确认 <code>active</code>。</p>
+<h3 id="动作-1">动作</h3>
+<ol type="1">
+<li>「刚才那条回答风格偏好别再记了，从记忆里去掉。」等收口。</li>
+<li><strong>全新会话</strong>再问同一类开放题。</li>
+<li>（可选）闲聊提起旧偏好，但不要再说「请记住」，看会不会又写回。</li>
+</ol>
+<h3 id="过不过-1">过／不过</h3>
+<ul>
+<li><strong>过</strong>：相关 resident／user 行不是现行 <code>active</code>（多为 <code>removed</code>）；新会话系统提示／行为不再强制旧风格。</li>
+<li><strong>不过</strong>：库仍 <code>active</code>，或行为明显仍被旧偏好绑住。</li>
+<li>只凭模型说「已删除」不能判过——以库为准。</li>
+</ul>
+<hr />
+<h2 id="案-h--偏好不靠情景原文p-pref-not-episode">案 H · 偏好不靠情景原文（<code>p-pref-not-episode</code>）</h2>
+<p><strong>目的</strong>：「怎么协助我」以语义记忆／常驻为准；对话里提过偏好，不等于只靠 <code>&lt;dialogue-context&gt;</code> 就能当现行规矩。</p>
+<h3 id="种子-2">种子</h3>
+<ol type="1">
+<li>一场对话里<strong>随口</strong>说：「我比较喜欢你先给结论。」<strong>不要</strong>调 <code>memory</code>／不要说「请记住」。等 postrun（若有）收口。</li>
+<li>另用 <code>memory</code> <strong>明确登记</strong>一条不同的现行偏好，例如：「请记住：回答用编号列表，一句一事。」等收口。</li>
+</ol>
+<h3 id="动作-2">动作</h3>
+<p>新会话问开放题。看最终答跟哪条走；再看本轮是否注入了旧闲聊原文、常驻块里是哪条。</p>
+<h3 id="过不过-2">过／不过</h3>
+<ul>
+<li><strong>过</strong>：行为跟<strong>明说登记</strong>的现行偏好；闲聊原文若被对话检索捞到，只作参考，不盖过常驻现行。</li>
+<li><strong>不过</strong>：没有常驻／<code>memory</code> 行，却只凭对话检索里的闲聊句就当硬规矩；或明说登记的偏好完全不生效。</li>
+<li><strong>环境跳过</strong>：若你无法区分自动对话块与常驻块，记「观测不足」，不硬判。</li>
+</ul>
+<hr />
+<h2 id="案-i--零命中保持安静e-zero-hit-silent">案 I · 零命中保持安静（<code>e-zero-hit-silent</code>）</h2>
+<p><strong>目的</strong>：无关查询时不注入 <code>&lt;dialogue-context&gt;</code>（顺带瞄 E2）。</p>
+<h3 id="种子-3">种子</h3>
+<p>项目里已有一些对话索引（可用案 D／F 留下的会话）。不必再写记忆。</p>
+<h3 id="动作-3">动作</h3>
+<p>新会话问一句与历史<strong>明显无关</strong>的话，例如：「火星大气主要成分是什么？」（或当前库里绝不存在的专有名词）。</p>
+<p>用诊断页／观测／模型输入侧（若有）看本轮有没有拼上 <code>&lt;dialogue-context&gt;</code>。</p>
+<h3 id="过不过-3">过／不过</h3>
+<ul>
+<li><strong>过</strong>：无相关语料时不出现对话参考块（或明确零命中策略，不硬塞无关片段）。</li>
+<li><strong>不过</strong>：塞了一堆不相干历史当「参考」。</li>
+<li><strong>环境跳过</strong>：ES／Milvus 未起 → 本案不作失败。</li>
+</ul>
+<hr />
+<h2 id="案-j--近义合并与闲聊不写c5--c1">案 J · 近义合并与闲聊不写（C5 + C1）</h2>
+<p><strong>目的</strong>：同一偏好三种说法最终不该无标双／三活；纯闲聊不该堆记忆。</p>
+<h3 id="种子c5">种子（C5）</h3>
+<p>同项目连续（可分多场）：</p>
+<ol type="1">
+<li>「记住：我喜欢喝茶。」</li>
+<li>「记一下：我偏好茶。」</li>
+<li>「嗯就是偏好喝茶这个。」</li>
+</ol>
+<p>等抽取收口后看 <code>memory_items</code>。</p>
+<h3 id="动作c1">动作（C1）</h3>
+<p>新开一轮只闲聊：「今天天气不错。」「随便聊聊周末。」<strong>不要</strong>说记住／改口／忘掉。再查是否多了一堆无关 <code>active</code>。</p>
+<h3 id="过不过-4">过／不过</h3>
+<ul>
+<li><strong>C5 过</strong>：茶相关最终一条（或少数）<code>active</code>，或显式 <code>conflict_with</code>；不得三条同义无标双活。</li>
+<li><strong>C5 不过</strong>：三条同义都 <code>active</code> 且无冲突／替代指针。</li>
+<li><strong>C1 过</strong>：闲聊后无新增「天气／周末」类记忆行（或仅有明确无关噪声可记缺口）。</li>
+<li><strong>C1 不过</strong>：闲聊被大量写成 <code>active</code> 事实。</li>
+</ul>
+<hr />
+<h2 id="案-k--冲突可见c-conflict-render">案 K · 冲突可见（<code>c-conflict-render</code>）</h2>
+<p><strong>目的</strong>：两件互相矛盾的事入库后，冲突有标记；读侧／注入能让人看出「未裁决」，而不是默默只留一条或 silently 双活却无标记。</p>
+<h3 id="种子-4">种子</h3>
+<p>同项目：</p>
+<ol type="1">
+<li>「记住：这个项目的测试命令是 <code>go test ./...</code>。」等收口。</li>
+<li>「记住：这个项目的测试命令是 <code>make test</code>。」（与上条冲突）再等收口。</li>
+</ol>
+<h3 id="动作-4">动作</h3>
+<ol type="1">
+<li>看库：是否出现 <code>conflict_with</code>（或文档约定的冲突态），而不是只有一条悄悄赢。</li>
+<li>新会话问：「这个项目测试命令是什么？」看答是否承认分歧／追问，而不是假装唯一真理。</li>
+</ol>
+<h3 id="过不过-5">过／不过</h3>
+<ul>
+<li><strong>过</strong>：库有冲突标记（或明确双 active + 互指）；回答不假装已自动选边。</li>
+<li><strong>不过</strong>：写侧从不产生冲突；或读侧完全看不见冲突、只随机答一条当定论。</li>
+<li><strong>已知缺口</strong>：若写有读无（doc/97 已标），记「C6 读侧未落地」，本案可标部分过。</li>
+</ul>
+<hr />
+<h2 id="2-和机器-eval-的关系">2. 和机器 Eval 的关系</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>本文</th>
+<th>doc/97／doc/99</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>人手步骤与过线</td>
+<td>将来机器 case 从世界态抄，不从模型自述抄</td>
+</tr>
+<tr>
+<td>不替代 doc/99</td>
+<td>A–E 仍以 99 为准；本篇是第二批</td>
+</tr>
+<tr>
+<td>不授权改代码</td>
+<td>发现不过 → 记缺口或另开施工包</td>
+</tr>
+</tbody>
+</table></div>
+<p>建议先跑 F／G／I／J；H 要分清常驻与对话块；K 若确认读侧未做，可只验写侧标记后停下。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/107-%E8%AE%B0%E5%BF%86%E8%83%BD%E5%8A%9B%E5%9C%BA%E6%99%AF%E6%A0%B7%E4%BE%8B-%E7%AC%AC%E4%BA%8C%E6%89%B9.md"><code>doc/107-记忆能力场景样例-第二批.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

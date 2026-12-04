@@ -290,7 +290,7 @@
 <li><p>「晚解析」= 进程启动时 ModelRegistry.cache 是空的。你写了 20 条子代理规格，但只有 3 个被真正装载用到 → 只建 3 个客户端。剩下 17 个永远不会浪费内存去建。</p></li>
 <li><p><strong>解析链同源</strong>：写法三里那个「ResolveModel + build」和主 worker 启动时 <code>config.Open()</code> 调的是<strong>同两个函数</strong>（只是 <code>ResolveModel</code> 会抽一个通用版 <code>ResolveModelWithRef</code>，主 worker 的 <code>TAKO_MODEL</code> 也是拿这个通用版喂环境变量），保证 <code>TAKO_MODEL=deepseek/x</code> 和 md 里 <code>model: deepseek/x</code> 行为 100% 一致——不会出现「主 worker 能调通、子代理调不通」这种同一个 ref 两种行为的诡异 bug。</p></li>
 <li><p><strong>为什么 ModelRegistry 放「进程内存」，不放 PG/Redis 共享存储？（一张表说清楚判断依据）</strong></p>
-<p>判断原则来自仓库级硬规则 <a href="https://github.com/Ykworm/yk-tako/blob/main/AGENTS.md">AGENTS.md</a>：「凡是要长期存在的状态，先问『多副本下它在哪』」——但不是所有东西都叫「长期状态」。四种东西对比一下：</p>
+<p>判断原则来自仓库级硬规则 AGENTS.md：「凡是要长期存在的状态，先问『多副本下它在哪』」——但不是所有东西都叫「长期状态」。四种东西对比一下：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>

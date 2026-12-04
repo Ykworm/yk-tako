@@ -534,7 +534,7 @@ POST /api/flows/:id/calls/:callId/resolve  处理 outcome_unknown，带 incident
 <p>斜杠菜单落在 <code>App.vue</code> 现有聊天输入框旁，不落在仅负责右侧工作区的 ChatDock。移动 Dialog 提供返回/关闭、焦点恢复、全部停止/恢复/证据操作；关闭只关闭视图，不停止后台 Flow。只挂载一个活动 FlowView，避免桌面隐藏容器与移动 Dialog 重复提交。验收必须从手机卡片实际完成操作，不能只检查无横向溢出。</p>
 <h3 id="123-观测">12.3 观测</h3>
 <p>OTel 根 span 以 Flow 为生命周期，子 span 至少包括每个求值 step、宿主 Agent 调用、结果等待与重放核对；属性包括 flowId、stepSeq、callSeq、nodeKey、pendingCount、driverEpoch、子 runId、心跳状态与终态。持久执行历史由 Flow API 提供，不能只靠 Langfuse 重建。</p>
-<p>观测导出不参与业务裁决，导出失败不影响 Flow。Langfuse/CozeLoop 继续复用现有出口。</p>
+<p>观测导出不参与业务裁决，导出失败不影响 Flow。Langfuse 继续复用现有出口。</p>
 <h2 id="13-可靠性与安全不变量">13. 可靠性与安全不变量</h2>
 <ol type="1">
 <li><strong>PG 是执行状态正本</strong>：Node 与 QuickJS-WASM 内存、stdio 消息、SSE 和页面副本都不能独立证明成功。</li>

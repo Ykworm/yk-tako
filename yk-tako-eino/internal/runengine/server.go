@@ -111,12 +111,15 @@ func NewServer(store *Store, batchWindow int, dev bool, worker *Worker, resumeMa
 //  1. GET /api/sessions/{id}      → {liveRunId, runlogOffset=高水位 H}
 //  2. GET /api/sessions/{id}/log  → 游标取 max(0, H-窗口)（**不是 0**），分批拉定稿记录渲染
 //  3. liveRunId 非空 → GET /api/runs/{runId}/frames 轮询，delta 按 eventOffset 追加成「正在生成」气泡
+//     （web 前端自 2026-12 起这一步改挂 GET /api/runs/{runId}/stream 流，帧处理与收口一字未变；doc/31 §11）
 //  4. 收口：frames 见 terminal / status:gone / liveRunId 变 "" 或变了 → 回第 2 步拉 log，
 //     按 runId 把 assistant 全文**替换**半截气泡（三个信号互为冗余，不押注单一信号）
 //
 // 不变量：两个**对齐游标**各自只在自己的端点前进；往上滚翻旧历史用的是**临时翻页游标**，
-// 拉完即弃，不回退对齐游标。实时性 = 客户端轮询节奏（dev 建议 300–500ms），服务端无长连接、
-// 无推送、无 heartbeat。两个拉取端点一律有界：单批上限 W（-batch-window，dev 默认 200）。
+// 拉完即弃，不回退对齐游标。两个拉取端点一律有界：单批上限 W（-batch-window，dev 默认 200）。
+// 实时性：拉路由客户端轮询节奏决定（dev 建议 300–500ms）；另有第五个端点
+// GET /api/runs/{runId}/stream（SSE 长连接，服务端主动推、每 15s 一行 `: ping` 心跳）是同一帧面的
+// 第二种运输方式——「拉是正确性、流是优化」，收口对账仍以拉路为准（doc/31）。
 func NewRouter(store *Store, batchWindow int, dev bool, worker *Worker, resumeMax int, auth *Auth, systemSkillsDir string) *gin.Engine {
 	return NewServer(store, batchWindow, dev, worker, resumeMax, auth, systemSkillsDir).RouterFor()
 }
@@ -1323,7 +1326,9 @@ func (s *Server) getRunStatus(c *gin.Context) {
 	})
 }
 
-// getFrames（19v6-01 §2）= 拉某场 run **正在生成**的帧序列（Redis LIST `runlive:{runId}`）。
+// getFrames（19v6-01 §2）= 拉某场 run **正在生成**的帧序列。存储分两路、读法同一套：
+// server 存 Redis LIST `tk:runlive:{runId}`，durable 存 SQLite 表 `durable_live_frames`，
+// 都经 `Store.ReadFrames` 返回「offset > N 的升序帧 + 本批最大 offset」。
 //
 //	GET /api/runs/r_1/frames?eventOffset=0
 //	200 {"code":0,"message":"","data":{
@@ -1336,15 +1341,16 @@ func (s *Server) getRunStatus(c *gin.Context) {
 //	}}
 //
 // 游标语义：`eventOffset=N` 返回该 run 内 offset **> N** 的帧，升序，单批最多 W 条；缺省、
-// 非法、负数都当 0（= 从 start 起，新客户端能看到整段生成，超长回复分批拉完）。实现是
-// `LRANGE runlive:{runId} N N+W-1`，**index+1 才是 eventOffset**。
+// 非法、负数都当 0（= 从 start 起，新客户端能看到整段生成，超长回复分批拉完）。server 的实现是
+// `LRANGE tk:runlive:{runId} N N+W-1`，**index+1 才是 eventOffset**；durable 是 `durable_live_frames`
+// 上的有界 SELECT，语义相同。
 // `nextOffset` = 本批最大 offset，**空批 = N**；被 W 截断时它就是本批末帧的 offset，
 // 客户端直接拿它当下次游标续拉即补齐。
 //
-// 帧只有三种 kind：`start`（带 messageId）、`delta`（text 是**增量片段**不是累计全文，
-// 客户端按 eventOffset 顺序**追加**进气泡；去重 = 「见过的 eventOffset 跳过」）、
-// `terminal`（这场 run 的最后一个事件，带终态 status，本步只有 complete/error，
-// stopped 留给后续 loop）。
+// 帧的 kind 词表以 19v6-01 §2 的当下清单为准（会随机制增长，本文不复制）；最基础的三个是
+// `start`（带 messageId）、`delta`（text 是**增量片段**不是累计全文，客户端按 eventOffset 顺序
+// **追加**进气泡；去重 = 「见过的 eventOffset 跳过」）、`terminal`（这场 run 的最后一个事件，
+// 带终态 status：complete / error / stopped）。
 //
 // status 三态**只靠「runlive 键存在性 + 本批是否含 terminal」推出**，无额外状态字段：
 //   - generating → 还没 terminal，按轮询间隔继续拉 nextOffset 之后；
@@ -1430,7 +1436,8 @@ var (
 //	data: {"eventOffset":2,"kind":"delta","agent":"","model":"deepseek/deepseek-flash","text":"我查一下"}
 //	…
 //
-// 与 frames 端点同真源（runlive LIST）、同存储原语（ReadFrames）、同帧形状——data 行就是帧的
+// 与 frames 端点同真源（server 的 Redis LIST `tk:runlive:{runId}` / durable 的 SQLite `durable_live_frames`）、
+// 同存储原语（ReadFrames）、同帧形状——data 行就是帧的
 // JSON 原文，kind 全量原样透传（随 frames 契约走，含 doc/30 的 resume），流上没有新形状。拉是正确性、流是优化：
 // 四 API 零改动，收口对账仍以拉路为准；流不承诺可靠送达（连接断 = 事件丢），续传把手是
 // Last-Event-ID——每帧 `id:` 就是 eventOffset，重连带 `Last-Event-ID: N` 从 offset > N 继续，
@@ -1441,8 +1448,9 @@ var (
 // runlive 键不存在（含「从未存在」与 TTL 过期，与 frames 的 200 gone 同语义、故意不区分）→
 // 一条 `event: gone`（无 data 行）后关闭。本端点不回 404；建流后服务端内部错 = 直接断流
 // （SSE 协议没有错误语义，消费方凭「断了且没收到 terminal」知道该重连）。
-// 单批上限 W 不适用：W 是拉路「防超长回复撑爆单次响应」的概念，流逐条推、无批；但一批
-// 读满 W 说明积压中，立即再读不睡 tail（追平存量）。
+// 单批上限 W 不限制整条流的总帧数：W 是拉路「防超长回复撑爆单次响应」的概念，流逐条推、无批；
+// 但 handler 内部每次最多读 W 条——读满说明积压中，先推进游标再立即重读（不睡 tail，追平存量），
+// 否则原地重读同一批、永远到不了 terminal。
 func (s *Server) getRunStream(c *gin.Context) {
 	runID := RunID(c.Param("runId"))
 	v := s.viewRun(c, runID)
@@ -1491,10 +1499,10 @@ func (s *Server) getRunStream(c *gin.Context) {
 				return
 			}
 		}
+		from = next
 		if len(frames) == s.w {
 			continue
 		}
-		from = next
 		select {
 		case <-ctx.Done():
 			return

@@ -28,6 +28,9 @@
 <main class="doc">
 <h1 id="81--刷新失败不误判登出">81 · 刷新失败不误判登出</h1>
 <blockquote>
+<p><strong>已取代（2026-12-03）</strong>：身份层改 Cookie 会话（施工包 auth-cookie-session）后，web 前端不再持有、 不再刷新任何票——<code>/api/auth/refresh</code>、<code>readRefreshOutcome</code>、<code>doRefresh</code> 与本篇的回归网 <code>web/test/authrefresh.test.ts</code> 已物理删除。本篇钉的病灶（「把暂时性故障当登录失效」）在 cookie 模式下由 authFetch 的单一规则继承：<strong>只有 401（会话死）才清登录态</strong>，5xx／网络错误不动登录态； 代码落点 <code>web/src/auth.ts</code>。下文按历史记录保留，不再更新。</p>
+</blockquote>
+<blockquote>
 <p>性质：<strong>方案（已落地）</strong>。把 <code>/api/auth/refresh</code> 拿到响应后的判定从「非 2xx 即登出」改成三态：<strong>只有「HTTP 401 且响应是引擎信封」才清登录态</strong>；5xx、dev 下 Vite 代理在重启窗口回的 500、非信封的 401 都是暂时性故障，静默保留 token 等下一拍。 状态：✅ 2026-11-14 落地（未 commit，等验收）。客户端判定：<code>npm test</code> 35/35 绿（含本方案新增 8 条）、<code>npm run typecheck</code> / <code>npm run build</code> 通过；两个 check 脚本退出 0。端到端「重启后仍保持登录」与反向「伪造 refresh 值后确实回登录页」是<strong>人工浏览器走查项</strong>，由用户验收时跑（见 §4）。 代码落点：<code>web/src/auth.ts</code>（<code>RefreshOutcome</code> / <code>readRefreshOutcome</code> / <code>isEnvelope</code>、<code>doRefresh</code> 按三态分支）、<code>web/test/authrefresh.test.ts</code>（新增回归网）。<strong>无后端改动</strong>、无契约字节变化。 前置真源：<a href="40-响应信封统一.html">doc/40</a>（响应信封 <code>{code,message,data}</code> 固定序与业务码表）、<a href="46-变更同步与事件通道.html">doc/46</a>（SSE 事件流，是这次刷新请求的触发方）、<a href="36-团队前端.html">doc/36</a> §34（登录态统一在 <code>auth.ts</code>）。 边界：不改后端 Go 代码；不改 <code>scripts/acceptance/</code>、<code>vite.config.ts</code>；不改 SSE 重连节奏；不把 token 从 <code>sessionStorage</code> 挪到 <code>localStorage</code>；不放宽真失效判定（真 401 + 信封仍必须登出）。</p>
 </blockquote>
 <h2 id="1-病灶把拿到非-2xx等同于登录失效">1 病灶：把「拿到非 2xx」等同于「登录失效」</h2>

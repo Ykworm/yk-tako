@@ -4,18 +4,18 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>模块地图 · tako 文档</title>
-<meta name="description" content="规模只用于理解仓库形状，不作为质量指标。runengine 仍是单 Go 包、文件平铺；下面的小模块按职责划分，不表示真实目录层级。" />
+<meta name="description" content="规模只用于理解仓库形状，不作为质量指标。批次 1 后 runengine 仍是文件平铺的单 Go 包（对话检索已迁出）；下面的小模块按职责划分，不表示真实目录层级。" />
 <link rel="canonical" href="https://tako.docs.yktea.fun/html/53-模块地图.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="tako 文档" />
 <meta property="og:title" content="模块地图 · tako 文档" />
-<meta property="og:description" content="规模只用于理解仓库形状，不作为质量指标。runengine 仍是单 Go 包、文件平铺；下面的小模块按职责划分，不表示真实目录层级。" />
+<meta property="og:description" content="规模只用于理解仓库形状，不作为质量指标。批次 1 后 runengine 仍是文件平铺的单 Go 包（对话检索已迁出）；下面的小模块按职责划分，不表示真实目录层级。" />
 <meta property="og:url" content="https://tako.docs.yktea.fun/html/53-模块地图.html" />
 <meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="模块地图 · tako 文档" />
-<meta name="twitter:description" content="规模只用于理解仓库形状，不作为质量指标。runengine 仍是单 Go 包、文件平铺；下面的小模块按职责划分，不表示真实目录层级。" />
+<meta name="twitter:description" content="规模只用于理解仓库形状，不作为质量指标。批次 1 后 runengine 仍是文件平铺的单 Go 包（对话检索已迁出）；下面的小模块按职责划分，不表示真实目录层级。" />
 <meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <link rel="stylesheet" href="style.css" />
 </head>
@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="模块地图">模块地图</h1>
 <blockquote>
-<p>性质：<strong>结构索引</strong>，不是方案——本文只回答「有哪些模块、每个模块落在哪些文件、干什么」。 最后核对：2026-11-16（代码基线 <code>a3ee354</code>）。 口径：<strong>一层 = 顶层模块</strong>（谁负责什么）；<strong>二层 = 小模块</strong>（落点文件 + 一句话职责）。 代码路径均相对 <code>yk-tako-eino/</code>；文档路径相对 <code>doc/</code>。 本文与 <a href="index.html">doc/README.md</a>（目录页）分工：README 说「哪篇文档能施工」，本文说「代码在哪一块」。四张系统说明页在 <a href="https://tako.docs.yktea.fun/assets/tako-architecture.html">线上架构总览</a>（本地 <code>doc/assets/tako-architecture.html</code>）。 目标结构方案见 <a href="104-Go项目结构重构.html">doc/104</a>（待点头、未施工：主循环留在 <code>runengine</code>，对话检索、记忆、Flow、编排再拆包；召回组合与跨域事务由 <code>app</code> 注入）；在它落地前，本文仍只描述当前单包平铺现状。</p>
+<p>性质：<strong>结构索引</strong>，不是方案——本文只回答「有哪些模块、每个模块落在哪些文件、干什么」。 最后核对：2026-11-30（批次 1 落地后实盘）。 口径：<strong>一层 = 顶层模块</strong>（谁负责什么）；<strong>二层 = 小模块</strong>（落点文件 + 一句话职责）。 代码路径均相对 <code>yk-tako-eino/</code>；文档路径相对 <code>doc/</code>。 本文与 <a href="index.html">doc/README.md</a>（目录页）分工：README 说「哪篇文档能施工」，本文说「代码在哪一块」。四张系统说明页在 <a href="https://tako.docs.yktea.fun/assets/tako-architecture.html">线上架构总览</a>（本地 <code>doc/assets/tako-architecture.html</code>）。 目标结构方案见 <a href="104-Go项目结构重构.html">doc/104</a>：<strong>批次 1（Dialogue 迁出）已落地、已验收</strong>（2026-11-30）——对话检索迁入 <code>internal/dialogue</code>，新增组合根 <code>internal/app</code> 与信封包 <code>internal/httpapi</code>；记忆、Flow、编排仍在 <code>runengine</code>（批次 2–4 未施工）。</p>
 </blockquote>
 <h2 id="0-一眼看全">0. 一眼看全</h2>
 <h3 id="01-顶层模块">0.1 顶层模块</h3>
@@ -50,42 +50,60 @@
 </tr>
 <tr>
 <td>2</td>
+<td>对话检索</td>
+<td><code>internal/dialogue/</code></td>
+<td><code>dialogue_chunks</code> 原文块、pg_search／hybrid 召回、Outbox 索引链、诊断端点</td>
+</tr>
+<tr>
+<td>3</td>
+<td>组合根</td>
+<td><code>internal/app/</code></td>
+<td>HTTP 进程装配：开库迁移 hooks、召回组合器与对话事务端口注入、对话路由接线</td>
+</tr>
+<tr>
+<td>4</td>
+<td>响应信封</td>
+<td><code>internal/httpapi/</code></td>
+<td><code>{code,message,data}</code> 信封写入（无业务码、无路由）</td>
+</tr>
+<tr>
+<td>5</td>
 <td>模型与配置</td>
 <td><code>internal/config/</code></td>
 <td>厂商目录、环境变量发现、模型客户端构建、系统提示词</td>
 </tr>
 <tr>
-<td>3</td>
+<td>6</td>
 <td>可观测装配</td>
 <td><code>internal/observability/</code></td>
 <td>OTel 出口、内容序列化与采集开关</td>
 </tr>
 <tr>
-<td>4</td>
+<td>7</td>
 <td>服务入口</td>
 <td><code>cmd/yktako/</code></td>
 <td>唯一入口：工程参数、依赖连接、引擎与后台对账循环起停</td>
 </tr>
 <tr>
-<td>5</td>
+<td>8</td>
 <td>出厂子代理规格</td>
 <td><code>agents/</code></td>
 <td>coder / researcher 的 Markdown + YAML 规格</td>
 </tr>
 <tr>
-<td>6</td>
+<td>9</td>
 <td>前端</td>
 <td><code>web/</code></td>
 <td>Vue 3 + Vite 工作台：对话、项目、任务、文件、技能、工具与团队</td>
 </tr>
 <tr>
-<td>7</td>
+<td>10</td>
 <td>验收与运维脚本</td>
 <td><code>scripts/</code></td>
-<td>开发环境、远端同步、文档检查、契约与活体验收、基准与海报导出</td>
+<td>开发环境、远端同步、文档检查、包边界检查、契约与活体验收、基准与海报导出</td>
 </tr>
 <tr>
-<td>8</td>
+<td>11</td>
 <td>文档体系</td>
 <td><code>doc/</code></td>
 <td>现行方案与结构索引；<code>log/</code> 是记录，<code>archive/</code> 是整代归档</td>
@@ -103,11 +121,11 @@
 <tbody>
 <tr>
 <td>Go 非测试代码（<code>internal/</code> + <code>cmd/</code>）</td>
-<td>127 个文件，约 5.35 万行；其中 runengine 120 个约 5.20 万行</td>
+<td>197 个文件，约 8.32 万行；其中 runengine 159 个约 7.26 万行、dialogue 19 个约 0.60 万行</td>
 </tr>
 <tr>
 <td>runengine 测试</td>
-<td>106 个文件，约 3.30 万行</td>
+<td>123 个文件，约 4.30 万行；dialogue 测试 13 个约 0.45 万行</td>
 </tr>
 <tr>
 <td>前端 <code>web/src</code>（Vue / TS / CSS）</td>
@@ -119,11 +137,11 @@
 </tr>
 <tr>
 <td>活体验收 Shell（不含 Python 机器真源与共享库）</td>
-<td>39 个脚本，约 7600 行</td>
+<td>40 个脚本，约 7900 行</td>
 </tr>
 </tbody>
 </table></div>
-<p>规模只用于理解仓库形状，不作为质量指标。runengine 仍是单 Go 包、文件平铺；下面的小模块按职责划分，不表示真实目录层级。</p>
+<p>规模只用于理解仓库形状，不作为质量指标。批次 1 后 runengine 仍是文件平铺的单 Go 包（对话检索已迁出）；下面的小模块按职责划分，不表示真实目录层级。</p>
 <h2 id="1-运行引擎internalrunengine">1. 运行引擎（<code>internal/runengine/</code>）</h2>
 <h3 id="11-运行时装配与模型密钥">1.1 运行时装配与模型密钥</h3>
 <div class="table-wrap"><table>
@@ -415,7 +433,7 @@
 <blockquote>
 <p>方案：<a href="41-任务看板与人工审批.html">doc/41</a>、<a href="47-Plan审核与追问澄清.html">doc/47</a>、<a href="52-技能.html">doc/52</a></p>
 </blockquote>
-<h3 id="17-记忆与对话召回">1.7 记忆与对话召回</h3>
+<h3 id="17-记忆">1.7 记忆</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -456,11 +474,6 @@
 <td>旧 memory_items 与 notes 迁移、模式互切；notes 随后退役</td>
 </tr>
 <tr>
-<td>对话块</td>
-<td><code>dialogue.go</code></td>
-<td><code>dialogue_chunks</code> 原文块与两种模式共用的召回线</td>
-</tr>
-<tr>
 <td>常驻记忆快照</td>
 <td><code>notes.go</code></td>
 <td>run 起手渲染并冻结常驻快照，两种模式各有来源；旧 <code>notes</code> 表与写入端点已退役</td>
@@ -468,7 +481,93 @@
 </tbody>
 </table></div>
 <blockquote>
-<p>方案：<a href="65-记忆两层方案.html">doc/65</a>、<a href="29-长期记忆.html">doc/29</a>（线二仍现行）、<a href="37-删除与档案清理.html">doc/37</a>（按 scope 删除）</p>
+<p>方案：<a href="65-记忆两层方案.html">doc/65</a>、<a href="37-删除与档案清理.html">doc/37</a>（按 scope 删除）</p>
+</blockquote>
+<h2 id="2-对话检索internaldialogue">2. 对话检索（<code>internal/dialogue/</code>）</h2>
+<p>批次 1（doc/104）从 runengine 迁出。存储层是 <code>DialogueStore</code>（自己的 <code>*gorm.DB</code>，由 <code>app</code> 经 <code>Store.Postgres()</code> 共享同一连接）；HTTP 处理是 <code>Handlers</code>（身份与项目可见性回调由 <code>app</code> 适配 runengine 注入）。生产依赖只允许 runengine 导出符号、httpapi 与 observability，由 <code>scripts/check-package-boundaries.sh</code>（go list 允许列表 + go/types 扫描）机器守护。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>小模块</th>
+<th>落点</th>
+<th>干什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>对话块与索引循环</td>
+<td><code>dialogue.go</code></td>
+<td><code>dialogue_chunks</code> 原文块、反查索引（已软删会话的 run 不回索引）、pg_search 召回线</td>
+</tr>
+<tr>
+<td>召回渲染</td>
+<td><code>dialogue.go</code>、<code>dialogue_recall_hybrid.go</code></td>
+<td><code>&lt;dialogue-context&gt;</code> 块渲染、hybrid 查询链（脱敏 → 双臂 → RRF）、零向量 fail-closed</td>
+</tr>
+<tr>
+<td>Outbox 任务</td>
+<td><code>dialogue_index_jobs.go</code></td>
+<td>两类目标任务登记（唯一索引防重）、领取互斥、epoch 写回守卫、退避死信</td>
+</tr>
+<tr>
+<td>Relay 与消费者</td>
+<td><code>dialogue_outbox_relay.go</code>、<code>dialogue_es_consumer.go</code>、<code>dialogue_milvus_consumer.go</code></td>
+<td>至少一次投递、Redpanda 两组消费者、幂等写外部</td>
+</tr>
+<tr>
+<td>对账与重建</td>
+<td><code>dialogue_reconcile.go</code>、<code>dialogue_rebuild.go</code></td>
+<td>覆盖水位、缺失重拨、孤儿清理、版本化指针切换与全量重建</td>
+</tr>
+<tr>
+<td>检索装配</td>
+<td><code>dialogue_retrieval.go</code>、<code>dialogue_embedding.go</code>、<code>dialogue_es.go</code>、<code>dialogue_milvus.go</code>、<code>dialogue_rrf.go</code></td>
+<td>配置解析、启动预检、外部客户端、RRF 合并</td>
+</tr>
+<tr>
+<td>事务端口</td>
+<td><code>dialogue_store.go</code></td>
+<td><code>OnWorkspaceDeleted</code>／<code>OnSessionMoved</code> 实现（项目删除与会话移动的同事务登记）</td>
+</tr>
+<tr>
+<td>诊断端点</td>
+<td><code>dialogue_retrieval_api.go</code>、<code>routes.go</code></td>
+<td><code>/api/memory/dialogue</code> 与四个 <code>-dev</code> 检索诊断端点（<code>-dev</code> 才注册）</td>
+</tr>
+<tr>
+<td>迁移 hooks</td>
+<td><code>dialogue_store.go</code></td>
+<td>三个 dialogue 模型的 AutoMigrate、CHECK 约束、scope 索引（cmd 组齐、四入口共用）</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>方案：<a href="84-历史对话混合检索方案.html">doc/84</a>、<a href="29-长期记忆.html">doc/29</a>（线二）、<a href="101-对话检索诊断页.html">doc/101</a>（诊断契约）；批次 1 施工与验收记录：<a href="log/2026-11-30-104-dialogue/README.html">doc/log/2026-11-30-104-dialogue</a></p>
+</blockquote>
+<h2 id="3-组合根与信封internalappinternalhttpapi">3. 组合根与信封（<code>internal/app/</code>、<code>internal/httpapi/</code>）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>小模块</th>
+<th>落点</th>
+<th>干什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>组合根</td>
+<td><code>internal/app/app.go</code></td>
+<td><code>OpenStore</code>（迁移 hooks 校验+委托）、<code>ComposeDialogue</code>（召回组合器两端与对话事务端口注入、配置一次抄写）、<code>WireDialogueHTTP</code>（五个对话处理函数与身份/项目回调适配）、<code>MigrationHooks</code>/<code>ValidateHooks</code></td>
+</tr>
+<tr>
+<td>响应信封</td>
+<td><code>internal/httpapi/httpapi.go</code></td>
+<td><code>{code,message,data}</code> 信封写入（字段序 code→message→data，失败 data 为 null）；业务码留在各域</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>方案：<a href="104-Go项目结构重构.html">doc/104</a>；信封口径：<a href="https://github.com/Ykworm/yk-tako/blob/main/AGENTS.md">AGENTS.md</a>「HTTP 响应信封」、业务码真源 <a href="40-响应信封统一.html">doc/40</a> §4</p>
 </blockquote>
 <h3 id="18-持久-task编排交付与后台命令">1.8 持久 Task、编排、交付与后台命令</h3>
 <div class="table-wrap"><table>
@@ -625,7 +724,7 @@
 <blockquote>
 <p>方案：<a href="37-删除与档案清理.html">doc/37</a>、<a href="52-技能.html">doc/52</a>、<a href="54-运行级OTel追踪.html">doc/54</a></p>
 </blockquote>
-<h2 id="2-模型配置与观测internalconfiginternalobservability">2. 模型配置与观测（<code>internal/config/</code>、<code>internal/observability/</code>）</h2>
+<h2 id="4-模型配置与观测internalconfiginternalobservability">4. 模型配置与观测（<code>internal/config/</code>、<code>internal/observability/</code>）</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -658,14 +757,14 @@
 <tr>
 <td>OTel 装配</td>
 <td><code>internal/observability/</code></td>
-<td>OTLP 出口、CozeLoop/Langfuse、内容采集开关与序列化</td>
+<td>OTLP 出口（Langfuse）、内容采集开关与序列化、步骤 Preview I/O</td>
 </tr>
 </tbody>
 </table></div>
-<h2 id="3-服务入口cmdyktako">3. 服务入口（<code>cmd/yktako/</code>）</h2>
-<p><code>main.go</code> 是唯一可执行入口：解析工程参数，连接 PG/Redis/Redpanda，执行启动迁移，创建 store/worker/router，并启动 Task 调度、后台命令对账、记忆对账、归档清理和 HTTP 服务。</p>
+<h2 id="5-服务入口cmdyktako">5. 服务入口（<code>cmd/yktako/</code>）</h2>
+<p><code>main.go</code> 是唯一可执行入口：解析工程参数；组唯一一组对话迁移 hooks 并校验（HTTP、<code>-migrate-project-layout</code>、<code>-memory-migrate-to</code>、<code>-rebuild-dialogue-retrieval</code> 四个入口共用）；普通 HTTP 经 <code>internal/app</code> 开库迁移、装配对话检索与召回组合器后创建 store/worker/router，并启动 Task 调度、后台命令对账、记忆对账、归档清理和 HTTP 服务；三条离线命令在 app 之前分流，直接使用同一组 hooks。</p>
 <p>与长任务相关的参数包括 <code>-task-interval</code>、<code>-task-input-timeout</code>、<code>-bash-foreground-wait</code>、<code>-wait-window</code>、<code>-job-lease-*</code> 与 <code>-job-reconcile-interval</code>。当前代码默认 bash 前台等待窗口为 30 秒；以旗标与环境变量实际值为准。</p>
-<h2 id="4-出厂子代理规格agents">4. 出厂子代理规格（<code>agents/</code>）</h2>
+<h2 id="6-出厂子代理规格agents">6. 出厂子代理规格（<code>agents/</code>）</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -685,8 +784,8 @@
 </tbody>
 </table></div>
 <p>规格使用 YAML frontmatter + 正文指令。同步子代理与持久 Task 可以复用执行规格，但两者的等待与恢复语义仍由 §1.5 和 §1.8 分别决定。</p>
-<h2 id="5-前端web">5. 前端（<code>web/</code>）</h2>
-<h3 id="51-状态与基础设施">5.1 状态与基础设施</h3>
+<h2 id="7-前端web">7. 前端（<code>web/</code>）</h2>
+<h3 id="71-状态与基础设施">7.1 状态与基础设施</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -728,7 +827,7 @@
 </tr>
 </tbody>
 </table></div>
-<h3 id="52-页面与组件">5.2 页面与组件</h3>
+<h3 id="72-页面与组件">7.2 页面与组件</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -785,7 +884,7 @@
 </tr>
 </tbody>
 </table></div>
-<h3 id="53-测试">5.3 测试</h3>
+<h3 id="73-测试">7.3 测试</h3>
 <ul>
 <li><code>web/test/*.test.ts</code>：chatpool、Markdown、鉴权刷新等单元测试。</li>
 <li><code>web/e2e/*.spec.ts</code>：smoke、UI、文件、Markdown 预览、多会话与侧栏事件等 Playwright 场景。</li>
@@ -793,7 +892,7 @@
 <blockquote>
 <p>方案：<a href="50-侧栏项目树.html">doc/50</a>、<a href="60-多会话并发.html">doc/60</a>、<a href="77-对话页任务面板.html">doc/77</a>、<a href="78-对话页右侧工作区与改动文件.html">doc/78</a>、<a href="80-任务列表按会话过滤.html">doc/80</a>、<a href="81-刷新失败不误判登出.html">doc/81</a></p>
 </blockquote>
-<h2 id="6-验收与运维脚本scripts">6. 验收与运维脚本（<code>scripts/</code>）</h2>
+<h2 id="8-验收与运维脚本scripts">8. 验收与运维脚本（<code>scripts/</code>）</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -817,6 +916,11 @@
 <td>文档布局与总纲检查</td>
 <td><code>scripts/check-doc-layout.sh</code>、<code>check-master-plan.sh</code></td>
 <td>文档归档布局与 doc/README ↔︎ doc/16 引用一致性</td>
+</tr>
+<tr>
+<td>包边界检查</td>
+<td><code>scripts/check-package-boundaries.sh</code>、<code>check-dialogue-boundary-types.go</code></td>
+<td>go list 允许列表 + go/types 扫 dialogue 生产与测试（禁 <code>*Store</code>/<code>*Server</code>/<code>*Worker</code>）</td>
 </tr>
 <tr>
 <td>架构页检查</td>
@@ -844,6 +948,11 @@
 <td>kill -9、问答、双模式、迁移、文件竞争、项目删除与 broker 崩溃</td>
 </tr>
 <tr>
+<td>对话检索活体</td>
+<td><code>dialogue_hybrid*_live.sh</code></td>
+<td>hybrid 基本/崩溃/双副本/重建/真实 run/项目归属生命周期；断言四色：✓ 绿 / ✗ 红（error）/ ▸ 登记（环境限制）/ ▲ 争议（设计内行为存疑）</td>
+</tr>
+<tr>
 <td>Task 活体</td>
 <td><code>agent_task_{single,busy,dag,crash,two_replicas,revision,hitl,attention,wakeup,delivery_recovery,wait,demo}_live.sh</code></td>
 <td>单件、依赖、双副本、修订、提问、提醒、唤醒、交付与主动等待</td>
@@ -868,8 +977,8 @@
 <blockquote>
 <p>方案：<a href="83-场景化Eval方案/README.html">doc/83-场景化Eval方案</a>（待点头）、<a href="56-Agent测试与基准选型.html">doc/56</a>、<a href="70-多Agent编排与Task/README.html">doc/70</a>、<a href="82-可组合执行原语与后台任务.html">doc/82</a></p>
 </blockquote>
-<h2 id="7-文档与运行时产物">7. 文档与运行时产物</h2>
-<h3 id="71-文档归属">7.1 文档归属</h3>
+<h2 id="9-文档与运行时产物">9. 文档与运行时产物</h2>
+<h3 id="91-文档归属">9.1 文档归属</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -912,7 +1021,7 @@
 </tr>
 </tbody>
 </table></div>
-<h3 id="72-运行时产物不入库">7.2 运行时产物（不入库）</h3>
+<h3 id="92-运行时产物不入库">9.2 运行时产物（不入库）</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>

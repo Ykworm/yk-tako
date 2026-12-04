@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="84--历史对话混合检索方案outbox--es--milvus">84 · 历史对话混合检索方案（Outbox + ES + Milvus）</h1>
 <blockquote>
-<p>性质：<strong>已落地</strong>（P1–P5 全部施工并经四组活体验收）。 状态：✅ 已落地（2026-11-20）。契约见本文 §5，验收与完成线见 §9；四组活体全绿（基本 75／崩溃 27／双副本 34／重建 28，红 0）。 日期：2026-11-19 立项；2026-11-20 落地。 变更：2026-11-20 P0 实测后用户拍板——分词器 smartcn 改 IK（§5.1，ES 实例需装对应版本 analysis-ik）；embedding 模型定为 <code>qwen3.7-text-embedding</code>（实测维度 1024，模型名只存 .env 不入文档）。同日 P1–P5 施工完毕并四组活体检收全绿。 代码落点：<code>internal/runengine/dialogue_{retrieval,retrieval_api,es,milvus,embedding,rrf,index_jobs,outbox_relay,es_consumer,milvus_consumer,rebuild,reconcile,recall_hybrid}.go</code>（父 <code>dialogue.go</code> 的索引循环扩 outbox 登记）；工具 <code>cmd/tako-dialogue-eval</code>；验收脚本 <code>scripts/acceptance/dialogue_hybrid_{up,live_lib,live,crash_live,two_replicas_live,rebuild_live,realrun_live}.sh</code> 与 <code>dialogue_hybrid_chaos_proxy.py</code>。 边界：只改历史对话原文的派生索引、召回、展示和恢复链，不改 active 记忆、resident 硬性指令或 supersede 历史链的代码逻辑；对话数据按 §2.3 统一清空。</p>
+<p>性质：<strong>已落地</strong>（P1–P5 全部施工并经四组活体验收）。 状态：✅ 已落地（2026-11-20）。契约见本文 §5，验收与完成线见 §9；四组活体全绿（基本 75／崩溃 27／双副本 34／重建 28，红 0）。 日期：2026-11-19 立项；2026-11-20 落地。 变更：2026-11-20 P0 实测后用户拍板——分词器 smartcn 改 IK（§5.1，ES 实例需装对应版本 analysis-ik）；embedding 模型定为 <code>qwen3.7-text-embedding</code>（实测维度 1024，模型名只存 .env 不入文档）。同日 P1–P5 施工完毕并四组活体检收全绿。 变更：2026-12-04 对话召回改工具（<a href="108-对话召回改工具.html">doc/108</a>）——线二每轮 push 注入退役；本篇查询链的<strong>调用方</strong>从 RecallComposer 改为模型主动调用的 <code>search_dialogue</code> 工具（port 注入 <code>RecallDialogue</code>；查询链、权限、RRF、零命中 fail-closed、渲染一字不动，见 §7 头注）。<code>GET /api/memory/recall</code> 预览的 <code>dialogueHits</code> 恒 0（§8.2）；「被召回命中」的非模型断言面改为 dev 诊断端点同款查询（§9.12 脚本已随改）。 代码落点：<code>internal/runengine/dialogue_{retrieval,retrieval_api,es,milvus,embedding,rrf,index_jobs,outbox_relay,es_consumer,milvus_consumer,rebuild,reconcile,recall_hybrid}.go</code>（父 <code>dialogue.go</code> 的索引循环扩 outbox 登记）；工具 <code>cmd/tako-dialogue-eval</code>；验收脚本 <code>scripts/acceptance/dialogue_hybrid_{up,live_lib,live,crash_live,two_replicas_live,rebuild_live,realrun_live}.sh</code> 与 <code>dialogue_hybrid_chaos_proxy.py</code>。 边界：只改历史对话原文的派生索引、召回、展示和恢复链，不改 active 记忆、resident 硬性指令或 supersede 历史链的代码逻辑；对话数据按 §2.3 统一清空。</p>
 </blockquote>
 <h2 id="0-一句话与完成线">0. 一句话与完成线</h2>
 <p>采用 <strong>Transactional Outbox + Redpanda + 至少一次投递 + 幂等消费者 + 定期对账与全量重建</strong>，给 <code>dialogue_chunks</code> 建立 ES 词法索引和 Milvus 向量索引。两路各取候选后按 RRF 合并，命中结果带来源会话、run、日期和原文片段；Milvus 零命中时，整个 <code>&lt;dialogue-context&gt;</code> 都不生成。</p>
@@ -245,6 +245,7 @@ run 完成
 <ul>
 <li>relay 读取已提交 outbox 事件并投递；<code>published_at</code> 未写成功时，对账会再次投递，允许重复消息。</li>
 <li>两个独立消费者组：<code>tako-dialogue-es-v1</code>、<code>tako-dialogue-vector-v1</code>。</li>
+<li><code>-dev</code> 本地模式下消费组名追加引擎端口后缀（如 <code>tako-dialogue-es-v1-8901</code>）并首次启动从分区末尾消费（真实任务由对账器 30 秒补投兜底）；线上组名不变。</li>
 <li>按 <code>run_id</code> 分区，保证同一文档 upsert/delete 顺序；不同 run 可并行。</li>
 <li>消费者先持久化处理结果，再提交 offset；失败则按 PG 任务状态驱动重试，避免 MQ 与 DB 双头重试。</li>
 </ul>
@@ -274,6 +275,9 @@ run 完成
 </ol>
 <p>重建期间可以有“尚未索引”的缺口，但 Milvus 零命中时不能向 LLM 注入任何文本，也不能用提示语或 PG 兜底凑内容。</p>
 <h2 id="7-查询权限与原文引用">7. 查询、权限与原文引用</h2>
+<blockquote>
+<p><strong>2026-12-04 改（<a href="108-对话召回改工具.html">doc/108</a>）</strong>：本节的查询链<strong>调用方</strong>换代——原来由 RecallComposer 在每轮 run 起跑时调用（push），现在由模型主动调用的 <code>search_dialogue</code> 工具 调用（pull；<code>runengine.DialogueRecallPort</code> 接口注入 <code>DialogueStore.RecallDialogue</code>， runengine 不 import dialogue）。链路本身一行不动：同脱敏、同归属过滤、同代次过滤、同 RRF、 同零命中 fail-closed、同渲染块——变的只是触发方与结果的去向（工具结果回注模型，不再拼进 本轮 user 消息）。每轮 <code>tako.step.recall</code> span 只剩 memory 半边；hybrid 检索的 <code>retrieval → dialogue.recall.*</code> span 随工具调用出现。</p>
+</blockquote>
 <h3 id="71-rrf">7.1 RRF</h3>
 <p>两路 rank 均从 1 开始：</p>
 <pre class="text"><code>RRF(run) = Σ 1 / (60 + rank)</code></pre>
@@ -311,8 +315,11 @@ TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH</code></pre>
 </ul>
 <h3 id="82-保持不变的接口">8.2 保持不变的接口</h3>
 <p><code>GET /api/memory/recall</code> 仍返回 <code>{block,dialogueHits,injectedRunes,memoryHits}</code> 的信封数据。<code>memoryHits</code> 仍来自 active 记忆，不与对话命中混算。无新增帧 kind、无 SSE 字节变化、无前端假数据改造。</p>
+<blockquote>
+<p><strong>2026-12-04 值语义变化（doc/108）</strong>：Composer 摘除 dialogue 半边后，预览端点的 <code>dialogueHits</code> 恒 0、<code>block</code> 不含 <code>&lt;dialogue-context&gt;</code>——字段保留不删（端点代码零改动）；「一次对话检索长什么样」的预览职能归 <code>POST /api/dev/dialogue-retrieval/query</code>（同一条查询链的预览）。</p>
+</blockquote>
 <h3 id="83-新增-dev-接口">8.3 新增 dev 接口</h3>
-<p><code>POST /api/dev/dialogue-retrieval/query</code>：输入 <code>{query,workspaceId,sessionId?,limit}</code>，limit 缺省 10、最大 20。成功 data 键序为 <code>mode → binding → lexical → vector → merged</code>。<code>binding=ready/stale</code> 表示当前客户端是否绑定活跃指针；stale 不是零命中。两臂返回 <code>runId/sessionId/passage/score/finishedAt/indexedAt</code>，merged 返回融合分与来源。可选 <code>sessionId</code> 进入 ES term 过滤与 Milvus 标量过滤，先过滤再取 Top-K；生产召回仍只消费 fused 结果。doc/101 的项目诊断页传 <code>?scope=project</code>，创建者可查整个项目（含成员私人会话），服务端仍先校验项目可见性。</p>
+<p><code>POST /api/dev/dialogue-retrieval/query</code>：输入 <code>{query,workspaceId,sessionId?,limit}</code>，limit 缺省 10、最大 20。成功 data 键序为 <code>mode → queryMode → binding → lexical → vector → merged</code>。<code>queryMode=search/browse</code>（2026-12-03 起）区分两类查询：<strong>query 非空 = search</strong>，两臂 BM25/COSINE 真算分并 RRF 融合；<strong>query 空 = browse</strong>，不再 400「query 不能为空」——两臂各按对话完成时间倒序（<code>run_finished_at</code> 降序、<code>indexed_at</code> 降序兜底）回最近入库的 limit 条，score 一律 0、merged 恒空（浏览结果没有相关性分数，不参与 RRF）。ES 浏览用 match_all + 归属过滤 + 服务端排序，一次拿到真·最近 N 条；Milvus Query（SDK v2.4.2）没有 ORDER BY，浏览走两段 Query——第一段取过滤集前 1000 行（<code>dialogueMilvusBrowseScanCap</code>，长期契约）的 run_id/时间元数据、客户端排序截断，第二段 <code>run_id in [...]</code> 回读 passage，故「最近 N」的保证范围 = 过滤集前 1000 条。<code>binding=ready/stale</code> 表示当前客户端是否绑定活跃指针；stale 不是零命中。两臂返回 <code>runId/sessionId/passage/score/finishedAt/indexedAt</code>，merged 返回融合分与来源。可选 <code>sessionId</code> 进入 ES term 过滤与 Milvus 标量过滤，先过滤再取 Top-K（浏览同样套同一套归属过滤与活跃代次过滤）；生产召回仍只消费 fused 结果、与浏览互不相干（浏览只挂本诊断端点）。doc/101 的项目诊断页传 <code>?scope=project</code>，创建者可查整个项目（含成员私人会话），服务端仍先校验项目可见性。守卫次序：119005（未启用 hybrid）→ 111001（JSON 坏）→ 111002（仅 limit 非法；query 空不再算非法）→ 114001（项目不可见）→ 执行。</p>
 <p><code>GET /api/dev/dialogue-retrieval/status</code>：返回模式、活跃指针、索引健康、embedding 模型与维度，以及 <code>pending/running/retry/failed</code> 任务数、最老未完成任务时间、消费 lag 和覆盖水位。不得只显示服务健康而隐藏数据缺口。</p>
 <p>doc/101 另加 <code>GET /api/dev/dialogue-retrieval/project?workspaceId=</code>（只读返回项目容器、content、runtime 的绝对路径与布局状态，不创建目录）和 <code>GET /api/dev/dialogue-retrieval/chunks?workspaceId=&amp;sessionId=&amp;q=&amp;limit=</code>（PG 原文块诊断）。PG 块的项目归属取 <code>runs.workspace_id</code>，不取 <code>dialogue_chunks.workspace</code>（该列是 worker 根路径）；<code>q</code> 为转义后的字面子串匹配，limit 缺省 10、最大 20。非 hybrid 时 PG 端点仍可用并明确返回 <code>mode=pg_search</code>，ES/Milvus 两臂不可用。</p>
 <p>错误码：</p>
@@ -387,6 +394,9 @@ TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH</code></pre>
 <li><strong>既有回归</strong>：Go test/vet/build、前端 typecheck/build、现有契约与 spotcheck 全过；active 与 resident 行为不变。</li>
 <li><strong>真实回合端到端</strong>（2026-11-21 补，DEEPSEEK 恢复后）：<code>POST /api/runs</code> 打真模型的对话能完成 → 被索引（<code>dialogue_chunks</code> + ES）→ 被 hybrid 召回命中（用与原文词面不同的查询，向量臂真跑通）。脚本 <code>scripts/acceptance/dialogue_hybrid_realrun_live.sh</code>（绿 9／红 0）。</li>
 </ol>
+<blockquote>
+<p>2026-12-04 随 doc/108 改版：「被 hybrid 召回命中」的非模型断言面 = dev 诊断端点同款查询（R1c，原样保留）；新增 R1d 断言 push 退役（<code>GET /api/memory/recall</code> 同查询 <code>dialogueHits=0</code>、块无 <code>&lt;dialogue-context&gt;</code>）。索引断言（chunk 落库、ES 文档数）保持。</p>
+</blockquote>
 <p>必须留下真实请求/响应、Redpanda lag、PG 任务状态、ES/Milvus 文档计数、崩溃与双副本日志。缺真实 embedding 或任一组未过，不得宣布完成。</p>
 <h2 id="10-施工顺序">10. 施工顺序</h2>
 <ol type="1">

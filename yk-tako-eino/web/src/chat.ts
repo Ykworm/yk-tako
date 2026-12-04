@@ -9,11 +9,11 @@ import {
   CODE_SESSION_MISSING,
   CODE_SESSION_RUNNING,
   CODE_WORKSPACE_MISSING,
-  getFrames,
   getLog,
   getQuestions,
   getRun,
   getSession,
+  openRunStream,
   parseMedia,
   postAnswer,
   postResume,
@@ -198,14 +198,13 @@ function writeStoredWorkspace(id: string | null, tenantId: string) {
   else localStorage.removeItem(key)
 }
 const POLL_MS = 400
-// 流式期间的第一拍节奏（A2）：上一拉有帧说明模型正在出字，150ms 再拉一次——
-// 400ms 一拍会把几十个 1–3 字的 delta 攒成一大段一次刷出来。空拍（等首字/等工具）仍用 POLL_MS。
-const POLL_LIVE_MS = 150
-// 冗余信号核对节奏：每 STATUS_EVERY_MS 查一次 session（≈2s 一次 GET），与拉帧拍数无关
-// （A2 起有帧的拍更密，按拍数算会让核对变成 0.75s 一次）。
-// 放闸与定稿是同一笔 PG 事务（19v6-03 D1：UPDATE runs 落终态 + assistant 行入 runlog），
-// 所以「闸已空」必然意味着「runlog 已定稿」；terminal 帧是 commit 后的 Redis 半、可能比闸晚到，
-// 收口本就以 log 为准，这一拍只会让收口提前，不会误收。
+// 断流后的重新接管退避：与 mutation.ts:144 的事件流重建同值（3s，网络抖动不至于狂刷）。
+const STREAM_RETRY_MS = 3000
+// 冗余信号核对节奏：每 STATUS_EVERY_MS 查一次 session（≈2s 一次 GET），与帧面无关——
+// 帧面走流（doc/31 §11），状态核对自己走表；后台实例不挂流，只靠这一拍发现 run 结束。
+// 「会话没有活 run」与「runlog 已定稿」是同一笔 PG 事务写入（19v6-03 D1：UPDATE runs 落终态 +
+// assistant 行入 runlog），所以状态落定必然意味着 runlog 已定稿；terminal 帧是提交后的 Redis 半、
+// 可能比状态晚到，收口本就以 log 为准，这一拍只会让收口提前，不会误收。
 const STATUS_EVERY_MS = 2000
 // 窗口化初始游标 = max(0, 高水位 - HISTORY_WINDOW)（19v6-01 §3：初始值不是 0；窗口大小客户端定）。
 // 10 = 刷新后先见最近五轮，更早的上滚翻页拿（U5）。
@@ -378,6 +377,13 @@ function mergeTool(b: Bubble, ev: ToolEvent) {
   if (ev.agent && !hit.agent) hit.agent = ev.agent
 }
 
+// 观察者（watcher）：跟着一场 run 的那个对象——收帧、画气泡、定时查会话状态、到点收口。
+// 一场 run 在一个会话实例里至多一个。三个动作显式分开：
+//   detach   转后台：关流、不再跟帧，状态定时器留着（run 结束照样收口）；
+//   reattach 回前台：从第 1 帧重放重建实时段；
+//   stop     永久废弃这个实例/会话：关流、清定时器、结束等待（不收口）。
+export type Watcher = { detach(): void; reattach(): void; stop(): void }
+
 export function useChat() {
   const sessionId = ref<SessionID | null>(null)
   const bubbles = ref<Bubble[]>([])
@@ -385,7 +391,7 @@ export function useChat() {
   const attachments = ref<Attachment[]>([])
   const busy = ref(false)
   // 这场会话当前有活 run（以服务端状态为准）。它跟 busy 分开：run 可能是别的 tab / 别的端
-  // 发起的，本实例没有轮询者，但页面上照样得给出停止入口。
+  // 发起的，本实例没有观察者，但页面上照样得给出停止入口。
   const liveRunId = ref<RunID | null>(null)
   const pending = ref<Pending[]>([])
   // 工具行可能先于气泡到达（翻页时 tool_call 行排在它那场的 assistant 行之前）：
@@ -414,6 +420,11 @@ export function useChat() {
   const active = ref(true)
   function setActive(v: boolean) {
     active.value = v
+    // 只有激活实例挂流（doc/31 §11 D2）：切走同步关流（后台不跟帧），切回让观察者从第 1 帧重建。
+    for (const w of [...watchers.values()]) {
+      if (v) w.reattach()
+      else w.detach()
+    }
   }
 
   // 对齐游标：只在拉 log 时前进（19v6-02 不变量）。翻页游标是 loadOlder 里的临时值，不碰它。
@@ -422,12 +433,18 @@ export function useChat() {
   let oldestOffset = 0
   let pollToken = 0
   let pumping = false
-  // 本实例正在轮的 run：同一场 run 只许一个轮询者，接管（reconcile / 空转探测）时靠它去重。
-  const pollingRuns = new Set<RunID>()
+  // 本实例正在跟的 run：同一场 run 只许一个观察者，接管（reconcile / 空转探测）时靠它去重。
+  const watchers = new Map<RunID, Watcher>()
+  // 令牌换代的统一收尾：观察者永久废弃（stop 只 resolve、不收口），再同步清空表。
+  // 忙态计数不动——那由各函数自己的 resetBusy 与 watchRun 的 finally 负责。
+  function stopWatchers() {
+    for (const w of [...watchers.values()]) w.stop()
+    watchers.clear()
+  }
   // 正在投递（POST 在飞、runId 还没回来）的条数。会话状态核对时要认出「这一轮是我自己的」，
   // 否则会把同一轮按历史再重放一遍（登录观察者与首条消息赛跑时真实发生过）。
   let delivering = 0
-  // busy 是「本实例正拿着这一轮」的计数，不是布尔开关：投递与多个轮询者并存时，
+  // busy 是「本实例正拿着这一轮」的计数，不是布尔开关：投递与多个观察者并存时，
   // 先结束的那个不能把页面上的停止入口一起关掉。
   let busyHolds = 0
   function holdBusy() {
@@ -438,7 +455,7 @@ export function useChat() {
     if (busyHolds > 0) busyHolds--
     if (busyHolds === 0) busy.value = false
   }
-  // 换会话/换租户时，旧投递与旧轮询者都已作废（token 变了）：计数从零重来。
+  // 换会话/换租户时，旧投递与旧观察者都已作废（token 变了）：计数从零重来。
   function resetBusy() {
     busyHolds = 0
     busy.value = false
@@ -448,7 +465,7 @@ export function useChat() {
   // 服务端原样回写的那个（19v6-01 §1）。
   const renderedMessageIds = new Set<string>()
 
-  // 返回值必须是数组里的**响应式**元素：poll 循环直接改这个对象的字段（text/questions/state），
+  // 返回值必须是数组里的**响应式**元素：观察者的事件回调直接改这个对象的字段（text/questions/state），
   // 拿原始对象改不会触发重渲染（send 经 pending 拿到的正好是代理，reconcile 重建的不会）。
   function push(b: Bubble): Bubble {
     bubbles.value.push(b)
@@ -502,6 +519,7 @@ export function useChat() {
   // 打开项目页里的一场会话：丢掉屏幕上的旧对话，按同一个 reconcile 四步重建。
   async function openSession(id: SessionID) {
     pollToken++
+    stopWatchers()
     sessionId.value = null
     pending.value = []
     bubbles.value = []
@@ -561,6 +579,7 @@ export function useChat() {
   function closeOnDeleted(id: string) {
     if (!sessionId.value || sessionId.value !== id) return
     pollToken++
+    stopWatchers()
     dropSession()
     pending.value = []
     bubbles.value = []
@@ -595,7 +614,7 @@ export function useChat() {
   // probeLive：空转时低频率核对这场会话有没有活 run。
   // 为什么要主动问：run 可能是另一个 tab / 另一台设备发起的，本实例没有任何本地信号；
   // 不查的话「当前会话正在跑」这件事在这一页上根本不存在——没有停止入口，也看不到输出。
-  // 发现了就接管帧面（起点 0，与 reconcile 同一套），收口仍以 runlog 为准。
+  // 发现了就接管帧面（从第 1 帧重放，与 reconcile 同一套），收口仍以 runlog 为准。
   async function probeLive() {
     const sid = sessionId.value
     if (!sid || busy.value || pending.value.length) return
@@ -608,7 +627,7 @@ export function useChat() {
     }
     if (token !== pollToken) return
     liveRunId.value = status.liveRunId ?? null
-    if (!status.liveRunId || pollingRuns.has(status.liveRunId)) return
+    if (!status.liveRunId || watchers.has(status.liveRunId)) return
     const assistant = push({
       key: `${status.liveRunId}:live`,
       runId: status.liveRunId,
@@ -617,7 +636,7 @@ export function useChat() {
       state: 'streaming',
       startedAt: Date.now(),
     })
-    void pollFrames(status.liveRunId, assistant, 0, token)
+    void watchRun(status.liveRunId, assistant, token)
   }
 
   async function deliver(p: Pending) {
@@ -638,7 +657,7 @@ export function useChat() {
       assistant.runId = resp.runId
       liveRunId.value = resp.runId
       flushPendingTools(assistant)
-      await pollFrames(resp.runId, assistant, 0, token)
+      await watchRun(resp.runId, assistant, token)
     } catch (e) {
       if (token !== pollToken) return
       if (isBusy(e)) {
@@ -683,49 +702,85 @@ export function useChat() {
     }
   }
 
-  // run 的轮询入口：同一场 run 只许一个轮询者（收口/接管/空转探测都可能碰到同一场），
+  // run 的观察入口：同一场 run 只许一个观察者（收口/接管/空转探测都可能碰到同一场），
   // 忙态按持有者计数——先退出的一方不能把别人的停止入口一起关掉。
-  async function pollFrames(runId: RunID, assistant: Bubble, eventOffset: number, token: number) {
-    if (pollingRuns.has(runId) || token !== pollToken) return
-    pollingRuns.add(runId)
+  async function watchRun(runId: RunID, assistant: Bubble, token: number) {
+    if (watchers.has(runId) || token !== pollToken) return
     holdBusy()
+    let mine: Watcher | undefined
     try {
-      await pollFramesOnce(runId, assistant, eventOffset, token)
+      const p = watchRunOnce(runId, assistant, token)
+      mine = watchers.get(runId) // 登记发生在 watchRunOnce 的同步前缀里
+      await p
     } finally {
-      pollingRuns.delete(runId)
+      // 只删自己那个：stopWatchers 清表后可能已经有新的观察者登记了同一场 run。
+      if (mine && watchers.get(runId) === mine) watchers.delete(runId)
       if (liveRunId.value === runId) liveRunId.value = null
       if (token === pollToken) releaseBusy()
     }
   }
 
-  // 19v6-01 §2：delta 按 eventOffset 顺序追加，本地游标 = nextOffset。
-  // terminal 帧 / status:gone / liveRunId 易主，三者任一即停轮询并收口（19v6-02 第 4 步），不押注单一信号。
-  async function pollFramesOnce(runId: RunID, assistant: Bubble, eventOffset: number, token: number) {
-    // 等人行的 PG 真源先拉一次：刷新后帧面里可能带着已答过的旧 question 帧，
-    // 行状态才说明它是不是还在等；帧丢了（runlive 重建）也能把 pending 行补成卡。
-    const questionRows = new Map<string, QuestionRow>()
-    try {
-      const rows = await getQuestions(runId)
-      if (token !== pollToken) return
-      for (const row of rows) questionRows.set(row.questionId, row)
-      for (const row of rows) {
-        // answered 的问题/方案行不补建记录：list 不带答案，画出来只有半截；本 tab 亲历
-        // 的记录已在 upsertQuestion 里留住。
-        // 安装行例外（doc/52 C5）：它的结论就是程序写回的 answer 文本，list 会带，
-        // 刷新后卡片能完整复述「已安装/失败原因」，不留一个空壳。
-        if (row.status === 'pending' || (row.kind === 'install' && row.answer)) {
-          upsertQuestion(assistant, questionFromRow(row))
-        }
-      }
-    } catch {
-      // 列表拉不到不挡帧面：question 帧自己带全文与 args。
-    }
-    let statusCheckedAt = Date.now()
+  // 状态探测的三态：settled = 这场 run 已结束（liveRunId 变空或易主）；live = 还在跑；
+  // unknown = 连不上引擎（引擎挂了 / 断网 / 代理断了）。unknown 以前被当成「未结束」，
+  // 于是 SSE 连接半开着、一个 error 都不来时页面永远转圈——现在它要能标 offline。
+  type RunProbe = 'settled' | 'live' | 'unknown'
+
+  // 19v6-01 §2 的帧处理规则原样搬进 applyFrame（一个字不改）；这里只管「怎么把帧喂进来、
+  // 什么时候收口」。帧面走 SSE 流（doc/31 §11）：terminal 帧 / gone 事件 / 会话状态落定，
+  // 三者任一即收口（19v6-02 第 4 步），不押注单一信号。
+  //
+  // 连接序号（attachment）：每次新建、关闭或废弃一条流都递增。事件回调与重连定时器记下
+  // 创建时的序号；触发时序号不一致 = 自己属于旧连接，不能改气泡、收口或再建流。
+  async function watchRunOnce(runId: RunID, assistant: Bubble, token: number): Promise<void> {
+    let stopped = false
+    let settling: Promise<void> | null = null
+    let es: EventSource | null = null
+    let attachment = 0
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let statusTimer: ReturnType<typeof setTimeout> | null = null
+    let statusInFlight: Promise<RunProbe> | null = null
+    // 上一拍状态查询之后有没有新帧到过：区分「引擎连不上」与「只是这一拍没帧」。
+    let framesSinceTick = 0
+    // 连续几拍状态查询连不上：连着两拍才标 offline，一拍抖动不至于让提示闪一下。
+    let unknownStreak = 0
+    // 当前这条流开了之后还没等到第一帧（重放没开始）：这时不重复开新流。
+    let awaitingReplay = false
     // 实时分段（doc/47 §5.5）：question 帧到达即封口当前段；封口后第一条正文/工具帧先
     // 新起一段再落内容。答案气泡由 qa 块按 answered 自动渲染，不用额外 push。
     let current = assistant
     let sealed = false
     let segIndex = 0
+    const questionRows = new Map<string, QuestionRow>()
+    let resolveOnce!: () => void
+    let rejectOnce!: (e?: unknown) => void
+    const done = new Promise<void>((res, rej) => {
+      resolveOnce = () => res()
+      rejectOnce = (e) => rej(e)
+    })
+
+    const closeStream = () => {
+      if (es) {
+        es.close()
+        es = null
+      }
+      awaitingReplay = false
+    }
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
+    }
+    const clearStatus = () => {
+      if (statusTimer !== null) {
+        clearTimeout(statusTimer)
+        statusTimer = null
+      }
+    }
+    // 事件入口的统一身份检查：令牌没变、观察者没结束、回调捕获的连接仍是当前连接。
+    const isCurrent = (seq: number, src: EventSource) =>
+      token === pollToken && !stopped && !settling && seq === attachment && src === es
+
     const nextSegment = () => {
       if (!sealed) return
       current.state = 'done'
@@ -741,89 +796,286 @@ export function useChat() {
       })
       sealed = false
     }
-    for (;;) {
-      if (token !== pollToken) return
-      let resp
+
+    // loadQuestions：等人行的 PG 真源拉一次——刷新后帧面里可能带着已答过的旧 question 帧，
+    // 行状态才说明它是不是还在等；帧丢了（runlive 重建）也能把 pending 行补成卡。
+    const loadQuestions = async () => {
       try {
-        resp = await getFrames(runId, eventOffset)
+        const rows = await getQuestions(runId)
+        if (token !== pollToken) return
+        for (const row of rows) questionRows.set(row.questionId, row)
+        for (const row of rows) {
+          // answered 的问题/方案行不补建记录：list 不带答案，画出来只有半截；本 tab 亲历
+          // 的记录已在 upsertQuestion 里留住。
+          // 安装行例外（doc/52 C5）：它的结论就是程序写回的 answer 文本，list 会带，
+          // 刷新后卡片能完整复述「已安装/失败原因」，不留一个空壳。
+          if (row.status === 'pending' || (row.kind === 'install' && row.answer)) {
+            upsertQuestion(assistant, questionFromRow(row))
+          }
+        }
       } catch {
-        // frames 拉不动（断网/引擎重启）不等于这场 run 死了：半截气泡留着，改查 session，
-        // 闸一空就收口拉 log 定稿全文。
-        assistant.state = 'offline'
-        await waitSettled(runId, token)
-        if (token === pollToken) await closeOut(runId, assistant, null)
-        return
-      }
-      let terminalStatus: string | null = null
-      for (const f of resp.frames) {
-        if (f.kind === 'resume') {
-          // resume 帧（doc/30 §8.3）的 text 是**账本里已产出的整段正文**，不是增量片段——
-          // 语义跟 delta 正好相反：这里是**替换**，用 += 会把崩溃前的正文重复拼一遍。
-          // 续跑先收敛成单段（doc/47 §5.5），收口再由 runlog 重建。
-          current = assistant
-          sealed = false
-          assistant.text = f.text ?? ''
-        } else if (f.kind === 'delta' && f.text) {
-          nextSegment()
-          current.text += f.text
-        }
-        // usage 帧（doc/27 §4a）：每枪一帧，多枪取最后一帧（= 下一枪的基线）；
-        // 子代理帧（agent 非空）第一版不渲染，跳过。
-        if (f.kind === 'usage' && !f.agent) {
-          current.usage = {
-            promptTokens: f.promptTokens ?? 0,
-            completionTokens: f.completionTokens ?? 0,
-            window: f.window ?? 0,
-          }
-        }
-        if (f.kind === 'task' && !f.agent) {
-          // 看板帧：text = 当前全量看板的紧凑视图（模型的眼睛同一份文本，前端按行渲染）。
-          current.board = f.text ?? ''
-        }
-        if (f.kind === 'question' && !f.agent) {
-          // 行已 answered 的旧帧不再立卡（刷新场景）；pending / 无行（列表没拉到）才立。
-          const row = f.messageId ? questionRows.get(f.messageId) : undefined
-          if (!row || row.status === 'pending') {
-            upsertQuestion(current, questionFromFrame(f))
-            sealed = true
-          }
-        }
-        if (f.kind === 'reasoning' && !f.agent && f.text) {
-          // 思考帧（增量片段）：只画 root（agent 非空 = 子代理，本版不渲染，与 usage/task 同规则）。
-          // 只累加文本，**不碰展开态**——思考区块默认收起，流式期间由用户点 summary 手动展开/收起
-          // （App.vue 的 onReasoningToggle 写回）。每来一帧就置 true 会把用户刚收起的又顶开。
-          current.reasoning = (current.reasoning ?? '') + f.text
-        }
-        // 工具帧（doc/59）：call 与 result 按 toolCallId 配成一张卡；子代理的也收，
-        // 卡片上用 agent 字段标出是谁调的。封口后的工具帧属于下一段。
-        const tev = toolFrameEvent(f)
-        if (tev) {
-          nextSegment()
-          mergeTool(current, tev)
-        }
-        if (f.kind === 'terminal') terminalStatus = f.status ?? 'complete'
-      }
-      eventOffset = resp.nextOffset
-      if (terminalStatus !== null || resp.status === 'gone') {
-        await closeOut(runId, assistant, terminalStatus)
-        return
-      }
-      await sleep(resp.frames.length ? POLL_LIVE_MS : POLL_MS)
-      if (Date.now() - statusCheckedAt >= STATUS_EVERY_MS) {
-        statusCheckedAt = Date.now()
-        if (await runSettled(runId, token)) {
-          if (token === pollToken) await closeOut(runId, assistant, null)
-          return
-        }
+        // 列表拉不到不挡帧面：question 帧自己带全文与 args。
       }
     }
+
+    // applyFrame = 今天轮询循环体（chat.ts 原 :758–805）原样搬家。
+    const applyFrame = (f: Frame) => {
+      if (f.kind === 'resume') {
+        // resume 帧（doc/30 §8.3）的 text 是**账本里已产出的整段正文**，不是增量片段——
+        // 语义跟 delta 正好相反：这里是**替换**，用 += 会把崩溃前的正文重复拼一遍。
+        // 续跑先收敛成单段（doc/47 §5.5），收口再由 runlog 重建。
+        current = assistant
+        sealed = false
+        assistant.text = f.text ?? ''
+      } else if (f.kind === 'delta' && f.text) {
+        nextSegment()
+        current.text += f.text
+      }
+      // usage 帧（doc/27 §4a）：每枪一帧，多枪取最后一帧（= 下一枪的基线）；
+      // 子代理帧（agent 非空）第一版不渲染，跳过。
+      if (f.kind === 'usage' && !f.agent) {
+        current.usage = {
+          promptTokens: f.promptTokens ?? 0,
+          completionTokens: f.completionTokens ?? 0,
+          window: f.window ?? 0,
+        }
+      }
+      if (f.kind === 'task' && !f.agent) {
+        // 看板帧：text = 当前全量看板的紧凑视图（模型的眼睛同一份文本，前端按行渲染）。
+        current.board = f.text ?? ''
+      }
+      if (f.kind === 'question' && !f.agent) {
+        // 行已 answered 的旧帧不再立卡（刷新场景）；pending / 无行（列表没拉到）才立。
+        const row = f.messageId ? questionRows.get(f.messageId) : undefined
+        if (!row || row.status === 'pending') {
+          upsertQuestion(current, questionFromFrame(f))
+          sealed = true
+        }
+      }
+      if (f.kind === 'reasoning' && !f.agent && f.text) {
+        // 思考帧（增量片段）：只画 root（agent 非空 = 子代理，本版不渲染，与 usage/task 同规则）。
+        // 只累加文本，**不碰展开态**——思考区块默认收起，流式期间由用户点 summary 手动展开/收起
+        // （App.vue 的 onReasoningToggle 写回）。每来一帧就置 true 会把用户刚收起的又顶开。
+        current.reasoning = (current.reasoning ?? '') + f.text
+      }
+      // 工具帧（doc/59）：call 与 result 按 toolCallId 配成一张卡；子代理的也收，
+      // 卡片上用 agent 字段标出是谁调的。封口后的工具帧属于下一段。
+      const tev = toolFrameEvent(f)
+      if (tev) {
+        nextSegment()
+        mergeTool(current, tev)
+      }
+    }
+
+    // 状态查询单Flight：状态定时器与断流后的立即查询共用同一份在飞 Promise，不发第二个请求。
+    const queryStatus = (): Promise<RunProbe> => {
+      if (!statusInFlight) {
+        statusInFlight = probeRun(runId, token).finally(() => {
+          statusInFlight = null
+        })
+      }
+      return statusInFlight
+    }
+
+    // settle：唯一一次收口。先同步关流、让连接序号失效、停掉状态与重连定时器，再 await；
+    // 此后到来的 terminal / gone / 状态结果只会见到已有 settling，不会二次收口。
+    const settle = (terminalStatus: string | null): Promise<void> => {
+      if (stopped) return Promise.resolve()
+      if (settling) return settling
+      attachment++
+      closeStream()
+      clearRetry()
+      clearStatus()
+      settling = (async () => {
+        try {
+          if (token === pollToken) await closeOut(runId, assistant, terminalStatus)
+          resolveOnce()
+        } catch (e) {
+          rejectOnce(e)
+        } finally {
+          stopped = true
+          attachment++
+          closeStream()
+          clearRetry()
+          clearStatus()
+        }
+      })()
+      return settling
+    }
+
+    // detach：切到后台。同步关流、序号失效、清重连定时器；状态定时器留着（run 结束照样收口）；
+    // 气泡 state 不动（被切回后 reattach 重放的第一帧到达时才置回 streaming）。
+    const detach = () => {
+      if (stopped) return
+      attachment++
+      closeStream()
+      clearRetry()
+    }
+
+    // stop（D8）：永久废弃这个观察者——同步标 stopped、序号失效、关流、清两个定时器，
+    // 最后 resolveOnce 让 watchRun 的 finally 一定跑起来。**不收口**（不拉 log）。
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      attachment++
+      closeStream()
+      clearRetry()
+      clearStatus()
+      resolveOnce()
+    }
+
+    // reattach（D3）：重新接管 = 关旧流 → 从第 1 帧重放。触发点：后台实例被切回（setActive(true)）、
+    // 断流后的重连定时器、状态查询恢复（引擎刚才连不上、现在通了）。
+    //
+    // **清场推迟到重放的第一帧到达**：服务端连不上时新流一个帧都拿不到，先清空再开流会把
+    // 用户已经看到的正文抹掉、还把状态改回 streaming（离线提示消失）。所以这里只关旧流、换序号，
+    // 等第一条重放帧真的到了才作废分段气泡、清空流式字段并置 streaming。
+    const reattach = () => {
+      if (stopped || settling || token !== pollToken || !active.value) return
+      closeStream()
+      clearRetry()
+      const seq = ++attachment
+      void (async () => {
+        await loadQuestions()
+        // await 之后重新验身份：已切走 / 已有新连接 / 已结束 → 不得继续开旧流。
+        if (stopped || settling || token !== pollToken || !active.value || seq !== attachment) return
+        const next = openRunStream(runId)
+        es = next
+        awaitingReplay = true
+        let replayed = false
+        // 重放开始：这场 run 的实时段只留 assistant 并就地清空。questions 不清（已答卡的答案
+        // 只存在前端，upsertQuestion 按 id 合并）；startedAt 不动（「正在思考 · Ns」不归零）。
+        const resetLive = () => {
+          for (let i = bubbles.value.length - 1; i >= 0; i--) {
+            const x = bubbles.value[i]
+            if (x !== assistant && x.role === 'assistant' && x.runId === runId) bubbles.value.splice(i, 1)
+          }
+          assistant.text = ''
+          assistant.reasoning = ''
+          delete assistant.board
+          delete assistant.usage
+          delete assistant.usageUnknown
+          delete assistant.tools
+          delete assistant.toolsFirst
+          assistant.state = 'streaming'
+          current = assistant
+          sealed = false
+          segIndex = 0
+          awaitingReplay = false
+        }
+        next.addEventListener('frame', (ev) => {
+          if (!isCurrent(seq, next)) return
+          let f: Frame
+          try {
+            f = JSON.parse((ev as MessageEvent).data) as Frame
+          } catch {
+            return // 坏 JSON 只丢这一条；收口会从 log 整场重建
+          }
+          framesSinceTick++
+          if (!replayed) {
+            replayed = true
+            resetLive()
+          }
+          if (f.kind === 'terminal') {
+            void settle(f.status ?? 'complete')
+            return
+          }
+          applyFrame(f)
+        })
+        next.addEventListener('gone', () => {
+          if (!isCurrent(seq, next)) return
+          void settle(null)
+        })
+        next.addEventListener('error', () => {
+          void onError(seq, next)
+        })
+      })()
+    }
+
+    // onError（D4）：断流不判死。关旧流并让序号失效（挡住浏览器自动重连——它会带
+    // Last-Event-ID，与 D3 的整场重放相悖），标 offline，立刻查一次会话状态：
+    // run 已结束就收口；没结束就 3 秒后重新接管。
+    const onError = async (seq: number, src: EventSource) => {
+      if (stopped || settling || token !== pollToken || seq !== attachment || src !== es) return
+      closeStream()
+      clearRetry()
+      attachment++
+      const retrySeq = attachment
+      current.state = 'offline'
+      const probe = await queryStatus()
+      if (stopped || settling || token !== pollToken || !active.value) return
+      if (retrySeq !== attachment || es !== null) return // 已切走 / 已有新连接
+      if (probe === 'settled') {
+        void settle(null)
+        return
+      }
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        if (stopped || settling || token !== pollToken || !active.value) return
+        if (retrySeq !== attachment || es !== null) return
+        reattach()
+      }, STREAM_RETRY_MS)
+    }
+
+    // 状态核对自己走表（D5）：上一拍完成后才排下一拍，查询永不重叠；
+    // stopped / settling 之后不再安排新工作。
+    const scheduleStatus = () => {
+      if (stopped || settling || statusTimer !== null) return
+      statusTimer = setTimeout(() => {
+        statusTimer = null
+        void statusTick()
+      }, STATUS_EVERY_MS)
+    }
+    const statusTick = async () => {
+      if (stopped || settling) return
+      if (token !== pollToken) {
+        stop()
+        return
+      }
+      const probe = await queryStatus()
+      if (stopped || settling || token !== pollToken) return
+      // 这一拍有没有新帧到过：连不上引擎时，只有「既连不上、这段时间也没帧」才判离线。
+      const quiet = framesSinceTick === 0
+      framesSinceTick = 0
+      if (probe === 'settled') {
+        void settle(null)
+        return
+      }
+      if (probe === 'unknown') {
+        unknownStreak++
+        // 引擎连不上（引擎挂了 / 断网 / 代理断了）：SSE 连接可能半开着、一个 error 都不来，
+        // 这时只有状态查询能说明「连不上」。连着两拍都连不上、且这段时间没有帧到过 → 标
+        // offline，用户看到「拉不到帧，改看会话状态」；定时器继续，恢复后由下一拍重新接管。
+        if (unknownStreak >= 2 && quiet) current.state = 'offline'
+      } else {
+        unknownStreak = 0
+        // 查询通了、run 还在跑，但屏上是 offline（断流后，或刚才连不上）：旧流可能已经死了，
+        // 重新接管（D3 从第 1 帧重放）。有重连定时器在等、或新流还没等到第一帧时不重复开。
+        if (current.state === 'offline' && retryTimer === null && !awaitingReplay) reattach()
+      }
+      scheduleStatus()
+    }
+
+    const watcher: Watcher = { detach, reattach, stop }
+    // 登记发生在任何 await 之前：watchRun 的入口去重与 stopWatchers 都靠这张表。
+    watchers.set(runId, watcher)
+
+    await loadQuestions()
+    if (stopped || settling) return done
+    if (token !== pollToken) {
+      stop()
+      return done
+    }
+    scheduleStatus()
+    if (active.value) reattach()
+    return done
   }
 
   // 续跑（doc/30 §8）：接管一场崩溃的 run。
   //
-  // 202 = 已有执行者接管并在跑（不等于跑完）。接着**从 eventOffset=0 重拉帧**——
+  // 202 = 已有执行者接管并在跑（不等于跑完）。接着**从第 1 帧重放**——
   // seedResume 把 runlive 整个删掉重建了（redisstore.go:102），客户端手上的旧游标
-  // 全部作废，拿旧游标去拉只会拉到空。
+  // 全部作废，带旧游标去接只会接到空。
   //
   // 三个 409 分开处置（doc/30 §10.2），这是最容易做错的地方：
   //   run_alive        → 已经有人在续了（多 tab / 刷新并发）：**不是失败**，跟着重建帧面；
@@ -855,7 +1107,7 @@ export function useChat() {
         const code = e instanceof ApiError ? e.code : 0
         if (code === CODE_RUN_ALIVE) {
           // 别人已经在续：跟着重建帧面，不报错。
-          await pollFrames(runId, b, 0, token)
+          await watchRun(runId, b, token)
           return
         }
         if (code === CODE_NOT_RESUMABLE) {
@@ -875,7 +1127,7 @@ export function useChat() {
         return
       }
       if (token !== pollToken) return
-      await pollFrames(runId, b, 0, token)
+      await watchRun(runId, b, token)
     } finally {
       if (token === pollToken) releaseBusy()
     }
@@ -909,23 +1161,19 @@ export function useChat() {
     }
   }
 
-  // runSettled：19v6-01 §4 的 `liveRunId` 变空或易主 = 那场 run 已结束（放闸与定稿同笔 PG 事务写入，19v6-03）。
-  // 查询失败算「未结束」——收口时机由 frames 自己的错误分支负责，不在这里猜。
-  async function runSettled(runId: RunID, token: number): Promise<boolean> {
+  // probeRun：19v6-01 §4 的 `liveRunId` 变空或易主 = 那场 run 已结束（会话占用释放与定稿同笔 PG 事务写入，19v6-03）。
+  // 三态：settled / live / unknown（连不上引擎）。unknown 以前被当成「未结束」、收口时机交给
+  // frames 自己的错误分支——可 SSE 连接半开着时它一个 error 都不来，页面就永远转圈；
+  // 现在 unknown 交给观察者：连着两拍连不上且没有帧到过就标 offline，恢复后重新接管。
+  async function probeRun(runId: RunID, token: number): Promise<RunProbe> {
     const sid = sessionId.value
-    if (!sid) return false
+    if (!sid) return 'unknown'
     try {
       const status = await getSession(sid)
-      return token === pollToken && status.liveRunId !== runId
+      if (token !== pollToken) return 'unknown'
+      return status.liveRunId !== runId ? 'settled' : 'live'
     } catch {
-      return false
-    }
-  }
-
-  // 断线期间的续命路径：闸不放就一直等（与 frames 轮询同寿命），半截气泡不动。
-  async function waitSettled(runId: RunID, token: number) {
-    while (token === pollToken && !(await runSettled(runId, token))) {
-      await sleep(POLL_MS)
+      return 'unknown'
     }
   }
 
@@ -1109,6 +1357,7 @@ export function useChat() {
   // 切换工作区后调用：清掉屏幕上的气泡，再按新工作区自己的会话键重拉。不删其他工作区记下的会话。
   async function showTenantSession() {
     pollToken++
+    stopWatchers()
     sessionId.value = null
     pending.value = []
     bubbles.value = []
@@ -1169,12 +1418,12 @@ export function useChat() {
     }
     liveRunId.value = status.liveRunId ?? null
     if (status.liveRunId) {
-      // 本实例已经有一个轮询者在跟这场 run（登录后立刻发消息时，authState 观察者还会再 reconcile
+      // 本实例已经有一个观察者在跟这场 run（登录后立刻发消息时，authState 观察者还会再 reconcile
       // 一次），或者正有一条投递在飞（runId 还没回来）——这一轮已经在自己的轨道上。
-      // 再起一个轮询者会把同一轮画两份（用户会看到同一场对话出现两条、提问翻页器数出 2/2）。
-      if (!pollingRuns.has(status.liveRunId) && delivering === 0) {
+      // 再起一个观察者会把同一轮画两份（用户会看到同一场对话出现两条、提问翻页器数出 2/2）。
+      if (!watchers.has(status.liveRunId) && delivering === 0) {
         const assistant = push({ key: `${status.liveRunId}:live`, runId: status.liveRunId, role: 'assistant', text: '', state: 'streaming', startedAt: Date.now() })
-        void pollFrames(status.liveRunId, assistant, 0, token)
+        void watchRun(status.liveRunId, assistant, token)
       }
     } else if (status.lastRunStatus === 'interrupted' && status.lastRunId) {
       // 崩了、但账本还在：这场 run 可以被接管（doc/30 §8）。气泡正文先空着——
@@ -1481,9 +1730,10 @@ export function useChat() {
     }
   }
 
-  // 丢弃这个实例（会话被删 / 换租户 / 超上限淘汰）：停轮询、清队列；气泡随实例一起丢。
+  // 丢弃这个实例（会话被删 / 换租户 / 超上限淘汰）：停观察者、清队列；气泡随实例一起丢。
   function dispose() {
     pollToken++
+    stopWatchers()
     pending.value = []
     pendingTools.clear()
     questionsLoaded.clear()
@@ -1494,6 +1744,7 @@ export function useChat() {
 
   function newSession() {
     pollToken++
+    stopWatchers()
     dropSession()
     pending.value = []
     bubbles.value = []

@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="95--flow-联网-hitl-与输出约束">95 · Flow 联网 HITL 与输出约束</h1>
 <blockquote>
-<p>性质：现行真源。状态：<strong>已落地</strong>（联网 HITL 各拍 2026-11-27 落地，活体 PASS=65；接手拍修订——§2 收尾拍、§3「接手」行、§8——2026-11-28 施工落地：恢复轮活体 PASS=47／FAIL=0、浏览器终审 20 断言 0 红、快闸/vet/构建全绿，主 Agent 终审通过）。 承接 <a href="92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 的 Flow 执行面与 <a href="93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a> 的通知层。 业务码登记在 <a href="40-响应信封统一.html">doc/40</a> 第 4.2／第 4.2f 节（<code>111006</code>、<code>120301</code>–<code>120303</code>）。 验收：快闸 <code>TestContractBusinessCodes</code>；活体 <code>scripts/acceptance/flow_net_hitl_live.sh</code>（PASS=65）；契约用例 99。</p>
+<p>性质：现行真源。状态：<strong>已落地</strong>（联网 HITL 各拍 2026-11-27 落地，活体 PASS=65；接手拍修订——§2 收尾拍、§3「接手」行、§8——2026-11-28 施工落地：恢复轮活体 PASS=47／FAIL=0、浏览器终审 20 断言 0 红、快闸/vet/构建全绿，主 Agent 终审通过；「一个提示一直等」修订——§9——2026-12-01 施工落地：审批等待删 120s 上限、run 终态收口器发 <code>resolved(flow_ended)</code>、前端 404/409 掉卡＋窗口聚焦刷新，活体 <code>flow_net_wait_live.sh</code> 三场景全绿、单测/快闸/vet/typecheck/build 全绿）。 承接 <a href="92-动态工作流Flow-项目进程与用户触发恢复.html">doc/92</a> 的 Flow 执行面与 <a href="93-Flow通知中心-等待与终态的应用内通知.html">doc/93</a> 的通知层。 业务码登记在 <a href="40-响应信封统一.html">doc/40</a> 第 4.2／第 4.2f 节（<code>111006</code>、<code>120301</code>–<code>120303</code>）。 验收：快闸 <code>TestContractBusinessCodes</code>；活体 <code>scripts/acceptance/flow_net_hitl_live.sh</code>（PASS=65）；契约用例 99。</p>
 </blockquote>
 <h2 id="1-背景与病灶">1. 背景与病灶</h2>
 <p>用户用 <code>/flow</code> 起一场并行调研时，三件事会同时坏：</p>
@@ -90,9 +90,9 @@
 <ul>
 <li><code>POST /api/runs</code>：可选 <code>networkMode</code> ∈ <code>full|autonomous|ask_each</code>，缺省 <code>autonomous</code>；非法 → 400 <code>111006</code>。</li>
 <li><code>flow_runs.net_policy</code>：CHECK 三值；<code>start_flow</code> 从 run profile 带入。</li>
-<li><code>flow_net_approvals</code>：pending 部分唯一索引 <code>(session_id, call_id)</code>；超时删 pending（迟到决定 404）。</li>
+<li><code>flow_net_approvals</code>：pending 部分唯一索引 <code>(session_id, call_id)</code>；挂起审批<strong>无等待上限</strong> （2026-12-01 修订，见 §9）——run 收场／行缺失由引擎旁路收口器删行并补发 <code>resolved(flow_ended)</code>；只有行不存在（含被收口删除）的迟到决定才回 404。</li>
 <li><code>POST/GET /api/flows/net-approval</code>：信封；决定码 <code>120301</code>／<code>120302</code>／<code>120303</code>。</li>
-<li>SSE：<code>flow_net_approval_requested</code>／<code>flow_net_approval_resolved</code>（引擎旁路轮询 pending → Redis）。</li>
+<li>SSE：<code>flow_net_approval_requested</code>／<code>flow_net_approval_resolved</code>（引擎旁路轮询 pending → Redis； resolved 的 <code>decision</code> 取值 <code>allow</code>｜<code>deny</code>｜<code>flow_ended</code>——<code>timeout</code> 随超时路径删除，不再产生）。</li>
 <li><code>response_format</code>：OpenAI 协议 + 非空 schema 时注入；上游 400 提到 <code>response_format</code>/<code>json_object</code> 时降档（always → noTools → off）；校验前剥围栏。</li>
 </ul>
 <h2 id="5-活体验收结论2026-11-27">5. 活体验收结论（2026-11-27）</h2>
@@ -162,6 +162,16 @@
       ——两者同事务 handed_off＋销 flow_waiting 已落地，不动；放弃仍是面板直通 abandon</code></pre>
 <p><strong>拍面</strong>：后端唯一方案内改动是 <code>profile.go</code> 恢复指引串（行为约束，非 API 字节）；另有 <code>flow_v2_proxy.go</code> 两处<strong>既有红修复</strong>（超轮上限先于配额校验短路——<code>TestFlowHTTPProxyRoundLimitAndPeerBinding</code> 钉的行为；vet lostcancel 收进 <code>flowUpstreamCtx</code>，成功路径不 cancel 的既定取舍不变），属联网 HITL 批次收尾，不属恢复轮拍面；前端三处——<code>App.vue</code>（takeoverFlow → gotoFlowRecovery：跳＋种＋幂等）、<code>FlowView.vue</code>（删「接手处理」，两处「去会话处理」走 gotoFlowRecovery，文案改）、<code>FlowNotifications.vue</code>（「去来源会话」走 gotoFlowRecovery，fn-note 改）。放弃不进通知行（FlowView 面板是唯一危险入口）；通知行保留「关闭通知」（dismiss 通知元操作，不触碰 Flow）。恢复轮的 ask_user 是主 Agent 既有工具（doc/47），不改 §7「脚本中途 ask_user」的非目标。</p>
 <p><strong>验收（2026-11-28）</strong>：<code>flow_takeover_recovery_live.sh</code> PASS=47／FAIL=0（fake model 四场景：种子 → read_flow → ask_user → 分 recoveryOf／Task／暂不接手，另放弃回归；主 Agent 终审独立重跑同数）；浏览器终审 <code>flow_takeover_ui_live.sh</code> 20 断言 0 红（「接手处理」按钮消失、种子恰一条、问卡 pending 时重发被幂等挡、通知入口同、新文案）；快闸／vet／<code>npm run typecheck</code>／<code>build</code> 全绿；<code>profile.go</code> 指引串与种子文本逐字符合施工包。施工期证据 <code>doc/log/2026-11-28-95-flow-takeover-recovery/evidence/</code>（原 <code>tmp/95-flow-takeover-recovery/evidence/</code>，2026-11-29 搬入；终审抽样在 <code>evidence/final-review-live/</code>）。</p>
+<h2 id="9-2026-12-01-修订审批等待改一直等-run-终态收口已落地">9. 2026-12-01 修订：审批等待改「一直等」＋ run 终态收口（已落地）</h2>
+<p><strong>病灶</strong>（2026-11-30 用户原话推翻「审批是即时交互」的旧拍面：「不应该这样的；应该一个提示一直等」）：门控轮询钉了 120s 上限（<code>flowNetApprovalWait</code>），超时删 pending 行、不写 session 记忆、不发事件，代理回 504 <code>net_timeout</code>。事故链：用户走开几分钟，researcher 六次 web_search 全因审批超时失败，报告是模型内在知识拼的（自己都标注「未经在线核实」）——审批形同虚设；pipeline 下一个 researcher 再出网会弹第二张同样的卡；用户回来点旧卡回 404 <code>120301</code> 红字；Flow 成功结束后没有任何代码清理未决审批，失效的卡永远钉在输入框，与「已成功结束」同屏矛盾。</p>
+<p><strong>改后链路</strong>：researcher 调 web_search → gate 查 session 记忆（24h 已决定行，命中即放行／拒绝）→ 无记录建/并 session 级 pending → 弹<strong>一张</strong>卡 → 轮询 PG 行状态（500ms，<strong>无上限</strong>）：</p>
+<ul>
+<li>人点 allow／deny → 行 decided → 放行／拒绝原句（决定同时成为 24h session 记忆，不变）；</li>
+<li>call 的 ctx 被取消（工具被杀／进程退出）→ 代理回 503，行留给收口器；重试 call 经 createOrAdopt 复用同一条 pending，仍是同一张卡。</li>
+</ul>
+<p>flow run 收场（<code>succeeded</code>／<code>stopped</code>／<code>handed_off</code>；<code>waiting_user</code> 不算——恢复轮会复用同一条 pending，提前清行会让人再点一张新卡）或 run 行消失 → 引擎旁路收口器 <code>RunFlowNetApprovalFinalizer</code>（与 relay 同形态的 ticker；多副本安全：真源是 PG 表行，条件删 <code>WHERE status='pending'</code> 与 Decide 的 CAS 互斥成功，两边幂等）删行 + <code>XADD flow_net_approval_resolved {decision:"flow_ended"}</code> → 前端掉卡。</p>
+<p><strong>拍面</strong>：删 <code>flowNetApprovalWait</code>／<code>timeOut()</code>／<code>flowNetTimeoutText</code>／<code>errFlowNetGateTimeout</code> 与 <code>flow_v2_proxy.go</code> 的 504 <code>net_timeout</code> 分支（再无超时可发生，留死代码会误导）；autonomous 与 ask_each 两档同改（同一代码路径，「联网前确认」卡同样该等人）。前端 <code>App.vue</code>：<code>decideNetApproval</code> 对 404 <code>120301</code>／409 <code>120303</code> 掉卡（行没了卡就没理由在；错误文案保留给网络类失败）；<code>onWindowFocus</code> 追加 GET 刷新（与 SSE 重连同一条恢复路径）。REST 契约字节零变化：<code>POST/GET /api/flows/net-approval</code> 的路由/请求/响应/业务码（<code>120301</code>–<code>120303</code>）全部不变，<code>expected.json</code> 既有用例不动；唯一帧字节变更是 <code>flow_net_approval_resolved</code> 的 <code>decision</code> 新取值 <code>flow_ended</code>（登记 doc/46 §7.8 与 doc/40 §4.2f）。</p>
+<p><strong>验收（2026-12-01）</strong>：单测 <code>flow_net_gate_test.go</code>（三档判定与 session 记忆、并发 call 合流同一条 pending、无上限等待多轮轮询不删行且 ctx 取消是唯一退出路径、收口器五态、代理面 deny 403 原句逐字＋放行进 serveNetSearch）；活体 <code>flow_net_wait_live.sh</code> 三场景（长挂 &gt;190s 挂起不被沙箱／出站客户端／代理 http.Server／门控任何一层掐断，allow 后放行；SQL 置 run succeeded → 收口器删行 + SSE <code>resolved(flow_ended)</code> 帧原文；迟到点击 404 <code>120301</code>）；快闸／<code>go vet</code>／<code>npm run typecheck</code>／<code>build</code>／<code>assert_contract.py</code> 全绿。</p>
 
 </main>
 <footer class="foot">

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>106 · 三块运行形态：server、client、durable · tako 文档</title>
+<meta name="description" content="后续只按三块讨论。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/106-三块运行形态.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="106 · 三块运行形态：server、client、durable · tako 文档" />
+<meta property="og:description" content="后续只按三块讨论。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/106-三块运行形态.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="106 · 三块运行形态：server、client、durable · tako 文档" />
+<meta name="twitter:description" content="后续只按三块讨论。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="106--三块运行形态serverclientdurable">106 · 三块运行形态：server、client、durable</h1>
+<blockquote>
+<p>性质：方案。第一包已施工、待验收（2026-12-02 用户点头做 durable 上的一场聊天）。产品按三块讨论，不再把「Web Chat SaaS」画成独立的第四块。未标已落地。 代码落点：<code>yktako -durable</code>（<code>cmd/yktako/main.go</code>）；SQLite 与帧表在 <code>internal/runengine/durable_store.go</code>、<code>durable_live.go</code>。client 还没有代码。 关联：<a href="87-桌面客户端方案.html">doc/87</a>（桌面壳、调试面、审批与 diff 的交互稿；产品切块以本篇为准）、<a href="19-v6/19v6-01-契约-四个API.html">doc/19-v6/19v6-01-契约-四个API.md</a>（现有 server 的聊天契约）、<a href="19-v6/19v6-03-存储形态与生命周期.html">doc/19-v6/19v6-03-存储形态与生命周期.md</a>（现有 server 的 PG／Redis）。 施工包：<code>tmp/106-durable最小一场/施工包.md</code>。活体 <code>scripts/acceptance/durable_chat_live.sh</code> 在 <code>127.0.0.1:8971</code> 通过：一场对话 complete，<code>kill -9</code> 后是 interrupted，resume 后 complete，上一句还在日志里。页面 <code>TAKO_ENGINE=http://127.0.0.1:8971</code>、Vite <code>5183</code>：登录、发送、刷新后原文还在。未做：Electron、记住当前后端、把工具派到桌面、持久 Task 调度。</p>
+</blockquote>
+<h2 id="0-结论">0. 结论</h2>
+<p>后续只按三块讨论。</p>
+<ol type="1">
+<li><strong>server</strong>：现在仓库里的 tako。它就是带 Web Chat 的 SaaS 后端和页面。</li>
+<li><strong>client</strong>：桌面客户端。它连接一个后端，并可以在本机执行后端派来的工具。它自己不保存 Agent、Task、run。</li>
+<li><strong>durable</strong>：新增的轻量运行时。它可以单独跑在任意一台服务器上，不连中心的 PostgreSQL 和 Redis，用自己机器上的 SQLite 和文件把 Agent、Task、run 留住。</li>
+</ol>
+<p>这条线要新增的是 <strong>durable</strong>，以及让 <strong>client 能连上它</strong>。client 连现有 server，用的是已经存在的那套聊天接口。</p>
+<p>用户 2026-12-02 的原话：</p>
+<blockquote>
+<p>所以这条线真正新增的是 <strong>durable</strong>，以及让 <strong>client 能连接它</strong>。不是再做一个 Cloud Agent、再做一个 SaaS，也不是把现在的 server 拆成第四块。后续我只按这三块来讨论。</p>
+</blockquote>
+<pre class="text"><code>client ─────→ 现有 server（Web Chat SaaS，已经在仓库里）
+   │
+   └────────→ durable@任意服务器
+                ├─ Agent / Task / run
+                ├─ SQLite / 文件
+                └─ 自己干活，不要求先经过现有 SaaS</code></pre>
+<h2 id="1-背景两件已经想要的事">1. 背景：两件已经想要的事</h2>
+<p>一个人在自己的 Mac 上打开 tako，让这一轮去改他笔记本里的仓库，并调用他本机已经配好的 MCP。窗口可以关上，这场活不应该跟着窗口一起死。</p>
+<p>另一件是：有的活不能只靠笔记本。笔记本合盖、进程没了，这场还得在一台一直开着的机器上接着跑。那台机器是用户自己的一台服务器，不是再买一套多租户网站。</p>
+<p>今天仓库里已经有第一件的后半截所需要的「网站」：浏览器打开 Vue，登录，发消息，run 落在 PostgreSQL 里，人走开网页还在跑。缺的是桌面这一端，以及一台不靠中心库也能自己把 run 留住的运行时。</p>
+<h2 id="2-先前那一刀错在哪">2. 先前那一刀错在哪</h2>
+<p>把「Web Chat SaaS」单独画成一个还要做的产品块，会让人以为现在的 <code>yktako</code> 只是一颗还没有页面、没有账号的引擎，旁边再立项一个网站。仓库不是这样。</p>
+<p>现在的进程从启动到页面，已经是这一整条：</p>
+<pre class="text"><code>人打开 Vue
+  → 登录、刷新、切换租户
+  → 发消息，创建 run
+  → Go 进程里的 worker 调模型、调工具
+  → 会话、帧、定稿落在 PostgreSQL；这场活着的临时状态放在 Redis
+  → 页面经 stream 看生成中帧、经 log 收口</code></pre>
+<p>代码事实：</p>
+<ul>
+<li><code>yk-tako-eino/cmd/yktako/main.go</code> 第 590 行 <code>runengine.NewServer(...)</code>，这个进程创建 HTTP 服务，并在此之前装上 worker、Task 调度和 Flow。</li>
+<li><code>yk-tako-eino/internal/runengine/server.go</code> 第 129–134 行注册注册、登录、刷新、登出、当前身份和切换租户。</li>
+<li>同文件第 137 行 <code>POST /api/runs</code>，第 147 行会话列表，第 155 行 <code>GET /api/runs/:runId/frames</code>，第 156 行流式端点。聊天接口挂在同一个路由上。</li>
+<li><code>yk-tako-eino/web/src/App.vue</code> 第 61 行页面就是 <code>chat</code>、<code>projects</code>、<code>tasks</code>、<code>skills</code>、<code>tools</code>、<code>agents</code>、<code>team</code>、<code>diagnostics</code>。</li>
+<li>存储按 <a href="19-v6/19v6-03-存储形态与生命周期.html">doc/19-v6/19v6-03</a>：会话与 run 的正文在 PostgreSQL，一场 run 还活着时的临时键在 Redis。身份、租户、项目都在这套库里。</li>
+<li>2026-12-05（<a href="31-sse流式端点.html">doc/31</a> §11）：web 对话页看生成中帧改走 <code>GET /api/runs/:runId/stream</code>，收口仍拿 log 定稿行对账；流端点「积压超过单批上限 W 时原地重复推同一批、到不了 terminal」的缺陷已修。回归落点：Go 侧 <code>TestRunStreamBacklogBeyondBatch</code>（server，读 Redis）与 <code>TestDurableRunStreamBacklogBeyondBatch</code>（durable，读 SQLite <code>durable_live_frames</code>）；活体 <code>scripts/acceptance/run_stream_live.sh</code>（server，流路与拉路全帧对账）与 <code>scripts/acceptance/durable_chat_live.sh</code> 首场 complete run 的流重放对账（durable）。durable 的帧在 SQLite，不套用上面那条 Redis 描述。</li>
+</ul>
+<p>所以 server 这一块已经存在。本篇不把它再拆一次，也不为它另写一份 SaaS 方案。</p>
+<h2 id="3-三块各自拥有什么">3. 三块各自拥有什么</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>server</th>
+<th>client</th>
+<th>durable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>今天有没有</td>
+<td>有，就是现在的 <code>yktako</code> + <code>web/</code></td>
+<td>没有</td>
+<td>没有</td>
+</tr>
+<tr>
+<td>谁在用</td>
+<td>浏览器里的 Vue，以及以后的桌面</td>
+<td>人坐在自己的电脑前</td>
+<td>放在任意一台服务器上的进程</td>
+</tr>
+<tr>
+<td>Agent、Task、run 放哪</td>
+<td>PostgreSQL，活着的临时状态在 Redis</td>
+<td>不放</td>
+<td>这台机器上的 SQLite 和文件</td>
+</tr>
+<tr>
+<td>账号和租户</td>
+<td>现有登录、成员、项目可见性</td>
+<td>没有自己的一套账号库；连谁，就用谁的准入</td>
+<td>在这台机器上自己做准入，不向中心 SaaS 要一行租户</td>
+</tr>
+<tr>
+<td>工具在哪执行</td>
+<td>引擎进程里，围栏在服务器工作目录</td>
+<td>只执行后端这次派到本机的工具（文件、bash、本机 stdio MCP）</td>
+<td>在 durable 自己那台机器上执行</td>
+</tr>
+<tr>
+<td>人把窗口关上</td>
+<td>网页关了，server 上的 run 还在</td>
+<td>桌面关了，不把后端上的 run 一起杀掉；派到本机的工具要等下一次连上</td>
+<td>不找 SaaS。进程还在就继续；进程没了，靠本机 SQLite 里已经写下的记录再起来</td>
+</tr>
+</tbody>
+</table></div>
+<p>client 的原话：</p>
+<blockquote>
+<p>桌面客户端，连接后端，并提供可选的本地工具执行能力。不是另一套完整 Agent 状态系统。</p>
+</blockquote>
+<p>durable 的原话：</p>
+<blockquote>
+<p>新增的轻量运行时，可以独立运行在任意服务器上，不依赖中心 PG／Redis，拥有自己的内嵌持久状态。</p>
+</blockquote>
+<p>「轻量」在本篇里的操作意思是：一台没有中心库的机器，装上这个进程，就能接住 client、跑 Agent、把 Task 和 run 写在本机。它不先把现有 server 上的多租户、团队邀请、Elasticsearch、Milvus、Redpanda、Flow 整套搬过去。那些能力留在 server。durable 要哪几项，等有一场真实的活做不到再单独立项，不在这一刀里预装。</p>
+<h2 id="4-两条端到端链路">4. 两条端到端链路</h2>
+<p>client 每次只连一个后端。连上之后，这场的 Agent、Task、run 只存在那一个后端里。</p>
+<h3 id="41-client-连接现有-server">4.1 client 连接现有 server</h3>
+<pre class="text"><code>人在桌面登录现有 tako
+  → 桌面调用现在已有的登录与会话接口
+  → 人发一句话
+  → server 创建 run，写入 PostgreSQL，worker 在服务器上调模型
+  → 桌面用现在的 frames / log 把回复画出来
+  → 同一场会话在浏览器里也能打开，因为两边读的是同一份 PostgreSQL</code></pre>
+<p>这条链的后端就是第 2 节那个已经在跑的进程。桌面是它的又一个调用方，和浏览器并列。浏览器今天已经走通登录、发消息、看帧。桌面要补的是「人也愿意在一个桌面窗口里做同样的事」，外加第 5 节的本机工具。</p>
+<p>server 不因为多了桌面就改掉多租户。租户、项目可见性、成员角色仍按现有接口。</p>
+<h3 id="42-client-连接-durable">4.2 client 连接 durable</h3>
+<pre class="text"><code>人在某一台服务器上启动 durable
+  → 这台机器上出现 SQLite 和它自己的工作文件
+  → 桌面把地址指到这台机器，通过这台机器自己的准入
+  → 人发一句话
+  → durable 在本机创建 run，调模型，把回合写入 SQLite
+  → 桌面把这场的回复画出来
+  → 全程不读、不写现有 SaaS 的 PostgreSQL 和 Redis</code></pre>
+<p>人合上笔记本之后，不依赖笔记本目录的那部分仍由这台服务器上的进程接着做。人再打开桌面，连的是同一台 durable、同一场 run，而不是先到网站上领一场任务再转发。</p>
+<p>两条链互不搬运记录。同一场 run 不会从 server 的 PostgreSQL 搬进 durable 的 SQLite，也不会反过来搬。用户 2026-12-02 另说过：「第一步应该做不到本地与云的切换吧，我没想好怎么切换。」切换留到想清楚再立项。在那之前，人要换地方干活，就是 client 改连另一个后端，新的一场从那个后端重新开始。</p>
+<h2 id="5-本机工具在链路的哪一环">5. 本机工具在链路的哪一环</h2>
+<p>用户 2026-12-02 另说过：「客户端要执行工具啊 包括mcp。」本篇把它收成 client 的能力，不收成第三套状态。</p>
+<p>一场会发生的事：人的仓库在 Mac 上，durable 跑在另一台服务器上。模型要改的是 Mac 上那个目录。若 bash 和 MCP 只能在服务器上启动，改到的是服务器磁盘，不是人面前的仓库。</p>
+<p>所以一次工具调用分成两处，记录仍只有一份：</p>
+<pre class="text"><code>后端（server 或 durable）上的这场 run
+  → 模型发出一次工具调用
+  → 这次调用要摸的是 client 所在机器上的目录或本机 MCP
+  → 后端把这一次调用交给当前连着的 client
+  → client 在本机执行，把结果送回
+  → 后端把结果写入这场 run，再继续调模型</code></pre>
+<p>client 不自己决定下一轮模型说什么，也不另存一份 run。它断开时，这一次本机工具停在「还没有结果」。后端上已经写下的回合还在。人再连上，后端可以继续等这一次结果，或按这场 run 已有的恢复规则处理；具体哪一种，下一节和「要留下的记录」一起写，本篇不先发明。</p>
+<p>不依赖本机的工具仍在后端那台机器上执行。连的是 server，就在 server 的工作目录里执行，和今天浏览器用户的 run 一样。连的是 durable，就在 durable 那台机器的目录里执行。</p>
+<p>「可选」的意思是：这场可以全程不派本机工具。桌面只当查看和发消息的窗口时，链路仍然成立。</p>
+<h2 id="6-这条线新增什么">6. 这条线新增什么</h2>
+<p>两件事，都还没有代码。</p>
+<ol type="1">
+<li><strong>durable 进程。</strong> 在一台没有中心 PostgreSQL、没有中心 Redis 的机器上启动。它接受 client 的连接，自己跑 Agent，把 Task 和 run 写进本机 SQLite 和文件。进程被杀掉之后，再次启动能读回还没做完的那场，而不是向 SaaS 询问这场还在不在。</li>
+<li><strong>client 能把地址指到一台 durable。</strong> 连上之后，发消息、看回复、接收派到本机的工具调用，都对着这台 durable。client 同时仍然能改指回现有 server，用第 4.1 节那条已经存在的接口。</li>
+</ol>
+<p>现有 server 的登录、会话、frames、多租户、Task、Flow 不因为本篇重做。给 server 增加的，只是第 5 节那种「把某一次工具调用交给连着的桌面」——那是 server 上的一场 run 多了一种执行位置，不是一个新产品。</p>
+<h2 id="7-明确排除">7. 明确排除</h2>
+<p>下面几件事都曾经容易被画成新的一块。按第 0 节的原话，它们不在这条线里。</p>
+<ul>
+<li><strong>不再做一份 Web Chat SaaS。</strong> 网站、登录、租户、项目、会话已经是 server。</li>
+<li><strong>不再做一份 Cloud Agent 产品。</strong> 不把 Prized、Claude Code、Codex 或别的外部编码代理包成 tako 旁边的第四个执行系统。外部代理若以后要接，是另一篇，不占用 durable 这个名字。</li>
+<li><strong>不把现在的 server 拆成「纯引擎」和「网站」两块再重新拼。</strong> HTTP 服务、worker 和 Vue 保持现在这条进程上的关系。</li>
+<li><strong>不把同一场 run 从 server 搬到 durable。</strong> 见第 4 节末。</li>
+<li><strong>不把「整台现有引擎换到 SQLite、契约验收全绿」定义成 durable。</strong> <a href="87-桌面客户端方案.html">doc/87</a> 把 SQLite 化写成同一套引擎换存储后端，服务端极简部署先受益，完成线是现有契约验收全绿。那是存储替换，范围含现在 server 上的全部表和临时键。本篇的 durable 只承诺 Agent、Task、run 能在一台没有中心库的机器上自己留下、自己接着跑。两件事可以以后碰到同一段代码，但完成线不是同一条。</li>
+<li><strong>client 不持有第二份 Agent 状态。</strong> 不在桌面里再嵌一个带自己的会话库、自己的调度循环的完整引擎，然后让它和 server、durable 三套状态互相解释。</li>
+</ul>
+<h2 id="8-和-doc87-的关系">8. 和 doc/87 的关系</h2>
+<p><a href="87-桌面客户端方案.html">doc/87</a> 仍然是桌面交互稿：Electron 壳、调试页、审批、diff、文件可编辑。那些还没施工，也还没点头。</p>
+<p>它有两句不再当作本篇的产品定义：</p>
+<blockquote>
+<p>工具执行者永远是引擎进程。客户端不执行任何工具。</p>
+</blockquote>
+<p>这句和用户「客户端要执行工具啊 包括mcp」冲突。本篇第 5 节改成：工具可以由 client 执行，但只执行后端派来的这一次，状态仍在后端。</p>
+<blockquote>
+<p>同一引擎，两种落点。</p>
+</blockquote>
+<p>若这句被读成「桌面 = 把整台多租户引擎换上 SQLite 再装进壳」，就和三块冲突。桌面是 client。整台多租户引擎是 server，存储继续是 PostgreSQL 和 Redis。没有中心库的那一格是 durable，不是把 server 换一个数据库名字。</p>
+<p>doc/87 的头注已指向本篇。壳和调试页的细节仍去 doc/87 看，不在这里重写。</p>
+<h2 id="9-工作假设">9. 工作假设</h2>
+<p>下面三条是从第 0 节推出来的，方便下一节开工时不用重新猜产品块。用户没有逐字拍过它们。要翻，翻这一节即可，不必把三块拆开。</p>
+<ol type="1">
+<li><strong>durable 对 client 露出的，是现有聊天契约里能完成「发一句话、看这场 run、看 Task」的那一段，存储换成这台机器上的 SQLite 和文件。</strong> 若 durable 自造另一套只有桌面懂的协议，桌面就要自己解释一场 run 的状态，client 就变成第二套 Agent 状态系统。多租户管理、混合检索、Flow 不在这一段里。</li>
+<li><strong>连 durable 时的准入发生在那台机器上。</strong> 不要求先在现有 SaaS 注册并换一张租户令牌。这台机器上是一个使用者还是几个本地使用者，本篇不拍。</li>
+<li><strong>同一份仓库里的 agent 循环只保持一份实现。</strong> durable 是这套循环的另一种启动和另一种存储，不是旁边再写一个循环。进程是同一个 <code>yktako</code> 的一种启动方式，还是一个更小的可执行文件去调用同一包，本篇不拍；两种都不增加第四个产品块。</li>
+</ol>
+<h2 id="10-第一份施工包收了哪三件事">10. 第一份施工包收了哪三件事</h2>
+<p><code>tmp/106-durable最小一场/施工包.md</code> 先做 durable 上的一场聊天。三件原先没写死的设计，在这一包里收成：</p>
+<ul>
+<li>进程死后要读的记录是：使用者与租户、默认项目、会话、run、模型消息、定稿历史、半截账本，以及代替 Redis 两键的活帧。重启不自动续跑，人用现有 resume。</li>
+<li>这一包里工具不离开 durable 进程。派到桌面、桌面断开时这一次调用算什么，留在下一包。</li>
+<li>这一包不在页面里保存「当前连哪一台」。现有 Vue 用启动时的引擎地址指到 durable。记住地址、改指回 server，留在下一包。</li>
+</ul>
+<p>点头的是这份施工包，不是改代码。未点头前不 coding。</p>
+<h2 id="11-所以这解决了什么">11. 所以这解决了什么</h2>
+<p>讨论 client 和云端长跑时，不用再立项一个网站，也不用把现有 server 拆开。已经在跑的是 server。要新做的是一台能独立留下 Agent、Task、run 的 durable，以及一个能连上它、也能连回 server、并能在本机执行一次派来的工具的 client。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/106-%E4%B8%89%E5%9D%97%E8%BF%90%E8%A1%8C%E5%BD%A2%E6%80%81.md"><code>doc/106-三块运行形态.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

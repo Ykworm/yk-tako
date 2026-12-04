@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="31--sse-流式端点">31 · SSE 流式端点</h1>
 <blockquote>
-<p><strong>性质</strong>：现行契约与实现真源。 <strong>状态</strong>：端点已于 2026-10-18 落地；<strong>web 前端切流方案待点头、未施工</strong>。2026-12-04 复审确认一项待修缺陷：积压超过单批上限 W 时，流会重复推同一批帧，见 §11。 <strong>原拍验收</strong>：2026-10-18 A1–A3 施工 + 活体五场 + A4 doc 收口完成（当时单测 4 件、全量 runengine 15.1s 绿、vet 干净）。这些是当时的结果，不覆盖 2026-12-04 新发现的满 W 分支。 <strong>翻案标注</strong>：<code>19v6-01</code> §0 纯拉段 + 新 §5、<code>19v6-90</code> 二次修订段、<code>doc/16</code> 能力表 7d 行。 <strong>翻案对象</strong>：<code>19v6-01</code> §0 纯拉模型的「无 SSE、无长连接、无推送」句 + <code>19v6-90</code> 2026-10-02 二次修订（b2「删 SSE 走纯拉」）。 <strong>当前施工包</strong>：<code>tmp/31-前端切流/施工包.md</code>（待点头；含满 W 修复、server／durable 回归与 web 切流，不是现行结果）。</p>
+<p><strong>性质</strong>：现行契约与实现真源。 <strong>状态</strong>：端点已于 2026-10-18 落地；<strong>web 前端切流与「读满 W 重复推同一批帧」的修复已于 2026-12-05 落地</strong>，做法、契约与证据见 §11。 <strong>原拍验收</strong>：2026-10-18 A1–A3 施工 + 活体五场 + A4 doc 收口完成（当时单测 4 件、全量 runengine 15.1s 绿、vet 干净）。这些是当时的结果，不覆盖 2026-12-04 新发现的满 W 分支。 <strong>翻案标注</strong>：<code>19v6-01</code> §0 纯拉段 + 新 §5、<code>19v6-90</code> 二次修订段、<code>doc/16</code> 能力表 7d 行。 <strong>翻案对象</strong>：<code>19v6-01</code> §0 纯拉模型的「无 SSE、无长连接、无推送」句 + <code>19v6-90</code> 2026-10-02 二次修订（b2「删 SSE 走纯拉」）。 <strong>施工包</strong>：<code>tmp/31-前端切流/施工包.md</code>（2026-12-05 已按包施工完；留档 <code>doc/log/2026-12-04-31-前端切流/</code> 由主 Agent 在用户验收后建）。</p>
 </blockquote>
 <h2 id="1-背景与动机谁想要什么">1. 背景与动机：谁想要什么</h2>
 <p>动机（2026-10-18 用户拍）：<strong>API 面通用流式</strong>。tako 的 HTTP API 是产品面的一部分，外部消费方——curl 脚本、SDK、别的产品进程——要观测「一场 run 怎么跑」：回复怎么一个字一个字长出来、中间调了什么工具、什么时候定稿。web 前端只是众多消费方之一，不是这次的服务对象。</p>
@@ -125,7 +125,7 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 </table></div>
 <h2 id="7-原拍不做与后续状态">7. 原拍不做与后续状态</h2>
 <ul>
-<li><strong>web 前端切流</strong>：原拍刻意不做；2026-12-04 已形成独立施工包，<strong>待点头、未施工</strong>，完成线见 §11.2。</li>
+<li><strong>web 前端切流</strong>：原拍刻意不做；<strong>2026-12-05 已落地</strong>（做法、契约与证据见 §11.2）。</li>
 <li><strong>会话级流 / 多 run 聚合流 / 历史流</strong>：仍不做。历史回放走 log 端点，流只管「生成中」这一段。</li>
 <li><strong>鉴权</strong>：不再留作待做项；现行端点挂统一 <code>authn</code> 与 <code>viewRun</code> 可见性检查，Bearer／Cookie 规则以 19v6-01 的认证前置节为准。<strong>压缩</strong>不在本拍；<code>Last-Event-ID</code> 存量重放是本端点既有契约，不另扩历史流。</li>
 <li><strong>Redis pub/sub 唤醒 tail</strong>：server 模式的演进方向，空转成本实测后再议；本拍不做。</li>
@@ -139,40 +139,136 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 <li><strong>error 结局</strong>：构造 error run，stream 全程 → terminal 帧 <code>status:"error"</code>，连接关闭。</li>
 <li><strong>心跳</strong>：长工具执行中挂 20s → 至少一条 <code>: ping</code>。</li>
 </ol>
-<p>这五场当时通过，但没有造出「连接建立时积压超过 W」的场景，所以不能作为满 W 分支正确的证据。2026-12-04 之后复现该分支必须用有界读取器，见 §11.1；修复后的机器验收由施工包新增的 server／durable 单测与活体脚本承担。</p>
+<p>这五场当时通过，但没有造出「连接建立时积压超过 W」的场景，所以不能作为满 W 分支正确的证据。2026-12-04 之后复现该分支必须用有界读取器，见 §11.1；修复后的机器验收由新增的 server／durable 单测与活体脚本承担：<code>scripts/acceptance/run_stream_live.sh</code>（curl 级，满 W 三场景）、<code>scripts/acceptance/run_stream_ui_live.sh</code> + <code>run_stream_ui_check.mjs</code>（浏览器级五场）、<code>scripts/acceptance/durable_chat_live.sh</code> 首场新增的存量流重放对账。</p>
 <h2 id="9-原拍待拍项的最终裁定">9. 原拍待拍项的最终裁定</h2>
 <ol type="1">
-<li><strong>web 前端切不切流</strong>：原拍不切；现进入独立施工包，待点头、未施工，见 §11.2。</li>
+<li><strong>web 前端切不切流</strong>：原拍不切；<strong>2026-12-05 已切</strong>（只换「生成中帧」的运输方式，见 §11.2）。</li>
 <li><strong>tail／心跳节奏</strong>：常数 150ms／15s，不开 <code>-sse-tail</code>／<code>-sse-heartbeat</code> 旗标。</li>
 <li><strong><code>retry:</code> 行</strong>：不加；重连节奏由消费方控制。</li>
 <li><strong>event 名</strong>：<code>frame</code> / <code>gone</code> 两个，当前够用；新增事件名属于契约变更，不能借前端切流顺手增加。</li>
 </ol>
 <h2 id="10-闭环所以这解决了什么">10. 闭环：所以这解决了什么</h2>
 <p>外部消费方从「读懂三态 + 抄轮询样板 + 自管节奏」降为「一次 GET，读到 terminal 为止」；服务端从被动等问变为主动送达，且交付字节与拉路同形状、游标同源、收口仍以拉路对账——流上做的一切优化都不碰正确性。翻案代价被钉在最小：四 API 零改动，第五个端点是纯增量。</p>
-<h2 id="11-2026-12-04-复审与待施工项">11. 2026-12-04 复审与待施工项</h2>
-<h3 id="111-已确认缺陷读满-w-后重复推同一批">11.1 已确认缺陷：读满 W 后重复推同一批</h3>
-<p>用 <code>go test -overlay</code> 在不改工作树的情况下挂入诊断测试：W=2，一场 run 造 start + 5 个 delta + terminal，共 7 帧。写入器最多接受 40 次写，防止死循环挂住测试。实际写出的 id 序列是：</p>
-<pre class="text"><code>1 2 1 2 1 2 1 2 …（直到写入上限）</code></pre>
-<p>证据在 <code>tmp/31-前端切流/diag/run1.log</code>。原因是 <code>server.go</code> 的流 handler 在 <code>len(frames) == W</code> 时直接 <code>continue</code>，而 <code>from = next</code> 放在其后；满批路径没有推进游标，也没有 sleep，因此会全速重复头 W 帧。既有 4 个流单测每场只有 3 帧，没有覆盖这一分支。</p>
-<p>待施工修法只有一处行为变化：<strong>把 <code>from = next</code> 移到满批判断之前</strong>。完成线不是只跑原诊断，而是：</p>
+<h2 id="11-2026-12-05-落地满-w-重复推帧修复--web-前端切流">11. 2026-12-05 落地：满 W 重复推帧修复 + web 前端切流</h2>
+<p>2026-12-04 的复审确认了一个缺陷并写出施工包；2026-12-05 按包施工完成。本节记录<strong>已落地的结果</strong>，是这一段的现行真源；施工包原文（当时怎么施工的）留档在 <code>doc/log/2026-12-04-31-前端切流/</code>，由主 Agent 在用户验收后建。</p>
+<h3 id="111-满-w-重复推帧已修">11.1 满 W 重复推帧：已修</h3>
+<p><strong>不修会怎样（一场戏）</strong>：外部消费方挂流看一场长回答。服务端每次最多读 W 条帧，读满说明还有积压，应当立刻推进游标再读一遍把存量追平。改之前 <code>server.go</code> 的流 handler 把「推进游标」写在「读满就立刻重读」之后，于是每读满一批，游标原地不动，下一轮读出来的还是同一批——消费方看到 <code>id: 1 2 1 2 1 2 …</code> 无限循环，永远等不到 terminal（复现：W=2、一场 7 帧的诊断测试，<code>tmp/31-前端切流/diag/run1.log</code>）。</p>
+<p><strong>改了什么</strong>：只有一处行为变化——<code>from = next</code> 移到 <code>if len(frames) == s.w { continue }</code> 之前（<code>server.go:1502</code>）。其余字节零变化：<code>GET /api/runs/{id}/frames</code> 不动，事件名仍是 <code>frame</code> / <code>gone</code>，<code>gone</code> 仍是 13 字节 <code>event: gone\n\n</code>。</p>
+<p><strong>回归证据</strong>：</p>
 <ul>
-<li>先新增 <code>TestRunStreamBacklogBeyondBatch</code> 与 <code>TestDurableRunStreamBacklogBeyondBatch</code>，分别走 Redis 和 SQLite，留下同名测试修复前红、修复后绿；</li>
-<li>两条测试都以写入上限防止回归时挂死，断言 id 恰为 1..7、terminal 收尾、无重复；</li>
-<li>真实端点复现与修复后复跑都使用字节数／事件块数硬上限，不能只设 120 秒时间上限后持续落文件；</li>
-<li><code>run_stream_live.sh</code> 对 server 做流／拉全帧对账，<code>durable_chat_live.sh</code> 对 durable 增加 complete run 的流重放对账。</li>
+<li>单测 <code>TestRunStreamBacklogBeyondBatch</code>（Redis 路径）与 <code>TestDurableRunStreamBacklogBeyondBatch</code>（SQLite 路径）：修复前红、修复后绿（<code>tmp/31-前端切流/evidence/s1-red.log</code>、<code>s1-green.log</code>）；两条都用写入上限防止回归时挂死，断言 id 恰为 1..N、terminal 收尾、无重复。</li>
+<li>活体 <code>scripts/acceptance/run_stream_live.sh</code>（<code>-batch-window 3</code>，所有流读取 4 MiB 硬上限）：金路径 id 严格 +1 连续、末块 terminal、terminal 后零字节、字节上限内收到服务端正常 EOF、帧总数与拉路按 <code>nextOffset</code> 翻页拉全的总数对账；续传 <code>Last-Event-ID: 2</code> → 首块 <code>id: 3</code>；不存在的 runId → 恰好 <code>event: gone\n\n</code>。31 条断言通过。</li>
+<li><code>scripts/acceptance/durable_chat_live.sh</code> 首场 complete run 增加一次存量流重放，与既有 frames 拉取结果对账（17 帧、ids 1..17、terminal 后零字节、服务端 EOF）。</li>
 </ul>
-<h3 id="112-web-前端切流方案已写未点头未施工">11.2 web 前端切流：方案已写，未点头、未施工</h3>
-<p>施工包把「把现在的拉取改为 SSE」限定为对话页观察生成中帧的运输方式；会话状态查询、log 历史与收口仍走拉，Flow／Task 等其它轮询不在范围内。设计要点如下，详细步骤与完成线以 <code>tmp/31-前端切流/施工包.md</code> 为准：</p>
+<p><strong>已知边界（未改）</strong>：<code>-batch-window 0</code> 时 <code>len(frames) == s.w</code> 在「runlive 键在、但这一拍没有新帧」时恒真，handler 会不睡空转。修复前后都如此（读代码得出，未实跑），超出施工包 S1 的字面范围，未改。</p>
+<h3 id="112-web-前端切流已落地">11.2 web 前端切流：已落地</h3>
+<p><strong>范围</strong>：只换「对话页怎么看见一场 run 正在长出来」这一段运输方式——从每 150/400ms 轮询 <code>GET /api/runs/{id}/frames</code> 换成挂一条 <code>GET /api/runs/{id}/stream</code>。会话状态查询、log 历史与收口对账仍走拉路；Flow／Task 等其它轮询不在范围内。</p>
+<p><strong>不换会怎样（一场戏）</strong>：用户在对话页发一条长回答。模型调工具的那几秒一个帧都没有，前端仍按固定节奏发 <code>GET /frames</code>；后台还开着几个会话时，这份轮询按会话数翻倍。断网时 frames 一拉不动，页面挂着「拉不到帧」一直等到 run 跑完，才把全文一次性显示出来。改之后：服务端有帧就推，空等的那几秒前端不再为帧发请求（只剩每 2 秒一次的会话状态查询）；断流先标离线提示，恢复后自己接回来接着往下写。</p>
+<p><strong>做法与理由</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>决定</th>
+<th>做了什么</th>
+<th>没它会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1 运输</td>
+<td>原生 <code>EventSource</code> 消费流端点，命名事件用 <code>addEventListener('frame'/'gone')</code>；帧处理代码（<code>applyFrame</code>）一个字不改</td>
+<td>用 <code>onmessage</code> 收不到命名事件；动帧处理就得连带改收口对账</td>
+</tr>
+<tr>
+<td>D2 谁挂流</td>
+<td>单标签页只让激活实例挂流；后台实例每 2 秒查一次会话状态（<code>STATUS_EVERY_MS</code>），被切回时重新接管</td>
+<td>每个后台会话各挂一条流；浏览器对同一源的并发连接有上限（本包只依赖「有上限」这个事实，具体数值未实测），会把页面卡住</td>
+</tr>
+<tr>
+<td>D3 重新接管</td>
+<td>一律关旧流、从第 1 帧重放，不用 <code>Last-Event-ID</code></td>
+<td>续跑会重建 runlive，旧游标全部作废；带旧游标去接只会接到空</td>
+</tr>
+<tr>
+<td>D4 断流</td>
+<td>不判死：关旧流并让序号失效（挡住浏览器自动重连——它会带 <code>Last-Event-ID</code>，与 D3 相悖）、标 offline、立刻查一次会话状态；没结束就 3 秒后重新接管（<code>STREAM_RETRY_MS</code>）</td>
+<td>断流就收口会把半截回答当定稿；放任自动重连会与「从第 1 帧重放」打架</td>
+</tr>
+<tr>
+<td>D5 收口与状态</td>
+<td>状态查询独立定时且单Flight（<code>queryStatus</code> / <code>statusInFlight</code>）；收口单Flight（<code>settle</code> / <code>settling</code>），先同步关流、让序号失效、清两个定时器，再 await</td>
+<td>terminal 帧与状态落定同时到会收口两次；两个状态查询并飞会互相覆盖判定</td>
+</tr>
+<tr>
+<td>D6 服务端</td>
+<td>同批修满 W 重复推帧（§11.1），其余字节零变化</td>
+<td>长回答的流永远到不了 terminal</td>
+</tr>
+<tr>
+<td>D7 拉路参数</td>
+<td>前端不再有 <code>pollFrames</code>；<code>eventOffset</code> 只剩 <code>api.ts</code> 里 <code>getFrames</code> 的形参（端点与函数都留着，桌面端与外部消费方照旧）</td>
+<td>留两套跟帧代码，改一处忘另一处</td>
+</tr>
+<tr>
+<td>D8 停止</td>
+<td><code>stop()</code> 同步标 stopped、让序号失效、关流、清两个定时器，最后 <code>resolveOnce()</code> 结束等待 Promise；不收口</td>
+<td>旧投递与队列泵悬置；切回来时旧 await 延续会改到新连接上</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>连接序号</strong>：每次新建、关闭或废弃一条流都递增 <code>attachment</code>；事件回调与重连定时器记下创建时的序号，触发时用 <code>isCurrent(seq, src)</code> 核对（令牌没变、观察者没结束、序号一致、就是当前那条流）。序号不一致 = 自己属于旧连接，不能改气泡、收口或再建流。</p>
+<p><strong>四个动作</strong>：</p>
 <ul>
-<li>使用原生 EventSource，但命名事件必须 <code>addEventListener('frame'/'gone')</code>，不能用 <code>onmessage</code> 接收它们。</li>
-<li>单个标签页只让激活实例挂流，后台实例每 2 秒查会话状态；切回时从第 1 帧重放。这个上限不跨标签页，不宣称解决整个浏览器的 HTTP/1.1 连接上限。</li>
-<li>web 重连从第 1 帧重建，不使用 <code>Last-Event-ID</code>；外部消费方的续传契约不变。跨入口续跑会重建 runlive，旧流不能自动发现，这是当前轮询也存在的边界。</li>
-<li><code>detach()</code> 只停止跟帧；<code>stop()</code> 必须关流、清定时器并结束等待 Promise，否则旧投递和队列泵会悬置。</li>
-<li>terminal／gone／状态落定共用单Flight <code>settle</code>，状态查询也单Flight；每次重建连接递增序号，旧事件、旧 await 延续和旧重连定时器不得修改新连接。</li>
-<li>Playwright 除金路径、断流、gone、切走切回外，还必须覆盖永久停止后继续发送、terminal 与状态落定竞争、旧重连回调覆盖新连接三条回归。</li>
-<li>server 与 durable 共用同一 HTTP 契约和前端；落地时同步更新 doc/106，不能用 Redis-only 的描述代替 durable 验收。</li>
+<li><code>detach()</code>（切到后台）：同步关流、序号失效、清重连定时器；状态定时器留着（run 结束照样收口）；气泡 state 不动。</li>
+<li><code>reattach()</code>（重新接管）：关旧流 → 序号++ → <code>loadQuestions()</code> → await 之后重新验身份 → 开新流并置 <code>awaitingReplay</code> → <strong>重放的第一帧到达时</strong>才清场（作废本场实时分段、清正文／思考／工具／用量、置 <code>streaming</code>）→ 之后按帧正常处理。触发点三个：后台实例被切回、断流后的重连定时器、状态查询恢复。</li>
+<li><code>settle(terminalStatus)</code>（唯一一次收口）：先同步关流、序号失效、清两个定时器，再 <code>closeOut</code>（拉 log 整场重建）；之后到来的 terminal / gone / 状态结果只会见到已有 <code>settling</code>。</li>
+<li><code>stop()</code>（永久废弃）：见 D8。</li>
 </ul>
-<p>本节记录的是<strong>待施工方案与已确认缺陷</strong>，不是落地结果；施工、机器验收和用户验收完成后才能改写为已落地。</p>
+<p><strong>事件动作表</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>流上的事件</th>
+<th>前端动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>frame</code>，kind 不是 terminal</td>
+<td><code>applyFrame</code>（19v6-01 §2 的规则原样）；<code>question</code> 帧到达即封口当前段</td>
+</tr>
+<tr>
+<td><code>frame</code>，kind = terminal</td>
+<td><code>settle(f.status ?? 'complete')</code></td>
+</tr>
+<tr>
+<td><code>gone</code></td>
+<td><code>settle(null)</code>（按 log 收口）</td>
+</tr>
+<tr>
+<td><code>error</code>（断流）</td>
+<td><code>onError</code>：关流、序号失效、标 offline、立刻查一次会话状态——已结束就收口；没结束就 3 秒后 <code>reattach()</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>状态探测的三态</strong>（<code>probeRun</code>）：<code>settled</code> = 这场 run 已结束（会话 <code>liveRunId</code> 变空或易主）；<code>live</code> = 还在跑；<code>unknown</code> = 连不上引擎（引擎挂了／断网／代理断了）。</p>
+<p><strong>超出 D4 字面的两处实现修正</strong>（施工中由浏览器级活体暴露，已修）：</p>
+<ol type="1">
+<li><strong>状态查询连不上时以前不标 offline</strong>。原实现把查询失败当成「未结束」，收口时机交给流自己的 error 分支；可 SSE 连接半开着时一个 <code>error</code> 都不来（实测：kill -9 引擎后 30 秒内 run 流的 <code>EventSource</code> 无 error、状态查询全 500、页面无提示）。修法：探测改成三态，<code>statusTick</code> 在「连着两拍 <code>unknown</code> 且这两拍没有帧到过」时标 <code>offline</code>；恢复（<code>live</code> + 屏上是 offline + 没有重连定时器在等 + 新流不在等第一帧）时 <code>reattach()</code>。修复后实测：离线提示 4.0 秒出现并保持，正文 137 字全程不动。</li>
+<li><strong><code>reattach()</code> 以前先清场再开流</strong>。服务端连不上时新流一个帧都拿不到，先清空会把用户已经看到的正文抹掉、还把状态改回 <code>streaming</code>（离线提示消失）。修法：清场（<code>resetLive</code>）推迟到重放的第一帧到达。实测：引擎重启后页内重新接管，run 流 1→2 条、重放帧到达、正文 79→107 字、状态回 <code>streaming</code>，约 17 秒后收口成 <code>interrupted</code> + 「继续这一轮」。</li>
+</ol>
+<p><strong>已知边界（未改）</strong>：</p>
+<ul>
+<li><code>awaitingReplay</code> 只在关流与重放首帧两处清零。若新流半开（无帧、无 error）而状态查询正常，页内不会再重试接管（读代码得出，未实跑复现）。</li>
+<li>服务端的 <code>gone</code> 是 13 字节 <code>event: gone\n\n</code>，<strong>没有 data 行</strong>；浏览器不派发没有 data 行的事件（实测），所以前端的 <code>gone</code> 监听器在真实浏览器里收不到。收口仍由「断流 → 状态查询」兜住；e2e 用例断言的是结果（气泡按 log 重建、之后不再开流）。</li>
+</ul>
+<p><strong>回归证据</strong>：<code>npm run typecheck</code> / <code>npm run build</code> / <code>npm test</code>（27/27）；Playwright <code>multisession.spec.ts</code> 7 条 + <code>run-stream.spec.ts</code> 7 条；<code>scripts/acceptance/run_stream_ui_live.sh</code> 五场（实跑 60 条断言全过，场景 3 与场景 4 的主框架导航实测都是 0 次）；<code>assert_contract.py</code>（REST 字节零变化）。原始日志是施工期证据，随留档归档。</p>
+<p><strong>活体脚本里的断流机制</strong>（两场不同，都量在页内）：</p>
+<ul>
+<li>场景 3（断网恢复）：<code>context.setOffline(true)</code> 不拆已建立的 localhost SSE（实测：断网后帧照样推、气泡一直 <code>streaming</code>），只杀引擎时 Vite 代理也不主动关客户端连接，所以这一场靠停掉 Vite 让浏览器这侧的连接真断；而 Vite 客户端在 dev server 回来时会整页重载（实测），所以重启的那一台用 <code>server.ws: false</code> 让它探测不到 WebSocket、页面不重载。</li>
+<li>场景 4（<code>kill -9</code>）：只杀隔离引擎、不停 Vite。离线提示来自「状态查询连不上」这条路径（run 流的 <code>EventSource</code> 多半半开着、一个 <code>error</code> 都不来）；租约过期后气泡变 <code>interrupted</code> + 「继续这一轮」，点它续跑收口。</li>
+<li>两场都断言<strong>主框架导航 0 次</strong>，钉住「量到的是页内 <code>reattach</code>，不是重载后的 <code>activate</code>」。</li>
+</ul>
 
 </main>
 <footer class="foot">

@@ -1,7 +1,8 @@
 # doc/ 文档索引
 
 > 性质：**索引**，不是方案。本文只回答「这篇文档是什么、能不能照着施工、代码在哪、被谁取代」。
-> 最后核对：2026-12-04（**对话召回改工具已落地、机器验收绿、待用户验收**：线二对话召回从「每轮 run 自动 push 注入 `<dialogue-context>`」改为「模型主动调用的常驻工具 `search_dialogue`」——真 run 实测不相关对话被误注入（两臂无相关度门槛 + 语料小），参考实现（openai-agents-python / kimi-code）均不做每轮自动检索。落点 `internal/runengine/dialoguetool.go`（`DialogueRecallPort` 端口 + 工具）、`internal/app/app.go`（摘 `SetDialogueQuery`、注入 port）、`internal/runengine/{store,worker}.go`（装配门控 RAG=on）、`internal/config/model.go`（系统提示词提醒）；检索链与渲染一字不动。快闸 `TestSearchDialogue*` + `TestContractToolTiering`；契约用例 38 描述与 `declared_not_asserted` 同批；隔离引擎全量契约 755 过（唯一红 `84-dialogue-status#1` 与改前 HEAD 引擎同签名——既有套件时序，单跑 84 绿）；活体脚本 `dialogue_hybrid_realrun_live.sh`/`dialogue_hybrid_live.sh`/`memory_pipeline_live.sh` 随改；细则见 doc/108、doc/29 §6、doc/84 §7/§8.2。**commit 50d0509**。下行保留同日 Cookie 基线：）
+> 最后核对：2026-12-05（**web 前端切流＋流端点满 W 修复已落地、待用户验收**：web 对话页观察「生成中帧」从轮询 `GET /api/runs/{id}/frames` 换成 `GET /api/runs/{id}/stream`（`web/src/{chat,api}.ts`：单标签页只让激活实例挂流，后台实例每 2 秒查会话状态、被切回时从第 1 帧重放；断流标 offline → 立刻查状态 → 3 秒后重新接管；收口仍以拉路 log 对账）；同批修掉流端点「积压超过单批上限 W 时原地重复推同一批帧、到不了 terminal」（`server.go` 把 `from = next` 移到满批判断之前 + 两条 >W 回归单测）；`GET /frames` 端点与 `api.ts` 的 `getFrames` 保留，四 API 契约字节零变化；活体入库 `scripts/acceptance/{run_stream_live.sh,run_stream_ui_live.sh,run_stream_ui_check.mjs}`，`durable_chat_live.sh` 首场新增存量流重放对账；细则见 doc/31 §11。**未 commit**。下行保留 2026-12-04 基线：）
+> 此前核对 2026-12-04（**对话召回改工具已落地、机器验收绿、待用户验收**：线二对话召回从「每轮 run 自动 push 注入 `<dialogue-context>`」改为「模型主动调用的常驻工具 `search_dialogue`」——真 run 实测不相关对话被误注入（两臂无相关度门槛 + 语料小），参考实现（openai-agents-python / kimi-code）均不做每轮自动检索。落点 `internal/runengine/dialoguetool.go`（`DialogueRecallPort` 端口 + 工具）、`internal/app/app.go`（摘 `SetDialogueQuery`、注入 port）、`internal/runengine/{store,worker}.go`（装配门控 RAG=on）、`internal/config/model.go`（系统提示词提醒）；检索链与渲染一字不动。快闸 `TestSearchDialogue*` + `TestContractToolTiering`；契约用例 38 描述与 `declared_not_asserted` 同批；隔离引擎全量契约 755 过（唯一红 `84-dialogue-status#1` 与改前 HEAD 引擎同签名——既有套件时序，单跑 84 绿）；活体脚本 `dialogue_hybrid_realrun_live.sh`/`dialogue_hybrid_live.sh`/`memory_pipeline_live.sh` 随改；细则见 doc/108、doc/29 §6、doc/84 §7/§8.2。**commit 50d0509**。下行保留同日 Cookie 基线：）
 > 此前核对 2026-12-03（**身份层 Cookie 会话已落地、机器验收绿、待用户验收**：web 前端登录态改 HttpOnly cookie + PG `web_sessions` 行，前端删除票管理；Bearer + refresh 轮换保留给 curl／原生 App，双轨按是否带 Authorization 头区分；新业务码 111106；refresh 轮换「旧票重现」判罚软化分两态；既有端点响应 JSON 字节零变化。落点 `internal/runengine/{auth,web_session_store,origin,identity_store,server}.go`、`web/src/{auth,mutation,App}`；契约用例 106–109、活体 `auth_cookie_live.sh`；细则见 doc/40 §4.2g、19v6-01 认证前置节与 doc/16 §2c 新行。**未 commit**。下行保留同日基线：）
 > 此前核对 2026-12-02（新增 [doc/106](106-三块运行形态.md) **第一包已施工、待验收**：产品按 server／client／durable 三块讨论。server = 现在的 `yktako` + Vue。第一包是 `yktako -durable`（本机 SQLite，不拨号中心 PG／Redis）上的一场聊天，活体脚本在 8971 通过。client、Electron、工具派到桌面、持久 Task 还没有。能力表未翻已落地。同日另有 [doc/105](105-deferred工具名录.md) **方案待点头、未施工**：deferred 工具（现状 = `mcp__` MCP 工具）加只含名字的常驻名录，载具 = `tool_search` 描述（门牌）；先见名、再用现有 `tool_search` 装载；不碰 client mode 终态／`mcp__`=deferred／激活集只活一场 run 三条裁定，四 API 契约字节零变化。未改变任何已落地能力状态。下行保留 2026-11-30 基线：）
 > 此前核对 2026-11-30（[doc/104](104-Go项目结构重构.md) **批次 1 · Dialogue 迁出已落地、已验收**：对话检索迁入 `internal/dialogue`，新增组合根 `internal/app` 与信封包 `internal/httpapi`，包边界机器检查入库；批次 2–4（Flow／编排／记忆）未施工。此前 [doc/103](103-项目诊断页.md) **已落地、已验收**：把 doc/101/102 的两个独立诊断直达页收成一页三页签 `/diagnostics?workspaceId=…&tab=dialogue|memory|files`（对话原文／Memory items／记忆文件），恢复可收起项目侧栏、诊断页内右键就地换项目，记忆文件页签接既有 `GET /api/dev/memory-file`；后端零改动，doc/101/102 端点契约仍现行、只页面形态被取代；顺带修收起态展开按钮被主面板盖住的全局布局 bug。此前 [doc/102](102-记忆诊断页.md)、[doc/101](101-对话检索诊断页.md) 已落地；2026-11-28：[doc/100](100-Flow能力场景样例.md) Flow 人手四案；[doc/99](99-记忆能力场景样例.md) 记忆人手五案；[doc/96](96-理想记忆体系.md)／[doc/97](97-记忆能力Eval.md) 仍待点头；doc/95／doc/92／doc/93／doc/89／doc/98 已落地状态不变）。
@@ -89,8 +90,8 @@
   - 端点字节真源；含 SSE 端点（doc/31）的翻案标注。2026-10-21 校准：帧 kind 断言改七种（补 `usage` / `resume`）、session 响应补 `lastRunStatus`/`lastRunId`/`workspaceId`。**2026-11-23**：帧 kind 全集改十种（补 `task` / `question` / `reasoning`）——`reasoning` 是模型思考帧，只进 runlive、不落库、不计入帧计数
 
 - **19v6-02** [reconcile 与双游标](19-v6/19v6-02-reconcile与双游标.md) ✅
-  - 落点：`server.go`、`redisstore.go`、`store.go`
-  - 客户端流程与 `eventOffset` 语义
+  - 落点：`server.go`、`redisstore.go`、`store.go`；web 前端 `web/src/{chat,api}.ts`
+  - 客户端流程与 `eventOffset` 语义。**2026-12-05**：web 前端这一步的「生成中帧」改走流（doc/31 §11.2），拉路仍是正确性依据与收口对账口径
 
 - **19v6-03** [存储形态与生命周期](19-v6/19v6-03-存储形态与生命周期.md) ✅
   - 落点：`pgstore.go`、`redisstore.go`、`store.go`
@@ -168,9 +169,9 @@
   - 落点：`journal.go`、`worker.go`、`resume_test.go`、`web/src/api.ts`、`web/src/chat.ts`、`web/src/App.vue`
   - A1–A5 已落地；A6 自动巡检 2026-10-21 裁为客户端触发式恢复（server 巡检不做）；**A8 前端 reattach 已落地并验收**（interrupted 琥珀提示 +「继续这一轮」按钮，2026-10-21）；A7 回归收口已跑（`go test -count=1` 25.3s 绿、vet 干净、`19v6-04` 矩阵重放全过）。**2026-10-22**：§10.1/§10.2/§10.4 的期望字节已随 [doc/40](40-响应信封统一.md) 换信封（404 `112002`、409 三态 `112102`/`112103`/`112104`）
 
-- **31** [SSE 流式端点](31-sse流式端点.md) ✅（端点已落地；**2026-12-04 复审确认读满 W 时重复推帧，待修；web 前端切流施工包待点头、未施工**）
-  - 落点：`server.go`、`redisstore.go`、`stream_test.go`；web 待施工面：`web/src/{chat,api}.ts`
-  - 同一帧面的第二种运输方式；拉是正确性、流是优化。server 帧存 Redis，durable 帧存 SQLite，共用 `ReadFrames`；复审与待施工完成线见 doc/31 §11
+- **31** [SSE 流式端点](31-sse流式端点.md) ✅（端点 2026-10-18 落地；**2026-12-05：读满 W 重复推帧已修、web 前端已切流**）
+  - 落点：`server.go`（`from = next` 先于满批判断）、`redisstore.go`、`stream_test.go`（两条 >W 回归）、`web/src/{chat,api}.ts`（观察者与 `openRunStream`）、`scripts/acceptance/{run_stream_live.sh,run_stream_ui_live.sh,run_stream_ui_check.mjs}`、`scripts/acceptance/durable_chat_live.sh`（首场存量流重放对账）
+  - 同一帧面的第二种运输方式；拉是正确性、流是优化。server 帧存 Redis，durable 帧存 SQLite，共用 `ReadFrames`；web 对话页自 2026-12-05 起「生成中帧」走流、收口仍按 log 对账，做法／契约／证据见 doc/31 §11
 
 - **32** [media_offload（对话只存 path）](32-media-offload.md) ✅
   - 落点：`media.go`、`media_send.go`、`media_tokens.go`、`filetools.go`、`pdftext.go`、`pdftool.go`、`midfold.go`、`worker.go`、`guard.go`、`profile.go`、`compact.go`、`provider-catalog.json`、`media_test.go`
@@ -299,9 +300,9 @@
   - 落点：`web/src/{chat.ts,App.vue,api.ts}`（前端零后端改动）；2026-11-03 分段补记同批动 `internal/runengine/{store.go,pgstore.go,types.go,waittools.go,questions.go}` 与契约测试
   - 对话页把**每一次**工具调用画成工具卡（帧与 runlog 两条路径、按 `toolCallId` 配对）：删掉「只认技能三件」的白名单；摘要行 + 展开看参数／回执原文，失败按「错误：」前缀标「失败」，参数 2,000 / 回执 8,000 字符截断；初始窗口与翻页加了「回执找不到同批调用行就往前扩一页」的取数规则。翻掉 doc/52 C5 的窄口（卡片机制保留、筛选去掉），子代理行带 `agent` 前缀。**2026-11-03**：等人工具边界开始把正文切段（runlog assistant 行 payload `segments`），问题卡与答案气泡可按真实先后排开；普通工具调用仍只分「卡片在上/在下」两块
 
-- **60** [前端多会话并发](60-多会话并发.md) ✅（2026-11-01，A1–A6）
-  - 落点：`web/src/{App.vue,chat.ts,chatpool.ts}`、`web/test/chatpool.test.ts`、`web/e2e/multisession.spec.ts`（后端零改动、契约字节零变化）
-  - 前端从「全局一个 `useChat()`」改成「每个打开过的会话一个实例」：切走不打断轮询，草稿／排队消息／游标随会话保留；空对话在输入区可选项目落点、侧栏项目行「＋」可直接开新对话；删除／换租户／上限 8（只淘汰已持久化、不在跑、没草稿的实例）收口；侧栏「运行中」先用本 tab 的 `busy` 本地信号，刷新/跨端的运行状态留 P1（列表接口加 `liveRunId`）
+- **60** [前端多会话并发](60-多会话并发.md) ✅（2026-11-01，A1–A6；2026-12-05 后台实例的跟法变了）
+  - 落点：`web/src/{App.vue,chat.ts,chatpool.ts}`、`web/test/chatpool.test.ts`、`web/e2e/{multisession,run-stream}.spec.ts`（后端零改动、契约字节零变化）
+  - 前端从「全局一个 `useChat()`」改成「每个打开过的会话一个实例」：切走不打断轮询，草稿／排队消息／游标随会话保留；空对话在输入区可选项目落点、侧栏项目行「＋」可直接开新对话；删除／换租户／上限 8（只淘汰已持久化、不在跑、没草稿的实例）收口；侧栏「运行中」先用本 tab 的 `busy` 本地信号，刷新/跨端的运行状态留 P1（列表接口加 `liveRunId`）。**2026-12-05 起后台实例不再跟帧**（doc/31 §11.2）：只让激活实例挂流，后台实例每 2 秒查一次会话状态、被切回时从第 1 帧重放
 
 - **61** [并发控制设计](61-并发控制设计.md) ✅（2026-11-03，设计说明，无新增代码）
   - 落点：`internal/runengine/{pgstore.go,store.go,redisstore.go,filefp.go,filetools.go}`
@@ -407,7 +408,7 @@
 
 - **106** [三块运行形态：server、client、durable](106-三块运行形态.md) ⬜（2026-12-02 立项；第一包已施工、待验收，整条能力未标已落地）
   - 落点：第一包 `yktako -durable`（`cmd/yktako/main.go`、`internal/runengine/durable_store.go`、`durable_live.go`）。现有 server 仍是 `NewServer`、`server.go`、`web/src/App.vue`。client 未施工
-  - 产品只按三块讨论：server 是已经存在的 Web Chat SaaS；client 是连接后端的桌面，可执行后端派来的本机工具，不自存 Agent／Task／run；durable 是可单独跑在任意服务器上的轻量运行时，用本机 SQLite／文件留下 Agent／Task／run，不经过中心 PG／Redis。这条线新增 durable，以及 client 能连上它。不另做 SaaS、不另做 Cloud Agent、不把现有 server 拆开、不把同一场 run 在两个后端之间搬运。doc/87 的壳与审批稿仍有效，其「客户端不执行工具」「桌面 = 整台引擎换 SQLite」不再作为产品定义。第一包 `tmp/106-durable最小一场/施工包.md` 已施工、待验收：durable 上一场聊天，页面用 `TAKO_ENGINE` 指过去。工具派到桌面与 Electron 不在这一包
+  - 产品只按三块讨论：server 是已经存在的 Web Chat SaaS；client 是连接后端的桌面，可执行后端派来的本机工具，不自存 Agent／Task／run；durable 是可单独跑在任意服务器上的轻量运行时，用本机 SQLite／文件留下 Agent／Task／run，不经过中心 PG／Redis。这条线新增 durable，以及 client 能连上它。不另做 SaaS、不另做 Cloud Agent、不把现有 server 拆开、不把同一场 run 在两个后端之间搬运。doc/87 的壳与审批稿仍有效，其「客户端不执行工具」「桌面 = 整台引擎换 SQLite」不再作为产品定义。第一包 `tmp/106-durable最小一场/施工包.md` 已施工、待验收：durable 上一场聊天，页面用 `TAKO_ENGINE` 指过去。工具派到桌面与 Electron 不在这一包。**2026-12-05**：该篇 §2 的 server 链路行改为「页面经 stream 看生成中帧、经 log 收口」（桌面链路行不动，桌面端不在该批）；durable 的流路由 `durable_chat_live.sh` 首场存量重放与 `TestDurableRunStreamBacklogBeyondBatch` 覆盖（doc/31 §11.1）
 
 - **87** [桌面客户端方案](87-桌面客户端方案.md) ⬜（方案待点头，2026-11-21 立项；施工在独立分支、排服务端待做项之后。**2026-12-02：产品切块改由 [doc/106](106-三块运行形态.md) 说明**）
   - 落点：—（未施工。预计 `yk-tako-eino/desktop/`（Electron main/preload/打包，新目录）、`yk-tako-eino/web/`（`debug.html` 多页入口 + `src/debug/` + `contract.ts`；现有文件除 `vite.config.ts`/`package.json` 最小改动外不动）、`internal/runengine/`（SQLite 后端、检索 sqlite 模式两臂、审批 kind、diff 捕获）、`scripts/acceptance/`（新契约用例）；`AGENTS.md` 三处过期表述随落地修正）

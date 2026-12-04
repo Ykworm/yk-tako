@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="101--对话检索诊断页dev--按项目">101 · 对话检索诊断页（dev · 按项目）</h1>
 <blockquote>
-<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行）</strong> 状态：✅ 代码与文档已施工；契约用例 85 已实跑 12/12，真实“周末什么时候上线”由 Milvus 语义臂命中“周六凌晨”（binding=ready）；用例 103/104 已通过，空查询分页另经真实接口、浏览器两页走查与 2 条 Playwright 断言验证。全量 Go 测试另有一项既有记忆迁移测试失败。2026-11-30 用户验收，提交随 doc/103 同批。 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/dialogue-retrieval</code>、不渲染应用侧栏、无跨页导航」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=dialogue</code> 的「对话原文」页签，恢复可收起项目侧栏。本文的<strong>端点契约</strong>（<code>/api/dev/dialogue-retrieval/{status,project,query,chunks}</code>）、整宽路径、status 折叠、三路整宽标签页、workspace 锁死、空查询倒序分页等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>DialogueRetrievalView.vue</code> 承载。 真源关系：对话混合检索机制真源 <a href="84-历史对话混合检索方案.html">doc/84</a>；项目容器路径 <a href="76-项目内容目录与运行资源容器.html">doc/76</a>；侧栏右键菜单 <a href="50-侧栏项目树.html">doc/50</a> A6；人手 Eval 场景 <a href="99-记忆能力场景样例.html">doc/99</a>（尤其案 D／E1）。<strong>不改</strong> active 记忆（<code>memory_items</code>／markdown 文件）的读写契约。</p>
+<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行）</strong> 状态：✅ 代码与文档已施工；契约用例 85 已实跑 12/12，真实“周末什么时候上线”由 Milvus 语义臂命中“周六凌晨”（binding=ready）；用例 103/104 已通过，空查询分页另经真实接口、浏览器两页走查与 2 条 Playwright 断言验证。全量 Go 测试另有一项既有记忆迁移测试失败。2026-11-30 用户验收，提交随 doc/103 同批。 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/dialogue-retrieval</code>、不渲染应用侧栏、无跨页导航」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=dialogue</code> 的「对话原文」页签，恢复可收起项目侧栏。本文的<strong>端点契约</strong>（<code>/api/dev/dialogue-retrieval/{status,project,query,chunks}</code>）、整宽路径、status 折叠、三路整宽标签页、workspace 锁死、空查询倒序分页等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>DialogueRetrievalView.vue</code> 承载。 <strong>空查询三路浏览（2026-12-03）</strong>：查询文本留空时不再只浏览 PG——ES／Milvus 两臂也按对话完成时间倒序回最近入库（<code>POST query</code> 空 query = <code>queryMode:"browse"</code>，两臂 score=0、merged 恒空；契约见 <a href="84-历史对话混合检索方案.html">doc/84</a> §8.3）。§5.1 的「不向 ES 或 Milvus 发请求」随之作废；ES／Milvus 浏览不分页（PG 分页不变）。 真源关系：对话混合检索机制真源 <a href="84-历史对话混合检索方案.html">doc/84</a>；项目容器路径 <a href="76-项目内容目录与运行资源容器.html">doc/76</a>；侧栏右键菜单 <a href="50-侧栏项目树.html">doc/50</a> A6；人手 Eval 场景 <a href="99-记忆能力场景样例.html">doc/99</a>（尤其案 D／E1）。<strong>不改</strong> active 记忆（<code>memory_items</code>／markdown 文件）的读写契约。</p>
 </blockquote>
 <h2 id="0-结论">0. 结论</h2>
 <p>在 <strong>引擎 <code>-dev</code></strong> 下，侧栏<strong>项目右键</strong>增加「对话检索诊断」入口，打开一页，用来人手验证：这个项目的对话有没有进 ES／Milvus／PG 正本、换说法能不能命中、索引管线是否健康。</p>
@@ -39,7 +39,7 @@
 <li><strong>整宽标签页</strong>：ES、Milvus、PG（<code>dialogue_chunks</code>）三路查询一次显示一个结果标签页；三路请求仍并行执行，切标签不重复请求。<strong>workspace 过滤锁死不可摘</strong>；可选模糊检索 + session 下拉。</li>
 <li><strong>独立页</strong>（⚠️ 形态已被 <a href="103-项目诊断页.html">doc/103</a> 取代）：<del>诊断直达路由不渲染应用侧栏，主区域使用整个标签页；页内没有返回或跨页导航</del> → 现为合一页 <code>/diagnostics</code> 的「对话原文」页签，<strong>恢复可收起项目侧栏</strong>，可就地换项目。</li>
 </ul>
-<p>本页只服务 <strong>对话 Episode</strong>，不展示、不编辑 <code>memory_items</code>。（合一页里 <code>memory_items</code> 与 markdown 文件由兄弟页签「Memory items」「记忆文件」承载，见 <a href="103-项目诊断页.html">doc/103</a>；本「对话原文」页签仍只管对话。）</p>
+<p>本页只服务 <strong>对话情景记忆</strong>，不展示、不编辑 <code>memory_items</code>。（合一页里 <code>memory_items</code> 与 markdown 文件由兄弟页签「Memory items」「记忆文件」承载，见 <a href="103-项目诊断页.html">doc/103</a>；本「对话原文」页签仍只管对话。）</p>
 <h2 id="1-背景与病灶">1. 背景与病灶</h2>
 <p>人手跑记忆／对话 Eval（如 doc/99 案 D：原文「周六」问「周末」）时，常要回答三句：</p>
 <ol type="1">
@@ -231,13 +231,13 @@
 <tr>
 <td>ES</td>
 <td>词法／BM25</td>
-<td>近似「模糊」词面匹配</td>
+<td>词面匹配；<strong>留空 = 浏览最近入库</strong>（无分数，不分页）</td>
 <td>复用 <code>POST /api/dev/dialogue-retrieval/query</code> 的 <code>lexical</code>（请求须带 <code>workspaceId</code>）</td>
 </tr>
 <tr>
 <td>Milvus</td>
 <td>向量近邻</td>
-<td><strong>语义</strong>相似，不是字符串模糊</td>
+<td><strong>语义</strong>相似，不是字符串模糊；<strong>留空 = 浏览最近入库</strong>（无分数，不分页）</td>
 <td>同接口的 <code>vector</code></td>
 </tr>
 <tr>
@@ -248,9 +248,9 @@
 </tr>
 </tbody>
 </table></div>
-<h3 id="51-查询串留空按时间分页浏览">5.1 查询串留空：按时间分页浏览</h3>
-<p>用户打开页面却不输入查询文本时，默认进入 PG 原文块标签页并加载第一页。每页默认 10 条，可选 5／10／20 条；查询文本留空时不向 ES 或 Milvus 发请求，因为空文本没有可检索的词面或语义。页面显示总数、当前页范围、上一页与下一页，最后一页禁用“下一页”。</p>
-<p>排序按对话完成时间 <code>runs.finished_at DESC NULLS LAST, run_id DESC</code>，不按索引写入时间。这样后完成的对话先出现；同一对话有多个已完成轮次时，后完成的轮次先出现。<code>offset</code> 从 0 开始且必须非负；越界页返回空 <code>items</code>，<code>total</code> 仍是筛选后的总数。修改查询文本、会话或每页条数时，offset 归零并清掉旧结果，避免把上一组筛选的记录当成新结果。</p>
+<h3 id="51-查询串留空三路浏览最近入库">5.1 查询串留空：三路浏览最近入库</h3>
+<p>用户打开页面却不输入查询文本时，三路都进入浏览模式。PG 原文块按时间分页浏览，每页默认 10 条，可选 5／10／20 条，显示总数、当前页范围、上一页与下一页，最后一页禁用“下一页”。ES 与 Milvus 两臂走 <code>POST query</code> 空 query（<code>queryMode:"browse"</code>）：各按对话完成时间倒序回最近入库的 limit 条，score 一律 0、merged 恒空（浏览没有相关性分数，不参与 RRF），<strong>不分页、不显示总数</strong>——操作员用它对质「索引里最新进了什么、脱敏与时间戳对不对」。两臂分数位显示「最近入库」；输入查询文本后恢复 BM25／COSINE 真实分数。</p>
+<p>排序按对话完成时间 <code>runs.finished_at DESC NULLS LAST, run_id DESC</code>，不按索引写入时间。这样后完成的对话先出现；同一对话有多个已完成轮次时，后完成的轮次先出现。<code>offset</code> 从 0 开始且必须非负；越界页返回空 <code>items</code>，<code>total</code> 仍是筛选后的总数。修改查询文本、会话或每页条数时，offset 归零并清掉旧结果，避免把上一组筛选的记录当成新结果。Milvus 浏览的「最近」在其过滤集前 1000 条内成立（Query 无 ORDER BY，见 doc/84 §8.3）。</p>
 <p>可选：同一次 query 已有 <code>merged</code>（RRF）——可在三列之外加第四窄列或折叠「合并结果」，非必须。</p>
 <p>session 下拉：<code>GET /api/sessions?workspaceId=</code> 的 <code>title</code>（首条用户消息截断）＋ <code>id</code>。</p>
 <h2 id="6-路径栏整宽">6. 路径栏（整宽）</h2>
@@ -272,13 +272,13 @@
 <li>查询 limit 沿用现有上限（query 缺省 10、最大 20）；PG 列表也要有上限，禁止一次拉爆。</li>
 </ul>
 <h2 id="9-与-eval-的关系">9. 与 Eval 的关系</h2>
-<p>本页满足对话 Episode <strong>人手验证</strong>（doc/99 案 D／doc/97 E1–E2 方向）：有没有块、换说法能否命中、三臂是否打架、status 是否在骗你。</p>
+<p>本页满足对话情景记忆<strong>人手验证</strong>（doc/99 案 D／doc/97 E1–E2 方向）：有没有块、换说法能否命中、三臂是否打架、status 是否在骗你。</p>
 <p><strong>不够也不负责</strong>：pipeline C2／C3／C4／C7（<code>memory_items</code> 状态机）——继续用观测口／SQL／另页。</p>
 <h2 id="10-完成线">10. 完成线</h2>
 <ol type="1">
 <li><code>-dev</code> 引擎：项目右键可见入口；非 <code>-dev</code> 不可见；点击后新标签页打开且原标签页不变，诊断页无返回按钮。</li>
 <li>打开页：status 默认折叠，字段与既有 status 接口一致；binding stale、任一臂 unhealthy、failed&gt;0 或读取失败时摘要红色显示“状态异常”；路径三元组非空且指向该 <code>workspaceId</code>。</li>
-<li>三路查询：workspace 锁死；带 session／查询串可滤；ES／Milvus／PG 使用整宽标签页，一次只显示一个臂，三路请求并行且切标签不重复请求；PG 只见本项目 chunks。查询串留空时默认按完成时间倒序分页浏览 PG，修改筛选回到第一页。</li>
+<li>三路查询：workspace 锁死；带 session／查询串可滤；ES／Milvus／PG 使用整宽标签页，一次只显示一个臂，三路请求并行且切标签不重复请求；PG 只见本项目 chunks。查询串留空时三路都按完成时间倒序浏览最近入库（PG 分页；ES／Milvus 各回最近 limit 条、score=0、分数位显示「最近入库」），修改筛选回到第一页。</li>
 <li>诊断直达路由不渲染应用侧栏、页面导航或聊天操作，主区域占满标签页；无 hybrid 时页不崩，提示清晰。</li>
 <li><code>npm run typecheck</code>／<code>build</code>；相关 Go 单测／契约若动信封则同批改 <code>expected.json</code>。</li>
 <li>人手：用 doc/99 案 D 种子走一遍，能在页上对质「周六／周末」。</li>

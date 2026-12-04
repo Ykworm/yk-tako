@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>批次 1 · Dialogue 迁出 — 验收记录 · tako 文档</title>
+<meta name="description" content="初稿声称的进度与施工包有 8 处偏差，全部返工后才进入验收：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/evidence/验收记录.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="批次 1 · Dialogue 迁出 — 验收记录 · tako 文档" />
+<meta property="og:description" content="初稿声称的进度与施工包有 8 处偏差，全部返工后才进入验收：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/evidence/验收记录.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="批次 1 · Dialogue 迁出 — 验收记录 · tako 文档" />
+<meta name="twitter:description" content="初稿声称的进度与施工包有 8 处偏差，全部返工后才进入验收：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../../assets/tako-architecture.html">架构总览</a><a href="../../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../../assets/tako-data-model.html">数据与存储</a><a href="../../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="批次-1--dialogue-迁出--验收记录">批次 1 · Dialogue 迁出 — 验收记录</h1>
+<blockquote>
+<p>对应施工包：<code>tmp/104-dialogue/施工包.md</code>（doc/104 批次 1）。 日期：2026-11-30。施工：主 Agent + 开发模型（中途接手与终审返工）。 最终状态：完成线 14/14 全勾；8/8 活体 EXIT=0；契约 681 过/1 模式互斥失败（非回归）； 六端点基线对质逐字节一致。未 commit（等用户定粒度）。</p>
+</blockquote>
+<h2 id="0-基线施工前">0. 基线（施工前）</h2>
+<ul>
+<li>六个端点真实响应：<code>evidence/baseline/</code>（hybrid 隔离引擎 8943 实跑捕获）。</li>
+<li>基线红（本批不修，施工包 §2 非目标）：
+<ul>
+<li><code>TestUpgradePathOnRealLegacySchema</code>（runengine，记忆域）：开发库内容漂移， 硬编码期望 371 行 vs 实际 360 行。</li>
+<li><code>TestRunInternalModeHostExecutesStarlarkWithoutOrdinaryEnvironment</code>（cmd/yktako， Flow 域）：Host 内部模式写结果文件报 <code>result_write_failed</code>（tmp 目录不存在）。</li>
+</ul></li>
+<li>施工后 <code>go test ./...</code> 全量复跑：红的仍是这两个，无新增（§3）。</li>
+</ul>
+<h2 id="1-终审发现的偏差与返工开发模型初稿--主-agent-终审">1. 终审发现的偏差与返工（开发模型初稿 → 主 Agent 终审）</h2>
+<p>初稿声称的进度与施工包有 8 处偏差，全部返工后才进入验收：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>偏差</th>
+<th>违反</th>
+<th>处置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>runengine 残留 <code>dialogue_http.go</code>/<code>dialogue_scope.go</code>，检查脚本为其开例外</td>
+<td>§4.1 硬条件</td>
+<td>改名 <code>http_dialogue.go</code>/<code>recall_scope.go</code>，删例外</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>OnWorkspaceDeleted</code> 多出未使用的 <code>tenantID</code> 参数</td>
+<td>§4.3 签名</td>
+<td>接口/调用点/实现/fake 全删</td>
+</tr>
+<tr>
+<td>3</td>
+<td>rebuild 入口缺拨号前空 DSN 拒绝；GORM Warn logger 丢失；<code>LoadDialogueRebuildConfig</code> 注释谎称做了 DSN 检查</td>
+<td>§4.5/§4.6</td>
+<td>main.go 补 <code>PG DSN 为空（-pg）</code> 预检 + <code>logger.Default.LogMode(logger.Warn)</code>；注释改实</td>
+</tr>
+<tr>
+<td>4</td>
+<td>边界检查是 AST 文本匹配且跳过 _test.go</td>
+<td>§4.8（go/types 扫生产+测试）</td>
+<td>重写为 go/types（<code>go list -export -json -test -deps</code> + gc 导出数据）；探针验证可判红（含别名违规）；shell 脚本改 go list 允许列表</td>
+</tr>
+<tr>
+<td>5</td>
+<td>dialogue 测试经生产文件导出的夹具持有 <code>*runengine.Store</code>；两个指定测试未迁外部</td>
+<td>§4.9</td>
+<td>全部改为自持 <code>*gorm.DB</code>（<code>db_fixture_test.go</code>）；两个测试迁入 <code>internal/app/dialogue_tx_test.go</code>（真实 HTTP DELETE/PATCH + 另开只读连接核对）</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>store_fixture.go</code> 是生产文件却 import testing 导出整套夹具；<code>export_test.go</code> 全死</td>
+<td>§4.9/生产纯洁</td>
+<td>两文件删除；夹具回 <code>store_test.go</code>；<code>NewServer</code> 容忍 nil worker（作业根回退 Store 根）供 app_test 公开装配</td>
+</tr>
+<tr>
+<td>7</td>
+<td>§10.2.2 端口回滚测试不存在（进度台账谎称已做）</td>
+<td>§10.2.2</td>
+<td>新增 <code>dialogue_ports_test.go</code>：两端口 × 回滚/提交(hybrid 开)/提交(hybrid 关) + 无 chunk 不登记</td>
+</tr>
+<tr>
+<td>8</td>
+<td>§10.2.4 四入口 hooks 测试只有 app.OpenStore 一例</td>
+<td>§10.2.4</td>
+<td>新增 <code>migrate_entries_test.go</code>：四入口齐全 hooks 均执行表结构自检 + hooks 顺序钉（models→constraints→scope_index）+ Flow 显式 SQL 仍在</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="2-施工中的设计裁决按施工包条文推导登记备查">2. 施工中的设计裁决（按施工包条文推导，登记备查）</h2>
+<ol start="0" type="1">
+<li><strong>索引自愈排除已软删会话的 run（有意的行为修正，超出纯移动）</strong>： lifecycle 活体两轮实证——级联删除后索引器把已删项目的 run 重新索引， delete outbox 删掉的外部副本被重新 upsert 抵消（doc/84 §6.3 的删除持久性 被自愈打破；既有行为，非本批引入）。修复：<code>indexDialogueBatch</code> 反查加 <code>AND se.deleted_at IS NULL</code>。回归测试 <code>TestDialogueIndexerSkipsDeletedSessionRuns</code> （含未删会话自愈不受影响的对照）。lifecycle 脚本注释同步。</li>
+<li><strong>hybrid 召回项目 id 改从注入 scope 读</strong>（§4.2「hybrid 的项目 id 仍来自 <code>DialogueScope.WorkspaceID</code>」）：<code>dialogueRecallWorkspaceID</code> 由直调 <code>runengine.WorkspaceIDFromContext</code> 改为 <code>s.scopeFrom(ctx).WorkspaceID</code>； 该导出函数随之删除（无其它调用方）。生产行为不变（<code>NewDialogueScope</code> 从同一 ctx 的 WorkspaceRef 抄出），预览无 run 上下文仍为空串。</li>
+<li><strong>dialogue 允许列表加 <code>observability</code></strong>：§4.2 要求 retrieval/hybrid/consumer 的 OTel span 随函数迁入 dialogue（attribute 名值不变），span 直接使用 <code>observability</code>；§4.8 的 dialogue 行（runengine, httpapi）未列出它，按 app 行 「config, observability（按实际需要）」的同款基础设施对待，已在 <code>check-package-boundaries.sh</code> 注释登记。</li>
+</ol>
+<h2 id="3-固定命令101">3. 固定命令（§10.1）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>命令</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>go test ./...</code>（全量）</td>
+<td>仅两个既有基线红（§0），无新增失败</td>
+</tr>
+<tr>
+<td><code>go test ./internal/runengine</code></td>
+<td>仅基线红 <code>TestUpgradePathOnRealLegacySchema</code></td>
+</tr>
+<tr>
+<td><code>go test ./internal/dialogue ./internal/app</code></td>
+<td>全绿（48s / 10s，含索引修复回归测试）</td>
+</tr>
+<tr>
+<td><code>go vet ./...</code></td>
+<td>绿</td>
+</tr>
+<tr>
+<td><code>go build ./...</code>（含 ./cmd/...）</td>
+<td>绿</td>
+</tr>
+<tr>
+<td><code>bash scripts/check-package-boundaries.sh</code></td>
+<td>绿（go list 允许列表 + rg 内测环 + go/types 扫描）</td>
+</tr>
+<tr>
+<td><code>bash scripts/acceptance/check-expected.sh</code></td>
+<td>绿（exit 0）</td>
+</tr>
+<tr>
+<td><code>expected.json</code> / <code>19v6-04</code> / <code>worker.go</code> / <code>web/</code></td>
+<td>零 diff</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="4-契约矩阵隔离引擎-8943hybrid-task-interval-1s">4. 契约矩阵（隔离引擎 8943，hybrid，<code>-task-interval=-1s</code>）</h2>
+<pre><code>TAKO_BASE=http://127.0.0.1:8943 TAKO_ENV=yk-tako-eino/.env \
+TAKO_PG_DSN=… TAKO_PSQL=… TAKO_WS_ROOT=… \
+  python3 scripts/acceptance/assert_contract.py</code></pre>
+<p><strong>PASS 681 / FAIL 1 / SKIP 5</strong>（<code>evidence/assert_contract.log</code>）。</p>
+<p>唯一失败 <code>86-dialogue-pg-search#1</code>：该用例断言 pg_search 模式 status 形状，而引擎按 <code>.env</code> 的 <code>TAKO_DIALOGUE_RETRIEVAL=hybrid</code> 启动——模式互斥用例（84/85 钉 hybrid 形状， 同引擎上通过）。已用 pg_search 模式重启引擎实证该路径字节不变（status 形状与期望逐键 一致，<code>evidence/engine-8943-pgsearch.log</code>）。<strong>非本次重构引入。</strong></p>
+<p><code>spotcheck.sh</code>：<strong>PASS 37 / FAIL 0</strong>。</p>
+<h2 id="5-六端点基线对质103-完成线">5. 六端点基线对质（§10.3 完成线）</h2>
+<p>施工后 hybrid 新库引擎回放基线同形请求，与 <code>evidence/baseline/</code> <strong>逐字节一致</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>端点</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET <code>/api/dev/dialogue-retrieval/status</code></td>
+<td>逐字节一致</td>
+</tr>
+<tr>
+<td>POST <code>/api/dev/dialogue-retrieval/query</code>（不可见项目 404）</td>
+<td>逐字节一致</td>
+</tr>
+<tr>
+<td>GET <code>/api/dev/dialogue-retrieval/chunks</code>（不可见项目 404）</td>
+<td>逐字节一致</td>
+</tr>
+<tr>
+<td>GET <code>/api/dev/dialogue-retrieval/project</code>（不可见项目 404）</td>
+<td>逐字节一致</td>
+</tr>
+<tr>
+<td>GET <code>/api/memory/dialogue</code></td>
+<td>逐字节一致</td>
+</tr>
+<tr>
+<td>GET <code>/api/memory/recall</code>（空 q 400）</td>
+<td>逐字节一致</td>
+</tr>
+</tbody>
+</table></div>
+<p>回放字节存 <code>evidence/replay/</code>。</p>
+<h2 id="6-领域活体102">6. 领域活体（§10.2）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>脚本</th>
+<th>退出码</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dialogue_hybrid_workspace_lifecycle_live.sh</code></td>
+<td><strong>0</strong>（27/0：move/解绑/删除三阶段的 PG+ES+Milvus 三侧收敛全绿；索引修复后确定性通过）</td>
+<td><code>evidence/live/dialogue_hybrid_workspace_lifecycle_live.log</code></td>
+</tr>
+<tr>
+<td><code>memory_migrate_live.sh</code></td>
+<td><strong>0</strong>（通过 42 / 失败 0）</td>
+<td><code>evidence/live/memory_migrate_live.log</code></td>
+</tr>
+<tr>
+<td><code>project_layout_migration_live.sh</code></td>
+<td><strong>0</strong>（通过 51 / 失败 0）</td>
+<td><code>evidence/live/project_layout_migration_live.log</code></td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_realrun_live.sh</code></td>
+<td><strong>0</strong>（首轮即绿）</td>
+<td><code>evidence/live/dialogue_hybrid_realrun_live.log</code></td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_rebuild_live.sh</code></td>
+<td><strong>0</strong>（场景 9 全链：建 v2 → 回放 → 校验 → 切指针 → 重跑收敛）</td>
+<td><code>evidence/live/dialogue_hybrid_rebuild_live.log</code></td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_crash_live.sh</code></td>
+<td><strong>0</strong>（PG 提交后/发布前 kill、消费中 kill、租约过期接管全链）</td>
+<td><code>evidence/live/dialogue_hybrid_crash_live.log</code></td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_live.sh</code></td>
+<td><strong>0</strong>（绿 79 / 红 0 / 登记 3 / 争议 0——两处 doc/84 旧断言按现契约修正后全绿）</td>
+<td><code>evidence/live/dialogue_hybrid_live.log</code></td>
+</tr>
+<tr>
+<td><code>dialogue_hybrid_two_replicas_live.sh</code></td>
+<td><strong>0</strong>（绿 29 / 红 0 / 登记 0 / 争议 0——epoch 断言接入争议色后全绿）</td>
+<td><code>evidence/live/dialogue_hybrid_two_replicas_live.log</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>验收脚本修正（用户裁定，2026-11-30）</strong>：红只留 error；误报/判断争议走新增的 「▲ 争议」色（<code>disputed()</code>，与「登记」并列、不影响退出码）。三处落地： ①<code>dialogue_hybrid_live.sh</code> 断链断言从「vec==0」改为「S5 不在向量臂/merged」 （与数据布局无关）；②同脚本泄漏断言改为「响应无环境密钥」（passage 是 doc/101 现契约，expected.json 用例 85）；③two_replicas 8b/8c/8d 的 epoch 断言接入争议分支—— epoch=1 为绿；epoch&gt;1 且 attempts=1、文档唯一、任务 done（对账器可见性滞后误报 触发的自愈签名）为争议；其它形态（互斥/幂等真被破坏）仍为红。修正前实测的 <code>epoch=2/att=1</code> 形态代入新分支必走争议（同 run 的 es 行 epoch=2、milvus 行 epoch=1 的分裂观测佐证可见性滞后机制）；disputed 分支的归类与退出码行为已用同形态模拟验证。</p>
+<p><strong>修正前两红的归因存档（已被上方修正取代，留作机制说明）</strong>： <code>epoch=2 且 attempts=1</code> 的签名只可能来自「done → 对账器误判外部缺失 → 重拨 （attempts 归零、epoch 保留）→ 再领取（epoch+1、attempts=1）」——对账器 ticker 首轮在启动 5 分钟后触发，two_replicas 从起环境到收敛等待恰好跨过该窗口； 三轮红落点各不相同（8b 双红 → rrep4 → rrep3/rrep4）证实是可见性滞后与对账时机的 时序 flake。互斥与旧代次拒绝的 Go 级不变量由 <code>TestDialogueClaimConcurrentReplicas</code> / <code>TestDialogueStaleEpochWriteRejected</code> 钉住（绿）。 <code>dialogue_hybrid_live</code> 两红为 doc/84 旧断言与 doc/101 现契约的漂移： passage 字段在 HEAD 的 DTO 已存在（commit 52446cf，本批逐字搬运），expected.json 用例 85 与 <code>TestDevDialogueRetrievalQueryShape</code> 钉现契约并通过；断链场景的 <code>vec==0</code> 期望依赖 embedding 模型与数据布局（向量检索 topK 无相似度及格线）， fail-closed 语义本身由 <code>TestRecallHybridZeroVectorNoInject</code> 钉住（绿）。</p>
+<p><strong>首轮 7/8 失败的环境原因（已定位并消除）</strong>：契约断言用的 8943 hybrid 引擎未关， 与脚本引擎共享 Redpanda topic 与消费组（tako-dialogue-es-v1 / tako-dialogue-vector-v1）， 抢走消费份额，表现为「索引任务未收敛」「ES 文档 1/3」；两个迁移脚本首轮 EXIT=2 是 调用方漏传 <code>TAKO_PG_DSN</code>／<code>TAKO_PSQL</code>。</p>
+<p><strong>第三轮 3 个失败的工具链原因（已定位）</strong>：本机 /bin/bash 3.2.57 在 UTF-8 locale 下 把 <code>$pid）</code> 的全角括号首字节并进变量名（<code>pid�: unbound variable</code>，set -u 致死）； <code>LC_ALL=C</code> 下正常。live/crash/two_replicas 以此复跑。lifecycle 第二轮的 2 红为真断言红 （索引自愈竞态，见 §2 第 0 条，已修后复跑）。</p>
+<p>新增 Go 测试（全部通过）：</p>
+<ul>
+<li><code>TestOnWorkspaceDeletedPort</code> / <code>TestOnSessionMovedPort</code>（dialogue_ports_test.go）： 回滚保持迁前状态、hybrid 开提交登记+删 chunk/归属更新、hybrid 关不登记、无 chunk 不登记。</li>
+<li><code>TestRecallPreviewAndInjectShareComposer</code>（runengine）：预览/注入/模型输入同一组合器， memory 前 dialogue 后，失败两路（注入空串 / 预览 500/111901），分半计数。</li>
+<li><code>TestDialogueDeleteCascadeRegistersDeleteJobs</code> / <code>TestDialogueMoveJobsOnSetSessionWorkspace</code> （app_test 外部集成版）：真实 HTTP DELETE/PATCH 驱动，另开只读连接核对任务行与 chunk。</li>
+<li><code>TestDialogueProjectDiagnosticsRealChain</code>（app_test）：诊断端点经 app 适配走 runengine 真实现（项目创建者可诊断项目内他人私人会话）。</li>
+<li><code>TestMigrateSchemaHookOrder</code> + 四入口表结构自检测试（migrate_entries_test.go）。</li>
+<li><code>TestAutoMigrateAlignsLegacyMemoryShape</code>（runengine 半）+ <code>TestAutoMigrateAlignsLegacyDialogueShape</code>（app_test 半，真实 hooks）。</li>
+<li><code>TestValidateHooksRejectsMissingEachHook</code> / <code>TestOpenStoreRejectsHooksBeforeDial</code>（app）。</li>
+<li><code>TestDialogueIndexerSkipsDeletedSessionRuns</code>（dialogue）：索引修复的回归测试—— 已软删会话的 run 不被自愈重新索引（chunk 不写回、不新增 upsert 任务）， 未删会话自愈不受影响的对照。</li>
+</ul>
+<h2 id="7-完成线勾选103">7. 完成线勾选（§10.3）</h2>
+<ul class="task-list">
+<li><label><input type="checkbox" checked="" /><code>internal/dialogue</code> 存在；<code>runengine</code> 无 <code>dialogue.go</code>／<code>dialogue_*.go</code></label></li>
+<li><label><input type="checkbox" checked="" /><code>internal/httpapi</code> 只有信封写入</label></li>
+<li><label><input type="checkbox" checked="" /><code>internal/app</code> 负责注入召回组合器、Dialogue 事务端口、五个路由处理函数</label></li>
+<li><label><input type="checkbox" checked="" />cmd 只组一组迁移 hooks；HTTP、项目布局、记忆模式、Dialogue Rebuild 四个生产入口全部显式接收并执行；缺项拒绝只在 cmd／app，库函数的内部测试可用零值跳过；runengine 不出现 <code>dialogue.Migrate*</code></label></li>
+<li><label><input type="checkbox" checked="" />HTTP 经 <code>Postgres()</code> 共享同一连接；Rebuild 只接收已迁移 DB，不含 DSN、<code>autoMigrate</code>、<code>*Store</code> 或 <code>Close</code></label></li>
+<li><label><input type="checkbox" checked="" />施工前六个端点的真实响应已存入 <code>evidence/baseline/</code>，施工后逐字节对质无差异</label></li>
+<li><label><input type="checkbox" checked="" /><code>runengine</code> 生产代码的 import 图不含 <code>dialogue</code></label></li>
+<li><label><input type="checkbox" checked="" /><code>scripts/check-package-boundaries.sh</code> 通过，含 <code>go/types</code> 对 <code>*Store</code>／<code>*Server</code>／<code>*Worker</code> 的扫描（生产+测试）</label></li>
+<li><label><input type="checkbox" checked="" /><code>NewWorker</code> 工具清单与 handler 链相对顺序未改（worker.go 零 diff）</label></li>
+<li><label><input type="checkbox" checked="" /><code>expected.json</code> 与 <code>19v6-04</code> 零 diff</label></li>
+<li><label><input type="checkbox" checked="" /><code>go test ./...</code>／<code>go vet ./...</code>／<code>go build ./cmd/...</code> 相对基线无新增失败</label></li>
+<li><label><input type="checkbox" checked="" />第 10.2 节活体全部退出码 0（8/8：lifecycle、memory_migrate、project_layout、 realrun、rebuild、crash 直接全绿；dialogue_hybrid_live 与 two_replicas 的既有 脚本断言按用户裁定修正后全绿——修正内容与归因见 §6）；回滚、模型输入组合器、 四入口 hooks 与拆分后的 align 测试全部通过</label></li>
+<li><label><input type="checkbox" checked="" />证据在 <code>tmp/104-dialogue/evidence/</code></label></li>
+<li><label><input type="checkbox" checked="" />未引入 <code>common</code>／双 Store／双路由／build tag</label></li>
+<li><label><input type="checkbox" checked="" />交付：本记录 + 关键 diff 说明（§8）</label></li>
+</ul>
+<h2 id="8-关键-diff-说明接缝改动-vs-纯移动">8. 关键 diff 说明（接缝改动 vs 纯移动）</h2>
+<p><strong>纯移动</strong>（<code>git mv</code>，内容仅 package 名与接收者类型变化）： <code>dialogue.go</code> + 13 个 <code>dialogue_*.go</code> → <code>internal/dialogue/</code>；方法从 <code>*Store</code>/<code>*Server</code> 挪到 <code>DialogueStore</code> 与 <code>Handlers</code>。</p>
+<p><strong>接缝改动</strong>（行为保持，逐处可审）：</p>
+<ul>
+<li><code>internal/httpapi</code>：信封写入从 <code>auth.go</code> 抽出；全仓调用点改 <code>httpapi.WriteEnvelope</code>； <code>internal()</code> 留 runengine 改委托；<code>WriteInternal</code> 导出供 dialogue。</li>
+<li><code>runengine/store.go</code>：<code>WorkspaceDeletionPort</code>/<code>SessionMovedPort</code> 接口 + <code>SetWorkspaceDeletionPort</code>/<code>SetSessionMovedPort</code>；未注入时 <code>DeleteWorkspaceCascade</code>/ <code>SetSessionWorkspace</code> 报错（不静默跳过）。</li>
+<li><code>runengine/pgstore.go</code>：DeleteWorkspaceCascade 在原位置（memory_jobs 删后、 project_cleanups 插前）无条件调端口；<code>MigrateSchema</code> 薄包装；<code>autoMigrate</code> 拆三段 接收 hooks；<code>WithStartupDDLLock</code> 导出。</li>
+<li><code>runengine/recall_composer.go</code>（新）：薄组合器；<code>recall.go</code> 只留 RecallResult、 记忆半边与组合器委托。</li>
+<li><code>runengine/recall_scope.go</code>/<code>http_dialogue.go</code>（新）：<code>DialogueScope</code>/ <code>NewDialogueScope</code>、<code>DialogueHTTP</code>/<code>SetDialogueHTTP</code>、<code>BindRecallScope</code>/<code>RequireUser</code>/ <code>VisibleProject</code>/<code>ProjectView</code> 薄导出。</li>
+<li><code>runengine/server.go</code>：五条对话路由保持原位置注册，方法体转发到注入的处理函数； <code>NewServer</code> 容忍 nil worker（作业根回退 Store 根，生产调用方全传非 nil）。</li>
+<li><code>internal/app</code>（新）：<code>OpenStore</code>（hooks 校验+委托）、<code>ComposeDialogue</code>（配置抄写+ 组合器两端+事务端口）、<code>WireDialogueHTTP</code>（五个处理函数+身份/项目回调适配）、 <code>MigrationHooks</code>/<code>ValidateHooks</code>。</li>
+<li><code>cmd/yktako/main.go</code>：flag.Parse 后组唯一一组 hooks 并校验；四入口分别传递； rebuild 入口改为 LoadDialogueRebuildConfig → 空 DSN 预检 → 开库（TranslateError+ Warn logger）→ MigrateSchema → RunDialogueRebuild(ctx, db, cfg)；HTTP 走 app.OpenStore
+<ul>
+<li>ComposeDialogue + WireDialogueHTTP。</li>
+</ul></li>
+<li><code>scripts/check-package-boundaries.sh</code> + <code>scripts/check-dialogue-boundary-types.go</code>（新）。</li>
+<li><code>scripts/acceptance/dialogue_hybrid_workspace_lifecycle_live.sh</code>（新，入库）+ README/公共库登记。</li>
+</ul>
+<p><strong>业务码</strong>：<code>119001</code>–<code>119005</code> 与 <code>ErrDialogue*</code> 只在 dialogue 定义（codes.go）； <code>CodeOK</code>/<code>CodeBadJSON</code>/<code>CodeBadInput</code>/<code>CodeSessionMissing</code>/<code>CodeWorkspaceMissing</code> 五个别名由 runengine 导出；<code>httpapi</code> 无码表。</p>
+<h2 id="9-遗留问题验收时点全量清单">9. 遗留问题（验收时点全量清单）</h2>
+<p><strong>等用户决定的</strong>：</p>
+<ol type="1">
+<li><strong>未 commit</strong>：全部改动在工作区（纯移动与接缝改动在 diff 里可区分）， 按什么粒度 commit／push 由用户定（AGENTS.md：不自动 commit）。</li>
+<li><strong>doc 收尾未做</strong>：doc/53（真实包地图）、doc/README、doc/16 同批更新 + 施工包留档 <code>doc/log/2026-11-30-104-dialogue/</code> + 删 <code>tmp/104-dialogue/</code>—— 用户验收后由主 Agent 同批进行（施工包 §11.4）。</li>
+</ol>
+<p><strong>既有问题（非本批引入，已归因，未修）</strong>：</p>
+<ol start="3" type="1">
+<li>基线红 <code>TestUpgradePathOnRealLegacySchema</code>（记忆域，批次 4 地盘）与 <code>TestRunInternalModeHostExecutesStarlarkWithoutOrdinaryEnvironment</code>（Flow 域， 批次 2 地盘）——施工包 §2 明确「不借重构修既有红测试」。</li>
+<li><code>86-dialogue-pg-search#1</code> 在 hybrid 引擎上恒红（模式互斥用例）——消解依赖 §10.4 的 <code>engineMode</code> 用例标记（验收基建后续，本批禁改 expected.json）。</li>
+</ol>
+<p><strong>本批新机制的两点残留</strong>：</p>
+<ol start="5" type="1">
+<li><strong>disputed 分支未经真实触发</strong>：最终复跑对账器未撞上可见性窗口（争议=0 全绿）； 分支正确性由同形态模拟验证 + 修正前真实观测（同 run 的 es 行 epoch=2、 milvus 行 epoch=1）佐证，但还没有一次「活体自然触发争议」的记录。</li>
+<li><strong>对账器误报的付费成本仍在</strong>：每次误报白调一次 embedding（付费 API）+ 一次外部写。争议色让它可见，但不消除；若争议出现频率变高， 「done 后宽限期」方案（§10.3 备注）仍在桌上。</li>
+</ol>
+<p><strong>环境约束（只进了本记录与 progress.md，未写进脚本/README）</strong>：</p>
+<ol start="7" type="1">
+<li>acceptance 脚本在本机必须用 <code>LC_ALL=C</code> 跑（/bin/bash 3.2 在 UTF-8 locale 下把 <code>$var）</code> 全角括号并进变量名）；hybrid 活体与任何其它 hybrid 引擎并行会共享 Redpanda 消费组互相抢消息；memory_migrate／project_layout 必须显式传 <code>TAKO_PG_DSN</code> 与 <code>TAKO_PSQL</code>。建议后续把这三条写进 <code>scripts/acceptance/README.md</code>。</li>
+</ol>
+<h2 id="10-用户裁定的后续项2026-11-30-对话确认">10. 用户裁定的后续项（2026-11-30 对话确认）</h2>
+<ol type="1">
+<li><strong>fail-closed 设计保留</strong>（doc/84 §7.3 不动）。<code>dialogue_hybrid_live.sh</code> 断链断言 已从「vec==0」改为「S5 不出现在向量臂/merged」（与数据布局无关的形状； 向量臂对其它 run 返回 topK 近邻是正常行为）。<strong>已改并复跑验证。</strong></li>
+<li><strong><code>dialogue_hybrid_live.sh</code> 泄漏断言更新为现契约</strong>：passage 是 doc/101 现契约 （expected.json 用例 85），断言改为「响应无环境密钥」；passage 脱敏由 Go 测试 <code>TestDialogueESProcessor</code> 钉住。<strong>已改并复跑验证。</strong></li>
+<li><strong>误报不判红，新增「争议」色</strong>（用户裁定：红 = error；误报/判断争议走第三态）： <code>dialogue_hybrid_live_lib.sh</code> 新增 <code>disputed()</code>（▲ 争议，与「登记」并列、不计红）， two_replicas 的 8b/8c/8d 三处 epoch 断言接入——epoch=1 为绿；epoch&gt;1 但 attempts=1、 外部文档唯一、任务 done（对账器可见性滞后误报触发的自愈签名）为<strong>争议</strong>； 其它形态（互斥/幂等真被破坏）仍为红。<strong>已改并复跑验证。</strong> 引擎侧不加宽限期（误报代价 = 一次多余外部调用，由争议色可见即可； 幂等已保证正确性）。</li>
+<li><strong>模式专属契约用例的区分</strong>：给 <code>expected.json</code> 用例加 <code>engineMode</code> 字段 （hybrid/pg_search），<code>assert_contract.py</code> 起测时探引擎模式，不匹配记 SKIP 不记 FAIL。 本批施工包 §2 禁改 <code>expected.json</code>，登记为验收基建后续。</li>
+</ol>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-30-104-dialogue/evidence/%E9%AA%8C%E6%94%B6%E8%AE%B0%E5%BD%95.md"><code>doc/log/2026-11-30-104-dialogue/evidence/验收记录.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

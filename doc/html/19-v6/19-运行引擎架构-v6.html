@@ -120,7 +120,7 @@
 </tr>
 <tr>
 <td><strong>reconcile（对账）</strong></td>
-<td>refresh / reconnect 共用的<strong>纯轮询</strong>流程：查 session → 拉 log 补历史 → 有活 run 则轮询 frames → 见 terminal 收口。无长连接、无挂流。</td>
+<td>refresh / reconnect 共用的<strong>纯轮询</strong>流程：查 session → 拉 log 补历史 → 有活 run 则轮询 frames → 见 terminal 收口。无长连接、无挂流。<strong>【2026-12-05 注，doc/31 §11】</strong> web 前端的第 3 步已改走 <code>GET /api/runs/{id}/stream</code>（SSE 流）看生成中帧；拉路仍是正确性依据，外部消费方与桌面端不受影响。</td>
 </tr>
 </tbody>
 </table></div>

@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="77--对话页右侧任务面板">77 · 对话页右侧任务面板</h1>
 <blockquote>
-<p>性质：<strong>方案（已落地）</strong>。把当前项目的 Task 从「必须切到任务页才能看」变成对话页右侧常驻面板。 状态：✅ 2026-11-13 落地（未 commit，等验收）。<code>npm run typecheck</code> / <code>npm run build</code> 通过；headless 走查覆盖展开／收起＋刷新保持、详情抽屉、任务页互不弹重复抽屉、项目跟随（30 条任务的项目）、聚焦重拉、800px 隐藏无横向溢出、任务页回归；<code>go test ./internal/runengine</code> 通过。处理条用一个 <code>route</code> 替身注入 <code>plan_review</code>（指向真实编排组）验证了「点击在页内开详情」，<strong>没有</strong>用真实待办验（dev 库四个项目的 <code>task-attention</code> 当前都是 0）。走查还发现并修掉一个布局错误：面板最初直接挂在纵向 flex 的 <code>.stage</code> 下，掉到输入框下方、收起按钮被 composer 挡住，补 <code>.chat-wrap</code> 横向外壳后归位。 代码落点：<code>web/src/App.vue</code>（<code>.chat-wrap</code> 布局与面板壳）、<code>web/src/TasksView.vue</code>（嵌入模式）。无后端改动。 前置真源：<a href="70-多Agent编排与Task/README.html">doc/70</a>（持久 Task 与 DAG）、<a href="72-多Agent编排下一阶段.html">doc/72</a>（有界修订、Task HITL、左侧处理项）、<a href="73-协调通知与交付恢复.html">doc/73</a>（交付失败恢复）、<a href="74-并行任务工作区隔离.html">doc/74</a>（发布受阻）、<a href="75-目标重规划与继任编排组.html">doc/75</a>（计划待决策）、<a href="60-多会话并发.html">doc/60</a>（多会话实例）、<a href="51-UI视觉重做.html">doc/51</a>（视觉基线）。 边界：只加一个读取／操作入口，不改 Task 的存储、状态机、调度与任何 API 字节。 <strong>2026-11-13 部分被 <a href="78-对话页右侧工作区与改动文件.html">doc/78</a> 取代</strong>：§3 第 4 条「不把 Todo 合并进面板」作废（Todo 进右侧工作区标签，桌面端输入框上方不再保留）；其余条款（面板跟当前项目、详情抽屉复用、定位 nonce 互斥、≤860px 不渲染）仍现行，并在 doc/78 中按多标签工作区形态继续有效。</p>
+<p>性质：<strong>方案（已落地）</strong>。把当前项目的 Task 从「必须切到任务页才能看」变成对话页右侧常驻面板。 状态：✅ 2026-11-13 落地（未 commit，等验收）。<code>npm run typecheck</code> / <code>npm run build</code> 通过；headless 走查覆盖展开／收起＋刷新保持、详情抽屉、任务页互不弹重复抽屉、项目跟随（30 条任务的项目）、聚焦重拉、800px 隐藏无横向溢出、任务页回归；<code>go test ./internal/runengine</code> 通过。处理条用一个 <code>route</code> 替身注入 <code>plan_review</code>（指向真实编排组）验证了「点击在页内开详情」，<strong>没有</strong>用真实待办验（dev 库四个项目的 <code>task-attention</code> 当前都是 0）。走查还发现并修掉一个布局错误：面板最初直接挂在纵向 flex 的 <code>.stage</code> 下，掉到输入框下方、收起按钮被 composer 挡住，补 <code>.chat-wrap</code> 横向外壳后归位。 代码落点：<code>web/src/App.vue</code>（<code>.chat-wrap</code> 布局与面板壳）、<code>web/src/TasksView.vue</code>（嵌入模式）。无后端改动。 前置真源：<a href="70-多Agent编排与Task/README.html">doc/70</a>（持久 Task 与 DAG）、<a href="72-多Agent编排下一阶段.html">doc/72</a>（有界修订、Task HITL、左侧处理项）、<a href="73-协调通知与交付恢复.html">doc/73</a>（交付失败恢复）、<a href="74-并行任务工作区隔离.html">doc/74</a>（发布受阻）、<a href="75-目标重规划与继任编排组.html">doc/75</a>（计划待决策）、<a href="60-多会话并发.html">doc/60</a>（多会话实例）、<a href="51-UI视觉重做.html">doc/51</a>（视觉基线）。 边界：只加一个读取／操作入口，不改 Task 的存储、状态机、调度与任何 API 字节。 <strong>2026-11-13 部分被 <a href="78-对话页右侧工作区与改动文件.html">doc/78</a> 取代</strong>：§3 第 4 条「不把 Todo 合并进面板」作废（Todo 进右侧工作区标签，桌面端输入框上方不再保留）；其余条款（面板跟当前项目、详情抽屉复用、定位 nonce 互斥、≤860px 不渲染）仍现行，并在 doc/78 中按多标签工作区形态继续有效。 <strong>2026-12-01 加注</strong>：任务面板任务行加类型标识（单件／组内 · N／隔离／检查点，icon + 文字），纯展示、契约零变更。</p>
 </blockquote>
 <h2 id="1-病灶任务在后台跑人却得离开对话去看">1. 病灶：任务在后台跑，人却得离开对话去看</h2>
 <p>一场真实的使用：</p>
@@ -47,7 +47,7 @@
 <h2 id="2-完成线">2. 完成线</h2>
 <ol type="1">
 <li>对话页右侧出现一个<strong>当前项目</strong>的 Task 面板，桌面端默认展开，可收起；收起后留一个带处理项计数的窄条入口。</li>
-<li>面板列出该项目全部 Task（与任务页同一份数据、同一个排序）：key、状态、执行者、内容摘要、更新时间；有「需要我处理」时先显示处理条。</li>
+<li>面板列出该项目全部 Task（与任务页同一份数据、同一个排序）：key、状态、执行者、内容摘要、更新时间，行上带类型标识（单件／组内 · N／隔离／检查点）；有「需要我处理」时先显示处理条。</li>
 <li>点一条 Task 在当前页打开<strong>与任务页相同的详情抽屉</strong>：任务详情、编排组视图、计划修订、Task 问题、停止／恢复、发布面板、交接文件——不复制第二套实现。</li>
 <li>点处理条（待回答／计划待决策／已中断／交付失败／发布受阻）在对话页内直接打开对应详情；「协调 run 中断」仍按 doc/73 进来源会话。</li>
 <li>新 Task、状态推进、新提问、计划暂停都由既有事件驱动自动出现，不需要手动刷新；重连事件流或窗口重新聚焦后从服务端重建。</li>

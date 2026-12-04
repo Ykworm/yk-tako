@@ -280,6 +280,13 @@
 <li><strong><code>last_event_id</code> 续读</strong>：浏览器断线后退避重建的是<strong>新</strong> <code>EventSource</code>（token 短效，旧 URL 重连只会 401），<code>Last-Event-ID</code> 头拿不到；客户端把收到的最后一个 <code>seq</code> 放进 <code>?last_event_id=</code> 续读，服务端先看头、再看 query、都没有才从 <code>$</code> 起步——重连间隙的变更不丢，§3.3 的「账号级不漏」在断线窗口内成立。</li>
 <li><strong>实测</strong>（dev 引擎 + 浏览器走查，2026-11-10）：创建三件链式 Task 后，blocked 尾巴约 1 秒出现在任务页；停整组当场翻已取消（此前只发组事件、列表停在旧态，修后组事件也触发重拉）；<code>kill -9</code> 引擎再重启，页面静置跨过死窗口，重连后按 <code>last_event_id</code> 补读 4 条积压事件、任务行翻到已中断。</li>
 </ul>
+<h2 id="78-2026-12-01-追加flow-联网审批两事件--flow_endeddoc95-9">7.8 2026-12-01 追加：Flow 联网审批两事件 + <code>flow_ended</code>（doc/95 §9）</h2>
+<p>Flow 子代理出站的 HITL 审批走同一条租户事件流（§4-3 横切契约）：</p>
+<ul>
+<li><strong>形状与 id</strong>：<code>flow_net_approval_requested</code>——审批行落 PG 后由引擎旁路 relay 从 pending 行推出（SET NX 去重），<code>id</code> = 审批行 id，<code>data</code> 带 <code>approvalId/sessionId/flowId/callId/agentName/policy</code>（前端弹卡的全部内容）；<code>flow_net_approval_resolved</code>——行被决定（人点 allow/deny）或被终态收口器删除后发，<code>id</code> = 审批行 id，<code>data</code> 带 <code>approvalId</code> + <code>decision</code>。<strong>仍只通知不带状态</strong>：真源是 <code>flow_net_approvals</code> 行，前端收到 resolved 就掉卡；漏看了（断线／切页／窗口不在前台）靠 <code>GET /api/flows/net-approval?sessionId=</code> 重建 pending，与 SSE 重连同一条恢复路径。</li>
+<li><strong>decision 词表</strong>：<code>allow</code>｜<code>deny</code>（人点的决定）｜<code>flow_ended</code>（run 收场／行缺失，由引擎旁路收口器补发，2026-12-01 新增）；<code>timeout</code> 随 doc/95 §9 删除 120s 超时路径一起退役，<strong>不再产生</strong>。前端掉卡只认 <code>evt.id</code>，对新取值无需分支。</li>
+<li><strong>写口</strong>（都在 PG 成功之后）：relay 对 pending 行的 SSE 推送；<code>DecideFlowNetApproval</code> 的 resolved；收口器条件删行（<code>WHERE status='pending'</code>，与 Decide 的 CAS 互斥成功）后的 resolved(<code>flow_ended</code>)。</li>
+</ul>
 <h2 id="8-所以这解决了什么">8. 所以这解决了什么</h2>
 <p>三个多 tab 症状里，重拉和令牌只治了两个的标；本方案把第三个（落点失效）埋掉的同时，给系统装上「变更通知」这个一直缺的零件——先以 BroadcastChannel 的便宜形态在同机生效，再以 SSE 事件流成为跨端与 IM/cron 入口（doc/16 #8b）的共同前置。事件只通知、状态永远重拉，流的易失性因此不是缺陷而是设计。点头后从 A1 开工。</p>
 

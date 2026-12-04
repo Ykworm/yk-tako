@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # durable 最小一场：不拨 Postgres / Redis，在非主分支端口上完成一轮聊天，
 # 再 kill -9，确认重启后不会自己跑完，原 user 行还在，resume 能收口。
+# 首场 complete run 之后还会在保留窗内挂一次 GET /api/runs/<id>/stream 做存量重放
+# （首块 start、末块 terminal、id 严格 +1、terminal 后零字节），并与 frames 拉路对账
+# ——doc/31 §11.3(c)：durable 的 HTTP 流路要有活体验证。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -176,6 +179,94 @@ for row in log["data"]["rows"]:
         raise SystemExit(f"engine failed the run: {row.get('text')[:500]}")
 user_text = next(row.get("text") for row in log["data"]["rows"] if row.get("role") == "user")
 print("log has user and assistant", flush=True)
+
+# —— 首场 complete run 的流重放（doc/31 §11.3(c)）——
+# durableFinish 把本场全部帧的 expires_at 统一推到 now+ttl，所以此刻 runlive 还在保留窗内：
+# 挂一次 GET /stream 把存量帧读完，断言首块 start、末块 terminal、id 从 1 起严格 +1 无重复、
+# terminal 之后零字节、服务端正常关连接；再与「拉路按 nextOffset 翻页拉全」的结果对账。
+# 积压超过单批上限 W 的回归由 Go 的 TestDurableRunStreamBacklogBeyondBatch 覆盖，
+# 这里验的是 durable 的 HTTP 流路本身（SQLite durable_live_frames）。
+import http.client
+
+MAX_STREAM_BYTES = 4 * 1024 * 1024
+host_port = base.split("://", 1)[1].split("/", 1)[0]
+host, _, port = host_port.partition(":")
+conn = http.client.HTTPConnection(host, int(port or 80), timeout=60)
+conn.request("GET", f"/api/runs/{run_id}/stream", headers={
+    "Authorization": "Bearer " + token,
+    "Accept": "text/event-stream",
+})
+resp = conn.getresponse()
+ctype = (resp.getheader("Content-Type") or "").split(";")[0].strip()
+if resp.status != 200:
+    raise SystemExit(f"stream status {resp.status}")
+if ctype != "text/event-stream":
+    raise SystemExit(f"stream content-type {ctype!r}")
+
+buf = b""
+total = 0
+while True:
+    chunk = resp.read1(65536)
+    if not chunk:
+        break  # 服务端正常关连接（EOF）
+    total += len(chunk)
+    if total > MAX_STREAM_BYTES:
+        raise SystemExit(f"stream exceeded {MAX_STREAM_BYTES} bytes without closing")
+    buf += chunk
+conn.close()
+
+blocks = [b for b in buf.split(b"\n\n") if b.strip()]
+parsed = []
+for blk in blocks:
+    ev, bid, data_lines = None, None, []
+    for line in blk.decode().split("\n"):
+        if line.startswith(":"):
+            continue  # `: ping` 心跳
+        field, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if field == "id":
+            bid = int(value)
+        elif field == "event":
+            ev = value
+        elif field == "data":
+            data_lines.append(value)
+    parsed.append({"event": ev, "id": bid, "frame": json.loads("\n".join(data_lines)) if ev == "frame" else None})
+
+if any(p["event"] == "gone" for p in parsed):
+    raise SystemExit("stream returned gone for a completed run still inside its retention window")
+frames = [p for p in parsed if p["event"] == "frame"]
+if not frames:
+    raise SystemExit(f"stream had no frame blocks: {buf[:400]!r}")
+if frames[0]["frame"].get("kind") != "start":
+    raise SystemExit(f"first stream block kind {frames[0]['frame'].get('kind')!r}")
+last = parsed[-1]
+if last["event"] != "frame" or (last["frame"] or {}).get("kind") != "terminal":
+    raise SystemExit(f"last stream block is not a terminal frame: {last}")
+ids = [p["id"] for p in frames]
+if ids != list(range(1, len(ids) + 1)):
+    raise SystemExit(f"stream ids are not strictly +1 from 1: {ids[:20]} … {ids[-5:]}")
+print(f"stream replay: {len(ids)} frames, start → terminal, ids 1..{len(ids)}, server EOF", flush=True)
+
+pulled, off = [], 0
+for _ in range(200):
+    _, page = call("GET", f"/api/runs/{run_id}/frames?eventOffset={off}", token=token)
+    data = page["data"]
+    pulled.extend(data.get("frames") or [])
+    nxt = data.get("nextOffset") or 0
+    if nxt == off:
+        break
+    off = nxt
+else:
+    raise SystemExit("frames endpoint never stopped advancing")
+if len(pulled) != len(ids):
+    raise SystemExit(f"stream {len(ids)} frames vs frames endpoint {len(pulled)}")
+stream_text = "".join((p["frame"] or {}).get("text") or "" for p in frames if (p["frame"] or {}).get("kind") == "delta")
+pulled_text = "".join(f.get("text") or "" for f in pulled if f.get("kind") == "delta")
+if stream_text != pulled_text:
+    raise SystemExit("stream delta text differs from frames endpoint delta text")
+if (pulled[-1].get("kind") if pulled else None) != "terminal":
+    raise SystemExit(f"frames endpoint last kind {(pulled[-1].get('kind') if pulled else None)!r}")
+print(f"stream replay matches frames endpoint ({len(pulled)} frames)", flush=True)
 
 # 第二场：看到至少一帧就 kill -9。由外壳接着做。
 open("/tmp/durable_live_ids.json", "w").write(json.dumps({

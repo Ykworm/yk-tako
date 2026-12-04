@@ -6,7 +6,7 @@ import { login } from './helpers'
 // 这两条**现在就应该红**：前端还是全局单实例 useChat()，切走会话会清空草稿与排队消息。
 // 它们是 A3（多实例管理器）的验收锚——修完后转绿，红改绿不是改断言。
 //
-// 不依赖模型：会话列表/详情/log/帧全部用 page.route 造假。
+// 不依赖模型：会话列表/详情/log/流全部用 page.route 造假。
 // 认证仍走真引擎（登录与事件流不拦），只有对话面四条读接口被替身接管。
 
 const A = 's_e2e_a'
@@ -15,9 +15,12 @@ const W = 'w_e2e'
 const W2 = 'w_e2e_target'
 
 type MockOptions = { liveRunId?: string; twoWorkspaces?: boolean }
+// 会话状态是可变的：后台实例不挂流、靠状态定时器收口（doc/31 §11 D2），
+// 所以「让会话状态落定」要有一个句柄，而不是重新注册一条 route。
+type MockHandle = { setLiveRunId(id: string): void }
 
-async function mockChatApi(page: Page, opts: MockOptions = {}): Promise<void> {
-  const live = opts.liveRunId ?? ''
+async function mockChatApi(page: Page, opts: MockOptions = {}): Promise<MockHandle> {
+  let live = opts.liveRunId ?? ''
   const json = (data: unknown) =>
     JSON.stringify({ code: 0, message: '', data })
   const workspaces = [
@@ -80,17 +83,17 @@ async function mockChatApi(page: Page, opts: MockOptions = {}): Promise<void> {
     if (path.endsWith('/questions')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: json([]) })
     }
-    if (path.endsWith('/frames')) {
-      // 一直「生成中」：让轮询循环活着，但不落终态（测试只关心前端状态机）。
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: json({ frames: [], nextOffset: 0, status: 'generating' }),
-      })
+    if (path.endsWith('/stream')) {
+      // 「一直生成中」用做法 (a)：请求挂住不响应——连接一直开着，既不推帧也不落终态。
+      // route.fulfill 只能给一次性完整 body，浏览器读完会断开并触发前端 3 秒重连；
+      // 这几条用例只关心前端状态机，不要重连噪声，所以让流保持打开。
+      // 断流恢复与重连由 run-stream.spec.ts 覆盖；这里的断言不依赖重连次数。
+      return
     }
     // 其余（登录/刷新/租户/事件流）照常打到真引擎。
     return route.continue()
   })
+  return { setLiveRunId: (id: string) => { live = id } }
 }
 
 function sidebarSession(page: Page, title: string) {
@@ -181,7 +184,7 @@ test('打开已有会话时没有落点选择器', async ({ page }) => {
 // —— A5：侧栏运行中（本地 busy） ——
 
 test('切走后侧栏仍标运行中，收口后消失', async ({ page }) => {
-  await mockChatApi(page, { liveRunId: 'r_e2e' })
+  const api = await mockChatApi(page, { liveRunId: 'r_e2e' })
   await login(page)
   await sidebarSession(page, 'E2E 会话 A').click()
   await expect(sidebarSession(page, 'E2E 会话 A').locator('.recent-run')).toHaveText('运行中')
@@ -189,18 +192,9 @@ test('切走后侧栏仍标运行中，收口后消失', async ({ page }) => {
   await sidebarSession(page, 'E2E 会话 B').click()
   await expect(sidebarSession(page, 'E2E 会话 A').locator('.recent-run')).toBeVisible()
 
-  // 让 A 的轮询收到终态：后台实例自己收口，标记消失（不需要重拉列表）。
-  await page.route('**/api/runs/r_e2e/frames**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        code: 0,
-        message: '',
-        data: { frames: [{ kind: 'terminal', status: 'complete' }], nextOffset: 1, status: 'done' },
-      }),
-    }),
-  )
+  // 后台实例不再跟帧（D2）：让会话状态落定，后台实例靠状态定时器（每 2s 查一次会话）自己收口，
+  // 标记消失（不需要重拉列表）。
+  api.setLiveRunId('')
   await expect(sidebarSession(page, 'E2E 会话 A').locator('.recent-run')).toHaveCount(0, { timeout: 10_000 })
 })
 

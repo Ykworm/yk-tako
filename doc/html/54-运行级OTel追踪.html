@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>54 · 运行级追踪：OTel GenAI 语义 + CozeLoop 上报 · tako 文档</title>
+<title>54 · 运行级追踪：OTel GenAI 语义 + 火山云 APMPlus 上报 · tako 文档</title>
 <meta name="description" content="今天要看一场 run 干得怎么样，人得打开页面翻帧、或者 curl /api/runs/{id}/frames 把几十上百帧拉下来，自己按 eventOffset 拼时间线：哪一枪模型慢、哪次工具等了三分钟、折叠发生在第几轮、最后为什么 error。" />
 <link rel="canonical" href="https://tako.docs.yktea.fun/html/54-运行级OTel追踪.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="tako 文档" />
-<meta property="og:title" content="54 · 运行级追踪：OTel GenAI 语义 + CozeLoop 上报 · tako 文档" />
+<meta property="og:title" content="54 · 运行级追踪：OTel GenAI 语义 + 火山云 APMPlus 上报 · tako 文档" />
 <meta property="og:description" content="今天要看一场 run 干得怎么样，人得打开页面翻帧、或者 curl /api/runs/{id}/frames 把几十上百帧拉下来，自己按 eventOffset 拼时间线：哪一枪模型慢、哪次工具等了三分钟、折叠发生在第几轮、最后为什么 error。" />
 <meta property="og:url" content="https://tako.docs.yktea.fun/html/54-运行级OTel追踪.html" />
 <meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="54 · 运行级追踪：OTel GenAI 语义 + CozeLoop 上报 · tako 文档" />
+<meta name="twitter:title" content="54 · 运行级追踪：OTel GenAI 语义 + 火山云 APMPlus 上报 · tako 文档" />
 <meta name="twitter:description" content="今天要看一场 run 干得怎么样，人得打开页面翻帧、或者 curl /api/runs/{id}/frames 把几十上百帧拉下来，自己按 eventOffset 拼时间线：哪一枪模型慢、哪次工具等了三分钟、折叠发生在第几轮、最后为什么 error。" />
 <meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <link rel="stylesheet" href="style.css" />
@@ -26,9 +26,9 @@
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
-<h1 id="54--运行级追踪otel-genai-语义--cozeloop-上报">54 · 运行级追踪：OTel GenAI 语义 + CozeLoop 上报</h1>
+<h1 id="54--运行级追踪otel-genai-语义--火山云-apmplus-上报">54 · 运行级追踪：OTel GenAI 语义 + 火山云 APMPlus 上报</h1>
 <blockquote>
-<p>性质：<strong>方案（已落地，2026-10-31）</strong>。 状态：✅ A1–A9 全部施工并验收（2026-10-31）：<code>POST /api/dev/trace-check</code> 回 <code>exported:true</code>；真 run 产出根 <code>invoke_agent yktako</code> + <code>chat</code> / <code>execute_tool</code> / <code>tako.step.*</code> 子 span，引擎日志带 <code>traceId=</code>；<code>go test ./internal/runengine ./internal/observability</code> 全绿。台账在 <code>tmp/cozeloop/</code>（不入库）。<strong>2026-11-01 增补</strong>：第二个出口 Langfuse（<code>LANGFUSE_*</code>，与 CozeLoop 可双发、可单发），并实测确认 <code>gen_ai.*</code> 到 Langfuse 原生模型的映射与 v2 读回路径（§3.1）。 日期：2026-10-31。 代码落点：<code>yk-tako-eino/internal/observability/</code>（装配、内容序列化、开关）、<code>internal/runengine/{trace.go,trace_run.go}</code>（run 根 span / chat / 入口 / 探针 / 求和）、<code>worker.go</code>、<code>journal.go</code>、<code>recall.go</code>、<code>compact.go</code>、<code>memory.go</code>、<code>server.go</code>、<code>cmd/yktako/main.go</code>、<code>yk-tako-eino/.env</code>（内容开关，不入库）。 参照：OpenTelemetry GenAI 语义（<code>gen_ai.*</code>，semantic-conventions-genai）；CozeLoop 的 OTLP 接入点（<code>https://api.coze.cn/v1/loop/opentelemetry/v1/traces</code>，http/protobuf）。 与 doc/27 的关系：27 把<strong>单次模型调用的账单</strong>摆到 runlive 帧与 runlog 行；本篇把<strong>整场 run 的结果</strong>摆到外部观测面。27 是账本，54 是门牌——不改 27 的帧与行。</p>
+<p>性质：<strong>方案（已落地，2026-10-31）</strong>。 状态：✅ A1–A9 全部施工并验收（2026-10-31）。<strong>2026-11-01</strong> 接上 Langfuse；<strong>2026-12-02</strong> 退役 CozeLoop（该后端已不可用），观测<strong>唯一出口</strong>改为 Langfuse，同日给 <code>tako.step.*</code> 写 Preview 摘要 I/O；<strong>2026-12-03</strong> 唯一出口改为<strong>火山云 APMPlus</strong>（OTLP/gRPC + <code>X-ByteAPM-AppKey</code>），退役 Langfuse 出口，步骤摘要键 <code>langfuse.observation.*</code> 改名 <code>tako.observation.*</code>（§3.1）；同日按官方 <code>eino-ext/callbacks/apmplus</code> 约定补 <strong>APMPlus AI 视图伴生键</strong>（§2.7：<code>gen_ai.span.kind</code>、<code>gen_ai.response.model</code>、旧名 tokens、resource <code>apmplus.business_type</code> 等，<code>execute_tool</code> 改 CLIENT）。同日召回步骤 <code>tako.observation.output</code> 升级为真产物（注入块原文 + 计数，默认上传、内容开关可关，§2.6 关系 4）。 日期：2026-10-31；出口收口 2026-12-02、2026-12-03。 代码落点：<code>yk-tako-eino/internal/observability/</code>（装配、内容序列化、开关）、<code>internal/runengine/{trace.go,trace_run.go}</code>（run 根 span / chat / 入口 / 探针 / 求和）、<code>worker.go</code>、<code>journal.go</code>、<code>recall_composer.go</code>、<code>compact.go</code>、<code>server.go</code>、<code>cmd/yktako/main.go</code>、<code>yk-tako-eino/.env</code>（<code>TAKO_APMPLUS_*</code> 与内容开关，不入库）。 参照：OpenTelemetry GenAI 语义（<code>gen_ai.*</code>）；火山云 APMPlus OTLP/gRPC（<code>apmplus-cn-beijing.volces.com:4317</code>，明文，鉴权 <code>X-ByteAPM-AppKey</code>）。 与 doc/27 的关系：27 把<strong>单次模型调用的账单</strong>摆到 runlive 帧与 runlog 行；本篇把<strong>整场 run 的结果</strong>摆到外部观测面。27 是账本，54 是门牌——不改 27 的帧与行。</p>
 </blockquote>
 <hr />
 <h2 id="0-为什么现在做这一层">0. 为什么现在做这一层</h2>
@@ -40,11 +40,11 @@
 <li>同一句提示词换模型后平均耗时翻倍——要靠人手动跑两次掐表；</li>
 <li>线上出现一个慢 run，你想把它和昨天那批「同项目、同模型、同租户」的 run 放一起比——现在没有一个按字段可检索的集合。</li>
 </ul>
-<p>CozeLoop（扣子罗盘）的 Trace 面正好是这样一个集合：一条 run 一条可检索记录，带起止时间、状态、模型、token 用量；点进去能看时间线。把它接上，上面三件事从「手工翻」变成「搜一下」。</p>
-<h3 id="02-为什么是-otel-genai不是-cozeloop-私有格式">0.2 为什么是 OTel GenAI，不是 CozeLoop 私有格式</h3>
-<p>CozeLoop 的 Go SDK 和 eino adapter 产出的是它自己的 span 模型：<code>span_type</code> 只有 agent / model / tool，业务属性是 <code>model_name</code>、<code>input_tokens</code>、<code>output_tokens</code>、<code>input</code>、<code>output</code> 这些自家 tag。用它接，字段名就绑死在 Loop 这一个后端；哪天换 Tempo、Jaeger、云厂商 APM，整套埋点要重写。</p>
-<p>OpenTelemetry GenAI 语义约定（<code>gen_ai.*</code>）是这一层的公共语言：模型调用叫 <code>chat</code>、agent 调用叫 <code>invoke_agent</code>、token 叫 <code>gen_ai.usage.input_tokens</code>。按它写，Loop 只是<strong>第一个消费方</strong>，换后端不用改代码。</p>
-<p>好消息是 Loop 支持 OTLP 接入（HTTP/protobuf），所以两条都要：<strong>语义按 OTel GenAI 写，传输走 OTLP 发给 Loop</strong>。</p>
+<p>Langfuse 的 Trace 面正好是这样一个集合：一条 run 一条可检索记录，带起止时间、状态、模型、token 用量；点进去能看时间线，还能用 public API 把 span 拉回来做归因。把它接上，上面三件事从「手工翻」变成「搜一下」。</p>
+<h3 id="02-为什么是-otel-genai不是观测后端私有格式">0.2 为什么是 OTel GenAI，不是观测后端私有格式</h3>
+<p>若直接写某一家观测 SaaS 的 span 模型（自家 <code>span_type</code>、<code>input_tokens</code>、<code>input</code>/<code>output</code> tag），字段名就绑死在那一个后端；哪天换 Tempo、Jaeger、云厂商 APM，整套埋点要重写。</p>
+<p>OpenTelemetry GenAI 语义约定（<code>gen_ai.*</code>）是这一层的公共语言：模型调用叫 <code>chat</code>、agent 调用叫 <code>invoke_agent</code>、token 叫 <code>gen_ai.usage.input_tokens</code>。按它写，Langfuse 只是<strong>当前消费方</strong>，换后端不用改埋点主干。</p>
+<p>所以两条都要：<strong>语义按 OTel GenAI 写，传输走 OTLP 发给 Langfuse</strong>。步骤 span 另补 <code>langfuse.observation.input/output</code>，只为填满 Preview 槽，不改变 <code>gen_ai.*</code> 主干。</p>
 <h3 id="03-代价记录是一棵逐步长出来的树">0.3 代价：记录是一棵逐步长出来的树</h3>
 <p>Loop 原生 adapter 能自动产出「每次模型调用、每次工具执行」的子 span；走 OTel 自建，这棵树要一拍一拍搭：</p>
 <ul>
@@ -59,11 +59,11 @@
 <h2 id="1-名词钉死">1. 名词钉死</h2>
 <ul>
 <li><strong>span（跨度）</strong>：一段有开始时间、结束时间、一组属性的操作记录。OTel 里一次 trace 是一棵 span 树，根 span 代表整件事。<strong>本篇要的「Run 记录」是这棵树里那条 <code>invoke_agent</code> span</strong>——不是一行日志。第一段（A2）它就是根；A6 加上 HTTP 入口 span 后，根变成「服务收到 POST /api/runs」那条 span，run 记录挂在它下面（同一 traceId、同一次业务动作）。OTel GenAI 语义约定的主载体是 span，日志行（LogRecord）不是。</li>
-<li><strong>OTLP</strong>：OpenTelemetry 的标准导出协议。SDK 把 span 编码成 protobuf，按 HTTP POST 发给采集端。Loop 的接入点是 <code>https://api.coze.cn/v1/loop/opentelemetry/v1/traces</code>，请求头两个：<code>cozeloop-workspace-id: &lt;空间 ID&gt;</code>、<code>authorization: Bearer &lt;访问令牌&gt;</code>。</li>
+<li><strong>OTLP</strong>：OpenTelemetry 的标准导出协议。SDK 把 span 编码成 protobuf 发给采集端，传输可以是 HTTP POST，也可以是 gRPC。现行出口 APMPlus 走 <strong>gRPC</strong>：端点 <code>apmplus-cn-beijing.volces.com:4317</code>（明文，<code>WithInsecure</code>），鉴权只带一个请求头 <code>X-ByteAPM-AppKey: &lt;TAKO_APMPLUS_APP_KEY&gt;</code>（§3.1）。</li>
 <li><strong><code>gen_ai.*</code> 属性</strong>：OTel GenAI 语义约定规定的属性名。例如 <code>gen_ai.operation.name=invoke_agent</code>、<code>gen_ai.request.model=deepseek-flash</code>、<code>gen_ai.usage.input_tokens=1234</code>。</li>
-<li><strong><code>cozeloop.span_type</code></strong>：Loop 用来给自定义 span 分类的属性。不写它，Loop 会把 span 归成不可分类；本篇写 <code>agent</code>，A1 实跑若显示 CUSTOM 就改回 <code>custom</code>（以观测结果为准）。</li>
-<li><strong>步骤 span</strong>：run 内部一段非 GenAI 操作（召回、折叠、准入、定稿、后台抽取）的 INTERNAL span，用 <code>tako.step.*</code> 命名、父 span 是 run 根 span。它不是 <code>chat</code>/<code>execute_tool</code> 那种语义约定操作，只用来回答「这一段花了多久」（§2.6）。</li>
-<li><strong>内容开关</strong>：<code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code>，规范定义的 Opt-In 开关。<code>SPAN_ONLY</code> = 内容写进 span 属性；<code>NO_CONTENT</code> = 不写。它只控制内容是否存在，不影响 span 的存在与结构（§2.2）。</li>
+<li><strong><code>tako.observation.input</code> / <code>output</code></strong>（原名 <code>langfuse.observation.*</code>，2026-12-03 随出口更换改名）：步骤 span（<code>tako.step.*</code>）写摘要 JSON（计数、id、布尔、状态，不是消息正文）；<code>chat</code> / 根 span 仍以 <code>gen_ai.input.messages</code> / <code>gen_ai.output.messages</code> 为主。</li>
+<li><strong>步骤 span</strong>：run 内部一段非 GenAI 操作（召回、折叠、准入、定稿）的 INTERNAL span，用 <code>tako.step.*</code> 命名、父 span 是 run 根 span。它不是 <code>chat</code>/<code>execute_tool</code> 那种语义约定操作，用来回答「这一段花了多久」，并用 observation I/O 填 Preview（第 2.6 节）。</li>
+<li><strong>内容开关</strong>：<code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code>，规范定义的 Opt-In 开关。<code>SPAN_ONLY</code> = 内容写进 span 属性；<code>NO_CONTENT</code> = 不写。它只控制消息正文类内容，不影响 span 结构，也不关掉步骤摘要 I/O（第 2.2 节）。</li>
 </ul>
 <hr />
 <h2 id="2-run-级记录的形状">2. Run 级记录的形状</h2>
@@ -99,7 +99,7 @@
 <ol type="1">
 <li><strong>语义约定原名</strong>（<code>gen_ai.*</code>、<code>error.type</code>）：不是我们自造，逐字取自 OpenTelemetry 的 GenAI 语义约定 registry（2026-10-31 拉取；这些 <code>gen_ai.*</code> 目前都标 Development，<code>error.type</code> 是 Stable）。<code>gen_ai.operation.name</code>、<code>gen_ai.agent.name</code>、<code>gen_ai.provider.name</code>、<code>gen_ai.request.model</code>、<code>gen_ai.conversation.id</code>、<code>gen_ai.usage.input_tokens</code>、<code>gen_ai.usage.output_tokens</code>、<code>gen_ai.conversation.compacted</code> 都在 registry 里有原文定义，不是我们起的名字。</li>
 <li><strong>tako 自建</strong>（<code>tako.*</code>）：语义约定没有对应字段，按 OTel 的命名规则用自有命名空间补。接收端不认识它们，只作为附加属性可见；哪天语义约定出现了同义字段，优先改用规范名。</li>
-<li><strong>CozeLoop 私有</strong>（<code>cozeloop.span_type</code>）：不属于 OTel 规范，只服务 Loop 的分类显示。</li>
+<li><strong>步骤摘要键</strong>（<code>tako.observation.input</code> / <code>output</code>）：不属于 OTel GenAI 规范，用 tako 自有命名空间装步骤摘要；原名 <code>langfuse.observation.*</code> 是 Langfuse Preview 槽的键，2026-12-03 出口换 APMPlus 时改名。</li>
 </ol>
 <p><code>service.name</code> / <code>service.instance.id</code> 来自 OTel 的资源语义约定（不是 GenAI 命名空间）。</p>
 <div class="table-wrap"><table>
@@ -144,14 +144,14 @@
 <tr>
 <td><code>gen_ai.conversation.id</code></td>
 <td><code>sessionId</code></td>
-<td>会话 ID，Loop 用它把同一会话的多场 run 串在一起</td>
+<td>会话 ID，观测端用它把同一会话的多场 run 串在一起</td>
 <td>run 参数</td>
 <td>起手</td>
 </tr>
 <tr>
 <td><code>tako.run.id</code></td>
 <td><code>runId</code></td>
-<td>tako 的 run 主键，从 Loop 跳回库里查帧与日志</td>
+<td>tako 的 run 主键，从观测面跳回库里查帧与日志</td>
 <td>run 参数</td>
 <td>起手</td>
 </tr>
@@ -277,16 +277,9 @@
 <tr>
 <td><code>tako.run.start_delay_ms</code></td>
 <td>毫秒数（≥0）</td>
-<td>「服务收到请求 → run 起跑」的延迟，把入口 span 与 run span 之间那段空隙变成一个可检索的数（§2.4）</td>
+<td>「服务收到请求 → run 起跑」的延迟，把入口 span 与 run span 之间那段空隙变成一个可检索的数（第 2.4 节）</td>
 <td>A6 随 ctx 带入的入口起手时刻</td>
 <td>起手（A6 起）</td>
-</tr>
-<tr>
-<td><code>cozeloop.span_type</code></td>
-<td><code>agent</code></td>
-<td>Loop 私有的归类标签，决定这条 span 在时间线上显示成 AGENT 类型</td>
-<td>常量</td>
-<td>起手</td>
 </tr>
 </tbody>
 </table></div>
@@ -380,7 +373,7 @@
 <p><code>gen_ai.tool.definitions</code> 不写：它装的是 schema 而不是用户/模型内容，规范也把它排除在内容开关之外、体积另算。</p>
 <p><strong>格式</strong>：按 semconv 的 JSON schema 序列化成 <strong>JSON 字符串</strong>（Go 的 OTel span 还不支持结构化属性；规范允许在 span 上退化为字符串）。消息对象是 <code>{"role":"user","parts":[...]}</code>；文本 part <code>{"type":"text","content":"..."}</code>；工具调用 <code>{"type":"tool_call","id":...,"name":...,"arguments":...}</code>；工具结果 <code>{"type":"tool_call_response","id":...,"response":...}</code>；思考内容 <code>{"type":"reasoning","content":...}</code>。图片不内联 base64，用 <code>{"type":"uri","uri":"tako://media/&lt;id&gt;","modality":"image"}</code> 引用，字节仍走 tako 的 media 出口。</p>
 <p><strong>体积上限</strong>（常量，不做配置）：每个文本 part 最多 8 KiB；每个属性序列化后最多 64 KiB，超了保留最近的 part/message 并写 <code>tako.content.truncated=true</code>。不设上限会撞上传体上限，也会把 trace 存储成本放大。</p>
-<p><strong>PII 说明</strong>：默认开意味着用户原文、工具结果、系统提示词会随 span 发到 Loop。这是本仓库 <code>.env</code> 的选择——排障需要内容。关掉只需把值改成 <code>NO_CONTENT</code>；本篇不做掩码、不做租户级开关、不做外部存储引用（§6 登记）。将来给多租户用，先补掩码再谈默认值。</p>
+<p><strong>PII 说明</strong>：默认开意味着用户原文、工具结果、系统提示词会随 span 发到火山云 APMPlus。这是本仓库 <code>.env</code> 的选择——排障需要内容。关掉只需把值改成 <code>NO_CONTENT</code>；本篇不做掩码、不做租户级开关、不做外部存储引用（第 6 节登记）。将来给多租户用，先补掩码再谈默认值。</p>
 <h4 id="大厂是怎么处理的2026-10-31-查官方文档">大厂是怎么处理的（2026-10-31 查官方文档）</h4>
 <div class="table-wrap"><table>
 <thead>
@@ -697,10 +690,87 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <li><strong>父子</strong>：除记忆抽取外，所有步骤 span 的 parent 是 run 根 span。<code>tako.step.compact</code> 里的摘要调用由 A4 包出一条 <code>chat</code> 子 span，所以「折叠总耗时 − chat 耗时 = 本地折叠耗时」。<code>tako.step.memory_extract</code> 跑在 run 之外，是<strong>独立 trace 的根</strong>，它的 <code>chat</code> 子 span 也在这条 trace 里。</li>
 <li><strong>召回拆两段</strong>：<code>tako.step.recall</code> 是总时长，两个子 span 分别是线一词法查询与线二 pg_search。哪条慢直接看子 span；总时长与两子段之差是切词/拼装开销。</li>
 <li><strong>不携带 token</strong>：步骤 span 只有记录数、token 数（折叠的输入/摘要统计）等；唯一的模型 token 在嵌套的 <code>chat</code> 子 span 上。根 span 的 usage 口径不变（§2.3）。</li>
-<li><strong>内容不重复抄</strong>：步骤 span 只在 §2.2 列出的位置写内容（召回 query/records/documents；折叠与抽取靠嵌套 <code>chat</code>），不在每个步骤里再抄一份正文。</li>
+<li><strong>步骤摘要单独写；召回步骤（2026-12-03 用户拍板）output 升级为真产物</strong>：步骤 span 写 <code>tako.observation.input/output</code>（计数、id、布尔、状态）。召回（<code>tako.step.recall</code>）的 output 在计数之外默认带 <code>injectedBlock</code>——注入块原文，即这一步的真实产物（受内容开关控制：<code>NO_CONTENT</code> 回退纯计数；64KiB 截断照旧；其余步骤仍是摘要，正文靠它们嵌套的 <code>chat</code> span）。设计原因：控制台对非 AI span 只渲染原始属性面板，纯计数回答不了「这步注入了什么」；块原文每 run 只随召回 span 上传一份，不在每个后续步骤重复。</li>
 </ol>
-<p><strong>为什么放在这一层</strong>：这些步骤不是 GenAI 操作，不能编 <code>gen_ai.operation.name</code>（规范词表里没有 compact/finalize）；但它们又确实发生在 run 内部、需要一个共同父 span 才能和模型/工具时间对齐。所以用 <code>tako.step.*</code> 自有命名空间、kind <code>INTERNAL</code>；<code>cozeloop.span_type</code> 先不写，Loop 归不了类就按 CUSTOM 显示，A7 实跑后再决定是否补标签。</p>
+<p><strong>为什么放在这一层</strong>：这些步骤不是 GenAI 操作，不能编 <code>gen_ai.operation.name</code>（规范词表里没有 compact/finalize）；但它们又确实发生在 run 内部、需要一个共同父 span 才能和模型/工具时间对齐。所以用 <code>tako.step.*</code> 自有命名空间、kind <code>INTERNAL</code>。</p>
 <p><strong>不做</strong>：子代理内部工具调用仍无 span（A5 的包装链限制）；工具检索（<code>toolsearch.go</code> 的 BM25）不单独开 span，它发生在工具声明装配期、耗时通常可忽略，真要查再说。</p>
+<h3 id="27-apmplus-ai-视图伴生键2026-12-03">2.7 APMPlus AI 视图伴生键（2026-12-03）</h3>
+<p>换了出口之后控制台暴露一组「裸 OTLP 不被认」的问题：Root Span 列表为空、AI Span 列表的「AI Span 类型 / 模型名称 / TTFT / TPOT」列为 <code>-</code>。数据本身没问题（本地 OTLP sink 逐条核过字节：root 存在、树完整、usage 与帧对账一致）——缺的是 APMPlus 私有视图按<strong>它自家约定</strong>的字段解析。官方约定在 <code>github.com/cloudwego/eino-ext/callbacks/apmplus</code>（APMPlus 官方 Eino 埋点，字段表 2026-12-03 从源码核对），本仓库照抄为<strong>伴生键</strong>：规范主键（registry 名）不动，别名并存。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>伴生键</th>
+<th>写在哪些 span</th>
+<th>值</th>
+<th>填的控制台栏目 / 作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apmplus.business_type</code>（resource）</td>
+<td>全部（resource 层）</td>
+<td><code>gen_ai</code></td>
+<td>没有它服务不进 AI 应用监控视图</td>
+</tr>
+<tr>
+<td><code>gen_ai.span.kind</code></td>
+<td>run 根 / <code>chat</code> / <code>execute_tool</code> / <code>retrieval</code></td>
+<td><code>workflow</code> / <code>chatmodel</code> / <code>tool</code> / <code>retriever</code></td>
+<td>AI Span 类型列</td>
+</tr>
+<tr>
+<td><code>gen_ai.system</code></td>
+<td>同上 + 探针</td>
+<td><code>tako</code></td>
+<td>官方固定 <code>eino</code>，我们写自己</td>
+</tr>
+<tr>
+<td><code>gen_ai.response.model</code></td>
+<td><code>chat</code></td>
+<td>生效模型名</td>
+<td>AI 列表的模型名称列（<code>gen_ai.request.model</code> 它不认）</td>
+</tr>
+<tr>
+<td><code>gen_ai.usage.prompt_tokens</code> / <code>completion_tokens</code></td>
+<td><code>chat</code> + run 根</td>
+<td>与 <code>input_tokens</code>/<code>output_tokens</code> 同值</td>
+<td>官方 callback 用旧 token 名，双写两套</td>
+</tr>
+<tr>
+<td><code>gen_ai.response.finish_reason</code>（单数）</td>
+<td><code>chat</code></td>
+<td><code>stop</code> 等</td>
+<td>官方写单数字符串；规范的复数数组保留</td>
+</tr>
+<tr>
+<td><code>gen_ai.is_streaming</code></td>
+<td><code>chat</code>（Generate=false / Stream=true）</td>
+<td>bool</td>
+<td>官方同款</td>
+</tr>
+<tr>
+<td><code>gen_ai.session.id</code> / <code>gen_ai.user.id</code></td>
+<td>run 根</td>
+<td>sessionId / 用户 id</td>
+<td>APMPlus 会话分析的归组键</td>
+</tr>
+<tr>
+<td><code>runinfo.name</code> / <code>runinfo.component</code></td>
+<td>同 <code>span.kind</code> 那批</td>
+<td>模型 ref / <code>ChatModel</code>·<code>Tool</code>·<code>Retriever</code>·<code>Graph</code></td>
+<td>官方组件归类</td>
+</tr>
+<tr>
+<td><code>http.method</code> / <code>http.url</code> / <code>http.status_code</code>（旧 semconv）</td>
+<td>HTTP 入口 span</td>
+<td>与新版键同值</td>
+<td>部分后端入口分类器只认 v1.23 改名前的旧键（Root Span 列表的候选原因之一）</td>
+</tr>
+</tbody>
+</table></div>
+<p>一处刻意偏离：<code>execute_tool</code> 的 span kind 从 INTERNAL 改为 <strong>CLIENT</strong>——官方 callback 对所有 AI 组件 span 一律 CLIENT，跟齐以免工具调用被轨迹视图的分类器丢弃。其余结构、<code>gen_ai.*</code> 主键、内容开关、usage 口径全部不变。</p>
+<p><strong>结果（2026-12-03 用户控制台确认）</strong>：补齐伴生键后 <strong>Root Span 列表恢复有数据</strong>。具体是哪个键起的作用没有单独归因（resource <code>apmplus.business_type</code> 与入口旧版 <code>http.*</code> 键是两个候选）；TTFT/TPOT 列仍为 <code>-</code>，属官方行为（见下）。</p>
+<p>TTFT / TPOT 列保持空是<strong>官方行为</strong>：官方 callback 也只把 TTFT/TPOT 发成 metric 直方图（<code>gen_ai.chat_completions.streaming_time_to_first_token</code>），不写 span 属性。我们 span 上的 <code>gen_ai.response.time_to_first_chunk</code> 照旧保留（规范内，别家后端认）。</p>
 <hr />
 <h2 id="3-数据从哪来端到端链路">3. 数据从哪来（端到端链路）</h2>
 <pre><code>用户 POST /api/runs
@@ -715,20 +785,15 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
         → 主循环：chat 子 span（A4）+ execute_tool 子 span（A5）；turn 累积 assistant/tool 条目
    → tako.step.finalize（EndRun：写 runlog/mh、登记记忆任务、放闸）
    → run span 收尾 defer：读 runs.status → 求和 usage → 写收尾属性/内容 → span.End()
-   → SDK 批量导出（约 5 秒一批）→ OTLP POST → CozeLoop
-
-后台（run 结束之后，独立 trace）：
-   memory_jobs claim → tako.step.memory_extract → chat 子 span → memory_items</code></pre>
+   → SDK 批量导出（约 5 秒一批）→ OTLP/gRPC → 火山云 APMPlus</code></pre>
 <ul>
-<li>求和口径是 <strong>turn 全量</strong>，含子代理的模型调用；不含折叠摘要与记忆抽取（§2.3 讲了两本账的口径）。</li>
+<li>求和口径是 <strong>turn 全量</strong>，含子代理的模型调用；不含折叠摘要与记忆抽取（第 2.3 节讲了两本账的口径）。</li>
 <li>run span 收尾的 defer 注册在 EndRun 的 defer 之前——LIFO 决定它最后跑，所以能读到定稿后的 <code>runs.status</code>，并在 <code>tako.step.finalize</code> 关闭之后才关闭根 span。</li>
-<li>入口 span 与 run span 同一条 trace；A6 之前没有入口 span，run span 自己就是根（§2.4）。</li>
-<li>内容属性受 <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code> 控制（<code>.env</code> 默认 <code>SPAN_ONLY</code>）：根 span 写本轮业务输入/输出/系统提示词，<code>chat</code>/<code>execute_tool</code>/召回 span 写各自的内容（§2.2）。</li>
-<li>日志里打一行 <code>trace &lt;sessionId&gt;/&lt;runId&gt; traceId=&lt;32 hex&gt;</code>，客服/排查从 runId 能跳到 Loop。</li>
+<li>入口 span 与 run span 同一条 trace；A6 之前没有入口 span，run span 自己就是根（第 2.4 节）。</li>
+<li>内容属性受 <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code> 控制（<code>.env</code> 默认 <code>SPAN_ONLY</code>）：根 span 写本轮业务输入/输出/系统提示词，<code>chat</code>/<code>execute_tool</code>/召回 span 写各自的内容（第 2.2 节）。</li>
+<li>日志里打一行 <code>trace &lt;sessionId&gt;/&lt;runId&gt; traceId=&lt;32 hex&gt;</code>，客服/排查从 runId 能跳到 APMPlus 控制台。</li>
 </ul>
-<h3 id="31-第二个出口langfuse2026-11-01-起可双发">3.1 第二个出口：Langfuse（2026-11-01 起可双发）</h3>
-<p><strong>为什么加</strong>：CozeLoop 的 trace 查询只开在网页面（查询接口要浏览器 <code>session_key</code> cookie，PAT 能调的 <code>/v1/loop</code> 路由只有 files/prompts/ingest）。所以「把跑过的 trace 拉回来做归因」在 Loop 上做不到——只能人眼看。Langfuse 的 public API 能用 <code>Basic(pk:sk)</code> 直接读回 span 与 metrics，bench 的归因（doc/56 §D1）需要这条路。</p>
-<p><strong>怎么接</strong>：同一份 OTLP span，再来一个 exporter，互不影响：</p>
+<h3 id="31-唯一出口火山云-apmplus2026-12-03-起">3.1 唯一出口：火山云 APMPlus（2026-12-03 起）</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -738,25 +803,28 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 </thead>
 <tbody>
 <tr>
-<td><code>LANGFUSE_PUBLIC_KEY</code> / <code>LANGFUSE_SECRET_KEY</code></td>
-<td>Basic 认证的用户名与密码</td>
+<td><code>TAKO_APMPLUS_APP_KEY</code></td>
+<td>火山云 APMPlus 的接入密钥，放进 OTLP 请求头 <code>X-ByteAPM-AppKey</code>；非空才启用</td>
 </tr>
 <tr>
-<td><code>LANGFUSE_BASE_URL</code></td>
-<td>例 <code>https://us.cloud.langfuse.com</code>；实际打到 <code>&lt;base&gt;/api/public/otel/v1/traces</code>，额外带 <code>x-langfuse-ingestion-version: 4</code></td>
+<td><code>TAKO_APMPLUS_ENDPOINT</code></td>
+<td>可选；默认 <code>apmplus-cn-beijing.volces.com:4317</code>，OTLP/gRPC 明文（<code>WithInsecure</code>）</td>
 </tr>
 </tbody>
 </table></div>
 <ul>
-<li>两套凭据都配 → 双发；只配一套 → 只发那一套；都不配 → noop（与原行为一致）。启动日志打 <code>trace: enabled (cozeloop=on langfuse=on)</code>。</li>
-<li>失败仍按 §4 第 1 条隔离：某个 exporter 建不起来只记日志，另一个照发；导出失败只进全局 error handler。</li>
+<li>APP_KEY 为空 → noop。启动日志：<code>trace: enabled (apmplus=on endpoint=…)</code> 或 <code>trace: disabled (TAKO_APMPLUS_APP_KEY 未配置)</code>。</li>
+<li>失败按第 4 节第 1 条隔离：exporter 建不起来或导出失败只记日志，run 照跑。</li>
+<li><strong>2026-12-03 起不再发 Langfuse</strong>（凭据读取、exporter、Basic 认证与 <code>x-langfuse-ingestion-version</code> 头均已删除）；<strong>2026-12-02 起不再发 CozeLoop</strong>（更早，凭据读取、exporter、<code>cozeloop.span_type</code> 均已删除）。</li>
+<li>2026-12-03 验收：三信号（trace/metric/log）独立 smoke 程序对 <code>apmplus-cn-beijing.volces.com:4317</code> 真发成功（ForceFlush 均 OK，trace/metric/log 三条 Export RPC 无错返回）；引擎侧 <code>POST /api/dev/trace-check</code> → <code>exported:true</code>。逐 span 落库情况在 APMPlus 控制台按 <code>service.name=yktako</code> 人工抽验。</li>
+<li><strong>怎么读回来</strong>：APMPlus 没有能被 curl + 单个密钥调用的查询 API——控制台查询要走火山云 IAM 签名（AK/SK + 签名流程），脚本里没有这套凭据。所以脚本侧的读回腿已退役（<code>scripts/acceptance/dialogue_hybrid_live_lib.sh</code> 的「观测出口」一节），span 到没到后端改用 trace-check 探针 + 控制台人工抽验。将来要机器化读回，得先给脚本接火山云签名（新大任务，不夹带）。</li>
 </ul>
-<p><strong>映射（2026-11-01 真 run 实测，非文档推断）</strong>：Langfuse 直接认 <code>gen_ai.*</code>，不需要另写 adapter：</p>
+<p><strong>映射（2026-11-01 对 Langfuse 实测；出口已换，此表作历史参考——APMPlus 对 <code>gen_ai.*</code> 的展示形态以控制台实见为准）</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>tako 发的</th>
-<th>Langfuse 落成</th>
+<th>Langfuse 当时落成</th>
 </tr>
 </thead>
 <tbody>
@@ -777,25 +845,23 @@ tn ── 流结束（Recv 返回 io.EOF）</code></pre>
 <td><code>TOOL</code>，名字裁成 <code>&lt;name&gt;</code>，带参数与回执、latency</td>
 </tr>
 <tr>
-<td><code>tako.*</code>、<code>cozeloop.span_type</code></td>
-<td>落 <code>metadata.attributes.*</code>（Loop 私有标签不干扰 Langfuse 分类）</td>
+<td><code>tako.step.*</code> + 摘要 I/O 键（今 <code>tako.observation.*</code>，当时 <code>langfuse.observation.*</code>）</td>
+<td>普通 span，Preview 显示摘要 JSON；<code>tako.*</code> 计数进 metadata</td>
+</tr>
+<tr>
+<td>其它 <code>tako.*</code></td>
+<td>落 <code>metadata.attributes.*</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>实测一场 2 次模型调用 + 1 次 <code>bash</code> 的 run：树是 <code>POST /api/runs</code> → <code>invoke_agent yktako</code> → {<code>tako.step.*</code>, 两个 <code>GENERATION</code>, 一个 <code>TOOL</code>}；两枪 usage 求和 6496+73+6596+7 = <strong>13172</strong>，与 usage 帧求和逐值一致。</p>
-<p><strong>怎么读回来</strong>（这两条是现行通道、没有下线日期，脚本照这两条写；旧 v1 资源 <code>/api/public/traces</code>、<code>/api/public/observations/{id}</code>、<code>/api/public/sessions</code>、<code>/api/public/metrics</code> 在 Cloud 上 2026-11-16 下线，不要用）：</p>
-<pre><code>GET &lt;base&gt;/api/public/v2/observations?filter=&lt;JSON&gt;[&amp;limit=&lt;n&gt;][&amp;fields=core,basic,usage,io,metadata,model]
-GET &lt;base&gt;/api/public/v2/metrics</code></pre>
-<p><code>filter</code> 是 JSON 数组，按单条 trace 取数的写法（<code>scripts/bench/traces.py</code> 就是这么调的，实测返回 12 条 span）：</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;type&quot;</span><span class="fu">:</span><span class="st">&quot;string&quot;</span><span class="fu">,</span><span class="dt">&quot;column&quot;</span><span class="fu">:</span><span class="st">&quot;traceId&quot;</span><span class="fu">,</span><span class="dt">&quot;operator&quot;</span><span class="fu">:</span><span class="st">&quot;=&quot;</span><span class="fu">,</span><span class="dt">&quot;value&quot;</span><span class="fu">:</span><span class="st">&quot;&lt;32 hex&gt;&quot;</span><span class="fu">}</span><span class="ot">]</span></span></code></pre></div>
-<p><code>fromStartTime</code>/<code>toStartTime</code> 是 UTC，只在按时间窗扫的时候用。<code>/api/public/observations/{id}</code> 另有 5 次/分钟限流，不要逐条拉详情——按 traceId 一次拉整棵树（<code>limit=200</code>）就够。</p>
-<p><strong>列表接口本身也有限流：30 次/分钟</strong>（2026-11-02 实测，<code>429 {"limit":30,"retryAfterSeconds":19}</code>）。逐 trace 拉一批（比如 bench 的 125 场）会撞上，必须读 <code>retryAfterSeconds</code> 退避重试；<code>traces.py</code> 已内建，勿用裸 for 循环拉。</p>
+<p>当时实测一场 2 次模型调用 + 1 次 <code>bash</code> 的 run：树是 <code>POST /api/runs</code> → <code>invoke_agent yktako</code> → {<code>tako.step.*</code>, 两个 <code>GENERATION</code>, 一个 <code>TOOL</code>}；两枪 usage 求和 6496+73+6596+7 = <strong>13172</strong>，与 usage 帧求和逐值一致。</p>
+<p><strong>Langfuse 读回通道（已随出口退役，2026-12-03）</strong>：<code>GET &lt;base&gt;/api/public/v2/observations</code>（按 traceId 过滤、30 次/分钟限流要读 <code>retryAfterSeconds</code> 退避）。曾供 <code>scripts/bench/traces.py</code> 与 doc/84 活体脚本拉 span；这两个消费方一个还在 Langfuse 凭据上、一个已改探针——bench 脚本再跑需要 Langfuse 在线且 span 还在往那儿发，现状是<strong>不再往 Langfuse 发</strong>，跑 bench 前先确认读回通道（doc/56 的基线数据已落 <code>scripts/bench/baselines/</code>，不受影响）。</p>
 <hr />
 <h2 id="4-四条硬约束">4. 四条硬约束</h2>
 <ol type="1">
-<li><strong>观测失败不许碰业务</strong>：令牌/空间 ID 任一为空 → 全程 noop（本地开发与单测零联网）；配了但网络失败 → 导出报错只记日志，run 照常跑、启动照常成功。trace 不是模型配置，不走 fail fast。</li>
-<li><strong>内容受开关控制</strong>（§2.2）：<code>.env</code> 默认 <code>SPAN_ONLY</code>，会把用户原文、工具结果、系统提示词写进 span；改成 <code>NO_CONTENT</code> 则回到只发元数据。掩码与租户级开关没做，多租户上线前必须补（§6）。这不是性能取舍，是 PII 边界。</li>
-<li><strong>不改契约字节</strong>：帧、runlog、任何 API 响应都不加 traceId；traceId 只进进程日志。前端要看 trace，去 Loop。</li>
+<li><strong>观测失败不许碰业务</strong>：<code>LANGFUSE_*</code> 任一为空 → 全程 noop（本地开发与单测零联网）；配了但网络失败 → 导出报错只记日志，run 照常跑、启动照常成功。trace 不是模型配置，不走 fail fast。</li>
+<li><strong>内容受开关控制</strong>（第 2.2 节）：<code>.env</code> 默认 <code>SPAN_ONLY</code>，会把用户原文、工具结果、系统提示词写进 span；改成 <code>NO_CONTENT</code> 则回到只发元数据（步骤摘要 I/O 仍写）。掩码与租户级开关没做，多租户上线前必须补（第 6 节）。这不是性能取舍，是 PII 边界。</li>
+<li><strong>不改契约字节</strong>：帧、runlog、任何 API 响应都不加 traceId；traceId 只进进程日志。前端要看 trace，去 APMPlus 控制台。</li>
 <li><strong>多副本无共享态</strong>：每个进程自建 TracerProvider，没有跨进程锁或注册表；<code>service.instance.id</code> 区分副本。崩溃时最多丢批量缓冲里那几秒的 span——可接受，run 的权威结果仍在 tako 库里。</li>
 </ol>
 <hr />
@@ -873,16 +939,15 @@ GET &lt;base&gt;/api/public/v2/metrics</code></pre>
 <ul>
 <li><strong>子代理内部工具调用没有 span</strong>：A5 的包装点 <code>journalWrapHandler</code> 只把根级工具池换成记账壳；子代理的入口快照在包壳之前拍下，它内部再调工具不进包装链。要补得先有子代理的 agent span，本计划不做（子代理调用本身是一个根级工具，A5 会给它一条 <code>execute_tool &lt;subagent&gt;</code> span）。</li>
 <li><strong>折叠摘要与记忆抽取不进 run span 的 usage 求和</strong>：A4 的包装器会给折叠摘要一条 <code>chat</code> 子 span（流式、有 TTFT），给记忆抽取一条 <code>chat</code> span 但落在独立 trace 里（非流式、只有总时长）；run span 的 token 和仍只算 <code>turn</code>（主代理 + 子代理的对话调用），并用 <code>tako.usage.scope=conversation</code> 钉住口径。根 span 回答的是「这场对话花了多少」，不是「本 run 触发的全部模型花费」——对账时按这个口径（§2.3）。</li>
-<li><strong>内容属性的掩码、租户级开关、外部存储引用</strong>：内容本身按 §2.2 的开关记录（<code>.env</code> 默认开）；本篇不做出口前掩码、不做按租户开关、不把内容搬到外部存储再放引用（OTel 规范的生产态用法）。多租户上线前必须先补掩码，否则默认开就是把用户原文推给 Loop SaaS。</li>
+<li><strong>内容属性的掩码、租户级开关、外部存储引用</strong>：内容本身按第 2.2 节的开关记录（<code>.env</code> 默认开）；本篇不做出口前掩码、不做按租户开关、不把内容搬到外部存储再放引用（OTel 规范的生产态用法）。多租户上线前必须先补掩码，否则默认开就是把用户原文推给观测后端（现在是火山云 APMPlus）。</li>
 <li><strong>内容事件（events）与 <code>gen_ai.tool.definitions</code></strong>：只写 span 属性；<code>SPAN_AND_EVENT</code> 退化为 <code>SPAN_ONLY</code>，<code>EVENT_ONLY</code> 等于关闭（tako 不产出内容事件）。工具 schema 不是用户/模型内容，不写。</li>
 <li><strong>工具检索的 BM25 span</strong>：<code>toolsearch.go</code> 的 BM25 给延迟加载的工具挑声明，发生在工具装配/首轮，耗时通常可忽略；本篇不单独开 span。</li>
-<li><strong>CozeLoop 的 Eval / 实验管理</strong>：doc/83-场景化Eval方案 的场景化 Eval 仍是我们自己的回归层；Loop 的 experiment 不替代它。trace 只解决「看」。</li>
-<li><strong>入站 trace context 与跨请求链路传播</strong>：客户端不传 traceparent，每次 HTTP 请求一条独立 trace；同一 run 的续跑是另一条 trace，靠 <code>tako.run.id</code> + <code>tako.run.epoch</code> 归组，跨会话靠 <code>gen_ai.conversation.id</code> / <code>tako.workspace.id</code>（§2.5）。</li>
-<li><strong>产品级业务/任务 ID</strong>：加字段本身可行，缺的是任务语义——谁创建、一场 run 归属几个任务、生命周期归谁、UI 怎么承载都未定义（§2.5）。最小形态是客户端自带的不透明归组键，那要求客户端改造，属于产品决定；本篇不发明。</li>
+<li><strong>入站 trace context 与跨请求链路传播</strong>：客户端不传 traceparent，每次 HTTP 请求一条独立 trace；同一 run 的续跑是另一条 trace，靠 <code>tako.run.id</code> + <code>tako.run.epoch</code> 归组，跨会话靠 <code>gen_ai.conversation.id</code> / <code>tako.workspace.id</code>（第 2.5 节）。</li>
+<li><strong>产品级业务/任务 ID</strong>：加字段本身可行，缺的是任务语义——谁创建、一场 run 归属几个任务、生命周期归谁、UI 怎么承载都未定义（第 2.5 节）。最小形态是客户端自带的不透明归组键，那要求客户端改造，属于产品决定；本篇不发明。</li>
 </ul>
 <hr />
 <h2 id="7-收尾所以这解决了什么">7. 收尾：所以这解决了什么</h2>
-<p>今天「一场 run 干得怎么样」只能靠人翻帧；跨 run 的比较、租户维度的失败聚集、换模型前后的耗时对比都没有一个可检索的集合。这一层把每场 run 变成一条按 OTel GenAI 语义命名的记录，经 OTLP 报到 CozeLoop：<strong>字段名是公共语言（换后端不改代码），内容由标准开关控制（<code>.env</code> 默认开、改 <code>NO_CONTENT</code> 一键关），失败隔离（观测坏了业务照跑）</strong>。完整形态下，一条 trace 从服务收到请求开始，包住 run、每次模型调用、每次工具执行，以及召回/折叠/准入/定稿这些内部步骤（§2.6）；同一场对话的后续提问按 <code>gen_ai.conversation.id</code> 归组，换了会话还能按 <code>tako.workspace.id</code> 找回（§2.5）；token 口径显式钉为对话账本（§2.3），与 usage 帧逐值对得上。</p>
+<p>今天「一场 run 干得怎么样」只能靠人翻帧；跨 run 的比较、租户维度的失败聚集、换模型前后的耗时对比都没有一个可检索的集合。这一层把每场 run 变成一条按 OTel GenAI 语义命名的记录，经 OTLP 报到观测后端（2026-12-03 起是火山云 APMPlus）：<strong>字段名是公共语言（换后端不改埋点主干），内容由标准开关控制（<code>.env</code> 默认开、改 <code>NO_CONTENT</code> 一键关），步骤 Preview 有摘要 I/O，失败隔离（观测坏了业务照跑）</strong>。完整形态下，一条 trace 从服务收到请求开始，包住 run、每次模型调用、每次工具执行，以及召回/折叠/准入/定稿这些内部步骤（第 2.6 节）；同一场对话的后续提问按 <code>gen_ai.conversation.id</code> 归组，换了会话还能按 <code>tako.workspace.id</code> 找回（第 2.5 节）；token 口径显式钉为对话账本（第 2.3 节），与 usage 帧逐值对得上。</p>
 <p>它不替代 doc/27 的账本，也不替代 doc/83-场景化Eval方案 的回归——它补的是「门牌」：出了事，先能按租户、会话、项目、状态、模型把相关 run 找出来。</p>
 
 </main>

@@ -430,10 +430,17 @@ export function getSession(sessionId: SessionID): Promise<SessionStatus> {
 }
 
 // GET /api/runs/{runId}/frames（19v6-01 §2）：未知/过期 run 不是 404，是 200 status:gone。
+// web 对话页自 2026-12 起不再调用它（帧面走下面的流，见 doc/31 §11）；留作契约端点的客户端函数。
 export function getFrames(runId: RunID, eventOffset: number): Promise<FramesResponse> {
   return request<FramesResponse>(
     `/api/runs/${encodeURIComponent(runId)}/frames?eventOffset=${eventOffset}`,
   )
+}
+
+// GET /api/runs/{runId}/stream（doc/31 §4）：同一帧面的 SSE 运输。同源 GET，
+// cookie 会话自动带上（与 /api/events 同理，见 mutation.ts）。
+export function openRunStream(runId: RunID): EventSource {
+  return new EventSource(`/api/runs/${encodeURIComponent(runId)}/stream`)
 }
 
 // GET /api/sessions/{sessionId}/log（19v6-01 §3）：游标是 runlogOffset，初始值不是 0（窗口化）。

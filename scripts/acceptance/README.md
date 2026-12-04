@@ -15,6 +15,9 @@
 | `tenant_gate.sh` | doc/43 租户并发闸的**活体验收**：上限 2 的租户并发打 4 次 `POST /api/runs` → 恰好 2 个 `202` + 2 个 `429`（响应体逐字 `{"code":113001,…}`），库里 run 行数与会话行数都 = 上限 | 要 |
 | `question_crash.sh` | doc/47 问/方案**挂起中活得过崩溃**的活体验收：`ask_user` 挂起 → `kill -9` → 重启 → `resume` → 帧重发（指回同一行）→ `answer` → run complete、runlog 里答案逐字注回；另钉一答终答 409 `115101` | 要 |
 | `sse_reconnect.sh` | **SSE 重连自愈**的活体验收（doc/46 §7.5）：对着一个 access token 只有 20 秒的隔离引擎，让页面静静不动直到 token 过期，再重启引擎制造断线 → 断线后 401 次数有界、事件流恢复。**自带引擎与 vite，不用手工准备**；未修复时判红退出 | — |
+| `run_stream_live.sh` | doc/31 §11.3(a) run 流端点的 **curl 级**活体：自起自停一台 `-batch-window 3` 的隔离引擎，三场——金路径（`id:` 严格 +1 无重复、首块 `start`、末块 `terminal`、terminal 后零字节、服务端正常 EOF、帧总数与 frames 拉路翻页拉全的总数对账）、`Last-Event-ID: 2` 续传首块 `id: 3`、不存在的 runId 恰好 13 字节 `event: gone\n\n`。所有流读取带 **4 MiB 硬上限**，超限立即关闭并判红（回归实现会全速重复写，只设时间上限等于放任落文件） | 要 |
+| `run_stream_ui_live.sh` + `run_stream_ui_check.mjs` | doc/31 §11.3(b) web 前端切流的**浏览器级**活体：自起隔离引擎 + Vite，Playwright 驱动五场——金路径（出现 `GET /api/runs/<id>/stream` 且响应头 `content-type: text/event-stream`、全程零 `/frames` 请求、收口前气泡文本至少被观察到两次不同长度、收口后页面文本 = log 里 root 的 assistant 行）、刷新重建、断网恢复（offline 提示 → 5 秒内重新接管、文本继续增长）、`kill -9`（租约过期后气泡变「继续这一轮」、重启后点它收口）、单标签页 5 会话并发（稳态在飞 run 流 ≤ 1、其它请求不饿死）。随机账号的密码只落 0600 临时文件，不进命令行、日志与交付证据 | 要 |
+| `durable_chat_live.sh` | doc/106 durable 形态最小一场（不拨 Postgres / Redis，本机 SQLite）：聊天 → `kill -9` → 重启不自己跑完、原 user 行还在 → `resume` 收口；**首场 complete run 仍在保留窗时挂一次 `GET /api/runs/<id>/stream` 存量重放**（首块 `start`、末块 `terminal`、id 严格 +1 无重复、terminal 后零字节、服务端 EOF）并与 frames 拉路全帧对账。默认端口 8971（拒绝 8901），用 `TAKO_BASE` / `TAKO_STATE` / `TAKO_WORKSPACE` 换 | 要 |
 | `memory_pipeline_live.sh` | doc/65 `pipeline` 模式活体：真 Redpanda + 真模型，记住 → 改口 → 删除 → 每回合召回，inrun 受理（工具回执「已受理」）与 postrun 收拢（EndRun 登记） | 要 |
 | `memory_redpanda_crash.sh` | doc/65 消费者崩溃活体：`kill -9` 正在抽取的引擎 → 重启补投——恰好一次（不重复写）、epoch/attempts 留痕、A→B→A 不被去重吞掉、召回命中 | 要 |
 | `memory_markdown_live.sh` | doc/65 `markdown` 模式活体：**无 broker**，真实写 `USER.md` / 项目 `MEMORY.md`，改口删除下一场读到新快照，`memory_jobs` 全程为零 | 要 |
@@ -34,7 +37,7 @@
 | `agent_task_live_lib.sh` | 五个 agent_task 脚本共用的底座（注册 / 拉帧 / SQL / 等待与断言帮手），**source 用，不直接执行** | — |
 | `flow_publish_live.sh` | doc/89 Flow 结果发布活体：正常发布（content/ 文件 + 头部 flowId + 详情 published + 来源会话 file_ref 日志行）／kill -9 补发（pending 残留、publishing 超时残留、真实 kill+重启+resume）／同名 -2 不覆盖／blocked 只读目录 republish 重试与 400 120106 | 要 |
 | `flow_net_wait_live.sh` | doc/95 §9「一直等」活体（自起停隔离引擎 + fake 模型，不打真模型）：长挂 >190s 不被沙箱／出站客户端／代理／门控任何一层掐断、allow 后放行；SQL 置 run 收场 → 终态收口器删行 + SSE `resolved(flow_ended)`；迟到点击 404 `120301`。要 `TAKO_PG_DSN`（空隔离库）与 `TAKO_PSQL` | 不要 |
-| `memory_live_lib.sh` | 六个 memory 脚本共用的底座（注册 / 拉帧 / SQL 断言），**source 用，不直接执行** | — |
+| `memory_live_lib.sh` | 六个 memory 脚本（外加 `run_stream_ui_live.sh`）共用的底座（注册 / 拉帧 / SQL 断言），**source 用，不直接执行**；`ml_signup` 在保留 `TOK`/`TEN`/`ML_UID` 的同时另输出 `ML_EMAIL`/`ML_PASSWORD`——给浏览器级活体把随机账号填进登录框用，只作脚本内部输入，不写日志、不落交付证据，既有调用方行为不变 | — |
 | `check-expected.sh` | 守「19v6-04 散文」与「`expected.json`」的用例号集合一致 | — |
 | `harness.py` | 三个脚本共用的底座：HTTP 调用、.env 取密钥、psql 补丁、断言计数 | — |
 | `mcp_fetch_server.py` | doc/52 B3 的活体验收夹具：最小的 stdio MCP server（JSON-RPC 2.0，工具 `fetch_probe(url)`），在租户 MCP 的围栏里 `curl` 一个 URL 并回报 HTTP 码——用来打「租户 MCP 与 bash 同一条 profile、出站开、入站关」。配进租户 `mcp.json` 后由模型经 `tool_search` 激活再调用 | 要 |

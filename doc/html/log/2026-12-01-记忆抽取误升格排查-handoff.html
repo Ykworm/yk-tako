@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Handoff · 记忆抽取误升格排查，2026-12-01 · tako 文档</title>
+<meta name="description" content="用户的原话是「为什么会有这种说法」——重点不是内容对不对，而是这句话到底是谁说的。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-12-01-记忆抽取误升格排查-handoff.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="Handoff · 记忆抽取误升格排查，2026-12-01 · tako 文档" />
+<meta property="og:description" content="用户的原话是「为什么会有这种说法」——重点不是内容对不对，而是这句话到底是谁说的。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-12-01-记忆抽取误升格排查-handoff.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Handoff · 记忆抽取误升格排查，2026-12-01 · tako 文档" />
+<meta name="twitter:description" content="用户的原话是「为什么会有这种说法」——重点不是内容对不对，而是这句话到底是谁说的。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../index.html">tako 文档</a>
+  <nav class="links"><a href="../../assets/tako-architecture.html">架构总览</a><a href="../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../assets/tako-orchestration.html">长任务编排</a><a href="../../assets/tako-data-model.html">数据与存储</a><a href="../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="handoff--记忆抽取误升格排查2026-12-01">Handoff · 记忆抽取误升格排查，2026-12-01</h1>
+<blockquote>
+<p>性质：<strong>排查记录</strong>（记录，不是方案真源）。给下一场会话读：一个 memory item 为什么含有一句没人说过的话、它是怎么被生产出来的、当时查到了哪一步。 触发：用户要求启动服务，随后发现 workspace <code>ws_01M8PA8K1GZVW3TYAS9J1FDX01</code> 里一条记忆内容可疑，要求追查来源并解释 <code>memory_items</code> 表设计。 状态：<strong>问题已定位，处置未拍板</strong>。三个处置选项（改口 / 删除 / 修来源标记）列在 §7，等用户点头；本文件不是开工令，不要自行改代码、不要 commit。 取信：下文的行号、字节、计数都是 2026-12-01 当日实读实查（代码在 HEAD 工作区、库在 <code>127.0.0.1:5433/tako</code>、ES 在 <code>43.135.163.238:9200</code>）。 前置阅读：<code>AGENTS.md</code> → <code>doc/65-记忆两层方案.md</code>（记忆方案真源，§4 行结构与状态机）→ 本文件。</p>
+</blockquote>
+<h2 id="1-起点要查的那条记忆">1. 起点：要查的那条记忆</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>mem_01M8PCJFT2Q7K271A9F6H3RC6Q</code></td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td><strong>本项目的 researcher 节点约定不写文件，调研结果直接通过提交接口返回。</strong></td>
+</tr>
+<tr>
+<td><code>quote</code></td>
+<td>按约定不写文件，结果直接提交。</td>
+</tr>
+<tr>
+<td><code>workspace</code></td>
+<td><code>ws_01M8PA8K1GZVW3TYAS9J1FDX01</code></td>
+</tr>
+<tr>
+<td><code>layer</code> / <code>scope</code> / <code>state</code> / <code>source</code></td>
+<td><code>recall</code> / <code>workspace</code> / <code>active</code> / <code>extracted</code></td>
+</tr>
+<tr>
+<td><code>source_session_id</code></td>
+<td><code>s_01M8PCH3PD1X59CPGNPDMZXQKE</code>（kind=<code>agent_task</code>，标题是 topic3 调研）</td>
+</tr>
+<tr>
+<td><code>source_run_id</code></td>
+<td><code>r_01M8PCH3PDXNBTHZ8TW0N6Z1S0</code>（status=<code>complete</code>，22:07:50→22:08:29）</td>
+</tr>
+<tr>
+<td><code>source_seq</code></td>
+<td><strong>0</strong>（runlog 的 seq 从 1 起，0 不指向任何一行——证据只到 run 级）</td>
+</tr>
+<tr>
+<td>创建时间</td>
+<td>2026-11-30 22:08:36</td>
+</tr>
+</tbody>
+</table></div>
+<p>用户的原话是「为什么会有这种说法」——重点不是内容对不对，而是<strong>这句话到底是谁说的</strong>。</p>
+<h2 id="2-这句话怎么来的五步链路">2. 这句话怎么来的：五步链路</h2>
+<h3 id="①-真人只说了开场白run-r_01m8pcev6bfjtk2jdd9f25dc13seq-1">① 真人只说了开场白（run <code>r_01M8PCEV6BFJTK2JDD9F25DC13</code>，seq 1）</h3>
+<blockquote>
+<p>先列出 4 个相互独立的主题，然后用 pipeline 对每个主题调用一次 researcher 做一段调研，并发 2；全部完成后汇总。要求至少两轮动态行为，最终返回 {topics:[…], summaries:[…]}</p>
+</blockquote>
+<p><strong>人从头到尾没说过「不要写文件」。</strong></p>
+<h3 id="②-主-agent-自己加的不要写文件">② 主 Agent 自己加的「不要写文件」</h3>
+<p>主 Agent 随后调 <code>create_orchestration</code>，在它撰写的每个 task <code>content</code> 里写了「……禁止编造具体数值和链接。<strong>不要写文件。</strong> 输出格式（中文）：……」。这段文字落在 <code>agent_tasks.content</code>（task <code>at_01M8PCG3MDMTAH30MR2H7HHQQS</code>，key=<code>topic3</code>）。这是主 Agent 对单次编排的输出格式要求，不是任何文档或用户定下的项目约定。</p>
+<h3 id="③-程序把它拼成子代理的用户消息">③ 程序把它拼成子代理的「用户消息」</h3>
+<p><code>yk-tako-eino/internal/runengine/agent_task_graph.go:341</code> 的 <code>buildTaskFirstInput</code> 把「编排目标 → 本件任务（含 ② 的 content）→ 执行约定（完成后调用 submit_task_result）」拼成 run 的首条输入，<strong>以 <code>role=user</code> 写进 <code>runlog_entries</code>（seq 1）</strong>——与真人消息在库里无法区分。</p>
+<h3 id="④-researcher-照做并自己总结了一句">④ researcher 照做，并自己总结了一句</h3>
+<p>run <code>r_01M8PCH3PDXNBTHZ8TW0N6Z1S0</code> 执行 4 次 <code>web_search</code> → 读结果 → <code>submit_task_result</code> 提交，最后一条 assistant 消息（seq 22，全文 663 字）第 101 字处：</p>
+<blockquote>
+<p>……LBNL 并网队列数据、财联社/证券日报等媒体转述）。**按约定不写文件，结果直接提交。**已完成 topic3 调研并提交。</p>
+</blockquote>
+<p>记忆行的 <code>quote</code> 逐字抄的就是这一句（<strong>assistant 自己的话，不是用户原话</strong>）。</p>
+<h3 id="⑤-run-定稿--postrun-抽取--写库">⑤ run 定稿 → postrun 抽取 → 写库</h3>
+<ul>
+<li>22:08:29 <code>EndRun</code> 登记 <code>memory_jobs</code> 行 <code>mj_01M8PCJ9PY0XNNRFYW3YNFSGNQ</code>（kind=<code>postrun</code>，<code>target_layer=recall</code>，<code>dedup_key=postrun:r_01M8PCH3PDXNBTHZ8TW0N6Z1S0</code>，quote 为空——postrun 看整场没有单句锚点）。</li>
+<li>抽取器把整场 runlog 渲染成输入（<code>memory_pipeline.go:267</code> <code>buildRunlogInput</code>；<code>runlogLine</code> 把 <code>role=user</code> 一律标成「用户：」，<code>memory_pipeline.go:281</code>），封顶 8000 rune。</li>
+<li>三段抽取（<code>memoryExtractPrompt</code> 抽条目 → <code>memoryScreenPrompt</code> 分批筛相关 → <code>memoryFinalPrompt</code> 裁决）产出批次载荷（存于 <code>memory_jobs.batch_payload</code>）：</li>
+</ul>
+<div class="sourceCode" id="cb1"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;insert&quot;</span><span class="fu">,</span><span class="dt">&quot;targets&quot;</span><span class="fu">:</span><span class="ot">[]</span><span class="fu">,</span><span class="dt">&quot;resident&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;scope&quot;</span><span class="fu">:</span><span class="st">&quot;workspace&quot;</span><span class="fu">,</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;content&quot;</span><span class="fu">:</span><span class="st">&quot;本项目的 researcher 节点约定不写文件，调研结果直接通过提交接口返回。&quot;</span><span class="fu">,</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;quote&quot;</span><span class="fu">:</span><span class="st">&quot;按约定不写文件，结果直接提交。&quot;</span><span class="fu">,</span><span class="dt">&quot;valid_from&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">,</span><span class="dt">&quot;expires_at&quot;</span><span class="fu">:</span><span class="kw">null</span><span class="fu">}</span><span class="ot">]</span></span></code></pre></div>
+<ul>
+<li>一个事务写进 <code>memory_items</code>（<code>memory_write.go:108</code> <code>applyActions</code>），22:08:36 落库。</li>
+</ul>
+<p><strong>整条链上没有任何一处记录「这条 user 消息是程序生成的」。</strong> 模型于是把主 Agent 的一次性输出格式要求，升格成了「本项目的 researcher 节点约定」。</p>
+<h2 id="3-断裂点清单">3. 断裂点清单</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>环节</th>
+<th>实际</th>
+<th>偏差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>主 Agent 写 task content</td>
+<td>自己加了「不要写文件」</td>
+<td>单次编排的输出格式要求，被后文当成项目约定</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>buildTaskFirstInput</code></td>
+<td>程序生成文本存成 <code>role=user</code></td>
+<td><strong>存储层丢失「这不是人话」</strong></td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>runlogLine</code></td>
+<td>一律渲染「用户：」</td>
+<td><strong>渲染层再次丢失来源</strong></td>
+</tr>
+<tr>
+<td>④</td>
+<td>抽取模型推断</td>
+<td>单次指令 → 「本项目的约定」；quote 填了 assistant 的话</td>
+<td>过度概括 + quote 违反提示词要求（应填用户原话）</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>证据指针</td>
+<td><code>source_seq=0</code></td>
+<td>不指向任何 seq，回溯只能全文搜 quote 字符串</td>
+</tr>
+</tbody>
+</table></div>
+<p>同 workspace 里还有同款兄弟行（同一个 workspace 共 4 条记忆）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>id</th>
+<th>content</th>
+<th>来源正当性</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mem_01M8PCJFT2Q7K271A9F6H3RC6Q</code></td>
+<td>researcher 节点约定不写文件……</td>
+<td>❌ quote 是 assistant 的话</td>
+</tr>
+<tr>
+<td><code>mem_01M8PCP6J85WDGJAQW3RTQRH8V</code></td>
+<td>本 pipeline 的汇总（agg）任务只通过 submit_task_result 回传 JSON……</td>
+<td>❌ 出自程序拼的「## 执行约定」段</td>
+</tr>
+<tr>
+<td><code>mem_01M8PD0J881A7FC13V1XREGYED</code></td>
+<td>本项目的 flow 编排脚本用 Starlark，脚本里不能出现 <code>type</code>……</td>
+<td>⚠️ 待查证，形态同为抽取推断</td>
+</tr>
+<tr>
+<td><code>mem_01M8PD0J8AE0WG6EPE16KD8DQW</code></td>
+<td>多主题调研任务约定：先列出相互独立的主题……</td>
+<td>✅ quote 是真人原话（run <code>r_01M8PCYQT9KC1CSYQSWKBKF6Y7</code>）</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="4-postrun-抽取器流程链路本次核实版">4. postrun 抽取器流程链路（本次核实版）</h2>
+<pre><code>run 结束 (EndRun, store.go:494)
+  └ 同一事务 INSERT memory_jobs(kind=postrun, dedup_key=postrun:&lt;run_id&gt;) → 提交后 wake()
+       │  Redpanda topic takо.memory.extract，消息体只有 {job_id, key=session_id, trace_parent}
+       ▼
+消费者 handleWake (memory_queue.go:229)
+  ├ job 不存在/已终结/别家持有/未到点 → 直接 ack
+  ├ postrun 前置：同 session 有未完成 inrun → defer 30s 回 pending（等待不耗 attempts）
+  └ 认领 claimMemoryJobByID：status=running, attempts+1, claim_epoch+1, 写 lease_until
+       ▼
+processClaimed (memory_queue.go:293)
+  ├ renewLoop 每 lease/3 续约；丢租约 → cancel 处理（写回被 epoch 拒）
+  └ extractor.process (memory_pipeline.go:119)
+       ├ 重放闸：batch_committed_at 非空 → 直接收尾
+       ├ ① extractEntries（整场 runlog 8000 rune → memoryExtractPrompt）→ 0 条则空批次收尾
+       ├ ② loadCandidates（可见域全部 active，不设上限）→ 分批 3000 token，模型只回序号
+       ├ ③ finalActions（新条目+全部相关候选，12000 token 预算，超了整 job 失败）
+       └ applyActions 一个事务：
+            advisory lock(workspace) → 复核 claim_epoch → 逐动作
+            → 常驻预算复核 → 行变化 + batch_* + status=done 同一笔提交
+写回语义：成功 done；errPostrunWaiting 退回等待；其它错误回 pending+退避 1/5/30 分钟，第三次 failed
+兜底：reconcileLoop 每 30s 扫 dueMemoryJobs 补投（不改状态，只发 job_id）</code></pre>
+<p>三条不变量：<strong>PG 是唯一真源，消息只负责叫醒</strong>；<strong><code>claim_epoch</code> 防多副本串写</strong>；<strong><code>batch_committed_at</code> 保证每 job 至多成功提交一个写批次</strong>。</p>
+<h2 id="5-memory_items-表设计速查真源-doc65-4243--memory_typesgo">5. <code>memory_items</code> 表设计速查（真源 doc/65 §4.2–§4.3 + <code>memory_types.go</code>）</h2>
+<p>词表常量写死在 Go（<code>memory_types.go:18-43</code>），<strong>数据库没有 CHECK 约束</strong>（实测该表唯一约束是主键）。</p>
+<h3 id="枚举字段">枚举字段</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>layer</code></td>
+<td><code>resident</code></td>
+<td>每场 run 全量进系统提示词，当场冻结；默认预算 2200 rune（租户可配 500–10000，渲染硬顶 10000）</td>
+</tr>
+<tr>
+<td></td>
+<td><code>recall</code></td>
+<td>用到才见：每用户回合做一次 BM25（paradedb + chinese_lindera），前 5 条 600 rune 追加进该回合；模型也可主动 <code>search_memory</code></td>
+</tr>
+<tr>
+<td><code>scope</code></td>
+<td><code>user</code></td>
+<td>跟这个人走，跨项目可见</td>
+</tr>
+<tr>
+<td></td>
+<td><code>workspace</code></td>
+<td>只在本项目可见；删项目时连带物理删（唯一物理删除路径）</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td><code>active</code></td>
+<td>当前态，默认读只认它且未过期</td>
+</tr>
+<tr>
+<td></td>
+<td><code>superseded</code></td>
+<td>被新行替代，<code>superseded_by</code> 指向新行；终态不复活</td>
+</tr>
+<tr>
+<td></td>
+<td><code>removed</code></td>
+<td>用户明确删除，<code>removed_at</code> 留痕；终态不复活</td>
+</tr>
+<tr>
+<td></td>
+<td><code>archived</code></td>
+<td>过期或程序整理退场；终态不复活</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td><code>user</code></td>
+<td>用户明说「记住/改口/别记了」的行，程序不得合并/替代/淘汰（<code>removeAction</code> 见它就跳过）</td>
+</tr>
+<tr>
+<td></td>
+<td><code>extracted</code></td>
+<td>普通推断行（<strong>抽取链唯一能产出的值</strong>，三处写行硬编码）</td>
+</tr>
+<tr>
+<td></td>
+<td><code>model</code></td>
+<td>存量迁移行</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="其余字段">其余字段</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>mem_&lt;ULID&gt;</code> 主键</td>
+</tr>
+<tr>
+<td><code>tenant_id</code> / <code>user_id</code> / <code>workspace</code></td>
+<td>租户 / 归属人 / <strong>项目 id</strong>（不是引擎工作区路径）</td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td>正文；历史行不原地改，改口必须插新行</td>
+</tr>
+<tr>
+<td><code>quote</code></td>
+<td>支撑原话；推断条目可空</td>
+</tr>
+<tr>
+<td><code>superseded_by</code> / <code>conflict_with</code></td>
+<td>取代指针 / 冲突互写指针（冲突不自动选赢家，交用户裁决）</td>
+</tr>
+<tr>
+<td><code>source_session_id</code> / <code>source_run_id</code> / <code>source_seq</code></td>
+<td>证据指针；<strong>证据时间取 seq 对应 runlog 行的 <code>created_at</code>，不取 <code>runs.finished_at</code></strong></td>
+</tr>
+<tr>
+<td><code>created_at</code> / <code>updated_at</code></td>
+<td>提交时间，<strong>不能用来判「哪句话先说」</strong></td>
+</tr>
+<tr>
+<td><code>left_active_at</code></td>
+<td>首次离开 active 写一次，普通更新不覆盖</td>
+</tr>
+<tr>
+<td><code>removed_at</code></td>
+<td>仅用户明确删除时写</td>
+</tr>
+<tr>
+<td><code>valid_from</code> / <code>expires_at</code></td>
+<td>有效期；默认读只认 <code>expires_at IS NULL OR &gt; now()</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="索引">索引</h3>
+<p><code>pkey(id)</code>；<code>(tenant_id,user_id,state)</code>；<code>(tenant_id,workspace,state)</code>；<code>(superseded_by)</code>；<code>(created_at)</code>；<code>(state)</code>；<code>resident_read (tenant_id,user_id,created_at DESC) WHERE layer='resident'</code>；<code>search_idx</code> = paradedb <code>(id,content)</code> tokenizer <code>chinese_lindera</code>（BM25 召回用）。</p>
+<h3 id="配套-memory_jobs派工单不是记忆本身">配套 <code>memory_jobs</code>（派工单，不是记忆本身）</h3>
+<p><code>kind</code>：<code>inrun</code>（场中，模型经 memory 工具登记，<code>targetLayer</code> 必填）/ <code>postrun</code>（定稿后兜底）/ <code>tidy</code>；<code>target_layer</code>：<code>resident</code>/<code>recall</code>；<code>status</code>：<code>pending</code>/<code>running</code>/<code>done</code>/<code>failed</code>；<code>dedup_key</code> 可空 + 部分唯一索引（<code>WHERE dedup_key IS NOT NULL</code>，<code>ON CONFLICT</code> 推断必须带同一谓词，否则 PG 报 42P10）；<code>batch_committed_at</code> 非空 = 该批已落库，重放不重新分析；<code>lease_until</code>/<code>claim_epoch</code> = 多副本租约与代号守卫。</p>
+<h2 id="6-排查中确认的四个问答">6. 排查中确认的四个问答</h2>
+<ol type="1">
+<li><strong><code>dedup_key</code> 为什么可空？</strong> 幂等是登记方选用的属性：<code>memory_store.go:457</code> 空键走普通 INSERT（每次都新行），非空走 <code>ON CONFLICT DO NOTHING</code>。有自然键的必传（<code>inrun:&lt;run&gt;:&lt;seq&gt;:&lt;layer&gt;</code>、<code>postrun:&lt;run&gt;</code>）；没有自然键的任务（如未来的 tidy）硬造键反而会静默吞掉第二次登记。今天两个生产登记点都传了键。</li>
+<li><strong>抽取只写 <code>memory_items</code> 吗？</strong> 是——同一事务写 <code>memory_items</code>（行变化）+ 回写自己的 <code>memory_jobs</code> 行（<code>batch_*</code> + <code>done</code>）。不碰 ES/Milvus（那是 dialogue 检索链）；<strong>抽取 token 只进 <code>logExtract</code> 日志，不记 <code>tenant_usage_daily</code></strong>。</li>
+<li><strong>处理时会把 <code>source</code> 设成 <code>user</code> 吗？</strong> <strong>不会，恰好相反</strong>：<code>insertAction</code>/<code>replaceAction</code>/<code>mergeAction</code> 全部硬编码 <code>Source: MemorySourceExtracted</code>（<code>memory_write.go:252/300/368</code>），模型输出 JSON 里没有 <code>source</code> 字段。<code>source='user'</code> 全仓库唯一写入点是旧 notes 迁移（<code>memory_migrate.go:296</code>）。库内实测：375 行全部 <code>extracted</code>，<code>user</code> 行 0 条。</li>
+<li><strong>走抽取的都 set <code>recall</code> 吗？</strong> postrun <strong>写死 recall</strong>（<code>memory_write.go:502-503</code>，后台兜底不晋升层）；inrun 取 <code>job.target_layer</code>（模型可传 <code>resident</code>，漏传报错让模型重试）；其它默认 recall。机制上 inrun 可产 resident 行，但本库实测 resident 行 0 条（<code>memory_jobs</code>：92 postrun=recall + 210 postrun=NULL + 1 inrun=recall）。</li>
+</ol>
+<h2 id="7-这条记忆的影响面与处置选项未拍板">7. 这条记忆的影响面与处置选项（未拍板）</h2>
+<p>当前可见方式：<code>layer=recall</code> + <code>scope=workspace</code> + <code>active</code> + 无过期 → <strong>不进系统提示词</strong>，只在本项目内被 BM25 按词面召回（用户话题命中「写文件/提交/researcher」这类词时，可能以「本项目约定」的口吻混进该回合上下文，被模型当既定约定引用）。</p>
+<p>处置选项（等用户选，不要自行执行）：</p>
+<ul>
+<li><strong>A. 改口</strong>：插一条 <code>op=replace</code> 的更正行，旧行转 <code>superseded</code>——保留历史痕迹，符合「只进不复活」状态机。</li>
+<li><strong>B. 删除</strong>：它是 <code>extracted</code> 行没有 <code>user</code> 护甲，程序允许 <code>remove</code>（<code>state=removed</code> + <code>removed_at</code> 留痕）。</li>
+<li><strong>C. 修根因</strong>：让 <code>runlogLine</code>（或 <code>buildTaskFirstInput</code> 落库时）给程序生成的 user 行打来源标记，抽取提示词据此排除——改动面在 runlog 渲染与抽取输入装配，属新施工包，需先过施工包审。</li>
+</ul>
+<p>同 workspace 另外两条来源可疑的行（§3 表）建议一并处置。</p>
+<h2 id="8-本次顺带核实的环境事实">8. 本次顺带核实的环境事实</h2>
+<ul>
+<li>服务由 <code>./scripts/dev.sh</code> 启动：前端 <code>127.0.0.1:5173</code>、引擎 <code>127.0.0.1:8901</code>、Redis <code>127.0.0.1:6390</code>、PG <code>127.0.0.1:5433/tako</code>；Redpanda 走远程 broker。</li>
+<li>测试账号（<code>yk-tako-eino/.env</code>）：<code>a7-envelope-test@example.com</code> / <code>Abc@123123</code>。</li>
+<li>ES <code>43.135.163.238:9200</code>，索引 <code>tako_dialogue_v1</code>（<code>green open</code>，1 分片 0 副本，466 docs；非隐藏索引，查看时<strong>不需要</strong>勾「显示隐藏/系统索引」）。</li>
+<li>告警（不影响业务）：CozeLoop trace 上报 401 每 5 秒重试；约 20 个旧租户 workspace 提示 <code>project layout needs migration</code>（无实际删除动作）。</li>
+<li>排查用的临时查询程序在 <code>tmp/dbq/main.go</code>（<code>tmp/</code> 不入库，验收后随 tmp 清理）。</li>
+</ul>
+<h2 id="9-复现命令">9. 复现命令</h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 这条记忆</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino <span class="kw">&amp;&amp;</span> <span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> run ../tmp/dbq/main.go <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="st">&quot;SELECT * FROM memory_items WHERE id=&#39;mem_01M8PCJFT2Q7K271A9F6H3RC6Q&#39;&quot;</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 原话现场（quote 出处 = seq 22 第 101 字；指令出处 = seq 1 第 290 字）</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="co">#   runlog_entries WHERE run_id=&#39;r_01M8PCH3PDXNBTHZ8TW0N6Z1S0&#39; ORDER BY seq</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 抽取批次载荷</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="co">#   SELECT batch_payload FROM memory_jobs WHERE id=&#39;mj_01M8PCJ9PY0XNNRFYW3YNFSGNQ&#39;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 库内分布</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="co">#   SELECT source, layer, count(*) FROM memory_items GROUP BY source, layer</span></span></code></pre></div>
+<p>无 psql，查询走 <code>github.com/jackc/pgx/v5</code> 的临时小程序（见 §8）。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-12-01-%E8%AE%B0%E5%BF%86%E6%8A%BD%E5%8F%96%E8%AF%AF%E5%8D%87%E6%A0%BC%E6%8E%92%E6%9F%A5-handoff.md"><code>doc/log/2026-12-01-记忆抽取误升格排查-handoff.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

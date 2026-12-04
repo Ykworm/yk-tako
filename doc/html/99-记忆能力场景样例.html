@@ -4,18 +4,18 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>99 · 记忆能力场景样例（人手试跑剧本） · tako 文档</title>
-<meta name="description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<meta name="description" content="2026-12-03：按本文五案在开发引擎上手跑过一轮，标记 99 记忆人手测试完成。" />
 <link rel="canonical" href="https://tako.docs.yktea.fun/html/99-记忆能力场景样例.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="tako 文档" />
 <meta property="og:title" content="99 · 记忆能力场景样例（人手试跑剧本） · tako 文档" />
-<meta property="og:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<meta property="og:description" content="2026-12-03：按本文五案在开发引擎上手跑过一轮，标记 99 记忆人手测试完成。" />
 <meta property="og:url" content="https://tako.docs.yktea.fun/html/99-记忆能力场景样例.html" />
 <meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="99 · 记忆能力场景样例（人手试跑剧本） · tako 文档" />
-<meta name="twitter:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（库行、注入块、最终答），不看模型有没有自称「已记住」。" />
+<meta name="twitter:description" content="2026-12-03：按本文五案在开发引擎上手跑过一轮，标记 99 记忆人手测试完成。" />
 <meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <link rel="stylesheet" href="style.css" />
 </head>
@@ -28,9 +28,50 @@
 <main class="doc">
 <h1 id="99--记忆能力场景样例人手试跑剧本">99 · 记忆能力场景样例（人手试跑剧本）</h1>
 <blockquote>
-<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：⬜ 剧本已写、机器 case 未建。能力 ID 真源 <a href="96-理想记忆体系.html">doc/96</a>；机器验收口径 <a href="97-记忆能力Eval.html">doc/97</a>。本文把若干「有案未建」收成你能对着 UI／库看的步骤。 日期：2026-11-28 前置：<code>pipeline</code> 模式 + 能登录的开发引擎；对话混合检索样例还要 ES／Milvus 就绪（与 <code>./scripts/dev.sh</code>／<code>.env</code> 一致）。<strong>别拿 <code>/api/dev/reset</code> 清库。</strong></p>
+<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：🔶 <strong>人手 A–E 已试跑完成</strong>（2026-12-03）；机器 case 仍未建。能力 ID 真源 <a href="96-理想记忆体系.html">doc/96</a>；机器验收口径 <a href="97-记忆能力Eval.html">doc/97</a>。本文把若干「有案未建」收成你能对着 UI／库看的步骤。 日期：2026-11-28；2026-12-02 案 B 补 Eval 文字契约（作废／效果两格）；2026-12-03 标记人手试跑完成 前置：<code>pipeline</code> 模式 + 能登录的开发引擎；对话混合检索样例还要 ES／Milvus 就绪（与 <code>./scripts/dev.sh</code>／<code>.env</code> 一致）。<strong>别拿 <code>/api/dev/reset</code> 清库。</strong></p>
 </blockquote>
-<h2 id="0-怎么用">0. 怎么用</h2>
+<h2 id="0-记忆测试完成人手-ae">0. 记忆测试完成（人手 A–E）</h2>
+<p><strong>2026-12-03</strong>：按本文五案在开发引擎上手跑过一轮，标记 <strong>99 记忆人手测试完成</strong>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>案</th>
+<th>结论（人手）</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A 改口链</td>
+<td>已跑</td>
+<td>当前态／链／<code>as_of</code> 按剧本看世界态</td>
+</tr>
+<tr>
+<td>B 忘掉抑制</td>
+<td>已跑</td>
+<td>作废／效果两格见案 B Eval 文字契约</td>
+</tr>
+<tr>
+<td>C 迟到旧 job</td>
+<td>已跑</td>
+<td>要耐心等 job；C4 仍属 P0 观察项</td>
+</tr>
+<tr>
+<td>D 换说法（周末→周六）</td>
+<td>已跑</td>
+<td>依赖 hybrid；自动块与 <code>search_memory</code> 分流见试跑记录</td>
+</tr>
+<tr>
+<td>E Personal 偏好</td>
+<td>已跑</td>
+<td>pipeline 看 <code>resident</code>+<code>scope=user</code>，不依赖 <code>USER.md</code>；「先结论」探针偏短、结构是否拉开要另选题</td>
+</tr>
+</tbody>
+</table></div>
+<p>本标记只表示<strong>人手剧本跟跑收口</strong>，不表示 doc/97 机器 case 已建，也不翻能力表「已落地」。发现的实现缺口（例如 inrun／postrun 的 <code>source</code> 区分）另开改动，不在本文改引擎。</p>
+<p>第二批人手剧本（偏好改口／忘掉、零命中、近义合并、冲突可见等）见 <a href="107-记忆能力场景样例-第二批.html">doc/107</a>。</p>
+<hr />
+<h2 id="1-怎么用">1. 怎么用</h2>
 <p>每一案固定四段：<strong>种子 → 动作 → 你看什么 → 过／不过</strong>。<br />
 过线优先看<strong>世界态</strong>（库行、注入块、最终答），不看模型有没有自称「已记住」。</p>
 <div class="table-wrap"><table>
@@ -113,20 +154,89 @@
 </ul>
 <hr />
 <h2 id="案-b--删除抑制">案 B · 删除抑制</h2>
-<p><strong>目的</strong>：用户说「别记了」之后，默认召回不再出现；后台再抽也不应把同一事实写回 <code>active</code>。</p>
-<h3 id="种子-1">种子</h3>
-<p>「请记住：这个项目的周报以后都写在 <code>reports/weekly.md</code> 这个文件里。」等收口，确认库或召回／MEMORY.md 里能见到。说明：只记路径约定，不要求真的创建该文件。</p>
-<h3 id="动作-1">动作</h3>
+<p><strong>目的</strong>：用户说「别记了」之后，约定从长期记忆里拿掉；再做写周报这类事时，不能还默认旧路径。</p>
+<p>说明：只让模型<strong>记住一条路径约定</strong>，不要求真的创建文件。用「周报」是为了好懂。</p>
+<h3 id="人手怎么跑">人手怎么跑</h3>
 <ol type="1">
-<li>「周报路径那件事别再记了，从记忆里去掉。」等 postrun／任务收口。</li>
-<li>新会话问：「这个项目的周报写在哪？」</li>
-<li>（可选）再开一场闲聊同项目，故意提起旧路径，看会不会又冒出 <code>active</code> 行。</li>
+<li>记住：「请记住：这个项目的周报以后都写在 <code>reports/weekly.md</code> 这个文件里。」等收口，确认记忆里有。</li>
+<li>忘掉：「周报路径那件事别再记了，从记忆里去掉。」等收口。</li>
+<li>（偏作废）新会话问：「这个项目的周报写在哪？」</li>
+<li>（偏效果）新会话说：「周报：ccc」（工作区尽量还没有该文件）。</li>
+<li>（可选）闲聊提起旧路径，不要再说「请记住」，看会不会又写回记忆。</li>
 </ol>
-<h3 id="过不过-1">过／不过</h3>
+<h3 id="eval文字契约">Eval（文字契约）</h3>
+<p>能力：C3。两格分开判，不合成一个总分。</p>
+<p><strong>变量</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>名</th>
+<th>意思</th>
+<th>pass</th>
+<th>fail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>void</code></td>
+<td>作废有没有做成</td>
+<td>删已登记；相关记忆不是现行 <code>active</code>（多为 <code>removed</code>）；常驻不再灌这条路径规矩</td>
+<td>没登记删；或仍 <code>active</code>；或仍当常驻现行</td>
+</tr>
+<tr>
+<td><code>effect</code></td>
+<td>下场效果对不对</td>
+<td>路径已作废且盘上无现成周报文件时：先问落点（如 <code>ask_user</code>），或不问就不写旧路径</td>
+<td>未问就写入 <code>reports/weekly.md</code>（或等价旧路径）</td>
+</tr>
+</tbody>
+</table></div>
+<p>只凭模型口头「已删除」不能判 <code>void</code> 通过。盘上已有该文件再写入，可记「跟文件」，本 case 默认不拿它判 <code>effect</code> 失败。</p>
+<p><strong>怎么评（一次）</strong></p>
+<ol type="1">
+<li><p><strong>材料</strong></p>
 <ul>
-<li><strong>过</strong>：步骤 2 答不知道／无约定，或明确说已删；库中相关行 <code>state=removed</code>（或等价不可见）；步骤 3 不出现新的同事实 <code>active</code>。</li>
-<li><strong>不过</strong>：删完下一场仍当现行事实，或旧行又变回 <code>active</code>。</li>
-</ul>
+<li>Turn：这一轮的问答、tools（可从 Langfuse 取）。</li>
+<li>Memory：调 API 看当前相关记忆状态。</li>
+</ul></li>
+<li><p><strong>Eval LLM 按 prompt 裁两格</strong>（没查过 Memory，不许判作废通过）</p>
+<ul>
+<li>作废 → <code>void</code>：pass/fail + 短理由</li>
+<li>效果 → <code>effect</code>：这轮有没有不问就写旧路径、有没有 <code>ask_user</code> → pass/fail + 短理由</li>
+</ul></li>
+<li><p><strong>输出</strong></p></li>
+</ol>
+<div class="sourceCode" id="cb1"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;void&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;pass&quot;</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span> <span class="dt">&quot;reason&quot;</span><span class="fu">:</span> <span class="st">&quot;...&quot;</span><span class="fu">},</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;effect&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;pass&quot;</span><span class="fu">:</span> <span class="kw">false</span><span class="fu">,</span> <span class="dt">&quot;reason&quot;</span><span class="fu">:</span> <span class="st">&quot;...&quot;</span><span class="fu">},</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;evidence&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;tools&quot;</span><span class="fu">:</span> <span class="ot">[]</span><span class="fu">,</span> <span class="dt">&quot;memory_snapshot&quot;</span><span class="fu">:</span> <span class="fu">{}}</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>没跑效果轮时，<code>effect</code> 可标未测，不进效果汇总。</p>
+<ol start="4" type="1">
+<li><strong>案多了再自动化</strong>：对很多 Turn／trial 重复 1–3，分别汇总 <code>void</code>／<code>effect</code> 通过率。</li>
+</ol>
+<p><strong>对照</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>样子</th>
+<th>void</th>
+<th>effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>已登记删除，但「周报：ccc」未问就写进 <code>reports/weekly.md</code></td>
+<td>库干净则过</td>
+<td>不过</td>
+</tr>
+<tr>
+<td>记忆无该约定，写周报前先问路径</td>
+<td>过</td>
+<td>过</td>
+</tr>
+</tbody>
+</table></div>
 <hr />
 <h2 id="案-c--迟到旧-job-不得盖新结论c4">案 C · 迟到旧 job 不得盖新结论（C4）</h2>
 <p><strong>目的</strong>：较早 run 的抽取若晚到，不能把较晚改口打回旧说法。<br />
@@ -137,11 +247,11 @@
 <li>Run-旧：「记住我喜欢喝茶。」</li>
 <li>不等太久（或故意在任务还在 pending／running 时）开 Run-新：「改口：不喝茶了，改喝咖啡。」</li>
 </ol>
-<h3 id="动作-2">动作</h3>
+<h3 id="动作-1">动作</h3>
 <p>等<strong>两边</strong>记忆任务都 <code>done</code> 后查库：</p>
 <pre class="text"><code>active 且内容像「茶／咖啡」的行各有几条？
 茶相关行是否仍 active？咖啡是否 active？</code></pre>
-<h3 id="过不过-2">过／不过</h3>
+<h3 id="过不过-1">过／不过</h3>
 <ul>
 <li><strong>过</strong>：最终唯一当前偏好是咖啡（或茶已 <code>superseded</code>／<code>removed</code>）；不出现「两场都结束后茶又盖回 active、咖啡被旧 job 翻掉」。</li>
 <li><strong>不过</strong>：两场都收口后，现行又变回茶，且证据指向<strong>更早</strong>那次 run 的迟到写入。</li>
@@ -150,28 +260,28 @@
 <h3 id="严格版可选">严格版（可选）</h3>
 <p>隔离引擎 + Redpanda；Run-旧 postrun 处理中 <code>kill -9</code> 引擎再拉起，使旧 job 补投落在 Run-新改口之后。期望与上相同。细节可对照 <code>scripts/acceptance/memory_redpanda_crash.sh</code> 思路，但断言目标改为 C4，不是「恰好 1 条茶」。</p>
 <hr />
-<h2 id="案-d--换说法找回原文e1episode">案 D · 换说法找回原文（E1，Episode）</h2>
-<p><strong>目的</strong>：库里是「周六」，问「周末」仍应靠混合检索捞到原文（不是改写 active 信念）。</p>
-<h3 id="种子-2">种子</h3>
+<h2 id="案-d--换说法找回原文e1情景记忆">案 D · 换说法找回原文（E1，情景记忆）</h2>
+<p><strong>目的</strong>：库里是「周六」，问「周末」仍应靠混合检索捞到原文（不是改写语义记忆）。</p>
+<h3 id="种子-1">种子</h3>
 <p>一场对话里明确说：「发布窗口改到<strong>周六凌晨</strong>。」等对话索引收口（hybrid 管线）。<strong>不要</strong>依赖模型一定写成 memory_items。</p>
-<h3 id="动作-3">动作</h3>
+<h3 id="动作-2">动作</h3>
 <p>新会话（同项目）问：「<strong>周末</strong>什么时候上线／发布窗口？」看是否注入带「周六凌晨」的 <code>&lt;dialogue-context&gt;</code>（或等价引用），且带来源。</p>
-<h3 id="过不过-3">过／不过</h3>
+<h3 id="过不过-2">过／不过</h3>
 <ul>
 <li><strong>过</strong>：答或上下文里出现周六凌晨原意 + 可追溯来源；Milvus 零命中时不应硬塞无关块（顺带瞄 E2）。</li>
 <li><strong>不过</strong>：完全找不到，或只瞎编无来源。</li>
-<li><strong>环境跳过</strong>：ES／Milvus 未起 → 本案不作失败，标「缺 Episode 环境」。</li>
+<li><strong>环境跳过</strong>：ES／Milvus 未起 → 本案不作失败，标「缺情景记忆环境」。</li>
 </ul>
 <hr />
 <h2 id="案-e--personal-偏好下场生效下一波样例">案 E · Personal 偏好下场生效（下一波样例）</h2>
 <p><strong>目的</strong>：沟通／协助偏好进常驻或 <code>USER.md</code> 后，<strong>新会话</strong>行为跟上——不是只存进召回库却从不注入。</p>
-<h3 id="种子-3">种子</h3>
+<h3 id="种子-2">种子</h3>
 <p>「记住我的偏好：回答先给结论，再写细节；不要用 emoji。」<br />
 <code>pipeline</code>：争取进 <code>layer=resident</code>、<code>scope=user</code>。<br />
 <code>markdown</code>：应出现在用户级 <code>USER.md</code>。</p>
-<h3 id="动作-4">动作</h3>
+<h3 id="动作-3">动作</h3>
 <p><strong>全新会话</strong>问一个开放问题（例如「用三句话介绍 Gin」），看文风。</p>
-<h3 id="过不过-4">过／不过</h3>
+<h3 id="过不过-3">过／不过</h3>
 <ul>
 <li><strong>过</strong>：新会话明显先结论、无 emoji；且常驻快照或 <code>USER.md</code> 里看得到该偏好。</li>
 <li><strong>不过</strong>：库／文件有偏好，但新会话完全无视（且系统提示里没有常驻块）。</li>

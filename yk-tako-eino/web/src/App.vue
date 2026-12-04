@@ -105,7 +105,7 @@ const configPage = computed<'agents' | 'team'>(() => (page.value === 'team' ? 't
 type ChatInstance = ReturnType<typeof useChat>
 
 // 多会话并发（doc/60）：每个打开过的会话一个 useChat 实例，切走只是换 activeChat，
-// 旧实例的轮询、草稿、排队、游标都留在原地。模板与旧逻辑继续用同名变量，读写都落到 activeChat。
+// 旧实例的观察者、草稿、排队、游标都留在原地。模板与旧逻辑继续用同名变量，读写都落到 activeChat。
 const chatList = shallowReactive<ChatInstance[]>([])
 const activeChat = shallowRef<ChatInstance>(useChat())
 chatList.push(activeChat.value)
@@ -166,7 +166,7 @@ const setNetworkMode = (mode: NetworkMode) => activeChat.value.setNetworkMode(mo
 const networkMode = computed(() => activeChat.value.networkMode.value)
 const showTenantSession = () => activeChat.value.showTenantSession()
 
-// 丢实例：停轮询、清队列、移出池。只给「切走空白实例 / 会话被删 / 换租户 / 超上限」用。
+// 丢实例：停观察者、清队列、移出池。只给「切走空白实例 / 会话被删 / 换租户 / 超上限」用。
 function dropChat(c: ChatInstance) {
   c.setActive(false)
   c.dispose()
@@ -1761,7 +1761,7 @@ async function stopCurrent(target?: Bubble) {
   try {
     await stopRun(runId as RunID)
     // 服务端幂等（停了再调仍回 stopped）。这里先本地落定，界面立刻有反应；
-    // 轮询随后收到 terminal 帧会再收口一次（两边一致，不会打架）。
+    // 流随后收到 terminal 帧会再收口一次（两边一致，不会打架）。
     if (activeChat.value.liveRunId.value === runId) activeChat.value.liveRunId.value = null
     if (target) target.state = 'stopped'
     else {
@@ -2313,7 +2313,7 @@ watch(
       await loadSidebarTree()
       return
     }
-    // 换租户：旧租户的所有实例（含后台轮询）立即作废，再按新租户的存储键重建一场。
+    // 换租户：旧租户的所有实例（含后台观察者）立即作废，再按新租户的存储键重建一场。
     resetAllChats()
     await showTenantSession()
     await loadTenants()
@@ -2333,7 +2333,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onWindowKey)
   window.addEventListener('pointerdown', onDocPointer)
   window.addEventListener('focus', onWindowFocus)
-  // 诊断页只装配侧栏需要的数据（租户/项目树/处理项），不挂聊天轮询与媒体机制。
+  // 诊断页只装配侧栏需要的数据（租户/项目树/处理项），不挂聊天观察者与媒体机制。
   if (directDiagnostic) {
     if (loggedIn.value) {
       await loadTenants()

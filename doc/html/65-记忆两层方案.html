@@ -264,7 +264,7 @@ active → archived     过期或程序整理退场</code></pre>
 <p>不变量：</p>
 <ol type="1">
 <li>历史行的 <code>content</code> 与 <code>quote</code> 不原地改；改口必须插新行并建立指针。</li>
-<li>删除默认留痕，唯一物理删除路径是项目删除时的 <code>scope='workspace'</code> 连带清。</li>
+<li>删除默认留痕，唯一物理删除路径是项目删除时的 <code>scope='workspace'</code> 连带清。（2026-12-03 新增一条例外：<code>-dev</code> 项目诊断页的批量删除口 <code>POST /api/dev/memory/items/delete</code> <strong>物理删行</strong>——用户拍定「删除所选要做真的 remove」；它是 dev 观测／清垃圾工具，不走状态机、无墓碑，语义与边界见 <a href="102-记忆诊断页.html">doc/102 §4.1</a>，不改变本节约束的运行时行为。）</li>
 <li>默认读取只认 <code>state='active'</code> 且未过期；历史只在显式查询中出现。</li>
 <li>用户明确删除后的抑制检查是正确性要求，查询失败时任务失败并重试，不能 fail-open 把旧事实写回来。</li>
 <li>冲突不自动选赢家；两行互写 <code>conflict_with</code>，召回时成对标记，用户在后续对话中裁决。</li>
@@ -314,6 +314,7 @@ active → archived     过期或程序整理退场</code></pre>
 <li>一个记忆抽取 topic；</li>
 <li><code>key = session_id</code>，让同 session 正常路径进入同一分区；</li>
 <li>一个 consumer group，同分区同一时刻只有一个消费者；</li>
+<li><code>-dev</code> 本地模式下消费组名追加引擎端口后缀（如 <code>tako-memory-extractor-v1-8901</code>）并首次启动从分区末尾消费（真实任务由对账器 30 秒补投兜底）；线上组名不变；</li>
 <li>消息只携带 <code>{job_id}</code> 与 trace 透传信息，不作为任务正文真源。</li>
 </ul>
 <p>PG <code>memory_jobs</code> 仍是状态真源：pending/running/done/failed、attempts、next_attempt_at、lease_until、<code>claim_epoch</code>、输入上下文与提交状态。Redpanda 的分区顺序不能覆盖 DB 提交后尚未发送、失败重试、消费者崩溃和补投，因此还要有：</p>

@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>施工包：批次 1 · Dialogue 迁出（doc/104） · tako 文档</title>
+<meta name="description" content="方案文档里的 MoveSessionWorkspace 就是现有的 SetSessionWorkspace（session_access.go）。本批不改名。" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/build.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="施工包：批次 1 · Dialogue 迁出（doc/104） · tako 文档" />
+<meta property="og:description" content="方案文档里的 MoveSessionWorkspace 就是现有的 SetSessionWorkspace（session_access.go）。本批不改名。" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/build.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="施工包：批次 1 · Dialogue 迁出（doc/104） · tako 文档" />
+<meta name="twitter:description" content="方案文档里的 MoveSessionWorkspace 就是现有的 SetSessionWorkspace（session_access.go）。本批不改名。" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<blockquote>
+<p>性质：施工记录（批次 1 施工包原样冻结），状态以 doc/README 与代码为准。 结果：批次 1 完成线 14/14 全勾、8/8 活体 EXIT=0、契约矩阵 681 过/1 模式互斥失败（非回归）、六端点与施工前逐字节一致；2026-11-30 用户验收。 未做项：批次 2–4（Flow／编排／记忆）不在本包范围；既有基线红两个（记忆域、Flow 域）按非目标未修。</p>
+</blockquote>
+<h1 id="施工包批次-1--dialogue-迁出doc104">施工包：批次 1 · Dialogue 迁出（doc/104）</h1>
+<blockquote>
+<p>性质：施工包（用户点头后开工）。方案真源：<a href="../../104-Go项目结构重构.html">doc/104</a>。 日期：2026-11-30。同日按检查修订：hybrid 判断、删 chunk、业务码、测试边界；复审后修正迁移 hook、DB 访问口、未导出依赖和真实 delete／move 活体；再次复审补齐四条生产迁移路径与 Rebuild 离线 DB 交接。 施工面：<code>yk-tako-eino/</code>。交付单位：本文完成线全部满足。 本文授权开发模型一次完成批次 1。<strong>不授权</strong>动批次 2–4，不授权改契约字节，不授权改 <code>web/</code>。</p>
+</blockquote>
+<p>方案文档里的 <code>MoveSessionWorkspace</code> 就是现有的 <code>SetSessionWorkspace</code>（<code>session_access.go</code>）。本批不改名。</p>
+<h2 id="1-背景与完整业务链路">1. 背景与完整业务链路</h2>
+<p>当前 <code>internal/runengine</code> 把对话检索、记忆、Flow、编排和主循环平铺在一个包里。开发者改历史对话召回权限时，无法只读对话检索文件就判断影响面：未导出函数在同包全局可达，<code>Store</code> / <code>Server</code> 被全域共享。</p>
+<p>doc/104 收窄完成线：主循环的工具清单留在 <code>runengine</code>；旁边四套系统分四批迁出。批次 1 只迁 <strong>Dialogue</strong>，并同时建立后续各批都要用的 <code>app</code>、<code>httpapi</code>、召回组合器和跨域事务端口。</p>
+<p>本批服务的端到端链路（任一环断了都算没完成）：</p>
+<pre><code>用户发消息 → AcquireRun → Worker.prepareInput
+  → recallBlock → 组合器（仍在 runengine）
+      → 记忆半边（本批仍在 runengine，经 app 注入）
+      → 对话半边（迁入 dialogue，经 app 注入）
+  → 拼出 block（memory 在前、dialogue 在后）注入本轮 user
+  → 模型回答 → EndRun（本批不迁记忆 postrun）
+
+并行：complete run → dialogue indexer 写 dialogue_chunks
+  → hybrid 时同事务登记 upsert outbox → ES/Milvus 消费者
+
+并行：用户删项目 / 改会话项目
+  → runengine 在原事务里无条件调用 dialogue 端口
+  → dialogue 自己看 hybrid：开则登记 delete/move，chunk 删除始终发生
+  → outbox 把外部索引收敛到与 PG 一致
+
+观测：GET /api/memory/recall 与主循环共用组合器
+      GET /api/memory/dialogue 与 /api/dev/dialogue-retrieval/* 仍由 RouterFor 挂在原中间件上，处理函数进 dialogue</code></pre>
+<h2 id="2-范围与非目标">2. 范围与非目标</h2>
+<p><strong>范围（必须一次做完）</strong>：</p>
+<ol type="1">
+<li>新增 <code>internal/httpapi</code>：只放 <code>{code,message,data}</code> 写入（从 <code>auth.go</code> 的 <code>writeEnvelope</code> / <code>envelope</code> 抽出）。</li>
+<li>新增 <code>internal/app</code>：对外 HTTP 进程的组合根最小接缝。<code>cmd</code> 在 <code>flag.Parse</code> 之后、任何离线命令分流之前组好<strong>唯一一组</strong> Dialogue 迁移 hooks。普通 HTTP 路径把这组 hooks 交给 <code>app</code>，由 <code>app</code> 调用 <code>runengine.OpenStore</code>；<code>main</code> 不再直接 <code>OpenStore</code>。三条离线命令在 <code>app</code> 之前返回，直接使用 cmd 传入的同一组 hooks，不走 app、不用零值。普通 HTTP 中，<code>app</code> 通过 runengine 新增的窄访问器 <code>(*Store).Postgres() *gorm.DB</code> 取得同一个连接，构造 DialogueStore，再注入召回两端、Dialogue 事务端口、路由处理函数。该访问器只允许组合根使用，不得把 <code>*Store</code> 交给 dialogue。HTTP 路由装配与领域注入必须经过 <code>app</code>，不得再让 main 直接 <code>NewServer(...).RouterFor()</code> 后绕过注入。</li>
+<li>在同包阶段把 Dialogue 的存储／查询／路由处理／后台循环挪到 <code>dialogue</code> 自己的类型上；再 <code>git mv</code> 到 <code>internal/dialogue</code>。</li>
+<li>把 <code>recall.go</code> 拆开：<code>runengine</code> 只留薄组合器与 <code>RecallResult</code>；对话查询与 <code>&lt;dialogue-context&gt;</code> 渲染进 <code>dialogue</code>；记忆查询与 <code>&lt;memory-context&gt;</code> 渲染本批仍留在 <code>runengine</code>，由 <code>app</code> 适配进组合器。</li>
+<li>接好项目删除、会话移动的 Dialogue 事务端口。登记和删 chunk 都在端口实现里，使用调用方传入的 <code>tx</code>。</li>
+<li>新增 <code>scripts/check-package-boundaries.sh</code>，按本批已存在包的允许列表判红，并用 <code>go/types</code> 禁止 dialogue 出现 <code>*Store</code>／<code>*Server</code>／<code>*Worker</code>。</li>
+<li>机器验收与活体按第 10 节跑完，留下证据。</li>
+</ol>
+<p><strong>非目标（动了就是越界）</strong>：</p>
+<ul>
+<li>迁 Flow、Orchestration、Memory 包（批次 2–4）。</li>
+<li>拆 <code>NewWorker</code> 工具清单或 handler 链；Dialogue 本来就没有工具格。</li>
+<li>改 HTTP／SSE／帧／业务码数值／SQL 语义／表结构／默认值／恢复语义。</li>
+<li>改 <code>expected.json</code> 或 <code>19v6-04</code>。</li>
+<li>改 <code>web/</code>。</li>
+<li>新建 <code>common</code>／<code>util</code>／<code>shared</code>／<code>persistence</code>／<code>eventing</code>／<code>agent</code>／<code>tooling</code>／<code>skills</code>。</li>
+<li>抽 <code>run</code>／<code>identity</code>／<code>project</code> 叶子包。</li>
+<li>内部进程改道经 <code>app</code>（本批不碰 Flow 内部模式）。<code>-rebuild-dialogue-retrieval</code> 仍由 <code>cmd</code> 直接调 dialogue，不经 <code>app</code>。</li>
+<li>借重构修既有红测试（例如已知的记忆迁移测试失败）。</li>
+<li>自动 commit／push。</li>
+</ul>
+<h2 id="3-已拍定的设计选择">3. 已拍定的设计选择</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>选择</th>
+<th>没它会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>迁出顺序</td>
+<td>先同包挪到领域类型，再 <code>git mv</code></td>
+<td>方法还在 <code>*Store</code>／<code>*Server</code> 上时搬家，编不过或被迫传整 Store</td>
+</tr>
+<tr>
+<td>数据库</td>
+<td>cmd 组唯一一组 hooks；HTTP 由 app 传入 <code>OpenStore</code>，三条离线命令各自显式接收；<code>Postgres()</code> 只暴露同一连接给组合根</td>
+<td>只覆盖 HTTP 就会让三条离线命令跳过 Dialogue 表结构自检；runengine 仍不 import dialogue</td>
+</tr>
+<tr>
+<td>召回主人</td>
+<td><code>runengine</code> 薄组合器；<code>app</code> 注入 memory／dialogue 两个查询函数</td>
+<td><code>recall.go</code> 整进 memory 后对话半边丢失，或两域互相 import</td>
+</tr>
+<tr>
+<td>预览与注入</td>
+<td><code>Worker.recallBlock</code> 与 <code>GET /api/memory/recall</code> 调同一组合器函数</td>
+<td>页面预览与模型实际注入各走一套，doc/29 被推翻</td>
+</tr>
+<tr>
+<td>失败降级</td>
+<td>主循环召回失败只打日志并注入空串；预览端点失败走现有 500／信封</td>
+<td>行为变化</td>
+</tr>
+<tr>
+<td>事务端口</td>
+<td>接口在 <code>runengine</code>。实现在 <code>dialogue</code>。<code>runengine</code> 在原事务里无条件调用。hybrid 开关只在 dialogue 实现里读</td>
+<td>调用方再判断 hybrid，配置就留在 <code>runengine</code>；或者删 chunk 的 SQL 继续留在 <code>runengine</code></td>
+</tr>
+<tr>
+<td>配置</td>
+<td><code>app</code> 把 <code>TAKO_RAG</code>、租户回退值、作业根抄进 dialogue 配置一次。此后 dialogue 不读 <code>MemoryConfig</code></td>
+<td>查询时回读 <code>MemoryConfig</code>，两个包又粘上</td>
+</tr>
+<tr>
+<td><code>httpapi</code></td>
+<td>只有信封写入，没有业务码表、没有路由</td>
+<td>业务码散落失控，或各域重新造信封</td>
+</tr>
+<tr>
+<td>包边界检查</td>
+<td><code>go list -test -json</code> + 允许列表；另用 <code>go/types</code> 扫参数和字段</td>
+<td>grep 文件名冒充依赖检查；import 合法但仍把 <code>*Store</code> 当参数</td>
+</tr>
+<tr>
+<td>停止条件</td>
+<td>为编译传 <code>*Store</code>／<code>*Server</code>／<code>*Worker</code>，或必须拆开 <code>NewWorker</code> 清单，或必须复制 Dialogue SQL，或召回预览与主循环分叉 → <strong>停止本批</strong></td>
+<td>目录整齐了，行为却断了</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="4-现有代码接缝施工面">4. 现有代码接缝（施工面）</h2>
+<h3 id="41-必须迁入-internaldialogue-的文件">4.1 必须迁入 <code>internal/dialogue</code> 的文件</h3>
+<p>生产：</p>
+<ul>
+<li><code>dialogue.go</code></li>
+<li><code>dialogue_embedding.go</code></li>
+<li><code>dialogue_es.go</code></li>
+<li><code>dialogue_es_consumer.go</code></li>
+<li><code>dialogue_index_jobs.go</code></li>
+<li><code>dialogue_milvus.go</code></li>
+<li><code>dialogue_milvus_consumer.go</code></li>
+<li><code>dialogue_outbox_relay.go</code></li>
+<li><code>dialogue_rebuild.go</code></li>
+<li><code>dialogue_recall_hybrid.go</code></li>
+<li><code>dialogue_reconcile.go</code></li>
+<li><code>dialogue_retrieval.go</code></li>
+<li><code>dialogue_retrieval_api.go</code></li>
+<li><code>dialogue_rrf.go</code></li>
+</ul>
+<p>这些文件里的方法从 <code>*Store</code>／<code>*Server</code> 挪到 <code>DialogueStore</code> 和 dialogue 自己的路由处理类型。<code>Store</code> 上的 <code>dialogueRetrieval</code>、<code>dialogueRuntime</code>、<code>ConfigureDialogueRetrieval</code>、<code>StartDialogueRetrieval</code> 一并离开 <code>*Store</code>。<code>StartDialogueRetrieval</code> 的存储参数改为本包的 <code>*DialogueStore</code>（或本包的 <code>*gorm.DB</code> 加配置）。<code>TAKO_RAG=off</code> 时仍返回 <code>(nil, nil)</code> 并保留现有日志。不要为了少改签名继续传 <code>*runengine.Store</code>。</p>
+<p><code>TokenCounter</code>、<code>MaskPIIKeepUserMasked</code> 已是 <code>runengine</code> 导出符号，可以继续作为参数／调用；加入第 4.8 节允许清单。</p>
+<p>搬家前还必须处理以下内部依赖，开发模型不得自行补选择：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>现有符号</th>
+<th>唯一做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>withStartupDDLLock</code></td>
+<td><code>runengine</code> 导出薄包装 <code>WithStartupDDLLock</code>，内部仍调用原函数与原 <code>startupDDLLockKey</code>。dialogue 调包装，不复制锁 key</td>
+</tr>
+<tr>
+<td><code>newRowID</code></td>
+<td>dialogue 私有实现 <code>newDialogueRowID</code>，沿用 <code>crypto/rand</code> + ULID，前缀 <code>evt_</code>／<code>dij_</code> 和错误返回不变</td>
+</tr>
+<tr>
+<td><code>isUniqueViolation</code></td>
+<td>dialogue 私有实现，仍同时认 <code>gorm.ErrDuplicatedKey</code> 与 SQLSTATE <code>23505</code>，不得改成字符串匹配</td>
+</tr>
+<tr>
+<td><code>finishSpan</code></td>
+<td>dialogue 私有实现，逐行保留原 <code>codes.Ok</code>／取消时 <code>Unset</code>／其他错误 <code>RecordError + Error</code> 与 <code>End</code> 语义</td>
+</tr>
+<tr>
+<td><code>attrOperation</code></td>
+<td>dialogue 私有常量，值逐字仍是 <code>gen_ai.operation.name</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>这些私有实现只用于避免扩大 runengine 公开面，不新建 <code>common</code>。<code>WithStartupDDLLock</code> 是必须复用的唯一锁入口，防止两个包各拿一把同名不同值的锁。</p>
+<p>完成线硬条件：<code>runengine</code> 不再含 <code>dialogue.go</code> 与任何 <code>dialogue_*.go</code>。</p>
+<p>测试文件按第 4.9 节拆，不按文件名整搬。</p>
+<h3 id="42-recallgo-怎么拆不可整文件搬家">4.2 <code>recall.go</code> 怎么拆（不可整文件搬家）</h3>
+<p>当前 <code>Store.Recall</code>（<code>recall.go</code>）同时做四件事：记忆查询、对话查询、拼接、统计。拆法：</p>
+<p><strong>留在 <code>runengine</code>：</strong></p>
+<ul>
+<li><code>RecallResult</code></li>
+<li>组合器。<code>Worker.recallBlock</code> 与 <code>getMemoryRecall</code> 必须调用同一个函数。本批允许这个函数仍挂在 <code>*Store</code> 上，但对话半边是注入的 <code>func(ctx, query) (block string, hits int, err error)</code>，不是 dialogue 的具体类型，这样 <code>runengine</code> 生产代码不 import <code>dialogue</code>。</li>
+<li>OTel <code>tako.step.recall</code> span 与现有 attributes。pg_search 的 <code>retrieval</code> span、hybrid 查询 span 若现在写在即将搬走的函数里，随函数进 dialogue，attribute 名和值不变。</li>
+<li>拼接规则：记忆查询失败立即返回，不查对话。对话查询失败返回错误，此时结果里可以已经有记忆命中（与现在 <code>return res, derr</code> 相同）。memory 块在前、dialogue 块在后、<code>"\n\n"</code> 连接；两边都空则 <code>Block=""</code>。</li>
+<li><code>MemoryHits</code>／<code>DialogueHits</code>／<code>InjectedRunes</code> 统计</li>
+<li>记忆半边查询与 <code>renderMemoryBlock</code>／<code>memoryCandidate</code>／相关常量</li>
+<li><code>escapeRecallHTML</code> 的记忆侧那一份</li>
+</ul>
+<p><strong>迁入 <code>dialogue</code>：</strong></p>
+<ul>
+<li><code>recallDialogueItems</code>、<code>dialogueCandidate</code>、<code>renderDialogueBlock</code>、<code>dialogueContextNote</code>、对话侧 rune／条数上限</li>
+<li><code>recallDialogueHybrid</code> 及 hybrid 运行时查询面</li>
+<li><code>memoryRecallFilter</code> 的函数体。它只有 <code>recallDialogueItems</code> 一个调用方，搬走后从 <code>recall.go</code> 删掉。</li>
+</ul>
+<p><strong>身份与配置，查询时不再读 <code>MemoryConfig</code>：</strong></p>
+<p><code>app</code> 在 <code>ConfigureMemory</code> 之后把下面三份值抄进 dialogue 配置一次。来源就是现在的 <code>MemoryConfig</code>，抄完两边不再互相读：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>配置字段</th>
+<th>现在的来源</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RAG</code></td>
+<td><code>MemoryConfig.RAG</code>（<code>TAKO_RAG</code>）</td>
+<td><code>EnsureDialogueIndex</code>、<code>RunDialogueIndexer</code>、<code>-rebuild-dialogue</code> 的互斥判断、<code>StartDialogueRetrieval</code> 里「hybrid 但 RAG 关」那条日志、对话查询是否执行</td>
+</tr>
+<tr>
+<td><code>TenantID</code></td>
+<td><code>MemoryConfig.TenantID</code>（启动写死 <code>"default"</code>）</td>
+<td>无身份时的租户回退。有身份时被上下文盖掉</td>
+</tr>
+<tr>
+<td><code>WorkspaceRoot</code></td>
+<td><code>MemoryConfig.Workspace</code>（<code>-workspace</code> 的绝对路径）</td>
+<td>写入 <code>dialogue_chunks.workspace</code>，也是 pg_search 的 <code>c.workspace = ?</code>。这是作业根，不是项目 id</td>
+</tr>
+</tbody>
+</table></div>
+<p>hybrid 开关（<code>TAKO_DIALOGUE_RETRIEVAL</code>）和 <code>EmbeddingModel</code> 进 dialogue 自己的检索配置，对应现在的 <code>ConfigureDialogueRetrieval</code>。</p>
+<p>上下文由 <code>app</code> 注入的读函数提供。<code>runengine</code> 导出一个函数 <code>DialogueScope(ctx)</code>，内部只调用现有未导出的 <code>scopeFrom</code>、<code>scopeActive</code>、<code>workspaceFrom</code>。返回 <code>runengine</code> 自己的结构：<code>Active</code>、<code>TenantID</code>、<code>UserID</code>、<code>Scope</code>、<code>WorkspaceID</code>。<code>app</code> 抄进 dialogue 定义的同字段结构。不导出 <code>principal</code>，不导出 <code>dataScope</code>。</p>
+<p>查询规则（与现在两套函数一致）：</p>
+<ul>
+<li><code>RAG</code> 关：对话查询返回空块和 <code>nil</code> 错误。组合器不再读 <code>memoryCfg.RAG</code>。</li>
+<li><code>RAG</code> 开且 hybrid：走现有 hybrid 链。运行时未挂上（关停窗口）仍 fail closed，不退回 pg_search。</li>
+<li><code>RAG</code> 开且非 hybrid：走现有 <code>recallDialogueItems</code>。无身份时租户用配置里的 <code>TenantID</code>；有身份时用 <code>DialogueScope</code> 盖掉。<code>Scope=="tenant"</code> 不限人，否则 <code>user_id</code> 等于 <code>UserID</code>。<code>c.workspace</code> 永远等于配置里的 <code>WorkspaceRoot</code>，不从项目 id 取。</li>
+<li>hybrid 的项目 id 仍来自 <code>DialogueScope.WorkspaceID</code>（现 <code>dialogueRecallWorkspaceID</code>）。预览没有 run 上下文时是空串。</li>
+</ul>
+<p><code>recallBlock</code> 开头的短路保持原语义：记忆召回关且对话 RAG 关时直接返回空串，不打「无命中」日志。RAG 是否开启问组合器上的对话查询是否启用（<code>app</code> 只在 <code>RAG</code> 开时注入查询函数），不读 <code>MemoryConfig.RAG</code>。</p>
+<p><code>renderDialogueBlock</code>、<code>buildDialoguePassage</code>、<code>dialogue_es.go</code>、<code>dialogue_rrf.go</code>、<code>dialogue_rebuild.go</code> 现在调用 <code>memory.go</code> 的 <code>clipMemoryText</code>。dialogue 内私有复制这份按 rune 截断的函数，记忆侧原函数留在 <code>memory.go</code>。<code>dialogue.go</code> 的索引循环与 <code>dialogue_outbox_relay.go</code> 的 relay 都用 <code>memory.go</code> 的 <code>sleepCtx</code>，两处统一改用 dialogue 私有实现；<code>ctx.Done()</code> 返回 <code>false</code>、定时器到期返回 <code>true</code> 的行为不变。<code>ListDialogueChunks</code> 现在走 <code>applyMemoryScope</code>：三分支原样复制进 dialogue（无身份不加条件；<code>scope=tenant</code> 只滤租户；其余租户加人）。禁止为了复用去调 <code>memory.go</code>。</p>
+<p><code>escapeRecallHTML</code> 若对话渲染还要用，dialogue 再留一份私有实现。禁止为此新建 <code>common</code>。</p>
+<p><strong><code>app</code> 注入：</strong></p>
+<pre class="text"><code>composer.SetMemoryQuery(runengine 现有记忆查询适配)
+composer.SetDialogueQuery(dialogue 包导出的查询适配)  // 仅 RAG 开时注入</code></pre>
+<p>批次 1–3：记忆端适配 <code>runengine</code> 现有实现。批次 4 只换记忆端实现，组合器、主循环、预览不动。</p>
+<h3 id="43-事务端口本批必须接上">4.3 事务端口（本批必须接上）</h3>
+<p>接口定义在 <code>runengine</code>。实现在 <code>dialogue</code>。<code>app</code> 把 dialogue 的方法赋给接口。规格类型不要跨包：<code>runengine</code> 不出现 <code>dialogue.DialogueIndexEventSpec</code>。端口只收 id，dialogue 内部照现有 SQL 组装任务行。</p>
+<pre class="text"><code>OnWorkspaceDeleted(ctx, tx, workspaceID) error
+OnSessionMoved(ctx, tx, sessionID, workspaceID) error</code></pre>
+<p>两个方法都使用调用方传入的 <code>tx</code>，禁止用自己的连接另开事务，禁止写 <code>memory_items</code>／<code>memory_jobs</code>／<code>flow_runs</code>。</p>
+<p><strong>端口 A · 项目删除（现 <code>pgstore.go</code> <code>DeleteWorkspaceCascade</code>）</strong></p>
+<p><code>runengine</code> 在现有事务里、<code>memory_jobs</code> 删除之后、<code>project_cleanups</code> 插入之前，无条件调用 <code>OnWorkspaceDeleted</code>。不在调用方读 hybrid。</p>
+<p>dialogue 实现保持现在的顺序和 SQL：</p>
+<ol type="1">
+<li>hybrid 开：按现有 <code>SELECT ... FROM dialogue_chunks c JOIN runs r</code> 枚举，对每个 run 登记 <code>kind=delete</code>（两个目标共用 <code>event_id</code>）。</li>
+<li>不论 hybrid 是否开启，都执行现在这条 <code>DELETE FROM dialogue_chunks WHERE run_id IN (SELECT id FROM runs WHERE workspace_id = ?)</code>。</li>
+<li>任一步失败返回错误，整笔项目删除事务回滚。</li>
+</ol>
+<p>同事务里对 <code>memory_items</code>／<code>memory_jobs</code>／<code>flow_runs</code>／<code>project_cleanups</code> 的处理本批不改语义，仍由 <code>runengine</code> 写。</p>
+<p><strong>端口 B · 会话改项目（现 <code>session_access.go</code> <code>SetSessionWorkspace</code>）</strong></p>
+<p>权限判断和 <code>UPDATE sessions</code> 留在 <code>runengine</code>。更新成功后无条件调用 <code>OnSessionMoved</code>。<code>workspaceID</code> 空串仍表示解绑。</p>
+<p>dialogue 实现：hybrid 关时立刻 <code>return nil</code>（会话行已经由调用方写在同一 <code>tx</code> 里）。hybrid 开时按现有 <code>SELECT ... FROM dialogue_chunks WHERE session_id = ?</code> 枚举，每个已有 chunk 的 run 登记 <code>kind=move</code>。没有 chunk 的 run 不登记。</p>
+<p><strong>端口 C · upsert 登记（indexer 写 chunk 时）</strong></p>
+<p><code>indexDialogueRun</code> 整段进 dialogue 后，upsert 登记是包内调用，不必经 <code>runengine</code>。chunk 行的 <code>tenant_id</code> 空则回退 dialogue 配置的 <code>TenantID</code>；<code>workspace</code> 列写 <code>WorkspaceRoot</code>；任务上的项目 id 仍在同一事务里读 <code>runs.workspace_id</code>。hybrid 关不登记。不要为它反向加 <code>runengine</code> 端口。</p>
+<p><strong>读 runlog：</strong> dialogue 用自己的 <code>*gorm.DB</code> 继续执行文件里已有的 <code>runs</code>／<code>sessions</code>／<code>runlog_entries</code> 查询。禁止为此新造一套 runlog 仓储，也禁止拿 <code>*Store</code>。</p>
+<p><strong>未注入：</strong> 生产路径 <code>app</code> 必须注入。测试里调用 <code>DeleteWorkspaceCascade</code>／<code>SetSessionWorkspace</code> 的辅助函数也必须注入。未注入时返回错误，禁止当成 hybrid 关闭而静默跳过删 chunk。客户端仍走现有 500 信封，不新增业务码。</p>
+<p><strong>本批不接但必须保持可编译、行为不变：</strong></p>
+<ul>
+<li><code>EndRun</code> 的 <code>registerMemoryJob</code>（批次 4）</li>
+<li>编排读 Flow（批次 3）</li>
+</ul>
+<h3 id="44-路由">4.4 路由</h3>
+<p><code>RouterFor</code> 里下面五行的路径、<code>authn</code>、<code>if s.dev</code> 的位置保持不变。五个 <code>*Server</code> 方法留下，方法体只做转发，供 <code>memory_observe_test.go</code> 的 <code>observeCall</code> 继续调用 <code>s.getMemoryDialogue</code>。业务处理进 dialogue。<code>runengine</code> 生产代码通过接口字段持有处理函数，不 import <code>dialogue</code>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>路径</th>
+<th>现落点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/memory/dialogue</code></td>
+<td><code>server.go</code> <code>getMemoryDialogue</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/dev/dialogue-retrieval/query</code></td>
+<td><code>dialogue_retrieval_api.go</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dev/dialogue-retrieval/status</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dev/dialogue-retrieval/project</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dev/dialogue-retrieval/chunks</code></td>
+<td>同上</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>留下：</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>路径</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/memory/recall</code></td>
+<td>组合器主人是 runengine；预览必须与注入同源。data 继续用现在的 <code>gin.H</code> 四键，不要改成结构体。契约字节按键名字典序是 <code>block</code>、<code>dialogueHits</code>、<code>injectedRunes</code>、<code>memoryHits</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>dialogue 的处理函数通过 <code>app</code> 注入的回调做身份和项目可见性，回调的实现留在 <code>runengine</code>。禁止把 <code>*Server</code> 传入 dialogue。</p>
+<p><code>runengine</code> 导出两个薄包装，函数体就是现有方法，判断不改：</p>
+<ul>
+<li><code>(*Server).BindRecallScope</code>：现 <code>memoryContext</code>。登录、<code>scope=tenant</code> 的权限、<code>tenantId</code> 覆盖，并把 scope 放进请求上下文。</li>
+<li><code>(*Server).RequireUser</code>：现 <code>requirePrincipal</code> 的「是否已写好响应」那个布尔结果。不导出 <code>principal</code>。</li>
+</ul>
+<p>各处理函数的调用顺序保持今天的代码，不要合并：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>处理函数</th>
+<th>顺序</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getMemoryDialogue</code></td>
+<td>只 <code>BindRecallScope</code>。不调用 <code>memoryPipelineOnly</code>。markdown 模式这个口仍返回 chunk（现有 <code>TestMemoryObserveMarkdownMode</code>：200，不是 409／118001）</td>
+</tr>
+<tr>
+<td>query</td>
+<td>先看 hybrid 运行时；没有则 409／119005。然后 <code>BindRecallScope</code>。再解析 body</td>
+</tr>
+<tr>
+<td>status</td>
+<td>只 <code>RequireUser</code></td>
+</tr>
+<tr>
+<td>project</td>
+<td>先 <code>RequireUser</code>，再 <code>BindRecallScope</code></td>
+</tr>
+<tr>
+<td>chunks</td>
+<td>只 <code>BindRecallScope</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>项目可见性：<code>runengine</code> 导出一个方法（可挂在 <code>*Store</code> 上），内部仍走现有 <code>VisibleWorkspace</code>、<code>projectContainerDir</code>、<code>projectContentDir</code>、<code>projectRuntimeDir</code>、<code>projectLayoutReady</code>、<code>projectLayoutNeedsMigration</code>、<code>readProjectLayout</code>。返回 <code>runengine</code> 自己的结构，字段与现在的 <code>dialogueProjectData</code> 相同，并带上 <code>TenantID</code>。<code>app</code> 抄进 dialogue 的 <code>ProjectView</code>。<code>ErrWorkspaceNotFound</code> 由 <code>app</code> 的适配转成 dialogue 自己的未找到错误，dialogue 仍回 404／114001、文案「找不到这个项目」。</p>
+<p>会话是否属于项目：<code>app</code> 的适配调用现有 <code>ChatSessionInWorkspace</code>。false 仍回 404／112001、文案「找不到这个会话」。dialogue 不直接拿 <code>*Store</code>。</p>
+<p>dev 诊断路由仍只在 <code>-dev</code> 时注册。契约用例 84／85／86／103／104 与召回用例字节零变化。</p>
+<h3 id="45-启动装配main--app">4.5 启动装配（main → app）</h3>
+<p><code>TAKO_INTERNAL_MODE</code> 仍在 cmd 读取 <code>.env</code> 之前分流。<code>flag.Parse</code> 之后、任何离线命令判断之前，cmd 组好唯一一组 Dialogue hooks，并校验三项都非 nil；组 hook 只做函数值装配，不打开 DB。四条生产入口按下面顺序分流：三条离线命令不经过 <code>app</code>，普通 HTTP 由 <code>app</code> 装配；四者使用同一组函数值，不各自重建 hooks：</p>
+<ol type="1">
+<li><code>-migrate-project-layout</code>：cmd 把 hooks 作为新增最后一个参数传给 <code>runengine.RunProjectLayoutMigration</code>；函数仍自行打开、探活 DB，但改为 <code>autoMigrate(db, hooks)</code> 后返回。</li>
+<li><code>-memory-migrate-to</code>：cmd 同样把 hooks 传给 <code>runengine.RunMemoryModeMigration</code>；函数仍自行打开、探活 DB，改为 <code>autoMigrate(db, hooks)</code> 后返回。</li>
+<li><code>-rebuild-dialogue-retrieval</code>：cmd 先调用 <code>dialogue.LoadDialogueRebuildConfig()</code>，在任何 DB 动作前完成环境解析与 hybrid 校验；再校验 DSN，用现有 GORM 配置打开并探活 PG，调用新增的 <code>runengine.MigrateSchema(db, hooks)</code> 做原表结构自检，然后调用 <code>dialogue.RunDialogueRebuild(ctx, db, cfg)</code>，最后关闭 DB。Rebuild 不再接收 DSN，不自行打开、探活或迁移，不经过 app。</li>
+<li>普通 HTTP：cmd 把 hooks 交给 app，后续顺序如下。</li>
+</ol>
+<p>普通 HTTP 中，<code>main</code> 继续解析旗标，但不再直接 <code>OpenStore</code>：</p>
+<ol type="1">
+<li><code>app</code> 接收 cmd 的 hooks，调用 <code>runengine.OpenStore</code>；PG／Redis 探活和迁移仍在 <code>OpenStore</code> 内原位置发生。</li>
+<li><code>ConfigureMemory</code>（记忆仍在 runengine）。</li>
+<li><code>app</code> 通过 <code>store.Postgres()</code> 取得同一个 <code>*gorm.DB</code>，构造 DialogueStore，并把 <code>RAG</code>／<code>TenantID</code>／<code>WorkspaceRoot</code> 抄进 dialogue 配置一次。</li>
+<li><code>EnsureDialogueIndex</code>。</li>
+<li>可选 <code>-rebuild-dialogue</code>。互斥判断读 dialogue 配置里的 <code>RAG</code>。关时仍是现在这句 fatal：需要 <code>TAKO_RAG=on</code>。</li>
+<li><code>MigrateMemorySchema</code>／<code>EnsureMemoryIndexes</code>／<code>StartMemoryConsumer</code>（本批不动）。</li>
+<li><code>StartDialogueRetrieval</code>。返回的 stop 仍由进程生命周期持有。必须仍在索引循环之前。</li>
+<li><code>RAG</code> 开时 <code>RunDialogueIndexer</code>。</li>
+<li><code>NewWorker</code>（工具清单不动）。</li>
+<li><code>app</code> 注入召回组合器、事务端口、五个路由处理函数，然后 <code>RouterFor</code>。</li>
+</ol>
+<h3 id="46-迁移hooks-在-openstore-之前注入runengine-不-import-dialogue">4.6 迁移：hooks 在 <code>OpenStore</code> 之前注入，runengine 不 import dialogue</h3>
+<p><code>runengine</code> 定义下列不与任何领域关联的迁移 hook 形状；<code>cmd</code> 把 dialogue 的三个实现组齐一次。<code>OpenStore</code> 改为可变参数 <code>hooks ...MigrationHooks</code>，保留既有测试调用形式；生产 HTTP 由 app 传入 cmd 那一组，三条离线命令由 cmd 直接传入。<strong>零值拒绝只放在 cmd 的四个分支与 app 的 HTTP 装配，拨号前返回；<code>OpenStore</code>、<code>RunMemoryModeMigration</code>、<code>RunProjectLayoutMigration</code>、<code>autoMigrate</code> 在零值时跳过三项，兼容不能 import dialogue 的内部测试。</strong> 生产路径不得绕过 cmd／app 校验。</p>
+<pre class="text"><code>MigrationHooks {
+  DialogueModels      func(*gorm.DB) error
+  DialogueConstraints func(*gorm.DB) error
+  DialogueScopeIndex  func(*gorm.DB) error
+}</code></pre>
+<p><code>autoMigrate</code>／<code>autoMigrateLocked</code> 接收这一组 hooks 并在原位置调用。<strong>runengine 只调用函数值，不出现 <code>dialogue.Migrate*</code>，因此不产生反向 import。</strong> 另导出薄包装 <code>MigrateSchema(db, hooks)</code>，函数体只调用 <code>autoMigrate(db, hooks)</code>，专供 cmd 的 Dialogue 离线重建使用；它不是第二套迁移逻辑。</p>
+<ol type="1">
+<li>现有那次 <code>AutoMigrate</code> 拆成三段，只为让三个 dialogue 模型留在原来的相对位置：<code>MemoryJob</code> 之前的模型仍由 <code>runengine</code> 迁；接着调用 <code>DialogueModels</code>，由它迁 <code>DialogueChunk</code>、<code>DialogueIndexJob</code>、<code>DialogueRetrievalPointer</code>；<code>User</code> 及之后的模型仍由 <code>runengine</code> 迁。</li>
+<li><code>migrateFlowHandoffSchema</code> 之后、<code>alignLegacyMemoryColumns</code> 之前：调用 <code>DialogueConstraints</code>，执行现在的三条 CHECK（status／target／kind）。</li>
+<li><code>alignLegacyMemoryColumns</code> 之后：调用 <code>DialogueScopeIndex</code>，执行现在的 <code>alignDialogueScopeIndex</code>。</li>
+</ol>
+<p>四个生产调用点的唯一规则：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>入口</th>
+<th>迁移怎么发生</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HTTP <code>OpenStore</code></td>
+<td>app 把 cmd 的 hooks 传入，OpenStore 内执行 <code>autoMigrate(db, hooks)</code></td>
+</tr>
+<tr>
+<td><code>RunProjectLayoutMigration</code></td>
+<td>新增 hooks 参数；函数内原打开／探活之后执行 <code>autoMigrate(db, hooks)</code></td>
+</tr>
+<tr>
+<td><code>RunMemoryModeMigration</code></td>
+<td>新增 hooks 参数；函数内原打开／探活之后执行 <code>autoMigrate(db, hooks)</code></td>
+</tr>
+<tr>
+<td><code>RunDialogueRebuild</code></td>
+<td>cmd 打开并探活 DB，先执行 <code>MigrateSchema(db, hooks)</code>，再把同一 DB 交给 Rebuild</td>
+</tr>
+</tbody>
+</table></div>
+<p>Rebuild 的公开形状改成 <code>dialogue.RunDialogueRebuild(ctx, db, cfg)</code>。新增 <code>DialogueRebuildConfig</code> 作为当前检索配置的导出别名，并由 <code>LoadDialogueRebuildConfig()</code> 返回；该函数封装当前的 <code>DialogueRetrievalConfigFromEnv</code>、hybrid 限定和原错误文案；cmd 必须先调它，配置非 hybrid 时在拨号前失败，DSN 为空仍报 <code>PG DSN 为空（-pg）</code>。Rebuild 不再读环境或校验 DSN，只做 counter／外部索引装配和重建核心流程；<code>dialogueRebuildDeps.store</code> 改为本包 <code>*DialogueStore</code>，<code>dialogueRebuildPage</code>、<code>dialoguePointer</code> 等接收者随第 4.1 节一起迁到该类型。禁止保留 <code>autoMigrate(db)</code>、<code>&amp;Store{db: db}</code>、DSN 参数或二次打开连接，也禁止 <code>Close</code> 传入的 <code>*gorm.DB</code>。cmd 沿用当前 Rebuild 的 GORM <code>TranslateError</code> 与 Warn logger 配置打开、探活，并在 Rebuild 返回后关闭 DB，保证只是装配位置移动，没有第二套连接参数。</p>
+<p><code>OpenStore</code> 没传 hooks 时三项跳过，只供不接触 Dialogue 表的旧单测使用。需要真实 Dialogue 表与实现的测试必须迁到 <code>package dialogue</code>，或 <code>package app_test</code>／<code>package runengine_test</code> 外部集成测试包，由那里注入三 hook。<strong><code>package runengine</code> 内部测试禁止 import dialogue</strong>：dialogue 已 import runengine，内部测试再反向 import 会形成测试导入环。</p>
+<p>Flow 四表仍禁止 <code>AutoMigrate</code>。<code>EnsureFlowV2Schema</code> 仍在启动锁之外、由 <code>runengine</code> 调用。禁止 dialogue 在 <code>init</code> 里自己迁。用测试钉住这三段相对记忆 expand 和 Flow schema 的顺序，并新增 cmd／app 的四个生产入口校验测试：任一 hook 缺失都在打开 DB 前拒绝，齐全时各走各的原表结构自检。库函数的直接测试继续传零值并跳过三项，<strong>不得为了这组生产拒绝测试把校验塞进 <code>OpenStore</code>、两个离线库函数或 <code>autoMigrate</code></strong>。</p>
+<h3 id="47-httpapi-与业务码">4.7 <code>httpapi</code> 与业务码</h3>
+<p>从 <code>auth.go</code> 抽出并导出：</p>
+<ul>
+<li><code>Envelope</code>：字段序 <code>Code</code>、<code>Message</code>、<code>Data</code>；json 为 <code>code</code>、<code>message</code>、<code>data</code>。<code>Data</code> 不加 <code>omitempty</code>，失败时 <code>null</code> 仍要出现。</li>
+<li><code>WriteEnvelope</code></li>
+</ul>
+<p>全仓调用点只改调用包名。不改状态码、业务码、<code>message</code>、<code>data</code>。<code>getMemoryRecall</code> 的 data 继续用 <code>gin.H</code>。</p>
+<p>业务码：</p>
+<ul>
+<li><code>119001</code>–<code>119005</code> 和对应的 <code>ErrDialogue*</code> 定义迁进 dialogue。<code>auth.go</code> 删掉这五个常量。dialogue 测试断言数值和 <code>Error()</code> 文案与迁前逐字相同。</li>
+<li>诊断路由还会写 <code>0</code>、<code>111001</code>、<code>111002</code>、<code>112001</code>、<code>114001</code>。定义仍在 <code>auth.go</code>。<code>runengine</code> 只导出这五个别名：<code>CodeOK</code>、<code>CodeBadJSON</code>、<code>CodeBadInput</code>、<code>CodeSessionMissing</code>、<code>CodeWorkspaceMissing</code>。dialogue 引用别名，禁止在 dialogue 里再写一遍数字字面量。</li>
+<li><code>111901</code> 仍由 <code>runengine</code> 持有。导出 <code>WriteInternal</code>，行为与现 <code>internal</code> 相同：打日志、HTTP 500、码 <code>111901</code>、文案「服务暂时不可用，请再试一次」、<code>data</code> 为 null。dialogue 的处理函数调用它，不自己重写文案。</li>
+<li>其余业务码保持未导出。不把码表放进 <code>httpapi</code>。</li>
+</ul>
+<h3 id="48-包依赖允许列表本批">4.8 包依赖允许列表（本批）</h3>
+<pre><code>app            → runengine, dialogue, httpapi, config, observability（按实际需要）
+dialogue       → runengine, httpapi
+runengine 生产 → httpapi, config, observability     （禁止 → dialogue）
+runengine 内部测试（package runengine）→ 禁止 dialogue（会与 dialogue → runengine 形成测试导入环）
+runengine 外部测试（package runengine_test）／app_test → 允许 app, runengine, dialogue（真实组合装配）
+httpapi        → （无业务域）
+cmd/yktako     → app, runengine, dialogue, config, …</code></pre>
+<p><code>cmd</code> import <code>dialogue</code> 用于组装唯一的迁移 hooks，以及 Dialogue Rebuild 的配置加载与执行。普通 HTTP 的 Router 装配仍只走 <code>app</code>。</p>
+<p>dialogue 对 <code>runengine</code> 的生产依赖只允许：已导出的 <code>RunID</code>、<code>SessionID</code>、<code>RunlogEntry</code>、<code>DialogueScope</code> 的返回结构、<code>WriteInternal</code>、<code>WithStartupDDLLock</code>、第 4.7 节五个业务码别名、<code>TokenCounter</code>、<code>NewCl100kCounter</code> 与 <code>MaskPIIKeepUserMasked</code>。禁止 <code>*Store</code>／<code>*Server</code>／<code>*Worker</code> 作参数、返回值或结构体字段；<code>Postgres()</code> 只允许 <code>app</code> 调用，dialogue 不得通过它反取连接。这条用 <code>go/types</code> 扫 <code>internal/dialogue</code> 的生产代码和测试，不只查 import。</p>
+<h3 id="49-测试怎么拆">4.9 测试怎么拆</h3>
+<p>同包阶段（仍是 <code>package runengine</code>）：方法改挂 <code>DialogueStore</code>；测试仍可使用 <code>principal</code>、<code>scopeFrom</code>、<code>*Server</code>。<code>DeleteWorkspaceCascade</code>／<code>SetSessionWorkspace</code> 改为调包内端口。组合器改为调包内 dialogue／memory 函数，此阶段不跨包，所以没有测试导入环。</p>
+<p><code>git mv</code> 时按依赖拆，不按文件名整搬：</p>
+<ul>
+<li>只依赖 dialogue 内部类型和 <code>*gorm.DB</code> 的测试进 <code>package dialogue</code>。不导出 <code>newTestStore</code>／<code>newDialogueHybridStore</code>／<code>newRagStore</code>。不连库的测试（RRF、客户端桩）不必建表。需要表的测试自己打开 <code>*gorm.DB</code>，组好本包三个 hook，调用 <code>runengine.MigrateSchema</code>。三个 hook 只迁 <code>DialogueChunk</code>、<code>DialogueIndexJob</code>、<code>DialogueRetrievalPointer</code>，加上 CHECK 和 <code>dialogue_chunks_scope</code>；<code>runs</code>、<code>sessions</code>、<code>runlog_entries</code> 仍由 <code>autoMigrate</code> 的其余部分创建。索引循环、outbox、pg_search 召回、重建都要这些表。不要只调用那三个函数，也不要持有 <code>*Store</code> 或调用 <code>Postgres()</code>。</li>
+<li>只测 runengine 未导出内部逻辑的测试留在 <code>package runengine</code>，Dialogue 端口与查询函数使用测试替身；这些文件不得 import dialogue。<code>newTestStore</code> 继续使用无 hooks 的 <code>OpenStore</code>，因此凡fixture需要真实 Dialogue 表的测试都必须移出，不能靠缺表跳过。</li>
+<li>需要真实 Dialogue 实现又要调用 runengine 的测试，迁到 <code>internal/app</code> 的 <code>package app_test</code> 或独立的 <code>package runengine_test</code> 外部集成测试。它们经 app 的公开装配、真实 Router／HTTP 与公开 Store 方法验证，不能继续写 <code>&amp;Server{store: s}</code> 或访问 <code>principal</code>、<code>scopeFrom</code>、Store.db。</li>
+<li><code>TestDialogueDeleteCascadeRegistersDeleteJobs</code>、<code>TestDialogueMoveJobsOnSetSessionWorkspace</code> 改为外部集成测试：用真实 HTTP DELETE／PATCH 驱动，PG 另开只读查询连接核对任务行与 chunk。<code>TestRecallHybrid*</code> 的纯查询半进 dialogue；走组合器／Server 的半进外部集成测试。</li>
+<li><code>TestMemoryObserveMarkdownMode</code> 的真实 200 与 chunk 响应改在外部集成测试经真实 Router 验证；留在 runengine 的薄转发单测只使用假处理函数，不冒充真实 Dialogue 契约。</li>
+<li>一个文件两边都有就拆成两个文件。</li>
+<li><code>contract_test.go</code> 里的 <code>TestContractDialogueStatusBytes</code>、<code>TestContractDialogueQueryBytes</code> 随未导出的诊断 DTO 进 dialogue 同包测试。期望 JSON 字符串逐字不改。<code>mustJSON</code> 在 dialogue 测试里私有复制一份。禁止为了把这两则测试留在 <code>runengine</code> 而导出诊断 DTO。</li>
+<li><code>pgstore_align_test.go</code> 的 <code>TestAutoMigrateAlignsLegacyMemoryShape</code> 拆成两半：<code>memory_items</code>／<code>memory_jobs</code> 的默认值和 <code>memory_items.updated_at</code> 回填与收紧留在 <code>package runengine</code>，可用零值 hooks；<code>dialogue_chunks.user_id</code> 的添加与默认值、<code>dialogue_chunks_scope</code> 三列形状、第二次幂等迁移都迁到 <code>package app_test</code>，注入真实 hooks 后调用 <code>runengine.MigrateSchema</code>。旧夹具没有 <code>user_id</code> 列，该列由 <code>DialogueModels</code> 的 AutoMigrate 添加；<code>alignLegacyMemoryColumns</code> 只在列已存在且无默认值时补默认值，因此这项断言不能留在零值 hooks 的内部测试。</li>
+</ul>
+<p><code>check-package-boundaries.sh</code> 必须区分 <code>TestGoFiles</code> 与 <code>XTestGoFiles</code>：前者是 <code>package runengine</code> 内部测试，禁止 import dialogue；后者是外部测试，允许经 app 组合。禁止为了少拆文件而导出 <code>principal</code>，或把 <code>*Store</code> 传入 dialogue。</p>
+<h2 id="5-必须保持的既有行为">5. 必须保持的既有行为</h2>
+<ul>
+<li>召回：memory 开且有命中才出 <code>&lt;memory-context&gt;</code>；RAG／hybrid 开且有命中才出 <code>&lt;dialogue-context&gt;</code>；两者皆无则模型输入与无记忆功能时逐字节相同。</li>
+<li>记忆查询失败不查对话。对话查询失败：<code>recallBlock</code> 打现有日志并返回空串；预览走 <code>WriteInternal</code>（500／111901）。</li>
+<li>hybrid 零向量不注入；臂失败不回退 pg_search；停机 fail closed（既有测试名：<code>TestRecallHybrid*</code>）。</li>
+<li>无身份租户回退仍是启动配置里的 <code>TenantID</code>（测试为 <code>"default"</code>）。pg_search 的 workspace 过滤仍是作业根。</li>
+<li>项目删除：hybrid 下 delete outbox 与 chunk 删除同事务；hybrid 关只删 chunk 不登记；user 级记忆保留；workspace 记忆与 jobs 清理语义不变。</li>
+<li>会话移动：hybrid 下 move outbox 与 <code>sessions.workspace_id</code> 更新同事务；hybrid 关只改会话行；无 chunk 的 run 不登记；解绑仍是空串。</li>
+<li><code>UNIQUE(event_id,target)</code>／领取互斥／写回 epoch 守卫不变。</li>
+<li>诊断页与契约用例 84／85／86／103／104 响应形状不变。query 的守卫次序仍是 119005 → 111001 → 111002 → 114001 → 执行。</li>
+<li><code>NewWorker</code> 工具声明顺序与 handler 包装顺序一字不改。</li>
+<li><code>GET /api/memory/recall</code> 的 data 仍是 <code>gin.H</code>，键序由 <code>encoding/json</code> 按字典序排出。</li>
+</ul>
+<h2 id="6-临时实现与转正">6. 临时实现与转正</h2>
+<p>本批允许：</p>
+<ol type="1">
+<li><code>runengine</code> 对已迁走的 Dialogue 公开类型做<strong>本批别名</strong>（若为减少无关 import 修改所必需）。下一批开工前必须删除。</li>
+<li>召回组合器的记忆端仍适配 runengine 内实现（doc/104 第 8 节已写明）。批次 4 在同一注入点替换。</li>
+<li>未迁域仍由现有 <code>Server</code> 注册路由。Dialogue 的五条路由仍由 <code>RouterFor</code> 注册，处理函数由 <code>app</code> 注入。不得双写、不得运行时开关新旧实现。</li>
+</ol>
+<p>不允许：全局变量绕依赖、复制 Store／Server、build tag 切换、把 Dialogue 符号全部导出、「先建空目录下周再搬」。</p>
+<h2 id="7-施工步骤开发模型按此连续推进不向用户逐拍确认">7. 施工步骤（开发模型按此连续推进，不向用户逐拍确认）</h2>
+<p><strong>进度交接</strong>：同级维护 <code>tmp/104-dialogue/progress.md</code>（不入库）。施工过程中每完成或卡在一步就更新：当前方向、已完成（带证据路径或测试名）、进行中、未做。token 断了或换人接手时先读它，再回本文核对完成线。下一任可以改未完成项的排法与拆法，<strong>不得</strong>据此缩减本文第 2／10／11 节的范围与完成线；若发现本文写错，先停下来报告，不要边写代码边改完成线。<code>progress.md</code> 不是验收交付物，验收后随 <code>tmp/104-dialogue/</code> 一并清理。</p>
+<ol type="1">
+<li><strong>真实端点基线（先于任何代码改动）</strong>：按 <code>scripts/acceptance/README.md</code> 起隔离引擎与数据，实际登录并打到 <code>/api/memory/dialogue</code>、四个 <code>/api/dev/dialogue-retrieval/*</code> 路由和 <code>/api/memory/recall</code>；hybrid 专属 query 在 hybrid 隔离实例上打。先跑一遍 <code>assert_contract.py</code>，再把六个端点的真实状态码与响应字节存进 <code>tmp/104-dialogue/evidence/baseline/</code>。期望只能抄这次实跑与现有 <code>expected.json</code>，不得手写新期望。随后记录 <code>go test ./...</code> 与 <code>go vet ./...</code> 的现状（含既有失败），记下失败用例名。本批不得「顺手修」，完成线用同一范围比较。</li>
+<li><strong>抽 <code>httpapi</code></strong>：信封写入搬家；全仓调用点改 import；相关测试绿。</li>
+<li><strong>同包抽出 Dialogue 类型</strong>：新建 <code>DialogueStore</code> 与路由处理类型，仍在 <code>package runengine</code>。把第 4.1 节的方法从 <code>*Store</code>／<code>*Server</code> 挪过去。<code>DeleteWorkspaceCascade</code>／<code>SetSessionWorkspace</code> 改为调包内端口。组合器改为调包内 dialogue／memory 函数。配置抄写按第 4.2 节落地。</li>
+<li><strong>同包测试全绿</strong>（相对基线无新增失败）。此阶段补上第 10.2 节的回滚测试和「预览与注入同一组合器」测试，先在同包跑通。</li>
+<li><strong>建 <code>app</code> 最小组合并接通四条迁移入口</strong>：cmd 组唯一 hooks；普通 HTTP 由 <code>app</code> 带 hooks 调 <code>OpenStore</code>，经 <code>Postgres()</code> 共享同一连接；两条 runengine 离线迁移增加 hooks 参数；Dialogue Rebuild 改为 cmd 先 <code>MigrateSchema</code> 再传 DB。<code>app</code> 注入组合器两端、事务端口、五个处理函数，再出 Router；四个入口缺 hook 的拒绝测试先红后绿。</li>
+<li><strong><code>git mv</code> 到 <code>internal/dialogue</code></strong>：按第 4.9 节拆测试。改 package 名与 import。删 runengine 别名以外的残留。<code>runengine</code> 生产代码不 import <code>dialogue</code>。</li>
+<li><strong>加 <code>scripts/check-package-boundaries.sh</code></strong> 并纳入本批验收命令。</li>
+<li><strong>全量</strong> <code>go test ./...</code>、<code>go vet ./...</code>、<code>go build ./cmd/...</code>。</li>
+<li><strong>活体与契约</strong>（第 10 节）。</li>
+<li><strong>证据</strong>：把命令、退出码、断言汇总写入 <code>tmp/104-dialogue/evidence/</code>（本地目录即可）。在施工包同级写一份 <code>验收记录.md</code> 勾完成线。</li>
+</ol>
+<p>纯移动与接缝修改尽量分开 commit 意图呈现（是否真 commit 由用户定；开发模型不自动 commit）。</p>
+<h2 id="8-权限并发恢复观测">8. 权限／并发／恢复／观测</h2>
+<ul>
+<li>多副本：outbox 唯一索引与 <code>FOR UPDATE SKIP LOCKED</code> 领取语义不变；不引入进程内互斥代替它们。</li>
+<li>恢复：索引循环、relay、reconcile、versioned rebuild 行为不变。</li>
+<li>观测：召回 OTel span 字段保留；dialogue 消费者／诊断 status 的 coverage／lag 语义保留。</li>
+<li>安全：诊断路由仍 <code>-dev</code>；错误 <code>message</code> 仍不含密钥与堆栈。</li>
+</ul>
+<h2 id="9-禁止事项再列一次">9. 禁止事项（再列一次）</h2>
+<ul>
+<li>传 <code>*runengine.Store</code>／<code>*Server</code>／<code>*Worker</code> 进 dialogue；Rebuild 保留 DSN、自行 <code>autoMigrate</code>、构造 <code>&amp;Store{db: db}</code>，或 <code>Close</code> 调用方传入的 <code>*gorm.DB</code>，也属于同一禁止项。</li>
+<li>任一生产入口绕过 cmd／app 校验而使用零值 hooks。缺项拒绝只在 cmd 四分支与 app HTTP 装配中、打开 DB 前执行；<code>OpenStore</code>、两个离线库函数和 <code>autoMigrate</code> 被内部测试直接调用时，零值仍跳过三项，不得在这些库函数里拒绝零值。</li>
+<li>在 dialogue 与 memory 之间建 import（本批 memory 还没迁出）。</li>
+<li>在 <code>runengine</code> 里留 <code>DELETE FROM dialogue_chunks</code>，或复制 <code>registerDialogueIndexJobs</code> 的 SQL。</li>
+<li>在 <code>runengine</code> 里判断 hybrid 再决定是否调用端口。</li>
+<li>让 dialogue 再读 <code>MemoryConfig</code>。</li>
+<li>拆开 <code>NewWorker</code> 清单来「顺便清理」。</li>
+<li>改 <code>expected.json</code>／前端／业务码数值。<code>119001</code>–<code>119005</code> 只能在 dialogue 定义一次；runengine 与其他包不得保留或重复定义这些字面量。</li>
+<li>导出 <code>principal</code> 或诊断 DTO 来逃避测试拆分。</li>
+<li>宣称「编译过了」代替活体。把 <code>memory_project_delete_live.sh</code> 当作对话事务证据。只在验收记录里写「已审查」来代替组合器测试。</li>
+<li>把 <code>progress.md</code> 当成第二份施工包：用它缩范围、改契约，或验收时只交进度勾选而不交第 11 节交付物。</li>
+</ul>
+<h2 id="10-验收命令与完成线">10. 验收命令与完成线</h2>
+<h3 id="101-每批固定命令">10.1 每批固定命令</h3>
+<div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yk-tako-eino</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> test ./...</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> vet ./...</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/sdk/go1.27.0/bin:</span><span class="va">$PATH</span><span class="st">&quot;</span> <span class="ex">go</span> build ./cmd/...</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ..</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/check-package-boundaries.sh</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/check-expected.sh</span></code></pre></div>
+<p>契约矩阵（隔离引擎，<strong>不打开发库</strong>，不起 <code>/api/dev/reset</code>）：</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="va">TAKO_BASE</span><span class="op">=</span>http://127.0.0.1:8943 <span class="va">TAKO_ENV</span><span class="op">=</span>yk-tako-eino/.env <span class="dt">\</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  <span class="ex">python3</span> scripts/acceptance/assert_contract.py</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/acceptance/spotcheck.sh</span></code></pre></div>
+<h3 id="102-本批领域活体与必须新增的-go-测试">10.2 本批领域活体与必须新增的 Go 测试</h3>
+<p>按各脚本 README／头注的参数起隔离实例，退出码必须是 0：</p>
+<ul>
+<li><code>scripts/acceptance/dialogue_hybrid_live.sh</code></li>
+<li><code>scripts/acceptance/dialogue_hybrid_crash_live.sh</code></li>
+<li><code>scripts/acceptance/dialogue_hybrid_two_replicas_live.sh</code></li>
+<li><code>scripts/acceptance/dialogue_hybrid_rebuild_live.sh</code></li>
+<li><code>scripts/acceptance/dialogue_hybrid_realrun_live.sh</code></li>
+<li><code>scripts/acceptance/dialogue_hybrid_workspace_lifecycle_live.sh</code>（本批新增，入库）</li>
+<li><code>scripts/acceptance/memory_migrate_live.sh</code>（覆盖 <code>-memory-migrate-to</code> 的 hooks 传递）</li>
+<li><code>scripts/acceptance/project_layout_migration_live.sh</code>（覆盖 <code>-migrate-project-layout</code> 的 hooks 传递）</li>
+</ul>
+<p><code>memory_project_delete_live.sh</code> 不断言 <code>dialogue_chunks</code> 或 outbox，本批不把它当作对话事务证据。新增 lifecycle 脚本复用 <code>dialogue_hybrid_live_lib.sh</code> 与既有隔离 harness，参数化地址、DSN、ES／Milvus 配置，不写死本机路径，不调用 <code>/api/dev/reset</code>。它必须真实走完：</p>
+<ol type="1">
+<li>建项目 A／B 与完成 run，等 chunk + upsert outbox + ES／Milvus 都收敛。</li>
+<li>会话 A → B：等 move 任务终态，断言两个目标共用 event_id，ES 与 Milvus 的项目元数据都变成 B；再解绑，断言外部项目归属清空。不能只查 PG 任务行。</li>
+<li>删除项目：等 delete 任务终态，断言 PG chunk 为 0、delete 任务行仍保留、ES 文档不存在、Milvus 对应实体不存在。</li>
+<li>每一步都保存 HTTP、PG outbox 与外部索引三侧证据；任一侧未收敛即退出非零。hybrid 关的分支由下面的 Go 测试覆盖，不在活体里伪造第二套配置。</li>
+</ol>
+<p>对话事务的 Go 证据是这些测试，都要进验收记录：</p>
+<ol type="1">
+<li>现有 <code>TestDialogueDeleteCascadeRegistersDeleteJobs</code>、<code>TestDialogueMoveJobsOnSetSessionWorkspace</code> 仍通过（成功路径：调用点还在，hybrid 下任务行与 chunk 结果与迁前相同）。</li>
+<li>新增回滚测试：对 <code>OnWorkspaceDeleted</code> 和 <code>OnSessionMoved</code> 各做一次。在调用方事务里调用端口，然后让事务返回错误。断言 chunk 与任务行都还在迁前状态。再做一次提交：hybrid 开时 delete／move 任务出现且 chunk 删除或会话归属与现在一致；hybrid 关时不出现任务行，项目删除仍删掉 chunk，会话移动仍只改 <code>sessions.workspace_id</code>。这个测试专门抓「实现改用自己的连接，外层回滚撤销不了」。</li>
+<li>新增 <code>TestRecallPreviewAndInjectShareComposer</code>（名字可调整，断言不能少）：注入返回固定 memory／dialogue 块的查询函数。先分别调用 <code>recallBlock</code> 与 <code>getMemoryRecall</code>，确认同一 <code>Block</code> 和 <code>DialogueHits</code>；再经过 <code>recallIntoCurrentInput</code> 或 <code>prepareInput</code> 走到真实模型输入，断言 memory 块在前、dialogue 块在后，且写回 model history 的 seq=1 末尾所追加的块与预览 <code>Block</code> 逐字相同。随后让查询函数返回错误：<code>recallBlock</code> 得到空串，预览得到 500／111901。调用次数按各段独立计数，不写死一个掩盖多余查询的总数。禁止用代码审查记录代替这则测试。</li>
+<li>新增 cmd／app 的生产迁移装配测试：三个 Dialogue hooks 缺任一时，HTTP、项目布局迁移、记忆模式迁移、Dialogue Rebuild 都在打开 DB 前拒绝；齐全时四个入口都执行原表结构自检，调用顺序仍为模型列表 → constraints → scope index，且 Flow 显式 SQL 的相对位置不变。拒绝测试只打 cmd／app，库函数的直接内部测试仍传零值。Rebuild 不再出现 <code>autoMigrate</code>、DSN 或 <code>*Store</code>，由 <code>go/types</code> 边界检查兜底，也不得 <code>Close</code> 传入的 DB。非 hybrid 配置与空 DSN 仍在拨号前失败。</li>
+<li>拆分 <code>TestAutoMigrateAlignsLegacyMemoryShape</code>：runengine 内部只验证 <code>memory_items</code>／<code>memory_jobs</code> 默认值与 <code>updated_at</code>；外部 <code>app_test</code> 用真实 hooks 验证 <code>dialogue_chunks.user_id</code> 添加与默认值、<code>dialogue_chunks_scope</code> 三列形状和重复迁移幂等，防止零值 hooks 造成假绿。</li>
+</ol>
+<h3 id="103-完成线清单全部勾上才算交付">10.3 完成线清单（全部勾上才算交付）</h3>
+<ul class="task-list">
+<li><label><input type="checkbox" /><code>internal/dialogue</code> 存在；<code>runengine</code> 无 <code>dialogue.go</code>／<code>dialogue_*.go</code></label></li>
+<li><label><input type="checkbox" /><code>internal/httpapi</code> 只有信封写入</label></li>
+<li><label><input type="checkbox" /><code>internal/app</code> 负责注入召回组合器、Dialogue 事务端口、五个路由处理函数</label></li>
+<li><label><input type="checkbox" />cmd 只组一组迁移 hooks；HTTP、项目布局、记忆模式、Dialogue Rebuild 四个生产入口全部显式接收并执行；缺项拒绝只在 cmd／app，库函数的内部测试可用零值跳过；runengine 不出现 <code>dialogue.Migrate*</code></label></li>
+<li><label><input type="checkbox" />HTTP 经 <code>Postgres()</code> 共享同一连接；Rebuild 只接收已迁移 DB，不含 DSN、<code>autoMigrate</code>、<code>*Store</code> 或 <code>Close</code></label></li>
+<li><label><input type="checkbox" />施工前六个端点的真实响应已存入 <code>evidence/baseline/</code>，施工后逐字节对质无差异</label></li>
+<li><label><input type="checkbox" /><code>runengine</code> 生产代码的 import 图不含 <code>dialogue</code></label></li>
+<li><label><input type="checkbox" /><code>scripts/check-package-boundaries.sh</code> 通过，含 <code>go/types</code> 对 <code>*Store</code>／<code>*Server</code>／<code>*Worker</code> 的扫描</label></li>
+<li><label><input type="checkbox" /><code>NewWorker</code> 工具清单与 handler 链相对顺序未改（diff 可证明）</label></li>
+<li><label><input type="checkbox" /><code>expected.json</code> 与 <code>19v6-04</code> 零 diff</label></li>
+<li><label><input type="checkbox" /><code>go test ./...</code>／<code>go vet ./...</code>／<code>go build ./cmd/...</code> 相对基线无<strong>新增</strong>失败</label></li>
+<li><label><input type="checkbox" />第 10.2 节活体全部退出码 0，含新增 lifecycle 的 ES／Milvus delete／move 实证及两条离线迁移；回滚、模型输入组合器、四入口 hooks 与拆分后的 align 测试通过</label></li>
+<li><label><input type="checkbox" />证据在 <code>tmp/104-dialogue/evidence/</code></label></li>
+<li><label><input type="checkbox" />未引入 <code>common</code>／双 Store／双路由／build tag</label></li>
+<li><label><input type="checkbox" />开发模型交付：<code>验收记录.md</code> + 关键 diff 说明（接缝改动 vs 纯移动）</label></li>
+</ul>
+<h2 id="11-交付物">11. 交付物</h2>
+<ol type="1">
+<li>代码：<code>internal/{httpapi,app,dialogue}</code> + <code>runengine</code>／<code>cmd/yktako</code> 接缝改动 + <code>scripts/check-package-boundaries.sh</code> + 入库的 <code>scripts/acceptance/dialogue_hybrid_workspace_lifecycle_live.sh</code></li>
+<li><code>tmp/104-dialogue/验收记录.md</code>（基线失败列表、命令、退出码、完成线勾选）</li>
+<li><code>tmp/104-dialogue/evidence/</code>（活体日志摘要）</li>
+<li><strong>不</strong>改 <code>doc/</code> 状态头（收口由主 Agent 在用户验收后同批更新 doc/53／README／16）</li>
+</ol>
+<h2 id="12-所以这解决了什么">12. 所以这解决了什么</h2>
+<p>批次 1 之后，对话检索成为编译器可检查的独立包。主循环与预览仍通过同一个召回组合器看到 memory 和 dialogue 的结果。项目删除和会话移动仍在原事务里登记 Dialogue outbox：hybrid 开关和 chunk 删除都在 dialogue 里，调用方只把 <code>tx</code> 传进去。HTTP 与三条离线命令共用 cmd 组的同一组迁移 hooks，Rebuild 只接收已完成表结构自检的 DB，不存在跳过 Dialogue 迁移的生产旁路。后续 Flow／编排／记忆三批可以复用本批验证过的 <code>app</code>、信封、组合注入和事务端口，而不必再拆 <code>NewWorker</code>。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-30-104-dialogue/build.md"><code>doc/log/2026-11-30-104-dialogue/build.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

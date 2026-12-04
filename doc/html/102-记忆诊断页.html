@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>102 · 项目记忆诊断页（dev · 只读） · tako 文档</title>
+<title>102 · 项目记忆诊断页（dev · 只读＋批量删除） · tako 文档</title>
 <meta name="description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
 <link rel="canonical" href="https://tako.docs.yktea.fun/html/102-记忆诊断页.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="tako 文档" />
-<meta property="og:title" content="102 · 项目记忆诊断页（dev · 只读） · tako 文档" />
+<meta property="og:title" content="102 · 项目记忆诊断页（dev · 只读＋批量删除） · tako 文档" />
 <meta property="og:description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
 <meta property="og:url" content="https://tako.docs.yktea.fun/html/102-记忆诊断页.html" />
 <meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="102 · 项目记忆诊断页（dev · 只读） · tako 文档" />
+<meta name="twitter:title" content="102 · 项目记忆诊断页（dev · 只读＋批量删除） · tako 文档" />
 <meta name="twitter:description" content="引擎以 -dev 启动时，项目右键菜单增加「记忆诊断」。点击后在同源新 Chrome 标签页打开 /memory-diagnostics?workspaceId=…，保留 opener 以继承 sessionStorage 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变…" />
 <meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <link rel="stylesheet" href="style.css" />
@@ -26,13 +26,13 @@
   <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
 </header>
 <main class="doc">
-<h1 id="102--项目记忆诊断页dev--只读">102 · 项目记忆诊断页（dev · 只读）</h1>
+<h1 id="102--项目记忆诊断页dev--只读批量删除">102 · 项目记忆诊断页（dev · 只读＋批量删除）</h1>
 <blockquote>
-<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行）</strong> 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/memory-diagnostics</code>、不渲染应用侧栏、无项目切换器」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=memory</code> 的「Memory items」页签，恢复可收起项目侧栏、可就地换项目。本文的<strong>端点契约</strong>（<code>GET /api/dev/memory/items</code>）、user/workspace 可见性、层／归属／状态筛选、active 未过期默认、倒序分页、完整只读详情、markdown 返回 118001 等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>MemoryDiagnosticsView.vue</code> 承载。 真源关系：记忆两层与可见性以 <a href="65-记忆两层方案.html">doc/65</a> 为准；项目树入口以 <a href="50-侧栏项目树.html">doc/50</a> A6 为准；响应信封与业务码以 <a href="40-响应信封统一.html">doc/40</a> 为准。本文只增加按项目查看 pipeline 记忆的诊断页，不改变记忆的写入、抽取、召回与删除机制。</p>
+<p>性质：<strong>方案（已落地；页面形态被 <a href="103-项目诊断页.html">doc/103</a> 取代，端点契约与诊断内容仍现行；2026-12-03 增补多选软删，见 §4.1）</strong> 日期：2026-11-29 <strong>页面形态更新（2026-11-29）</strong>：本文 §0 的「独立直达页 <code>/memory-diagnostics</code>、不渲染应用侧栏、无项目切换器」已被 <a href="103-项目诊断页.html">doc/103</a> 取代——诊断收进合一页 <code>/diagnostics?workspaceId=…&amp;tab=memory</code> 的「Memory items」页签，恢复可收起项目侧栏、可就地换项目。本文的<strong>端点契约</strong>（<code>GET /api/dev/memory/items</code>）、user/workspace 可见性、层／归属／状态筛选、active 未过期默认、倒序分页、完整只读详情、markdown 返回 118001 等<strong>诊断内容仍现行</strong>，由 doc/103 的 <code>MemoryDiagnosticsView.vue</code> 承载。 <strong>多选删除（2026-12-03；同日用户更正为物理删除）</strong>：新增 <code>POST /api/dev/memory/items/delete</code>（§4.1）与页面多选／全选本页／确认删除（§6）。<strong>物理删行（「做真的 remove」，不可恢复，无墓碑）</strong>：<strong>可见即删，不分状态</strong>（2026-12-03 用户二次拍定「所有状态的都可以删除」——active／superseded／archived／removed 一视同仁）；全选＝当前页。机器真源用例 110。<a href="65-记忆两层方案.html">doc/65</a> §4.3 不变量 2 已加注记。 真源关系：记忆两层与可见性以 <a href="65-记忆两层方案.html">doc/65</a> 为准；项目树入口以 <a href="50-侧栏项目树.html">doc/50</a> A6 为准；响应信封与业务码以 <a href="40-响应信封统一.html">doc/40</a> 为准。本文只增加按项目查看 pipeline 记忆的诊断页，不改变记忆的写入、抽取、召回与删除机制。</p>
 </blockquote>
 <h2 id="0-结论">0. 结论</h2>
 <p>引擎以 <code>-dev</code> 启动时，项目右键菜单增加「记忆诊断」。点击后在<strong>同源新 Chrome 标签页</strong>打开 <code>/memory-diagnostics?workspaceId=…</code>，保留 <code>opener</code> 以继承 <code>sessionStorage</code> 登录态。原聊天页的 URL、会话、侧栏和滚动位置不变；<del>诊断页不渲染应用侧栏，没有返回按钮、项目切换器或聊天操作</del>（⚠️ 形态已被 <a href="103-项目诊断页.html">doc/103</a> 取代：现为合一页 <code>/diagnostics?tab=memory</code> 的「Memory items」页签，<strong>恢复可收起项目侧栏</strong>、可就地换项目；入口菜单名统一为「项目诊断」）。</p>
-<p>页面读取 <code>GET /api/dev/memory/items</code>，展示当前用户跨项目可见的 <code>user</code> 记忆，以及当前项目的 <code>workspace</code> 记忆。默认看未过期的 <code>active</code> 条目，支持按层、归属、状态筛选和分页；点开条目可读完整正文、引用、来源与生命周期字段。页面只读，不提供编辑、删除、抽取或重建入口。</p>
+<p>页面读取 <code>GET /api/dev/memory/items</code>，展示当前用户跨项目可见的 <code>user</code> 记忆，以及当前项目的 <code>workspace</code> 记忆。默认看未过期的 <code>active</code> 条目，支持按层、归属、状态筛选和分页；点开条目可读完整正文、引用、来源与生命周期字段。页面主体只读；<strong>唯一写入口是多选删除</strong>（2026-12-03，§4.1；用户拍定物理删行、所有状态可删）：勾选任意状态的记忆行批量物理删除，供清理 Eval 种子与测试垃圾，不做编辑、抽取或重建。</p>
 <p>这是 pipeline 模式的诊断口。markdown 模式返回 <code>409 / 118001</code>，页面显示「当前为 markdown 记忆模式」，不返回空列表冒充没有记忆。</p>
 <h2 id="1-背景与问题">1. 背景与问题</h2>
 <p>人手判断「agent 记住了吗」时，<code>GET /api/memory/items</code> 能列出记忆，但它忽略 <code>workspaceId</code>：同一个账号在 A 项目打开诊断，列表仍会混入 B 项目的 <code>workspace</code> 记忆。测试者据此说「A 项目记住了」，实际读到的是 B 项目的历史；换账号时又可能把同租户其他人的 <code>user</code> 记忆当成自己的。</p>
@@ -51,11 +51,14 @@
 <li>稳定倒序分页、筛选总数、越界空页。</li>
 <li>完整正文、引用、来源指针、归属和生命周期字段的只读详情。</li>
 <li>筛选变化或刷新时取消旧请求，迟到响应不得覆盖新结果。</li>
+<li><strong>多选删除（2026-12-03）</strong>：所有状态的行都可勾选、全选本页（三态）、确认后批量物理删行；逐条回 <code>deleted</code>／<code>skipped</code>。</li>
 </ul>
 <h3 id="32-不做">3.2 不做</h3>
 <ul>
 <li>不改既有 <code>GET /api/memory/items</code>、<code>/jobs</code>、<code>/recall</code> 的字节与过滤语义。</li>
-<li>不做 CRUD、抽取触发、索引重建、<code>memory_jobs</code> 管理、召回预演或全库导出。</li>
+<li>不做编辑、抽取触发、索引重建、<code>memory_jobs</code> 管理、召回预演或全库导出。</li>
+<li><strong>删除不可恢复、不做恢复入口</strong>：删除所选＝物理删行（2026-12-03 用户拍定「做真的 remove」，doc/65 §4.3 不变量 2 已加注记）；所有状态都可删，superseded／archived／removed 历史行一并清。</li>
+<li>不做按筛选整批删除（全选只作用当前页）。</li>
 <li>不把 markdown 的 <code>USER.md</code>／项目 <code>MEMORY.md</code> 伪装成 <code>memory_items</code>。</li>
 <li>不引入 Vue Router，也不改变原聊天页状态。</li>
 </ul>
@@ -191,14 +194,87 @@ Authorization: Bearer &lt;token&gt;</code></pre>
 </tbody>
 </table></div>
 <p>非 <code>-dev</code> 实例不注册这条路由，请求得到普通 404。</p>
+<h3 id="41-批量删除post-apidevmemoryitemsdelete2026-12-03物理删除所有状态可删">4.1 批量删除：<code>POST /api/dev/memory/items/delete</code>（2026-12-03；物理删除、所有状态可删）</h3>
+<p>仅 <code>-dev</code> 注册、挂 <code>authn</code>。请求体 <code>{"workspaceId":"ws_xxx","ids":["mem_a","mem_b"]}</code>， 响应 <code>data</code> 键序固定 <code>deleted → skipped</code>：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;code&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;message&quot;</span><span class="fu">:</span><span class="st">&quot;&quot;</span><span class="fu">,</span><span class="dt">&quot;data&quot;</span><span class="fu">:{</span><span class="dt">&quot;deleted&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="st">&quot;mem_a&quot;</span><span class="ot">]</span><span class="fu">,</span><span class="dt">&quot;skipped&quot;</span><span class="fu">:</span><span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;id&quot;</span><span class="fu">:</span><span class="st">&quot;mem_b&quot;</span><span class="fu">,</span><span class="dt">&quot;reason&quot;</span><span class="fu">:</span><span class="st">&quot;not_found&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">}}</span></span></code></pre></div>
+<p>语义（2026-12-03 用户两次拍定：「删除所选要做真的 remove」＝物理删行；「所有状态的都可以删除」＝可见即删）：</p>
+<ul>
+<li><strong>物理删行、不分状态</strong>：<code>DELETE FROM memory_items WHERE id IN (…)</code>——active／superseded／archived／removed 一视同仁。单事务：先 SELECT 可见 id 集合，再 DELETE。行删了就是没了——没有 <code>removed_at</code> 留痕，任何状态视图都不再出现这些行；这是运行时状态机（<a href="65-记忆两层方案.html">doc/65</a> §4.3）之外的一条 dev 工具路径，doc/65 不变量 2 已加注记。</li>
+<li><strong>可见性谓词与列表口同源</strong>（§5 的 <code>memoryVisibilitySQL</code>）。看不见的 id（不存在、他人 user 记忆、其他项目、其他租户）一律 <code>skipped.reason="not_found"</code>，<strong>不区分原因，不暴露存在性</strong>——skip 词表只剩这一个值（原先的 <code>not_active</code> 随「全状态可删」退役）。</li>
+<li><code>ids</code> 去重保序；<code>deleted</code>／<code>skipped</code> 各自按去重后的请求序排列。重复删除：行已物理不在，回 <code>not_found</code>（与「不存在」同形）。</li>
+<li><code>ids</code> trim 后为空 → 400；超过 200 条 → 400（单次上限，防一次拉爆）。</li>
+<li><strong>已知边界（如实记）</strong>：物理删除后墓碑抑制不存在——同事实的在途抽取 job 若在删除时仍未收口，可能把该事实重新写回；本口只服务 dev 观测与清测试垃圾，可接受。</li>
+</ul>
+<p>失败信封（全部复用既有码）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>code</th>
+<th>message</th>
+<th>场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>111001</td>
+<td>请求格式不对</td>
+<td>坏 JSON / 解析失败</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>workspaceId 不能为空</td>
+<td>缺项目参数</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>ids 不能为空</td>
+<td>ids 缺失、空数组或 trim 后全空</td>
+</tr>
+<tr>
+<td>400</td>
+<td>111002</td>
+<td>ids 一次最多 200 条</td>
+<td>超单次上限</td>
+</tr>
+<tr>
+<td>401</td>
+<td>111102</td>
+<td>请先登录</td>
+<td>未登录</td>
+</tr>
+<tr>
+<td>404</td>
+<td>114001</td>
+<td>找不到这个项目</td>
+<td>项目不存在、跨租户或非创建者</td>
+</tr>
+<tr>
+<td>409</td>
+<td>118001</td>
+<td>当前记忆模式不提供这个观测口</td>
+<td>markdown 模式</td>
+</tr>
+<tr>
+<td>500</td>
+<td>111901</td>
+<td>服务暂时不可用，请再试一次</td>
+<td>删库失败；不返回堆栈或 SQL</td>
+</tr>
+</tbody>
+</table></div>
+<p>机器真源：<code>scripts/acceptance/expected.json</code> 用例 110；人读版 <code>doc/19-v6/19v6-04-验收-curl.md</code> 用例 110。</p>
 <h2 id="5-可见性筛选与排序">5. 可见性、筛选与排序</h2>
 <p>记忆查询复用 <code>memoryVisibilitySQL()</code>，参数顺序为 tenant、user、workspace：</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>tenant_id <span class="op">=</span> ?</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="kw">AND</span> (</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;user&#39;</span> <span class="kw">AND</span> user_id <span class="op">=</span> ?)</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">OR</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;workspace&#39;</span> <span class="kw">AND</span> workspace <span class="op">=</span> ?)</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb5"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>tenant_id <span class="op">=</span> ?</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">AND</span> (</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;user&#39;</span> <span class="kw">AND</span> user_id <span class="op">=</span> ?)</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">OR</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">scope</span> <span class="op">=</span> <span class="st">&#39;workspace&#39;</span> <span class="kw">AND</span> workspace <span class="op">=</span> ?)</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <p>项目本身先按 doc/42 的现行规则校验创建者归属；跨成员共享项目已退役。项目校验通过后：</p>
 <ul>
 <li><code>scope=user</code> 看当前登录用户的记忆，可以来自其他项目；其 <code>workspace</code> 只是来源标记。</li>
@@ -207,14 +283,15 @@ Authorization: Bearer &lt;token&gt;</code></pre>
 </ul>
 <p>默认 <code>state=active</code> 额外要求 <code>expires_at IS NULL OR expires_at &gt; now()</code>。显式查历史状态时不套用这个过期条件，才能检查已经过期但被替代或移除的记录。<code>active</code> 过滤服务端执行，不能先取全部数据再让页面猜。</p>
 <p>计数和取页在同一个 PostgreSQL repeatable-read 事务里执行，排序固定为：</p>
-<div class="sourceCode" id="cb5"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">ORDER</span> <span class="kw">BY</span> created_at <span class="kw">DESC</span>, <span class="kw">id</span> <span class="kw">DESC</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">LIMIT</span> ? OFFSET ?</span></code></pre></div>
+<div class="sourceCode" id="cb6"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">ORDER</span> <span class="kw">BY</span> created_at <span class="kw">DESC</span>, <span class="kw">id</span> <span class="kw">DESC</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="kw">LIMIT</span> ? OFFSET ?</span></code></pre></div>
 <p>同一时间创建时按 <code>id</code> 倒序，避免翻页重复或漏行。<code>total</code> 是应用同一筛选后的总数；越界页返回空 <code>items</code>，<code>total</code> 不变。</p>
 <h2 id="6-页面与交互">6. 页面与交互</h2>
 <ul>
 <li>顶部显示项目名、<code>workspaceId</code> 与读取状态；状态详情默认收起，异常时摘要显示红色「读取异常」。</li>
 <li>筛选区提供层、归属、状态、每页 10／20／50 条与刷新按钮。</li>
 <li>列表显示层、归属、状态、id、创建时间、正文预览、来源和项目。</li>
+<li><strong>多选删除（2026-12-03）</strong>：所有状态的行都渲染勾选框（2026-12-03 用户二次拍定全状态可删）；结果头有「全选本页」（三态：全选／部分选中 indeterminate／全不选，只作用当前页）与「删除所选 (n)」。点删除弹 ConfirmDialog（danger），正文写明物理删除不可恢复（含历史行）；确认后调 §4.1 端点，成功提示「已删除 N 条」（有跳过时逐条列 id 与原因，超过 5 条只报数），随后清空勾选、回第一页重拉（避免删完页码漂移）。筛选变化、翻页、换项目、列表重拉都清空勾选——勾选永远只对当前可见页生效。</li>
 <li>详情使用原生 <code>&lt;dialog&gt;</code>，只使用文本插值展示完整字段，不执行记忆正文里的 HTML。</li>
 <li>改筛选回第一页；翻页保持筛选。请求中禁用翻页和筛选，取消旧请求并用序号拒绝迟到响应。</li>
 <li>没有返回按钮和项目切换器。关闭页面即可回到原标签页。</li>
@@ -232,27 +309,27 @@ Authorization: Bearer &lt;token&gt;</code></pre>
 <tr>
 <td>路由</td>
 <td><code>internal/runengine/server.go</code></td>
-<td><code>-dev</code> 下注册 <code>GET /api/dev/memory/items</code>，挂 <code>authn</code></td>
+<td><code>-dev</code> 下注册 <code>GET /api/dev/memory/items</code> 与 <code>POST /api/dev/memory/items/delete</code>，挂 <code>authn</code></td>
 </tr>
 <tr>
 <td>API</td>
 <td><code>internal/runengine/memory_diagnostics_api.go</code></td>
-<td>参数、项目、模式守卫与响应转换</td>
+<td>参数、项目、模式守卫与响应转换；<code>devMemoryItemsDelete</code> 处理批量软删</td>
 </tr>
 <tr>
 <td>存储</td>
 <td><code>internal/runengine/memory_store.go</code></td>
-<td>两层视图合并、可见性、筛选、快照计数分页</td>
+<td>两层视图合并、可见性、筛选、快照计数分页；<code>RemoveVisibleMemoryItems</code> 批量物理删除（可见即删，不分状态）</td>
 </tr>
 <tr>
 <td>前端 API</td>
 <td><code>web/src/api.ts</code></td>
-<td>类型、查询串与 <code>AbortSignal</code></td>
+<td>类型、查询串与 <code>AbortSignal</code>；<code>deleteDevMemoryItems</code></td>
 </tr>
 <tr>
 <td>页面</td>
 <td><code>web/src/MemoryDiagnosticsView.vue</code></td>
-<td>独立只读页、筛选分页与详情</td>
+<td>独立只读页、筛选分页、详情与多选删除</td>
 </tr>
 <tr>
 <td>入口</td>
@@ -269,6 +346,7 @@ Authorization: Bearer &lt;token&gt;</code></pre>
 <li>层、归属、历史状态筛选；稳定两页与越界空页。</li>
 <li>未登录、非创建者、未知项目和五类参数错误。</li>
 </ul>
+<p>批量删除另由 <code>scripts/acceptance/expected.json</code> 用例 <code>110-memory-items-delete</code>（人读版同文件用例 110）覆盖：未登录 401、workspaceId／ids 参数守卫、viewer 404、批量删（superseded 行与 active 同批进 deleted）与跳过（not_found 不暴露存在性）、删后 active 视图只剩留下行、<code>state=removed</code>／<code>state=superseded</code> 视图为空（物理删除）、重复删除回 not_found。快闸单测 <code>TestDevMemoryItemsDeleteBatch</code>／<code>Guards</code>／<code>RouteRequiresDevAndAuth</code>／<code>Idempotent</code>／<code>SuccessBytes</code>／<code>EmptyArraysNotNull</code> 钉字节与落库语义（可见行全状态物理消失、不可见行原样保留）。</p>
 <p>快闸 <code>TestContractDevMemoryItemsBytes</code> 钉成功、空页和 offset 守卫字节；<code>memory_diagnostics_test.go</code> 用真实临时 PostgreSQL 覆盖存储语义、真实处理器的空引用与空证据指针字节、markdown 模式、非 dev 路由与认证。前端 Playwright 覆盖默认 active 请求、筛选回第一页、两页分页、历史状态筛选、完整详情和 markdown 不可用；另验证诊断直达路由不渲染侧栏、页面导航、新对话、租户切换、项目树和输入区，也不启动聊天侧栏数据读取，并验证对话检索状态失败时记忆菜单仍可用。入口显隐用记忆端点自身探测（登录后对首个 owner 项目发 <code>limit=1</code>：路由缺失的非信封 404 判不可用，成功与业务错误判可用，网络错误允许重试），非 dev 引擎不显示入口；直达页不挂 <code>/api/events</code> 事件流、不处理应用变更广播，别的 tab 改名/删除不触发本页重拉。</p>
 <p>真实浏览器终验已从项目右键入口打开新 Chrome 标签页，确认 <code>opener</code> 存在、登录态继承、原标签页 URL／会话／侧栏／滚动位置不变，并走查筛选、详情和 390px 窄屏；修复独立页装配后又复验真实页面为 pipeline、有记忆条目、无读取异常，且侧栏／导航／新对话／项目切换／输入区计数均为 0。6 个 Playwright 场景全部通过（含非 dev 引擎入口隐藏、事件流与变更广播隔离）。核心契约用例 105 实跑 25/25；正确配置的隔离引擎上，全套核心契约 686 通过、2 个 ES 外部依赖失败、2 跳过。全量 Go 测试另有一项既有真实旧库迁移用例失败。以上为交付证据，页面状态仍为「待用户验收」。</p>
 <h2 id="9-禁止事项">9. 禁止事项</h2>

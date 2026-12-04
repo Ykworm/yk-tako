@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="60--前端多会话并发单主视图--后台保留">60 · 前端多会话并发（单主视图 + 后台保留）</h1>
 <blockquote>
-<p>性质：<strong>实现真源</strong>（2026-11-01 立项并落地）。 状态：<strong>✅ 已落地（2026-11-01，A1–A6）</strong>。前端从「全局一个 <code>useChat()</code>」改成「每个打开过的会话一个实例，切走不打断、切回原样」。 代码落点：<code>yk-tako-eino/web/src/{App.vue,chat.ts,chatpool.ts}</code>、<code>web/test/chatpool.test.ts</code>、<code>web/e2e/multisession.spec.ts</code>（<strong>后端零改动、契约字节零变化</strong>）。 验收：<code>npm run typecheck</code> / <code>npm run build</code> / <code>npm run test</code>（19/19）/ <code>npx playwright test</code>（19/19）。 上游：<a href="50-侧栏项目树.html">doc/50</a> 的侧栏树、<a href="51-UI视觉重做.html">doc/51</a> 的 token 与控件规格；本篇新增的落点选择器与「＋」沿用这两篇的样式口径。 台账：<code>tmp/60-多会话并发/</code>（不入库，验收后清理）。</p>
+<p>性质：<strong>实现真源</strong>（2026-11-01 立项并落地）。 状态：<strong>✅ 已落地（2026-11-01，A1–A6）</strong>。前端从「全局一个 <code>useChat()</code>」改成「每个打开过的会话一个实例，切走不打断、切回原样」。 代码落点：<code>yk-tako-eino/web/src/{App.vue,chat.ts,chatpool.ts}</code>、<code>web/test/chatpool.test.ts</code>、<code>web/e2e/multisession.spec.ts</code>（<strong>后端零改动、契约字节零变化</strong>）。 验收：<code>npm run typecheck</code> / <code>npm run build</code> / <code>npm run test</code>（19/19）/ <code>npx playwright test</code>（19/19）。 上游：<a href="50-侧栏项目树.html">doc/50</a> 的侧栏树、<a href="51-UI视觉重做.html">doc/51</a> 的 token 与控件规格；本篇新增的落点选择器与「＋」沿用这两篇的样式口径。 台账：<code>tmp/60-多会话并发/</code>（不入库，验收后清理）。 <strong>2026-12-05 补（<a href="31-sse流式端点.html">doc/31</a> §11）</strong>：后台实例的跟法变了——不再轮询 frames 跟帧，改为每 2 秒查一次会话状态；激活实例改挂 <code>GET /api/runs/{id}/stream</code> 看生成中帧，切回前台时从第 1 帧重放重建。实例管理器（§2）本身一字未动。落点加 <code>web/src/{chat.ts,api.ts}</code>。</p>
 </blockquote>
 <hr />
 <h2 id="0-一句话结论">0. 一句话结论</h2>
@@ -58,7 +58,7 @@
   → 用户切回：模板直接绑定该实例的 bubbles / draft / pending，不重新 reconcile
   → 会话被删 / 换租户 / 超上限：dropChat 停轮询、清队列、移出池</code></pre>
 <h2 id="2-机制实例管理器">2. 机制：实例管理器</h2>
-<h3 id="21-appvue-侧appvue64">2.1 App.vue 侧（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/App.vue#L64">App.vue:64</a>）</h3>
+<h3 id="21-appvue-侧appvue64">2.1 App.vue 侧（App.vue:64）</h3>
 <ul>
 <li><code>chatList = shallowReactive&lt;ChatInstance[]&gt;</code>：本 tab 打开过的实例。用 <code>shallowReactive</code> 是因为实例内部已经是原生 <code>ref</code>，不需要再被 Vue 深包一层。</li>
 <li><code>activeChat = shallowRef&lt;ChatInstance&gt;</code>：当前显示的那个。</li>
@@ -68,7 +68,7 @@
 <li><code>startNewChat(workspaceId?)</code>（<code>:150</code>）：新建空白实例并激活；当前有 sid 的实例留在池里后台继续跑。</li>
 </ul>
 <p><strong>没它会怎样</strong>：如果仍靠「清空 + 重建」，旧实例的轮询只能被全局令牌打断——这正是现状；管理器把「谁在观察」变成一组并行存在的对象，撤销全局令牌才有意义。</p>
-<h3 id="22-chatts-的最小改动chatts334">2.2 chat.ts 的最小改动（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/chat.ts#L334">chat.ts:334</a>）</h3>
+<h3 id="22-chatts-的最小改动chatts334">2.2 chat.ts 的最小改动（chat.ts:334）</h3>
 <ul>
 <li>加 <code>active</code> 标志与 <code>setActive(v)</code>：<code>writeStoredSession</code> / <code>dropSession</code> 的 localStorage 写删<strong>只在 active 时执行</strong>（删前先比对当前存的值）。否则后台实例投递或收口会抢写「最后打开的会话」，刷新把你带回错误的会话。</li>
 <li><code>reconcile(id?)</code>（<code>:832</code>）：带参用参；不带参仍读存储（首屏挂载路径不变）。</li>
@@ -114,7 +114,7 @@
 </tr>
 <tr>
 <td>实例上限</td>
-<td>有 sid 的实例最多 <strong>8</strong> 个；超出时淘汰「有 sid、不在跑、没草稿/附件、最久未激活」的那个，切回时重建（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/chatpool.ts#L17">chatpool.ts:17</a>）</td>
+<td>有 sid 的实例最多 <strong>8</strong> 个；超出时淘汰「有 sid、不在跑、没草稿/附件、最久未激活」的那个，切回时重建（chatpool.ts:17）</td>
 </tr>
 </tbody>
 </table></div>
@@ -125,19 +125,22 @@
 <p><strong>改法</strong>：</p>
 <ul>
 <li><strong>落点跟着实例走</strong>：两个空白对话可以各落一个项目，不再共用一个全局值。</li>
-<li><strong>输入区选择器</strong>（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/App.vue#L2068">App.vue:2068</a>）：<code>!sessionId</code> 时显示「项目：X」，选项直接复用侧栏 <code>sidebarGroups</code> 的项目数据（不新增接口）。发过消息后隐藏——会话已由服务端绑定项目，<code>api.ts</code> 也规定 <code>workspaceId</code> 只对新会话生效。</li>
-<li><strong>侧栏项目行「＋」</strong>（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/App.vue#L1530">App.vue:1530</a>）：项目行从整行一个 <code>&lt;button&gt;</code> 改成 flex 容器（左：原折叠按钮；右：<code>aria-label="在 &lt;项目名&gt; 新建对话"</code>），点击 = 在该项目下开新对话，不必先跳项目页。</li>
+<li><strong>输入区选择器</strong>（App.vue:2068）：<code>!sessionId</code> 时显示「项目：X」，选项直接复用侧栏 <code>sidebarGroups</code> 的项目数据（不新增接口）。发过消息后隐藏——会话已由服务端绑定项目，<code>api.ts</code> 也规定 <code>workspaceId</code> 只对新会话生效。</li>
+<li><strong>侧栏项目行「＋」</strong>（App.vue:1530）：项目行从整行一个 <code>&lt;button&gt;</code> 改成 flex 容器（左：原折叠按钮；右：<code>aria-label="在 &lt;项目名&gt; 新建对话"</code>），点击 = 在该项目下开新对话，不必先跳项目页。</li>
 <li>落点持久化沿用 <code>tako.workspaceId.&lt;tenantId&gt;</code>，<strong>只在激活实例写</strong>；空白实例切换项目即写。</li>
 </ul>
 <h2 id="4-侧栏运行中本地信号">4. 侧栏「运行中」（本地信号）</h2>
-<p><code>runningIds = {本 tab 里 busy 且有 sid 的实例}</code>（<a href="https://github.com/Ykworm/yk-tako/blob/main/yk-tako-eino/web/src/App.vue#L911">App.vue:911</a>）。侧栏对应会话行加 <code>.recent-run</code> 徽标（<code>title="运行中"</code>，沿用 doc/51 的 accent token）。收口后 <code>busy</code> 变 false，标记自动消失，不重拉列表。</p>
+<p><code>runningIds = {本 tab 里 busy 且有 sid 的实例}</code>（App.vue:911）。侧栏对应会话行加 <code>.recent-run</code> 徽标（<code>title="运行中"</code>，沿用 doc/51 的 accent token）。收口后 <code>busy</code> 变 false，标记自动消失，不重拉列表。</p>
 <p><strong>边界</strong>：这是<strong>本 tab 的一手信号</strong>，不是服务端事实——刷新页面或用另一台设备起的 run 不会出现在这里。见 §6。</p>
 <h2 id="5-不做及原因">5. 不做（及原因）</h2>
 <ul>
 <li><strong>多栏同屏</strong>：布局、输入焦点、窄屏要整体重做，与「同时推进几场」的核心诉求无关。形态已拍为「单主视图 + 后台保留」。</li>
 <li><strong>刷新/跨 tab 的运行状态</strong>：需要列表接口加 <code>liveRunId</code> + 重拉或事件机制，见 §6。</li>
 <li><strong>每会话滚动位置记忆</strong>：切回时滚到底，够用。</li>
-<li><strong>后台轮询降频</strong>：先保持 400ms（每场约 2.5 请求/秒，租户上限 8 场 → 最坏约 20 请求/秒，本地无压力）；要降频改一个常量即可。</li>
+<li><strong>后台轮询降频</strong>：先保持 400ms（每场约 2.5 请求/秒，租户上限 8 场 → 最坏约 20 请求/秒，本地无压力）；要降频改一个常量即可。
+<blockquote>
+<p><strong>【2026-12-05，doc/31 §11】</strong> 这一条已被取代：后台实例<strong>不再跟帧</strong>（不轮询 frames、不挂流），改为每 2 秒查一次会话状态——<code>liveRunId</code> 变空或易主就按 log 收口；切回前台时从第 1 帧重放重建实时段。上限只承诺单标签页（多标签页各自有激活 run 时仍可能同时挂流，本篇没有做跨标签页选主）。原文保留作历史。</p>
+</blockquote></li>
 <li><strong>空白会话草稿落盘</strong>：切走即丢（与现状一致）；要保留得先定义「草稿存在哪」。</li>
 </ul>
 <h2 id="6-后置阶段-p1列表接口带运行状态">6. 后置阶段 P1：列表接口带运行状态</h2>

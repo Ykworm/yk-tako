@@ -35,7 +35,7 @@
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="va">TAKO_BASE</span><span class="op">=</span>http://127.0.0.1:8943 <span class="va">TAKO_ENV</span><span class="op">=</span>yk-tako-eino/.env <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="ex">python3</span> scripts/acceptance/assert_contract.py     <span class="co"># 红打 ❌、退出码非零</span></span></code></pre></div>
 <p>散文期望<strong>跑歪了不会红</strong>，红的是机器真源。本篇的作用从「唯一的期望来源」降级为 「同一份内容的人读版」——要改期望字节，两边都改。</p>
-<p>用例号 ↔︎ 机器清单的对应：<code>expected.json</code> 的 <code>cases[].case</code> 就是本篇的「用例 N」， 一一对上（当前已断言：0/1/2/3/4/10/12/13/14/15/16/17/18/25/26/28/29/30/31/32/33/35/36/37/38/44/45/46/47/48/49/50/51/52/53/54/55/56/57/58/59/61/62/63/65/80/82/83/84/85/86； 5/6/7/8/9/11/19/20/21/22/23/24/27/34/39/40/41/42/43/60/64 在 <code>declared_not_asserted</code> 里登记了暂不断言的原因， 其中 8 的活体判红在 <code>taskboard_crash.sh</code>、9 的在 <code>events_live.sh</code>、11 的在 <code>question_crash.sh</code>、 39–43 的在 <code>memory_*_live.sh</code> 六件（doc/65 §13.3）； 30/31/85/86 的个别分支也各有一条登记）。 <strong>2026-11-23 新增</strong>：用例 97 「思考帧 <code>reasoning</code>」（19v6-01 §2）——要 reasoning 模型才产出， 测试租户模型不产出，登记在 <code>declared_not_asserted</code>（本节末）。 <strong>2026-11-20 新增</strong>：84–86 历史对话混合检索的两个诊断端点（doc/84）。引擎与运行器要带<strong>同一个</strong> <code>TAKO_DIALOGUE_RETRIEVAL</code>（hybrid → 用例 84/85；不带／缺省 pg_search → 用例 86），对不上就跳过并说明， 不硬跑假红。85 的对话数据<strong>不走模型</strong>：SQL 播种一条 complete run（用例 65 的 <code>INSERT … RETURNING</code> 惯例）， 由引擎自己的索引循环真实建块、登记 es/milvus 两条目标任务，<code>op=sleep</code> 等链路收敛（索引循环 2s 扫描 + relay 5s 投递 + 两个消费者真实 embedding 写 ES/Milvus）。期望字节全部来自 2026-11-20 隔离引擎实跑 （ES/Zilliz/Redpanda/真实 embedding 全真链）。 <strong>2026-11-11 新增</strong>：51–54 编排计划修订、继续、Task 问题与「需要我处理」聚合（doc/72）。 51/52/53/54 的期望字节全部来自调度关闭的隔离引擎实跑（<code>-task-interval=-1s</code>）； 同批把用例 44 的 Task 视图补上 <code>planCheckpoint → createdRevision</code>、用例 48 的组半补上 <code>planRevision → planHold</code>（都插在 doc/72 §4.7 规定的位置，旧字段相对顺序不变）。 <strong>2026-11-10 新增</strong>：44–50 持久 Task 与编排（doc/70）。这一组的引擎要<strong>调度关闭</strong>起法 （<code>-task-interval=-1s</code>），状态字节才确定；用例 44 里的 <code>require_status</code> 探针会实测 ready 是否三秒不被领走，调度没关就红在这里。来源会话没有 HTTP 建入口，用 SQL 造 （<code>INSERT … RETURNING id</code>，运行器的 <code>capture_stdout</code> 取 stdout 第一行）。 <strong>2026-11-01 新增</strong>：32 读分页、33 bash 输出留存（doc/58）——这两条打的是 dev 口 （<code>/api/dev/workspace/read</code>、<code>/api/dev/workspace/bash</code>），因为读工具与 bash 的输出字节是 <strong>模型侧</strong>字节，四个产品端点打不到它们；33 需要 macOS 的 sandbox-exec，清单里标了 <code>needs=sandbox</code>，那台机器上跳过并说明原因。 另有<strong>快闸</strong>：<code>yk-tako-eino/internal/runengine/contract_test.go</code> 钉住信封字节序、 session/frames/log 的响应字节、帧 kind 词表与业务码值——不打模型、不用 API Key，每拍收尾随 <code>go test ./internal/runengine</code> 就跑。</p>
+<p>用例号 ↔︎ 机器清单的对应：<code>expected.json</code> 的 <code>cases[].case</code> 就是本篇的「用例 N」， 一一对上（当前已断言：0/1/2/3/4/10/12/13/14/15/16/17/18/25/26/28/29/30/31/32/33/35/36/37/38/44/45/46/47/48/49/50/51/52/53/54/55/56/57/58/59/61/62/63/65/80/82/83/84/85/86； 5/6/7/8/9/11/19/20/21/22/23/24/27/34/39/40/41/42/43/60/64 在 <code>declared_not_asserted</code> 里登记了暂不断言的原因， 其中 8 的活体判红在 <code>taskboard_crash.sh</code>、9 的在 <code>events_live.sh</code>、11 的在 <code>question_crash.sh</code>、 39–43 的在 <code>memory_*_live.sh</code> 六件（doc/65 §13.3）； 30/31/85/86 的个别分支也各有一条登记）。 <strong>2026-12-04 新增</strong>：用例 38 的「模型是否主动调用 search_dialogue」登记在 <code>declared_not_asserted</code>（doc/108 拍板后检索入口是工具，模型行为不稳；非模型兜底见该节）。 <strong>2026-11-23 新增</strong>：用例 97 「思考帧 <code>reasoning</code>」（19v6-01 §2）——要 reasoning 模型才产出， 测试租户模型不产出，登记在 <code>declared_not_asserted</code>（本节末）。 <strong>2026-11-20 新增</strong>：84–86 历史对话混合检索的两个诊断端点（doc/84）。引擎与运行器要带<strong>同一个</strong> <code>TAKO_DIALOGUE_RETRIEVAL</code>（hybrid → 用例 84/85；不带／缺省 pg_search → 用例 86），对不上就跳过并说明， 不硬跑假红。85 的对话数据<strong>不走模型</strong>：SQL 播种一条 complete run（用例 65 的 <code>INSERT … RETURNING</code> 惯例）， 由引擎自己的索引循环真实建块、登记 es/milvus 两条目标任务，<code>op=sleep</code> 等链路收敛（索引循环 2s 扫描 + relay 5s 投递 + 两个消费者真实 embedding 写 ES/Milvus）。期望字节全部来自 2026-11-20 隔离引擎实跑 （ES/Zilliz/Redpanda/真实 embedding 全真链）。 <strong>2026-11-11 新增</strong>：51–54 编排计划修订、继续、Task 问题与「需要我处理」聚合（doc/72）。 51/52/53/54 的期望字节全部来自调度关闭的隔离引擎实跑（<code>-task-interval=-1s</code>）； 同批把用例 44 的 Task 视图补上 <code>planCheckpoint → createdRevision</code>、用例 48 的组半补上 <code>planRevision → planHold</code>（都插在 doc/72 §4.7 规定的位置，旧字段相对顺序不变）。 <strong>2026-11-10 新增</strong>：44–50 持久 Task 与编排（doc/70）。这一组的引擎要<strong>调度关闭</strong>起法 （<code>-task-interval=-1s</code>），状态字节才确定；用例 44 里的 <code>require_status</code> 探针会实测 ready 是否三秒不被领走，调度没关就红在这里。来源会话没有 HTTP 建入口，用 SQL 造 （<code>INSERT … RETURNING id</code>，运行器的 <code>capture_stdout</code> 取 stdout 第一行）。 <strong>2026-11-01 新增</strong>：32 读分页、33 bash 输出留存（doc/58）——这两条打的是 dev 口 （<code>/api/dev/workspace/read</code>、<code>/api/dev/workspace/bash</code>），因为读工具与 bash 的输出字节是 <strong>模型侧</strong>字节，四个产品端点打不到它们；33 需要 macOS 的 sandbox-exec，清单里标了 <code>needs=sandbox</code>，那台机器上跳过并说明原因。 另有<strong>快闸</strong>：<code>yk-tako-eino/internal/runengine/contract_test.go</code> 钉住信封字节序、 session/frames/log 的响应字节、帧 kind 词表与业务码值——不打模型、不用 API Key，每拍收尾随 <code>go test ./internal/runengine</code> 就跑。</p>
 <p><strong>2026-10-22 校准：全部业务端点换信封（doc/40 A7-1…A7-6 落地）。</strong> 此前本篇的四个业务端点成功体是裸 JSON、失败体是 <code>{"error":"..."}</code>；现在<strong>成功与失败都回 <code>{code,message,data}</code></strong>——业务体进 <code>data</code>，失败是数字业务码 + 弹窗文案。 <code>data</code> 里的字段名与顺序<strong>一个没动</strong>（下面各用例里 <code>data</code> 内层就是原来的字节），只是外面多了层壳。 <strong>两样不进信封</strong>：<code>GET /api/media</code> 的成功体是图片字节；SSE 帧面（doc/31）。 下面各用例的期望字节已按现行代码更新；实跑实录见本篇末尾的「2026-10-22 重放实录」。</p>
 <p><strong>2026-10-21 校准</strong>：本篇的 session 期望字节此前停在 doc/28 之前（只写 <code>liveRunId</code> + <code>runlogOffset</code>）， 而实际响应自 doc/17 §4（<code>lastRunStatus</code>）、doc/30 A1（<code>lastRunId</code>）、doc/35 A4（<code>workspaceId</code>）起 已多三个字段——照旧字节断言会误判。现已按<strong>现行代码</strong>（<code>server.go</code> 的 <code>sessionResponse</code>）对齐。 同批把 <code>19v6-01</code> §2 的帧 kind 断言从五种改为七种（补 <code>usage</code> / <code>resume</code>），并同步 index 概念表与 doc/31。</p>
 <p><strong>校准的实跑实录（2026-10-21，8901，带登录态）</strong>——上面两条 session 期望是打出来的，不是推的：</p>
@@ -236,13 +236,16 @@ psql -d tako -tAc &quot;SELECT count(*) FROM run_tasks WHERE run_id=&#39;r_01&#3
 <p>POST /api/questions/qs_nope/answer（不带 Authorization） → 401 {"code":111102,"message":"请先登录","data":null}</p>
 <h1 id="补充要一条可见的-run-才走得到status-非法值--400">补充（要一条可见的 run 才走得到）：status 非法值 → 400</h1>
 <h1 id="code111002messagestatus-只能是-pending--answered--staledatanull">{"code":111002,"message":"status 只能是 pending / answered / stale","data":null}</h1>
-<h1 id="-用例-13项目列表的-isdefaultdoc48-c1-机器判红expectedjson-13-workspace-isdefault-">═══ 用例 13：项目列表的 isDefault（doc/48 C1）—— 机器判红：expected.json 13-workspace-isdefault ═══</h1>
+<h1 id="-用例-13项目列表的-isdefault-与-updatedatdoc48-c1--侧栏排序-机器判红expectedjson-13-workspace-isdefault-">═══ 用例 13：项目列表的 isDefault 与 updatedAt（doc/48 C1 + 侧栏排序）—— 机器判红：expected.json 13-workspace-isdefault ═══</h1>
 <h1 id="tiercore不需要模型默认项目不可删服务端-409-114005页面据此把删除按钮藏起来">tier=core，不需要模型。默认项目<strong>不可删</strong>（服务端 409 114005），页面据此把删除按钮藏起来——</h1>
 <h1 id="所以服务端必须告诉前端哪个是默认项目这就是-isdefault-这个字段的来由">所以服务端必须告诉前端「哪个是默认项目」，这就是 isDefault 这个字段的来由。</h1>
-<h1 id="下面是-2026-10-23-隔离引擎-8943-的实跑字节">下面是 2026-10-23 隔离引擎 8943 的实跑字节：</h1>
-<p>POST /api/workspaces {"name":"acc-isdefault"} → 201 {"code":0,"message":"","data":{"workspace":{"id":"ws_…","name":"acc-isdefault","createdAt":"…","visibility":"private","owner":true,"isDefault":false}}}</p>
-<p>GET /api/workspaces → 200 {"code":0,"message":"","data":{"workspaces":[{"id":"ws_…","name":"…","createdAt":"…","visibility":"private","owner":true,"isDefault":false}]}}</p>
-<h1 id="字段序id--name--createdat--visibility--owner--isdefault加在最后不动既有字段序">字段序：id → name → createdAt → visibility → owner → isDefault（加在最后，不动既有字段序）。</h1>
+<h1 id="updatedat-是项目最近一次被用户动过的时间建改名换图标刷新库列-touched_at">updatedAt 是项目「最近一次被用户动过」的时间（建/改名/换图标刷新，库列 touched_at），</h1>
+<h1 id="侧栏项目页按它把最近动过的排前面下面是-2026-10-23-隔离引擎-8943-的实跑字节updatedat-为-2026-11-30-补">侧栏/项目页按它把最近动过的排前面。下面是 2026-10-23 隔离引擎 8943 的实跑字节（updatedAt 为 2026-11-30 补）：</h1>
+<p>POST /api/workspaces {"name":"acc-isdefault"} → 201 {"code":0,"message":"","data":{"workspace":{"id":"ws_…","name":"acc-isdefault","icon":"","createdAt":"…","visibility":"private","owner":true,"isDefault":false,"updatedAt":"…"}}}</p>
+<p>GET /api/workspaces → 200 {"code":0,"message":"","data":{"workspaces":[{"id":"ws_…","name":"…","icon":"","createdAt":"…","visibility":"private","owner":true,"isDefault":false,"updatedAt":"…"}]}}</p>
+<h1 id="字段序id--name--icon--createdat--visibility--owner--isdefault--updatedat">字段序：id → name → icon → createdAt → visibility → owner → isDefault → updatedAt</h1>
+<h1 id="updatedat-2026-11-30-加在最后不动既有字段序icon-是-doc50-右键图标空串键仍在">（updatedAt 2026-11-30 加在最后，不动既有字段序；icon 是 doc/50 右键图标，空串键仍在。</h1>
+<h1 id="单行真实字节-2026-11-30-隔离引擎-8943-实跑抄录改名后-updatedat-刷新服务端序不变">单行真实字节 2026-11-30 隔离引擎 8943 实跑抄录，改名后 updatedAt 刷新、服务端序不变。）</h1>
 <h1 id="-用例-14技能列表doc52-a1-机器判红expectedjson-14-skills-empty-">═══ 用例 14：技能列表（doc/52 A1）—— 机器判红：expected.json 14-skills-empty ═══</h1>
 <h1 id="tiercore不需要模型技能目录是派生视图doc52-47正文在卷上的文件里">tier=core，不需要模型。技能目录是<strong>派生视图</strong>（doc/52 §4.7）：正文在卷上的文件里，</h1>
 <h1 id="表-skill_rows-只记叫什么描述是什么装在哪这一拍是建表与列表端点">表 skill_rows 只记「叫什么、描述是什么、装在哪」。这一拍是建表与列表端点。</h1>
@@ -880,10 +883,19 @@ $B/api/runs → 202 {"code":0,"message":"","data":{"sessionId":"s_01…","runId"
 <p>curl -s "$B/api/memory/jobs" -H "Authorization: Bearer $TOK" → 200 {"code":0,"message":"","data":{"jobs":[]}}</p>
 <h1 id="-用例-38pipeline-召回口doc40-a7-5-信封-机器判红expectedjson-38-memory-recall-shapeneedspipeline-mode">═══ 用例 38：pipeline 召回口（doc/40 A7-5 信封）—— 机器判红：expected.json 38-memory-recall-shape（needs=pipeline-mode）═══</h1>
 <h1 id="data-的键序是-ginh-的字母序block--dialoguehits--injectedrunes--memoryhits">data 的键序是 gin.H 的字母序：block → dialogueHits → injectedRunes → memoryHits。</h1>
+<h1 id="值语义doc1082026-12-04-拍板线二对话召回的每轮-push-注入退役检索入口改为模型">值语义（doc/108，2026-12-04 拍板）：线二对话召回的每轮 push 注入退役，检索入口改为模型</h1>
+<h1 id="主动调用的-search_dialogue-工具预览端点与-worker-注入同一个-composer的-dialoguehits">主动调用的 search_dialogue 工具；预览端点（与 Worker 注入同一个 Composer）的 dialogueHits</h1>
+<h1 id="恒-0block-不含-dialogue-context字段保留不删零值是拍定语义不是故障">恒 0、block 不含 dialogue-context——字段保留不删，零值是拍定语义不是故障。</h1>
 <h1 id="无命中生造词bm25-打不中任何行">无命中（生造词，BM25 打不中任何行）：</h1>
 <p>curl -s "$B/api/memory/recall?q=%E7%BB%9D%E5%AF%B9%E6%B2%A1%E6%9C%89%E7%9A%84%E8%AF%8DXYZQ" -H "Authorization: Bearer $TOK" → 200 {"code":0,"message":"","data":{"block":"","dialogueHits":0,"injectedRunes":0,"memoryHits":0}}</p>
 <h1 id="缺-q空串按缺参处理">缺 q（空串按缺参处理）：</h1>
 <p>curl -s "$B/api/memory/recall?q=" -H "Authorization: Bearer $TOK" → 400 {"code":111001,"message":"请求格式不对","data":null}</p>
+<h1 id="声明但暂不断言declared_not_asserted-用例-38模型是否主动调用-search_dialogue-属模型">声明但暂不断言（declared_not_asserted 用例 38）：模型是否主动调用 search_dialogue 属模型</h1>
+<h1 id="行为换个模型就飘工具结果里的--渲染字节没有稳定-http-入口">行为（换个模型就飘），工具结果里的 <dialogue-context> 渲染字节没有稳定 HTTP 入口。</h1>
+<h1 id="非模型兜底工具面存在性由-go-test-testsearchdialogueregistrationgateragon--port-注入">非模型兜底：工具面存在性由 go test TestSearchDialogueRegistrationGate（RAG=on + port 注入</h1>
+<h1 id="才进池ragoff-不进与-testcontracttooltieringdirect-档钉住渲染块字节由">才进池；RAG=off 不进）与 TestContractToolTiering（direct 档）钉住；渲染块字节由</h1>
+<h1 id="internaldialogue-渲染单测逐字钉住检索链命中由用例-8485dev-query与">internal/dialogue 渲染单测逐字钉住；检索链命中由用例 84/85（dev query）与</h1>
+<h1 id="scriptsacceptancedialogue_hybrid__livesh-判红">scripts/acceptance/dialogue_hybrid_*_live.sh 判红。</h1>
 <h1 id="-用例-39记忆工具回执与抽取落行的端到端doc65-133-1-声明但暂不断言模型行为">═══ 用例 39：记忆工具回执与抽取落行的端到端（doc/65 §13.3-1）—— 声明但暂不断言（模型行为）═══</h1>
 <h1 id="模型会不会真调-memory-工具targetlayer-给什么随模型飘core-tier-没有造行的-http-入口">「模型会不会真调 memory 工具、targetLayer 给什么」随模型飘，core tier 没有造行的 HTTP 入口。</h1>
 <h1 id="工具已受理回执inrunpostrun-双抽取不重复落supersederemove-指针与-left_active_at">工具「已受理」回执、inrun/postrun 双抽取不重复落、supersede/remove 指针与 left_active_at、</h1>
@@ -1300,15 +1312,17 @@ curl -s "$</span>B/api/jobs/bj_acc82"（不带 Authorization） → 401 {"code":
 <h1 id="引擎的索引循环-2s-内拾取--同事务写-dialogue_chunks--登记-esmilvus-两条目标任务outbox">引擎的索引循环 2s 内拾取 → 同事务写 dialogue_chunks + 登记 es/milvus 两条目标任务（outbox）→</h1>
 <h1 id="relay-5s-投-redpanda--两个消费者各自真实-embedding-写-esbm25milvuscosineopsleep-20s-等收敛后">relay 5s 投 Redpanda → 两个消费者各自真实 embedding 写 ES（BM25）/Milvus（COSINE）。op=sleep 20s 等收敛后：</h1>
 <p>curl -s -X POST "$B/api/dev/dialogue-retrieval/query" -H "Authorization: Bearer $T" -H 'Content-Type: application/json'<br />
--d '{"workspaceId":"'$W'","query":"发布窗口改到周六凌晨","limit":10}' → 200 {"code":0,"message":"","data":{"mode":"hybrid","binding":"ready", "lexical":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","score":1.9778143,"finishedAt":"…","indexedAt":"…"}], "vector":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","score":0.9051300883293152,"finishedAt":"…","indexedAt":"…"}], "merged":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","rrfScore":0.03278688524590164,"sources":["lexical","vector"],"finishedAt":"…"}]}}</p>
-<h1 id="键序-modebindinglexicalvectormergedbindingready-表示当前客户端绑定指针版本stale-表示指针已切换但尚未重绑不是零命中">键序 mode→binding→lexical→vector→merged；binding=ready 表示当前客户端绑定指针版本，stale 表示指针已切换但尚未重绑（不是零命中）。</h1>
+-d '{"workspaceId":"'$W'","query":"发布窗口改到周六凌晨","limit":10}' → 200 {"code":0,"message":"","data":{"mode":"hybrid","queryMode":"search","binding":"ready", "lexical":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","score":1.9778143,"finishedAt":"…","indexedAt":"…"}], "vector":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","score":0.9051300883293152,"finishedAt":"…","indexedAt":"…"}], "merged":[{"runId":"r85…","sessionId":"s85…","passage":"[会话 …]\n用户：…\n助手：…","rrfScore":0.03278688524590164,"sources":["lexical","vector"],"finishedAt":"…"}]}}</p>
+<h1 id="键序-modequerymodebindinglexicalvectormergedquerymodesearch有查询词rrf-真算分">键序 mode→queryMode→binding→lexical→vector→merged；queryMode=search（有查询词，RRF 真算分）；</h1>
+<h1 id="bindingready-表示当前客户端绑定指针版本stale-表示指针已切换但尚未重绑不是零命中">binding=ready 表示当前客户端绑定指针版本，stale 表示指针已切换但尚未重绑（不是零命中）。</h1>
 <h1 id="两臂是-rank-序score--es-bm25--milvus-cosine-真实算分部署间会变sessionid-在两臂过滤器中先于-top-k">两臂是 rank 序（score = ES BM25 / Milvus COSINE 真实算分，部署间会变）；sessionId 在两臂过滤器中先于 Top-K。</h1>
 <h1 id="merged-的-rrfscore--σ-160rankrank-从-1-起单块双臂命中--161--161--003278688524590164sources-词表序-lexicalvector">merged 的 rrfScore = Σ 1/(60+rank)（rank 从 1 起），单块双臂命中 = 1/61 + 1/61 = 0.03278688524590164；sources 词表序 lexical→vector。</h1>
-<h1 id="空命中也保持五键齐空数组不塌成-nullmodehybridbindingreadylexicalvectormerged">空命中也保持五键齐、空数组不塌成 null（{"mode":"hybrid","binding":"ready","lexical":[],"vector":[],"merged":[]}）。</h1>
-<h1 id="守卫次序-119005111001111002114001执行">守卫次序 119005→111001→111002→114001→执行：</h1>
-<p>curl -s -X POST "<span class="math inline">$B/api/dev/dialogue-retrieval/query" … -d '{"workspaceId":"'$W'","query":"","limit":10}'
-→ 400 {"code":111002,"message":"query 不能为空","data":null}
-curl -s -X POST "$</span>B/api/dev/dialogue-retrieval/query?scope=project" … -d '{"workspaceId":"'$W'","sessionId":"s_nope_85","query":"发布窗口","limit":10}' → 404 {"code":112001,"message":"找不到这个会话","data":null}</p>
+<h1 id="空命中也保持六键齐空数组不塌成-nullmodehybridquerymodesearchbindingreadylexicalvectormerged">空命中也保持六键齐、空数组不塌成 null（{"mode":"hybrid","queryMode":"search","binding":"ready","lexical":[],"vector":[],"merged":[]}）。</h1>
+<h1 id="空查询--浏览模式2026-12-03-起doc84-83不再-400两臂按对话完成时间倒序回最近入库">空查询 = 浏览模式（2026-12-03 起，doc/84 §8.3）：不再 400；两臂按对话完成时间倒序回最近入库</h1>
+<h1 id="milvus-的最近在其过滤集前-1000-条内成立query-无-order-byscore0merged-且不塌-null">（Milvus 的「最近」在其过滤集前 1000 条内成立——Query 无 ORDER BY），score=0、merged=[] 且不塌 null：</h1>
+<p>curl -s -X POST "$B/api/dev/dialogue-retrieval/query?scope=project" … -d '{"workspaceId":"'$W'","query":"","limit":10}' → 200 {"code":0,"message":"","data":{"mode":"hybrid","queryMode":"browse","binding":"ready", "lexical":[{"runId":"r85…","sessionId":"s85…","passage":"…","score":0,"finishedAt":"…","indexedAt":"…"}], "vector":[{"runId":"r85…","sessionId":"s85…","passage":"…","score":0,"finishedAt":"…","indexedAt":"…"}], "merged":[]}}</p>
+<h1 id="守卫次序-119005111001111002仅-limit114001执行">守卫次序 119005→111001→111002(仅 limit)→114001→执行：</h1>
+<p>curl -s -X POST "$B/api/dev/dialogue-retrieval/query?scope=project" … -d '{"workspaceId":"'$W'","sessionId":"s_nope_85","query":"发布窗口","limit":10}' → 404 {"code":112001,"message":"找不到这个会话","data":null}</p>
 <h1 id="scopeproject-由创建者诊断整个项目的会话会话必须属于该项目普通召回仍只消费-fused-结果">scope=project 由创建者诊断整个项目的会话；会话必须属于该项目。普通召回仍只消费 fused 结果。</h1>
 <p>curl -s -X POST "<span class="math inline">$B/api/dev/dialogue-retrieval/query" … -d '{"workspaceId":"'$W'","query":"发布窗口","limit":21}'
 → 400 {"code":111002,"message":"limit 必须是 1–20 的整数","data":null}
@@ -1653,6 +1667,57 @@ POST /api/runs {&quot;sessionId&quot;:&quot;s_01M5FNQES…&quot;,&quot;messageId
 <span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a><span class="ex">GET</span> …<span class="kw">&amp;</span><span class="va">offset</span><span class="op">=</span>-1                       <span class="ex">→</span> 400 111002「offset 必须是非负整数」</span>
 <span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a><span class="ex">GET</span> …<span class="pp">?</span>workspaceId=ws_missing_105       → 404 114001「找不到这个项目」</span></code></pre></div>
 <p>成功与空页字节由 <code>contract_test.go</code> 的 <code>TestContractDevMemoryItemsBytes</code> 钉住；markdown 模式返回 <code>409 {"code":118001,"message":"当前记忆模式不提供这个观测口","data":null}</code>，由 <code>TestDevMemoryItemsGuardsAndModes</code> 覆盖，不用空列表代替。新标签页入口、原页状态保持、筛选分页和详情由 <code>web/e2e/memory-diagnostics.spec.ts</code> 及真实浏览器走查验收。</p>
+<h1 id="-2026-12-03-身份层-cookie-会话与轮换软化施工包-auth-cookie-session用例-106109">═══ 2026-12-03 身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session；用例 106–109）═══</h1>
+<p>双轨制：web 前端走 HttpOnly Cookie + PG 会话行（<code>web_sessions</code>，滑动过期，<code>TAKO_SESSION_TTL</code> 默认 168h）； curl / 未来原生 App 走 Bearer JWT + refresh 轮换，<strong>请求/响应字节全部不动</strong>。 按请求是否带 <code>Authorization</code> 头分叉。cookie 路径失败一律 <code>401 {"code":111102,"message":"请先登录","data":null}</code> （浏览器端不区分原因，不引入新码）。机器判红：<code>expected.json</code> 用例 106–109 + <code>contract_test.go</code> 的 <code>TestContractCookie*</code> / <code>TestContractOriginGuardBytes</code> + 活体 <code>auth_cookie_live.sh</code>（含双 jar 与 kill -9）。</p>
+<h2 id="用例-106cookie-会话签发施工包-4">用例 106：Cookie 会话签发（施工包 §4）</h2>
+<p>改造前实跑（2026-12-03，隔离引擎 8943）确认现行 login <strong>无任何 Set-Cookie</strong>；改造后新增的只有响应头：</p>
+<pre><code>POST /api/auth/login {&quot;identifier&quot;:&quot;…&quot;,&quot;password&quot;:&quot;…&quot;}
+→ HTTP 200
+  Set-Cookie: tako_session=&lt;32字节crypto/rand的hex&gt;; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax
+  body data 字段序不变：accessToken→tokenType→expiresIn→refreshToken→user→activeTenant→memberships
+
+GET /api/auth/me                      （Cookie: tako_session=…）→ 200 {&quot;code&quot;:0,…}
+GET /api/auth/me                      （无凭证）               → 401 {&quot;code&quot;:111102,&quot;message&quot;:&quot;请先登录&quot;,&quot;data&quot;:null}
+GET /api/auth/me                      （伪造 sid）             → 401 {&quot;code&quot;:111102,&quot;message&quot;:&quot;请先登录&quot;,&quot;data&quot;:null}</code></pre>
+<p>被撤销 / 过期 / 会话租户失效（被移出工作区）的 sid 同样回 401 111102——四种拒绝态同字节， 由快闸 <code>TestContractCookieAuthGate</code> 逐态钉住。</p>
+<h2 id="用例-107switch-tenant-cookie-路径--logout-销行">用例 107：switch-tenant cookie 路径 + logout 销行</h2>
+<p><code>switch-tenant</code> 按请求是否带 <code>Authorization</code> 头分叉。cookie 路径 body 只要求 <code>{tenantId}</code>； sid 轮换（旧会话行 revoked + 新行，一个事务），响应 data 与 login 同形（token 字段对浏览器无意义但保持形状）：</p>
+<pre><code>POST /api/tenants {&quot;name&quot;:&quot;…&quot;}                 （cookie）→ 201，data.tenant.id = 团队租户
+POST /api/auth/switch-tenant {&quot;tenantId&quot;:&quot;…&quot;}  （旧 cookie）→ 200 + 新 Set-Cookie（sid 轮换）
+GET  /api/auth/me                              （旧 cookie）→ 401 111102「请先登录」——旧 sid 立即失效
+GET  /api/auth/me                              （新 cookie）→ 200
+POST /api/auth/logout                          （cookie）→ 204 无 body + Set-Cookie: tako_session=; Max-Age=0
+GET  /api/auth/me                              （cookie）→ 401 111102——服务端会话行已销，全局失效</code></pre>
+<p>非成员换工作区：403 <code>{"code":111201,"message":"你不是这个工作区的成员","data":null}</code>（codeNotMember 不变；施工包 §4 写的「111204」是笔误，111204 是 codeNotOwner，既有字节以代码与实跑为准）。 Bearer 路径（带 Authorization 头 + body.refreshToken）行为与字节原样，由既有用例与快闸回归钉住。</p>
+<h2 id="用例-108origin-校验csrf-补强新业务码-111106">用例 108：Origin 校验（CSRF 补强，新业务码 111106）</h2>
+<p>SameSite=Lax 拦不住「同站不同端口」的跨站 POST（localhost:9999 对 127.0.0.1 引擎是同站）， 不安全方法带异源 Origin 一律拒（doc/40 §4.2 新登记 <code>111106</code>）：</p>
+<pre><code>POST /api/auth/login   （Origin: http://evil.example）→ 403 {&quot;code&quot;:111106,&quot;message&quot;:&quot;请求来源不被信任&quot;,&quot;data&quot;:null}
+POST /api/auth/login   （Origin: 同引擎地址）         → 200（放行）
+POST /api/auth/login   （无 Origin——curl）           → 200（放行）
+GET  /api/auth/me      （Origin: http://evil.example）→ 不校验（Origin 机制只看不安全方法），无凭证照旧 401 111102</code></pre>
+<h2 id="用例-109轮换-family-撤销软化bearer-路径施工包-5">用例 109：轮换 family 撤销软化（Bearer 路径，施工包 §5）</h2>
+<p>「已撤销票重现」判罚分两态：<code>replaced_by</code> 有值（正常轮换的回放——双 tab 各持同一张旧票副本先后去刷） 只拒这一次；无后继的撤销（Logout 整批撤、管理员吊销）维持撤全家。对外字节不变（401 111105）：</p>
+<pre><code>POST /api/auth/login   → rt1
+POST /api/auth/refresh {&quot;refreshToken&quot;:rt1} → 200，rt2（轮换，rt1 记 replaced_by）
+POST /api/auth/refresh {&quot;refreshToken&quot;:rt1} → 401 {&quot;code&quot;:111105,&quot;message&quot;:&quot;登录已失效，请重新登录&quot;,&quot;data&quot;:null}（回放只拒这一次）
+POST /api/auth/refresh {&quot;refreshToken&quot;:rt2} → 200（family 存活 = 软化生效；软化前这里会被整族撤掉）</code></pre>
+<p>expires_at 过期但未撤销的行维持现状（只拒、不撤 family），由 <code>TestRefreshExpiredRowNotRevokingFamily</code> 钉住。</p>
+<h2 id="用例-110项目记忆诊断批量物理删除doc102-41">用例 110：项目记忆诊断批量物理删除（doc/102 §4.1）</h2>
+<p>诊断页 Memory items 页签的多选删除口。2026-12-03 用户两次拍定：「删除所选要做真的 remove」＝<strong>物理删行</strong> （<code>DELETE FROM memory_items</code>，不走 active→removed 墓碑），「所有状态的都可以删除」＝<strong>可见即删</strong> （active／superseded／archived／removed 一视同仁）。删掉就是没了：任何状态视图都不再有这些行。 可见性谓词与列表口同源（本人跨项目 user 记忆＋当前项目 workspace 记忆）：看不见的 id 一律 <code>not_found</code>，不区分「不存在」与「别人的」，不暴露存在性——skip 词表只剩这一个值。 <code>deleted</code>/<code>skipped</code> 都按请求 id 去重后的顺序排列。仅 <code>-dev</code> 注册；markdown 模式 409 118001 （与用例 35 同一道守卫），无分页参数。</p>
+<pre><code>POST /api/dev/memory/items/delete   （未登录）                          → 401 {&quot;code&quot;:111102,&quot;message&quot;:&quot;请先登录&quot;,&quot;data&quot;:null}
+POST /api/dev/memory/items/delete   {&quot;ids&quot;:[&quot;mem_110_01&quot;]}              → 400 {&quot;code&quot;:111002,&quot;message&quot;:&quot;workspaceId 不能为空&quot;,&quot;data&quot;:null}
+POST /api/dev/memory/items/delete   {&quot;workspaceId&quot;:wid,&quot;ids&quot;:[]}        → 400 {&quot;code&quot;:111002,&quot;message&quot;:&quot;ids 不能为空&quot;,&quot;data&quot;:null}
+POST /api/dev/memory/items/delete   {&quot;workspaceId&quot;:wid,&quot;ids&quot;:[&quot;  &quot;]}    → 400 {&quot;code&quot;:111002,&quot;message&quot;:&quot;ids 不能为空&quot;,&quot;data&quot;:null}（trim 后全空同罪）
+POST /api/dev/memory/items/delete   {&quot;workspaceId&quot;:wid,&quot;ids&quot;:[&quot;mem_110_01&quot;]}（viewer token）→ 404 {&quot;code&quot;:114001,&quot;message&quot;:&quot;找不到这个项目&quot;,&quot;data&quot;:null}</code></pre>
+<p>种子：owner 可见 active 两条（mem_110_01 常驻、mem_110_02 召回）、superseded 一条（mem_110_03）、 留下的 active 一条（mem_110_05）、viewer 自己的 user 记忆一条（mem_110_04，owner 不可见）。 批量删 <code>[01, 02, 03, 04, mem_110_missing]</code>——03 是 superseded，一样进 deleted：</p>
+<pre><code>POST /api/dev/memory/items/delete   {&quot;workspaceId&quot;:wid,&quot;ids&quot;:[&quot;mem_110_01&quot;,&quot;mem_110_02&quot;,&quot;mem_110_03&quot;,&quot;mem_110_04&quot;,&quot;mem_110_missing&quot;]}
+→ 200 {&quot;code&quot;:0,&quot;message&quot;:&quot;&quot;,&quot;data&quot;:{&quot;deleted&quot;:[&quot;mem_110_01&quot;,&quot;mem_110_02&quot;,&quot;mem_110_03&quot;],
+        &quot;skipped&quot;:[{&quot;id&quot;:&quot;mem_110_04&quot;,&quot;reason&quot;:&quot;not_found&quot;},{&quot;id&quot;:&quot;mem_110_missing&quot;,&quot;reason&quot;:&quot;not_found&quot;}]}}
+GET  /api/dev/memory/items?workspaceId=wid                     → data.total=1，只剩 mem_110_05（active）
+GET  /api/dev/memory/items?workspaceId=wid&amp;state=removed       → data.total=0（物理删除，01/02/03 不在任何视图里）
+POST /api/dev/memory/items/delete   {&quot;workspaceId&quot;:wid,&quot;ids&quot;:[&quot;mem_110_01&quot;,&quot;mem_110_01&quot;]}
+→ 200 {&quot;code&quot;:0,&quot;message&quot;:&quot;&quot;,&quot;data&quot;:{&quot;deleted&quot;:[],&quot;skipped&quot;:[{&quot;id&quot;:&quot;mem_110_01&quot;,&quot;reason&quot;:&quot;not_found&quot;}]}}（行已不在：重复删除=not_found，与「不存在」同形）</code></pre>
+<p>坏 JSON（解析失败）回 400 111001 <code>请求格式不对</code>，与全站惯例一致（用例 44 系列、product POST 同款）。 ids 单次上限 200 条（超回 400 111002 <code>ids 一次最多 200 条</code>）；这条边界由快闸单测钉住 （<code>TestDevMemoryItemsDeleteGuards</code>），活体不再起 201 条请求。 已知边界（doc/102 §4.1 如实记）：物理删除后墓碑抑制不存在，同事实的在途抽取 job 若未收口可能把该 事实重新写回；本口只服务 dev 观测与清测试垃圾，可接受。</p>
 
 </main>
 <footer class="foot">

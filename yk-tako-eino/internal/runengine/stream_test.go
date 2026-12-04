@@ -2,7 +2,11 @@ package runengine
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,4 +125,105 @@ func TestRunStreamHeartbeat(t *testing.T) {
 	if n := strings.Count(body, ": ping\n\n"); n < 2 {
 		t.Errorf("200ms 静默期 : ping 出现 %d 次, want >= 2；body =\n%s", n, body)
 	}
+}
+
+// cappedStreamWriter 写满 limit 次后返回错误 = 模拟客户端被写断。
+// 目的是万一将来回归（读满一批不推进游标），测试判红而不是全速空转挂死。
+type cappedStreamWriter struct {
+	*httptest.ResponseRecorder
+	writes int
+	limit  int
+}
+
+func (c *cappedStreamWriter) Write(p []byte) (int, error) {
+	c.writes++
+	if c.writes > c.limit {
+		return 0, errors.New("stream test: client disconnected")
+	}
+	return c.ResponseRecorder.Write(p)
+}
+
+func (c *cappedStreamWriter) WriteString(s string) (int, error) {
+	return c.Write([]byte(s))
+}
+
+var streamIDLine = regexp.MustCompile(`(?m)^id: (\d+)$`)
+
+// assertStreamBacklogBeyondBatch 以单批上限 W=2 打一次流，断言已造好的 7 帧
+// （start + 5 delta + terminal）id 恰为 1..7 各一次、最后一块是 terminal、其后零字节。
+func assertStreamBacklogBeyondBatch(t *testing.T, s *Store, rid RunID, p principal) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	srv := &Server{store: s, w: 2}
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("tako.principal", p); c.Next() })
+	r.GET("/api/runs/:runId/stream", srv.getRunStream)
+
+	req := httptest.NewRequest("GET", "/api/runs/"+string(rid)+"/stream", nil)
+	rec := &cappedStreamWriter{ResponseRecorder: httptest.NewRecorder(), limit: 40}
+	r.ServeHTTP(rec, req)
+	body := rec.Body.String()
+
+	var ids []string
+	for _, m := range streamIDLine.FindAllStringSubmatch(body, -1) {
+		ids = append(ids, m[1])
+	}
+	if got := strings.Join(ids, ","); got != "1,2,3,4,5,6,7" {
+		t.Errorf("id 序列 = %v, want 1..7 各一次（写入 %d 次，上限 %d，触顶 = 模拟客户端被写断）；body 前 400 字节 =\n%s",
+			ids, rec.writes, rec.limit, body[:min(400, len(body))])
+	}
+	blocks := strings.Split(strings.TrimSuffix(body, "\n\n"), "\n\n")
+	if last := blocks[len(blocks)-1]; !strings.HasPrefix(last, "id: 7\nevent: frame\n") || !strings.Contains(last, `"kind":"terminal"`) {
+		t.Errorf("最后一块应是 id: 7 的 terminal 帧，实际 =\n%s", last)
+	}
+	if !strings.HasSuffix(body, "\n\n") {
+		t.Errorf("terminal 之后应零字节，body 结尾 = %q", body[max(0, len(body)-40):])
+	}
+}
+
+// 5. 积压超过单批上限 W（server / Redis 路径）：7 帧、W=2，逐帧递增推到 terminal，零重复。
+func TestRunStreamBacklogBeyondBatch(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t, testLease, testTTL)
+	sid, rid := SessionID("s_1"), RunID("r_1")
+	s.mustAcquire(t, sid, rid, "m_1", "hi")
+	for i := 0; i < 5; i++ {
+		s.mustDelta(t, ctx, rid, "d"+strconv.Itoa(i))
+	}
+	if _, _, _, err := s.EndRun(ctx, sid, rid, 1, "complete", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertStreamBacklogBeyondBatch(t, s, rid, testOwner)
+}
+
+// 6. 同一条契约走 durable（SQLite durable_live_frames）路径：W=2、7 帧积压，逐帧递增到 terminal。
+func TestDurableRunStreamBacklogBeyondBatch(t *testing.T) {
+	dir := t.TempDir()
+	s := openDurableForTest(t, filepath.Join(dir, "state", "tako.db"), filepath.Join(dir, "workspace"))
+	ctx := context.Background()
+	if err := s.SeedDurableOperator(ctx, "durable-stream@example.com", "durable-pass"); err != nil {
+		t.Fatal(err)
+	}
+	var user User
+	if err := s.db.Where("email = ?", "durable-stream@example.com").Take(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	var wsRow Workspace
+	if err := s.db.Where("user_id = ? AND is_default = ?", user.ID, true).Take(&wsRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := principal{UserID: user.ID, Email: user.Email, TenantID: *user.DefaultTenantID, Role: "owner"}
+	sid, rid := SessionID("s_durable"), RunID("r_durable")
+	if ok, err := s.AcquireRun(ctx, sid, rid, Row{MessageID: "m_1", Role: "user", Text: "hi"}, p, wsRow.ID, "agent"); err != nil || !ok {
+		t.Fatalf("AcquireRun = %v, %v", ok, err)
+	}
+	for i := 0; i < 5; i++ {
+		if accepted, err := s.AppendFrame(ctx, rid, 1, Frame{Kind: "delta", Text: "d" + strconv.Itoa(i)}); err != nil || !accepted {
+			t.Fatalf("AppendFrame delta %d: accepted=%v err=%v", i, accepted, err)
+		}
+	}
+	if _, _, _, err := s.EndRun(ctx, sid, rid, 1, "complete", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertStreamBacklogBeyondBatch(t, s, rid, p)
 }

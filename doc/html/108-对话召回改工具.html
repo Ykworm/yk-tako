@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>108 - 对话召回改工具：线二 push 退役，检索改成模型主动调用的工具 · tako 文档</title>
+<meta name="description" content="线二（对话原文块召回，doc/29）现状是 push：每场 run 起跑时，Worker 自动发一次检索（hybrid = ES BM25 + Milvus COSINE + RRF，或 pg_search BM25），把前 3 条历史对话原文截 300 rune 拼成 &amp;lt…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/108-对话召回改工具.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="108 - 对话召回改工具：线二 push 退役，检索改成模型主动调用的工具 · tako 文档" />
+<meta property="og:description" content="线二（对话原文块召回，doc/29）现状是 push：每场 run 起跑时，Worker 自动发一次检索（hybrid = ES BM25 + Milvus COSINE + RRF，或 pg_search BM25），把前 3 条历史对话原文截 300 rune 拼成 &amp;lt…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/108-对话召回改工具.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="108 - 对话召回改工具：线二 push 退役，检索改成模型主动调用的工具 · tako 文档" />
+<meta name="twitter:description" content="线二（对话原文块召回，doc/29）现状是 push：每场 run 起跑时，Worker 自动发一次检索（hybrid = ES BM25 + Milvus COSINE + RRF，或 pg_search BM25），把前 3 条历史对话原文截 300 rune 拼成 &amp;lt…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="108---对话召回改工具线二-push-退役检索改成模型主动调用的工具">108 - 对话召回改工具：线二 push 退役，检索改成模型主动调用的工具</h1>
+<blockquote>
+<p>状态：<strong>已落地（2026-12-04，机器验收绿、待用户验收；commit 50d0509）</strong>。 验收结论：快闸 <code>go test ./internal/runengine</code> + <code>go vet</code> 全绿（新增 <code>TestSearchDialogue*</code> 四个：port 桩三回执／工具面真实字节／注册门控 RAG×port／Composer dialogue 半边退役／系统提示词三信息点；<code>TestContractToolTiering</code> 增 <code>search_dialogue</code> 为 direct 档）。隔离引擎（8945，hybrid、pipeline、RAG=on）活体：<code>assert_contract.py</code> 全量 755 过——唯一红 <code>84-dialogue-status#1</code>（SQL 播种 run 的索引任务未收敛撞上「覆盖全零」检查点的既有套件时序问题，与改前 HEAD 引擎逐字同签名、单跑 84 绿，非本批回归）；<code>check-expected.sh</code> 绿；用例 38 的 <code>/api/memory/recall</code> 真实字节与改前逐字节一致（<code>dialogueHits=0</code> 从「空库恰好」变「结构恒定」，值语义见 doc/108 §3.4）；真 run 日志 <code>memory recall … memoryHits=2 dialogueHits=0</code>（起跑无 ES/Milvus 查询日志）；模型真调工具见引擎日志 <code>WrapInvokableToolCall(search_dialogue)</code>（模型行为不进断言，登记 <code>declared_not_asserted</code>）；索引栈回归（真 run 的 chunk 落库、jobs 收敛、<code>GET /api/memory/dialogue</code> 可见、status healthy/lag 0）。活体脚本随改：<code>dialogue_hybrid_realrun_live.sh</code>（R1d push 退役断言）、<code>dialogue_hybrid_live.sh</code>（S1 对照臂/S4 fail-closed 改 dev query 数据层）、<code>memory_pipeline_live.sh</code>（dialogueHits=0）。文档同批：doc/29 §6/§7.2④、doc/84 头注+§7/§8.2/§9.12、doc/16 头注+§2 #10/#10b+§2c、doc/README 头注+§1 新增 108 行、19v6-04 用例 38；<code>check-master-plan.sh</code>/<code>check-doc-layout.sh</code> 绿。</p>
+</blockquote>
+<h2 id="1-背景与动机">1. 背景与动机</h2>
+<p>线二（对话原文块召回，doc/29）现状是 <strong>push</strong>：每场 run 起跑时，Worker 自动发一次检索（hybrid = ES BM25 + Milvus COSINE + RRF，或 pg_search BM25），把前 3 条历史对话原文截 300 rune 拼成 <code>&lt;dialogue-context&gt;</code> 注入模型输入。模型对这个查询无感知、无控制权。</p>
+<p>真 run 实测暴露了 push 的固有代价（2026-12-03/04，trace 为证）：</p>
+<ul>
+<li><strong>误注入</strong>：用户问田曦薇，注入块里混进了另一场完全不相关的「Gin vs go-zero」对话。因果链三层：候选池跨会话（设计，doc/84 §9 验收 2）→ 两臂无相关度门槛（任一臂 Top-10 即入围）→ 语料小（前 3 ≈ 全库随便 3 条）。</li>
+<li><strong>对质难</strong>：两臂 span 只有计数没有 input/output（doc/84 §8.4「不记录正文」），trace 上看不出「谁把不相关候选顶进前 3」。</li>
+</ul>
+<p>参考实现调查（2026-12-04，ref-agent 仓库）：<strong>openai-agents-python 与 kimi-code 都不做每轮自动检索注入，也没有 hybrid</strong>。主流形态是两种：①把检索做成工具，模型主动调用（相关性由模型自己把关，误注入结构上不存在）；②记忆压成常驻摘要文件每轮全量拼入（OpenAI <code>memory_summary.md</code>、Kimi <code>AGENTS.md</code>）。</p>
+<h2 id="2-用户拍板2026-12-04">2. 用户拍板（2026-12-04）</h2>
+<ol type="1">
+<li><strong>只停线二 push</strong>：每轮 run 不再自动查询/注入 <code>&lt;dialogue-context&gt;</code>。线一（memory_items 画像注入）保留不动——它与主流「常驻摘要」形态同款。</li>
+<li><strong>改成 pull</strong>：对话检索做成<strong>常驻工具</strong>，系统提示词提醒模型「需要回看历史对话时可以主动调用」。检索由模型发起，相关性门槛从「runtime 无门槛 Top-3」变成「模型自己的判断」。</li>
+</ol>
+<h2 id="3-设计">3. 设计</h2>
+<h3 id="31-工具不是子代理">3.1 工具，不是子代理</h3>
+<ul>
+<li>对话检索是确定性的单跳函数（query → 命中块），不需要中间推理；子代理会在中间多插一个模型调用，成本延迟翻倍。</li>
+<li>doc/29 §6.4 纪律「原文块不改造（它必须是 runlog 的可信副本）」：工具把渲染块原样返回；子代理会总结改写，违反这条。</li>
+<li>参考实现里记忆检索全部是工具直查（OpenAI：模型 Shell 搜 MEMORY.md；Kimi：模型 Grep wire.jsonl），无子代理先例。</li>
+</ul>
+<h3 id="32-检索链复用口径零变化">3.2 检索链复用，口径零变化</h3>
+<p>工具内部直接调现有 <code>DialogueStore.RecallDialogue</code>（dialogue.go:355）：hybrid 模式走 ES+Milvus+RRF 链，pg_search 模式走 BM25，RAG off 返回空。<strong>可见性口径一字不动</strong>：tenant + 项目(workspace_id) + user（scope=user）+ index_version + 查询 PII 脱敏。渲染器不改——工具返回的字节与今天注入块同款（含说明行「以下历史对话检索结果仅供参考…」）。</p>
+<h3 id="33-结构约束与装配">3.3 结构约束与装配</h3>
+<ul>
+<li>runengine 不得 import internal/dialogue（反向依赖会成环）→ 走 <strong>port 注入</strong>，先例是 app.go:25-26 的 <code>SetWorkspaceDeletionPort</code> / <code>SetSessionMovedPort</code>。</li>
+<li>装配变化：app.go:40-44 的 <code>comp.SetDialogueQuery(...)</code> 摘除（push 停止）；同一份 <code>ds.RecallDialogue</code> 改注入工具 port。</li>
+<li><strong>注册门控</strong>：<code>RAG=on</code> 才注册工具；RAG=off 时模型不可见（与今天 SetDialogueQuery 的门控一致）。</li>
+<li>工具档位：direct（一手工具，每轮全量声明，toolsearch.go 分档规则不动）。</li>
+</ul>
+<h3 id="34-预览端点跟随注入真相">3.4 预览端点跟随注入真相</h3>
+<p><code>GET /api/memory/recall</code>（server.go:1731）与 Worker 注入共用同一个 Composer，注释原话「预览显示的就是模型实际会看到的东西」。push 停止后 Composer 只剩 memory 半边，预览的 <code>dialogueHits</code> 恒 0、块不含 dialogue-context——端点代码不改，<strong>值语义变化</strong>；「一次对话检索长什么样」的预览职能归已有的诊断端点 <code>POST /api/dev/dialogue-retrieval/query</code>（它本来就是同一条查询链的预览）。</p>
+<h2 id="4-范围与非目标">4. 范围与非目标</h2>
+<p><strong>做</strong>：摘除线二 push 注入；新增 <code>search_dialogue</code> 工具 + port；系统提示词加提醒；契约测试与 expected.json 同批更新；doc/29、doc/84、doc/16、doc/README 同批修订；本方案落地。</p>
+<p><strong>不做（非目标）</strong>：线一 memory 注入的任何改动；hybrid 索引栈（outbox/ES/Milvus 消费/对账/重建）的任何拆改；诊断端点与诊断页改动；子代理规格改动；记忆能力重新设计（若将来发现「模型想不到去查」成为实际短板，另起方案——那是 pull 形态的已知风险，本方案接受它）。</p>
+<h2 id="5-完成线">5. 完成线</h2>
+<ol type="1">
+<li>真 run 的 trace 里 <code>tako.step.recall</code> 只含 memory 半边（dialogueHits=0，injectedBlock 无 dialogue-context），引擎每轮不再发 ES/Milvus 查询；</li>
+<li>RAG=on 时主循环工具面出现 <code>search_dialogue</code>，模型可调用并拿到与现注入块同款字节的检索结果；RAG=off 时工具不存在；</li>
+<li>快闸（<code>go test ./internal/runengine</code> + <code>go vet</code>）绿，含更新后的工具分档契约与新增单测；</li>
+<li>活体（隔离引擎）：<code>assert_contract.py</code> + <code>check-expected.sh</code> 绿；索引栈回归（对话照常入 dialogue_chunks/ES/Milvus，status 端点 healthy）；</li>
+<li>文档同批（doc/108 本篇头注改已落地、doc/29/84/16/README），<code>scripts/check-master-plan.sh</code> + <code>scripts/check-doc-layout.sh</code> 绿。</li>
+</ol>
+<h2 id="6-关联真源">6. 关联真源</h2>
+<ul>
+<li>doc/29 §5-§7：线二索引与召回（召回入口改工具，索引与 chunk 语义不动）</li>
+<li>doc/84 §7/§8.3/§8.4：hybrid 查询链（调用方从 Composer 改为工具）、诊断端点、观测口径</li>
+<li>doc/16 §2 能力表 + §2c 横切契约、doc/README §1：落地时同批翻转</li>
+<li>doc/101：诊断页（不动，预览语义描述随 doc/84 小改）</li>
+</ul>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/108-%E5%AF%B9%E8%AF%9D%E5%8F%AC%E5%9B%9E%E6%94%B9%E5%B7%A5%E5%85%B7.md"><code>doc/108-对话召回改工具.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

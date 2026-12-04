@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>2026-11-30 · doc/104 批次 1：Dialogue 迁出 · tako 文档</title>
+<meta name="description" content="internal/runengine 单包平铺 299 个 Go 文件，对话检索、记忆、Flow、编排与主循环共享 Store/Server 两个大类型，未导出函数同包全局可达——改对话检索的人无法只读对话文件就判断影响面。doc/104 批次 1 把对话检索迁出为编译器可检查…" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/README.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="2026-11-30 · doc/104 批次 1：Dialogue 迁出 · tako 文档" />
+<meta property="og:description" content="internal/runengine 单包平铺 299 个 Go 文件，对话检索、记忆、Flow、编排与主循环共享 Store/Server 两个大类型，未导出函数同包全局可达——改对话检索的人无法只读对话文件就判断影响面。doc/104 批次 1 把对话检索迁出为编译器可检查…" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/log/2026-11-30-104-dialogue/README.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="2026-11-30 · doc/104 批次 1：Dialogue 迁出 · tako 文档" />
+<meta name="twitter:description" content="internal/runengine 单包平铺 299 个 Go 文件，对话检索、记忆、Flow、编排与主循环共享 Store/Server 两个大类型，未导出函数同包全局可达——改对话检索的人无法只读对话文件就判断影响面。doc/104 批次 1 把对话检索迁出为编译器可检查…" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="../../style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html">tako 文档</a>
+  <nav class="links"><a href="../../../assets/tako-architecture.html">架构总览</a><a href="../../../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../../../assets/tako-orchestration.html">长任务编排</a><a href="../../../assets/tako-data-model.html">数据与存储</a><a href="../../../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="2026-11-30--doc104-批次-1dialogue-迁出">2026-11-30 · doc/104 批次 1：Dialogue 迁出</h1>
+<blockquote>
+<p>性质：留档（施工记录索引）。现行真源：<a href="../../104-Go项目结构重构.html">doc/104</a>、<a href="../../53-模块地图.html">doc/53</a>；验收细节：<a href="evidence/验收记录.html">evidence/验收记录.md</a>；施工包原样：<a href="build.html">build.md</a>。 说明：原始活体日志与基线字节（tmp/104-dialogue/evidence/）已随 tmp 清理未保留；关键数字（退出码、总账、契约 PASS/FAIL、逐字节对质结论）以验收记录为准。</p>
+</blockquote>
+<h2 id="问题">问题</h2>
+<p><code>internal/runengine</code> 单包平铺 299 个 Go 文件，对话检索、记忆、Flow、编排与主循环共享 <code>Store</code>/<code>Server</code> 两个大类型，未导出函数同包全局可达——改对话检索的人无法只读对话文件就判断影响面。doc/104 批次 1 把<strong>对话检索</strong>迁出为编译器可检查的独立包，并建立后续各批复用的 <code>app</code>（组合根）、<code>httpapi</code>（信封）、召回组合器与跨域事务端口。</p>
+<h2 id="完成线1414-全勾">完成线（14/14 全勾）</h2>
+<p><code>internal/dialogue</code> 存在且 runengine 无 <code>dialogue_*.go</code>；<code>httpapi</code> 只有信封；<code>app</code> 注入召回组合器／事务端口／五个路由处理函数；cmd 一组迁移 hooks 四入口共用、缺项在拨号前拒绝；六端点与施工前逐字节一致；<code>runengine</code> 生产不 import dialogue；包边界机器检查（go list 允许列表 + go/types 扫生产与测试）；<code>NewWorker</code> 清单零 diff；<code>expected.json</code>/<code>19v6-04</code> 零 diff；测试无新增红；8/8 活体 EXIT=0；证据齐；无 common/双 Store/双路由/build tag。</p>
+<h2 id="动了什么">动了什么</h2>
+<ul>
+<li><strong>纯移动</strong>：14 个生产文件 <code>git mv</code> 进 <code>internal/dialogue/</code>，方法从 <code>*Store</code>/<code>*Server</code> 挪到 <code>DialogueStore</code>/<code>Handlers</code>。</li>
+<li><strong>新包</strong>：<code>internal/app</code>（OpenStore 校验+组合、ComposeDialogue、WireDialogueHTTP、MigrationHooks）、<code>internal/httpapi</code>（信封写入）。</li>
+<li><strong>接缝</strong>：runengine 的事务端口接口（未注入报错）、<code>recall_composer.go</code> 薄组合器、<code>recall_scope.go</code>/<code>http_dialogue.go</code> 薄导出、<code>NewServer</code> 容忍 nil worker、pgstore 三段迁移 hooks、<code>WithStartupDDLLock</code>/<code>MigrateSchema</code> 薄包装；cmd 四入口组 hooks。</li>
+<li><strong>机器检查</strong>：<code>scripts/check-package-boundaries.sh</code> + <code>check-dialogue-boundary-types.go</code>。</li>
+<li><strong>验收资产</strong>：<code>dialogue_hybrid_workspace_lifecycle_live.sh</code> 入库；验收断言新增「▲ 争议」色（<code>disputed()</code>：误报/设计内行为不判红）。</li>
+<li><strong>有意的行为修正（1 处）</strong>：<code>indexDialogueBatch</code> 反查排除已软删会话的 run——级联删除后索引自愈会把已删项目重新索引、抵消 delete outbox 的收敛（既有竞态，lifecycle 两轮实证）；回归测试 <code>TestDialogueIndexerSkipsDeletedSessionRuns</code>。</li>
+<li><strong>测试边界</strong>：dialogue 测试自持 <code>*gorm.DB</code>（不持有 <code>*runengine.Store</code>）；两个集成测试迁 <code>app_test</code> 真实 HTTP 驱动；runengine 测试夹具回归 <code>_test.go</code>（生产文件 <code>store_fixture.go</code> 删除）。</li>
+</ul>
+<h2 id="验收">验收</h2>
+<p>完成线 14/14；8/8 活体 EXIT=0（含新增 lifecycle 的 ES/Milvus delete/move 三侧收敛实证）；契约矩阵 681 过/1 模式互斥失败（用例 86，已实证非回归）；六端点与施工前逐字节一致；<code>go test ./...</code> 无新增红（两个既有基线红：记忆域、Flow 域，按非目标未修）；<code>spotcheck.sh</code> 37/0；<code>check-package-boundaries.sh</code> 与 <code>check-expected.sh</code> 绿。用户 2026-11-30 验收。</p>
+<h2 id="关联真源">关联真源</h2>
+<p><a href="../../104-Go项目结构重构.html">doc/104</a>（方案与批次 2–4 完成线）、<a href="../../53-模块地图.html">doc/53</a>（批次 1 后的包地图）、<a href="../../84-历史对话混合检索方案.html">doc/84</a>（检索机制）、<a href="../../29-长期记忆.html">doc/29</a>（线二召回）、<a href="../../101-对话检索诊断页.html">doc/101</a>（诊断契约）。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/log/2026-11-30-104-dialogue/README.md"><code>doc/log/2026-11-30-104-dialogue/README.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>
