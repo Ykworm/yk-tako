@@ -168,9 +168,9 @@
   - 落点：`journal.go`、`worker.go`、`resume_test.go`、`web/src/api.ts`、`web/src/chat.ts`、`web/src/App.vue`
   - A1–A5 已落地；A6 自动巡检 2026-10-21 裁为客户端触发式恢复（server 巡检不做）；**A8 前端 reattach 已落地并验收**（interrupted 琥珀提示 +「继续这一轮」按钮，2026-10-21）；A7 回归收口已跑（`go test -count=1` 25.3s 绿、vet 干净、`19v6-04` 矩阵重放全过）。**2026-10-22**：§10.1/§10.2/§10.4 的期望字节已随 [doc/40](40-响应信封统一.md) 换信封（404 `112002`、409 三态 `112102`/`112103`/`112104`）
 
-- **31** [SSE 流式端点](31-sse流式端点.md) ✅
-  - 落点：`server.go`、`redisstore.go`、`stream_test.go`
-  - 同一帧面的第二种运输方式；拉是正确性、流是优化
+- **31** [SSE 流式端点](31-sse流式端点.md) ✅（端点已落地；**2026-12-04 复审确认读满 W 时重复推帧，待修；web 前端切流施工包待点头、未施工**）
+  - 落点：`server.go`、`redisstore.go`、`stream_test.go`；web 待施工面：`web/src/{chat,api}.ts`
+  - 同一帧面的第二种运输方式；拉是正确性、流是优化。server 帧存 Redis，durable 帧存 SQLite，共用 `ReadFrames`；复审与待施工完成线见 doc/31 §11
 
 - **32** [media_offload（对话只存 path）](32-media-offload.md) ✅
   - 落点：`media.go`、`media_send.go`、`media_tokens.go`、`filetools.go`、`pdftext.go`、`pdftool.go`、`midfold.go`、`worker.go`、`guard.go`、`profile.go`、`compact.go`、`provider-catalog.json`、`media_test.go`
