@@ -42,9 +42,15 @@ ml_need_dsn(){ if [ -z "$DSN" ]; then echo "必填参数缺了：TAKO_PG_DSN（�
 
 ml_key(){ grep '^DEEPSEEK_API_KEY=' "$ENV" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
 
-# 注册账号 + 配租户模型。 sets TOK/TEN/ML_UID。第二参 no_model 时只注册（迁移/锁类脚本不打模型）。
+# 注册账号 + 配租户模型。 sets TOK/TEN/ML_UID/ML_EMAIL/ML_PASSWORD。
+# 第二参 no_model 时只注册（迁移/锁类脚本不打模型）。
+#
+# ML_EMAIL/ML_PASSWORD 是给「登录表单」用的输出变量（浏览器级活体脚本要把随机账号填进登录框，
+# run_stream_ui_live.sh 就是这么用的）。既有调用方只读 TOK/TEN/ML_UID，行为不变；
+# 这两个变量只作脚本内部登录输入，**不写日志、不落交付证据**。
 ml_signup(){
   local em="mlive_${1}_$(date +%s)_${RANDOM}@tako.test" pw="pw_${RANDOM}_$(date +%s)_$$"
+  ML_EMAIL="$em"; ML_PASSWORD="$pw"
   local resp
   resp=$(curl -sS -X POST "$B/api/auth/signup" -H 'Content-Type: application/json' \
     -d '{"email":"'"$em"'","password":"'"$pw"'"}')
