@@ -194,6 +194,10 @@ func main() {
 	rebuildDialogue := flag.Bool("rebuild-dialogue", false, "clear dialogue_chunks at startup and let the indexer rebuild them from complete runs (requires TAKO_RAG=on)")
 	rebuildDialogueRetrieval := flag.Bool("rebuild-dialogue-retrieval", false, "offline versioned rebuild of hybrid dialogue retrieval (doc/84 §6.4): build ES index & Milvus collection vN+1 from dialogue_chunks, verify counts+samples, switch pointer in one transaction; old version kept for manual rollback; requires TAKO_DIALOGUE_RETRIEVAL=hybrid env and stopped engine replicas")
 	migrateTo := flag.String("memory-migrate-to", "", "offline memory mode migration: markdown|pipeline; stop all engine replicas first; does not start HTTP/worker/consumer (doc/65 §6.2)")
+	// 默认取自 env（未设／空＝on，字面 off 才关）；旗标可覆盖，供评测「终问只答不写」：
+	// -memory-extract=false 时 inrun／postrun 都不登记；POST /api/memory/remember 仍可同步抽。
+	memoryExtract := flag.Bool("memory-extract", envOn("TAKO_MEMORY_EXTRACT"), "pipeline: register inrun/postrun extract jobs (env TAKO_MEMORY_EXTRACT; off disables both)")
+	memoryPostrun := flag.Bool("memory-postrun", envOn("TAKO_MEMORY_POSTRUN"), "pipeline: register postrun on EndRun (env TAKO_MEMORY_POSTRUN; ignored when -memory-extract=false)")
 	migrateProjectLayout := flag.Bool("migrate-project-layout", false, "offline project container layout migration: content/ + runtime/ split (doc/76 §8); stop all engine replicas first; does not start HTTP/worker/consumer")
 	migrateProjectID := flag.String("migrate-project-id", "", "with -migrate-project-layout, migrate only this workspace id (default: every project, at most 32 per run)")
 	flowMigrateV2 := flag.Bool("flow-migrate-v2", false, "offline Flow v2 schema migration; stop every engine replica first; does not load models or connect Redis")
@@ -487,11 +491,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("TAKO_MEMORY_MODE: %v", err)
 	}
-	postrunOn := envOn("TAKO_MEMORY_POSTRUN")
+	postrunOn := *memoryPostrun
 	memCfg := runengine.MemoryConfig{
 		TenantID:  "default",
 		Workspace: wsAbs,
-		Extract:   envOn("TAKO_MEMORY_EXTRACT"),
+		Extract:   *memoryExtract,
 		Recall:    envOn("TAKO_MEMORY_RECALL"),
 		RAG:       envOn("TAKO_RAG"),
 		Mode:      memMode,

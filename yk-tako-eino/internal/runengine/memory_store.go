@@ -381,6 +381,59 @@ func (s *Store) RemoveVisibleMemoryItems(ctx context.Context, p principal, works
 	return deleted, skipped, nil
 }
 
+// ClearMemoryForPrincipal 物理清空当前身份下的记忆行（评测／remember 题间隔离）。
+//
+//   - workspaceID 非空：删 scope=user（该用户跨项目）+ scope=workspace（该项目）的全部状态行；
+//     并删同租户／用户且 workspace 匹配的 memory_jobs，避免在途 postrun 写回。
+//   - workspaceID 空：删该租户下该用户的全部 memory_items，以及其全部 memory_jobs。
+//
+// markdown 模式返回 ErrMemoryModeUnsupported。不碰别的用户、不碰 runlog／sessions。
+func (s *Store) ClearMemoryForPrincipal(ctx context.Context, tenantID, userID, workspaceID string) (itemsDeleted, jobsDeleted int64, err error) {
+	if s.markdownMode() {
+		return 0, 0, ErrMemoryModeUnsupported
+	}
+	tenantID = strings.TrimSpace(tenantID)
+	userID = strings.TrimSpace(userID)
+	workspaceID = strings.TrimSpace(workspaceID)
+	if tenantID == "" || userID == "" {
+		return 0, 0, fmt.Errorf("缺租户或用户")
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var res *gorm.DB
+		if workspaceID == "" {
+			res = tx.Exec(
+				`DELETE FROM memory_items WHERE tenant_id = ? AND user_id = ?`,
+				tenantID, userID)
+		} else {
+			res = tx.Exec(
+				`DELETE FROM memory_items WHERE tenant_id = ? AND user_id = ? AND (
+					scope = ? OR (scope = ? AND workspace = ?)
+				)`,
+				tenantID, userID, MemoryScopeUser, MemoryScopeWorkspace, workspaceID)
+		}
+		if res.Error != nil {
+			return res.Error
+		}
+		itemsDeleted = res.RowsAffected
+
+		if workspaceID == "" {
+			res = tx.Exec(
+				`DELETE FROM memory_jobs WHERE tenant_id = ? AND user_id = ?`,
+				tenantID, userID)
+		} else {
+			res = tx.Exec(
+				`DELETE FROM memory_jobs WHERE tenant_id = ? AND user_id = ? AND workspace = ?`,
+				tenantID, userID, workspaceID)
+		}
+		if res.Error != nil {
+			return res.Error
+		}
+		jobsDeleted = res.RowsAffected
+		return nil
+	})
+	return itemsDeleted, jobsDeleted, err
+}
+
 // ArchiveMemoryItem 把一行 active 记忆标成 archived（过期或程序整理退场）。
 //
 // 同样只进不复活；source='user' 的行不被程序整理淘汰（同 SupersedeMemoryItem）。

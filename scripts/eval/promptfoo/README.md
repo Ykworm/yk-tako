@@ -18,6 +18,8 @@
 
 **2026-12-04**：4／4 绿（2 条同义 PASS + 2 条负例 `not-llm-rubric` PASS）。
 
+**LongMemEval**：方案见 [longmemeval/README.md](./longmemeval/README.md)（**不用 Promptfoo**；自写 Runner + 官方 Judge 模板）。目录暂挂于此；与上面 tea 套件无关。
+
 ## 怎么跑
 
 需要 OpenAI 兼容的判断模型密钥（可用本机 `yk-tako-eino/.env` 的 DeepSeek）：

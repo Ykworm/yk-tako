@@ -1,0 +1,15 @@
+{
+  "baseUrl": "http://127.0.0.1:8901",
+  "workspaceId": "ws_eval_longmem",
+  "workspaceMode": "shared",
+  "login": {
+    "email": "your-test@example.com",
+    "password": "your-password"
+  },
+  "token": "",
+  "judge": {
+    "baseUrl": "https://api.deepseek.com",
+    "apiKey": "sk-…",
+    "model": "deepseek-chat"
+  }
+}

@@ -179,6 +179,8 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.GET("/api/memory/jobs", authn, s.getMemoryJobs)
 	r.GET("/api/memory/dialogue", authn, s.getMemoryDialogue)
 	r.GET("/api/memory/recall", authn, s.getMemoryRecall)
+	r.POST("/api/memory/remember", authn, s.postMemoryRemember)
+	r.POST("/api/memory/clear", authn, s.postMemoryClear)
 	// 技能目录（doc/52 §6.1）。租户从 principal 取——端点没有 :tenantId 路径参数，
 	// 租户只能来自 token，否则就是个越权面。列表/详情：租户内所有成员可读。
 	r.GET("/api/skills", authn, s.getSkills)

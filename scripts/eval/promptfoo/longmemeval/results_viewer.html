@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LongMemEval 结果</title>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --panel: #fffdf8;
+      --ink: #1c1917;
+      --muted: #78716c;
+      --line: #e7e5e4;
+      --pass: #166534;
+      --pass-bg: #dcfce7;
+      --fail: #991b1b;
+      --fail-bg: #fee2e2;
+      --skip: #a16207;
+      --skip-bg: #fef3c7;
+      --accent: #0f766e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.45 "IBM Plex Sans", "Source Han Sans SC", "Noto Sans SC", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .sub { color: var(--muted); font-size: 0.85rem; margin-top: 0.25rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    input[type="search"], select, button, label.file {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 6px;
+      padding: 0.4rem 0.65rem;
+    }
+    button, label.file {
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.secondary { background: #fff; color: var(--ink); border-color: var(--line); }
+    label.file input { display: none; }
+    main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr); gap: 0; min-height: calc(100vh - 5.5rem); }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    .list, .detail {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      overflow: auto;
+      max-height: calc(100vh - 5.5rem);
+    }
+    .detail { border-right: 0; padding: 1.25rem 1.5rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.55rem 0.85rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+    tr { cursor: pointer; }
+    tr:hover td { background: #fafaf9; }
+    tr.active td { background: #ecfdf5; }
+    .pill {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .pill.pass { color: var(--pass); background: var(--pass-bg); }
+    .pill.fail { color: var(--fail); background: var(--fail-bg); }
+    .pill.unknown { color: var(--skip); background: var(--skip-bg); }
+    .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.82rem; }
+    .muted { color: var(--muted); }
+    .block {
+      margin: 0.75rem 0;
+      padding: 0.75rem 0.9rem;
+      background: #fafaf9;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .stats { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    .stat {
+      padding: 0.35rem 0.6rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      font-size: 0.85rem;
+    }
+    .empty { padding: 2rem 1.5rem; color: var(--muted); }
+    h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+    h3 { margin: 1.1rem 0 0.35rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>LongMemEval 结果</h1>
+      <div class="sub">按 question_id 浏览 · 数据目录 <span class="mono">tmp/longmemeval-results/by_question/</span></div>
+    </div>
+    <div class="controls">
+      <div class="stats" id="stats"></div>
+      <input type="search" id="q" placeholder="筛 question_id / 题型…" />
+      <select id="filterLabel">
+        <option value="">全部判分</option>
+        <option value="pass">PASS</option>
+        <option value="fail">FAIL</option>
+        <option value="unknown">未知</option>
+      </select>
+      <button type="button" class="secondary" id="reload">从服务端刷新</button>
+      <label class="file">打开 JSON 文件…
+        <input type="file" id="files" accept="application/json,.json" multiple />
+      </label>
+    </div>
+  </header>
+  <main>
+    <section class="list">
+      <table>
+        <thead>
+          <tr>
+            <th>question_id</th>
+            <th>题型</th>
+            <th>判分</th>
+            <th>ingest</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty">还没有结果。用下面方式之一加载：<br />
+        1）在本目录跑 <span class="mono">python3 view_results.py</span> 后点「从服务端刷新」<br />
+        2）或用「打开 JSON 文件」选中 <span class="mono">by_question/*.json</span>
+      </div>
+    </section>
+    <section class="detail" id="detail">
+      <p class="muted">点左侧一行查看 hypothesis 与 Judge 摘要。</p>
+    </section>
+  </main>
+  <script>
+    /** @type {Record<string, any>} */
+    let byId = {};
+    let activeId = null;
+
+    function labelOf(row) {
+      const v = row.autoeval_label ?? row.label;
+      if (v === true || v === "pass" || v === "yes" || v === "PASS") return "pass";
+      if (v === false || v === "fail" || v === "no" || v === "FAIL") return "fail";
+      if (v && typeof v === "object" && "label" in v) {
+        return labelOf({ autoeval_label: v.label });
+      }
+      return "unknown";
+    }
+
+    function pill(label) {
+      const text = label === "pass" ? "PASS" : label === "fail" ? "FAIL" : "—";
+      return `<span class="pill ${label}">${text}</span>`;
+    }
+
+    function rowsFiltered() {
+      const q = document.getElementById("q").value.trim().toLowerCase();
+      const fl = document.getElementById("filterLabel").value;
+      return Object.values(byId).filter((row) => {
+        const id = String(row.question_id || "");
+        const typ = String(row.question_type || "");
+        const lab = labelOf(row);
+        if (fl && lab !== fl) return false;
+        if (!q) return true;
+        return id.toLowerCase().includes(q) || typ.toLowerCase().includes(q);
+      }).sort((a, b) => String(a.question_id).localeCompare(String(b.question_id)));
+    }
+
+    function renderStats() {
+      const all = Object.values(byId);
+      let p = 0, f = 0, u = 0;
+      for (const row of all) {
+        const lab = labelOf(row);
+        if (lab === "pass") p++;
+        else if (lab === "fail") f++;
+        else u++;
+      }
+      document.getElementById("stats").innerHTML = `
+        <span class="stat">题数 ${all.length}</span>
+        <span class="stat">PASS ${p}</span>
+        <span class="stat">FAIL ${f}</span>
+        <span class="stat">未知 ${u}</span>`;
+    }
+
+    function renderList() {
+      const rows = rowsFiltered();
+      const tb = document.getElementById("rows");
+      const empty = document.getElementById("empty");
+      tb.innerHTML = "";
+      empty.style.display = Object.keys(byId).length ? "none" : "block";
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        const id = String(row.question_id || "");
+        if (id === activeId) tr.classList.add("active");
+        tr.innerHTML = `
+          <td class="mono">${escapeHtml(id)}</td>
+          <td>${escapeHtml(String(row.question_type || "—"))}</td>
+          <td>${pill(labelOf(row))}</td>
+          <td class="muted">${escapeHtml(String(row.ingest || "—"))}</td>`;
+        tr.addEventListener("click", () => selectRow(id));
+        tb.appendChild(tr);
+      }
+      renderStats();
+    }
+
+    function selectRow(id) {
+      activeId = id;
+      const row = byId[id];
+      renderList();
+      const el = document.getElementById("detail");
+      if (!row) {
+        el.innerHTML = `<p class="muted">无数据</p>`;
+        return;
+      }
+      const lab = labelOf(row);
+      el.innerHTML = `
+        <h2 class="mono">${escapeHtml(id)}</h2>
+        <div class="muted">${escapeHtml(String(row.question_type || ""))} · ingest=${escapeHtml(String(row.ingest || "—"))} · ${pill(lab)}</div>
+        <h3>question</h3>
+        <div class="block">${escapeHtml(String(row.question || "—"))}</div>
+        <h3>answer（金标）</h3>
+        <div class="block">${escapeHtml(String(row.answer || "—"))}</div>
+        <h3>hypothesis</h3>
+        <div class="block">${escapeHtml(String(row.hypothesis || "—"))}</div>
+        <h3>Judge</h3>
+        <div class="block">${escapeHtml(String(row.judge_raw || row.judge || JSON.stringify(row.autoeval_label ?? lab, null, 2)))}</div>
+        <h3>更新时间</h3>
+        <div class="muted mono">${escapeHtml(String(row.updated_at || row.finished_at || "—"))}</div>
+      `;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function ingestRows(rows) {
+      for (const row of rows) {
+        if (!row || !row.question_id) continue;
+        byId[String(row.question_id)] = row;
+      }
+      renderList();
+      if (activeId && byId[activeId]) selectRow(activeId);
+    }
+
+    async function loadFromServer() {
+      try {
+        const idx = await fetch("./by_question/index.json", { cache: "no-store" });
+        if (!idx.ok) throw new Error("no index");
+        const list = await idx.json();
+        const ids = Array.isArray(list) ? list : (list.question_ids || []);
+        const rows = [];
+        for (const id of ids) {
+          const r = await fetch(`./by_question/${encodeURIComponent(id)}.json`, { cache: "no-store" });
+          if (r.ok) rows.push(await r.json());
+        }
+        byId = {};
+        ingestRows(rows);
+      } catch (e) {
+        alert("服务端加载失败。请先运行 python3 view_results.py，或改用「打开 JSON 文件」。\n" + e);
+      }
+    }
+
+    document.getElementById("reload").addEventListener("click", loadFromServer);
+    document.getElementById("q").addEventListener("input", renderList);
+    document.getElementById("filterLabel").addEventListener("change", renderList);
+    document.getElementById("files").addEventListener("change", async (ev) => {
+      const files = [...ev.target.files];
+      const rows = [];
+      for (const f of files) {
+        rows.push(JSON.parse(await f.text()));
+      }
+      ingestRows(rows);
+    });
+
+    // 若由 view_results.py 托管，自动拉一次
+    loadFromServer().catch(() => {});
+  </script>
+</body>
+</html>

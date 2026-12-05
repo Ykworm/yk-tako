@@ -21,6 +21,12 @@ tmp/
 # Promptfoo 本地依赖（配置在 scripts/eval/promptfoo，结果在 tmp/promptfoo-results）
 scripts/eval/promptfoo/node_modules/
 
+# LongMemEval 题库 JSON（本机 curl 下载，约 15MB+，不入库）
+scripts/eval/promptfoo/longmemeval/data/
+
+# LongMemEval 本机连接／Judge 密钥（只提交 eval.settings.example.json）
+scripts/eval/promptfoo/longmemeval/eval.settings.json
+
 # 本地证书与私钥（部署用，不入库）
 /certs/
 
