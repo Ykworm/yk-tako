@@ -28,7 +28,7 @@
 <main class="doc">
 <h1 id="31--sse-流式端点">31 · SSE 流式端点</h1>
 <blockquote>
-<p><strong>性质</strong>：现行契约与实现真源。 <strong>状态</strong>：端点已于 2026-10-18 落地；<strong>web 前端切流与「读满 W 重复推同一批帧」的修复已于 2026-12-05 落地</strong>，做法、契约与证据见 §11。 <strong>原拍验收</strong>：2026-10-18 A1–A3 施工 + 活体五场 + A4 doc 收口完成（当时单测 4 件、全量 runengine 15.1s 绿、vet 干净）。这些是当时的结果，不覆盖 2026-12-04 新发现的满 W 分支。 <strong>翻案标注</strong>：<code>19v6-01</code> §0 纯拉段 + 新 §5、<code>19v6-90</code> 二次修订段、<code>doc/16</code> 能力表 7d 行。 <strong>翻案对象</strong>：<code>19v6-01</code> §0 纯拉模型的「无 SSE、无长连接、无推送」句 + <code>19v6-90</code> 2026-10-02 二次修订（b2「删 SSE 走纯拉」）。 <strong>施工包</strong>：<code>tmp/31-前端切流/施工包.md</code>（2026-12-05 已按包施工完；留档 <code>doc/log/2026-12-04-31-前端切流/</code> 由主 Agent 在用户验收后建）。</p>
+<p><strong>性质</strong>：现行契约与实现真源。 <strong>状态</strong>：端点已于 2026-10-18 落地；<strong>web 前端切流与「读满 W 重复推同一批帧」的修复已于 2026-12-05 落地</strong>，做法、契约与证据见 §11；同日收尾批又修了三处边界（侧栏删除竞态、<code>-batch-window 0</code> 空转、新流半开看门狗），见 §11.3。切流批 commit <code>538dac2</code>／<code>ffa8df3</code>／<code>eb7fa8c</code>，收尾批 commit <code>3972d42</code>，均已并入 main。 <strong>原拍验收</strong>：2026-10-18 A1–A3 施工 + 活体五场 + A4 doc 收口完成（当时单测 4 件、全量 runengine 15.1s 绿、vet 干净）。这些是当时的结果，不覆盖 2026-12-04 新发现的满 W 分支。 <strong>翻案标注</strong>：<code>19v6-01</code> §0 纯拉段 + 新 §5、<code>19v6-90</code> 二次修订段、<code>doc/16</code> 能力表 7d 行。 <strong>翻案对象</strong>：<code>19v6-01</code> §0 纯拉模型的「无 SSE、无长连接、无推送」句 + <code>19v6-90</code> 2026-10-02 二次修订（b2「删 SSE 走纯拉」）。 <strong>施工包</strong>：<code>tmp/31-前端切流/施工包.md</code>（2026-12-05 已按包施工完；留档 <code>doc/log/2026-12-04-31-前端切流/</code> 由主 Agent 在用户验收后建）。</p>
 </blockquote>
 <h2 id="1-背景与动机谁想要什么">1. 背景与动机：谁想要什么</h2>
 <p>动机（2026-10-18 用户拍）：<strong>API 面通用流式</strong>。tako 的 HTTP API 是产品面的一部分，外部消费方——curl 脚本、SDK、别的产品进程——要观测「一场 run 怎么跑」：回复怎么一个字一个字长出来、中间调了什么工具、什么时候定稿。web 前端只是众多消费方之一，不是这次的服务对象。</p>
@@ -160,7 +160,7 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 <li>活体 <code>scripts/acceptance/run_stream_live.sh</code>（<code>-batch-window 3</code>，所有流读取 4 MiB 硬上限）：金路径 id 严格 +1 连续、末块 terminal、terminal 后零字节、字节上限内收到服务端正常 EOF、帧总数与拉路按 <code>nextOffset</code> 翻页拉全的总数对账；续传 <code>Last-Event-ID: 2</code> → 首块 <code>id: 3</code>；不存在的 runId → 恰好 <code>event: gone\n\n</code>。31 条断言通过。</li>
 <li><code>scripts/acceptance/durable_chat_live.sh</code> 首场 complete run 增加一次存量流重放，与既有 frames 拉取结果对账（17 帧、ids 1..17、terminal 后零字节、服务端 EOF）。</li>
 </ul>
-<p><strong>已知边界（未改）</strong>：<code>-batch-window 0</code> 时 <code>len(frames) == s.w</code> 在「runlive 键在、但这一拍没有新帧」时恒真，handler 会不睡空转。修复前后都如此（读代码得出，未实跑），超出施工包 S1 的字面范围，未改。</p>
+<p><strong>已知边界（当时未改）</strong>：<code>-batch-window 0</code> 时 <code>len(frames) == s.w</code> 在「runlive 键在、但这一拍没有新帧」时恒真，handler 会不睡空转。修复前后都如此（读代码得出，未实跑），超出施工包 S1 的字面范围。<strong>该边界已于 2026-12-05 收尾批修掉，见 §11.3.2。</strong></p>
 <h3 id="112-web-前端切流已落地">11.2 web 前端切流：已落地</h3>
 <p><strong>范围</strong>：只换「对话页怎么看见一场 run 正在长出来」这一段运输方式——从每 150/400ms 轮询 <code>GET /api/runs/{id}/frames</code> 换成挂一条 <code>GET /api/runs/{id}/stream</code>。会话状态查询、log 历史与收口对账仍走拉路；Flow／Task 等其它轮询不在范围内。</p>
 <p><strong>不换会怎样（一场戏）</strong>：用户在对话页发一条长回答。模型调工具的那几秒一个帧都没有，前端仍按固定节奏发 <code>GET /frames</code>；后台还开着几个会话时，这份轮询按会话数翻倍。断网时 frames 一拉不动，页面挂着「拉不到帧」一直等到 run 跑完，才把全文一次性显示出来。改之后：服务端有帧就推，空等的那几秒前端不再为帧发请求（只剩每 2 秒一次的会话状态查询）；断流先标离线提示，恢复后自己接回来接着往下写。</p>
@@ -257,9 +257,9 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 <li><strong>状态查询连不上时以前不标 offline</strong>。原实现把查询失败当成「未结束」，收口时机交给流自己的 error 分支；可 SSE 连接半开着时一个 <code>error</code> 都不来（实测：kill -9 引擎后 30 秒内 run 流的 <code>EventSource</code> 无 error、状态查询全 500、页面无提示）。修法：探测改成三态，<code>statusTick</code> 在「连着两拍 <code>unknown</code> 且这两拍没有帧到过」时标 <code>offline</code>；恢复（<code>live</code> + 屏上是 offline + 没有重连定时器在等 + 新流不在等第一帧）时 <code>reattach()</code>。修复后实测：离线提示 4.0 秒出现并保持，正文 137 字全程不动。</li>
 <li><strong><code>reattach()</code> 以前先清场再开流</strong>。服务端连不上时新流一个帧都拿不到，先清空会把用户已经看到的正文抹掉、还把状态改回 <code>streaming</code>（离线提示消失）。修法：清场（<code>resetLive</code>）推迟到重放的第一帧到达。实测：引擎重启后页内重新接管，run 流 1→2 条、重放帧到达、正文 79→107 字、状态回 <code>streaming</code>，约 17 秒后收口成 <code>interrupted</code> + 「继续这一轮」。</li>
 </ol>
-<p><strong>已知边界（未改）</strong>：</p>
+<p><strong>已知边界（当时未改）</strong>：</p>
 <ul>
-<li><code>awaitingReplay</code> 只在关流与重放首帧两处清零。若新流半开（无帧、无 error）而状态查询正常，页内不会再重试接管（读代码得出，未实跑复现）。</li>
+<li><code>awaitingReplay</code> 只在关流与重放首帧两处清零。若新流半开（无帧、无 error）而状态查询正常，页内不会再重试接管（读代码得出，未实跑复现）。<strong>该边界已于 2026-12-05 收尾批加固（看门狗），见 §11.3.3。</strong></li>
 <li>服务端的 <code>gone</code> 是 13 字节 <code>event: gone\n\n</code>，<strong>没有 data 行</strong>；浏览器不派发没有 data 行的事件（实测），所以前端的 <code>gone</code> 监听器在真实浏览器里收不到。收口仍由「断流 → 状态查询」兜住；e2e 用例断言的是结果（气泡按 log 重建、之后不再开流）。</li>
 </ul>
 <p><strong>回归证据</strong>：<code>npm run typecheck</code> / <code>npm run build</code> / <code>npm test</code>（27/27）；Playwright <code>multisession.spec.ts</code> 7 条 + <code>run-stream.spec.ts</code> 7 条；<code>scripts/acceptance/run_stream_ui_live.sh</code> 五场（实跑 60 条断言全过，场景 3 与场景 4 的主框架导航实测都是 0 次）；<code>assert_contract.py</code>（REST 字节零变化）。原始日志是施工期证据，随留档归档。</p>
@@ -269,6 +269,31 @@ data: {&quot;eventOffset&quot;:6,&quot;kind&quot;:&quot;terminal&quot;,&quot;age
 <li>场景 4（<code>kill -9</code>）：只杀隔离引擎、不停 Vite。离线提示来自「状态查询连不上」这条路径（run 流的 <code>EventSource</code> 多半半开着、一个 <code>error</code> 都不来）；租约过期后气泡变 <code>interrupted</code> + 「继续这一轮」，点它续跑收口。</li>
 <li>两场都断言<strong>主框架导航 0 次</strong>，钉住「量到的是页内 <code>reattach</code>，不是重载后的 <code>activate</code>」。</li>
 </ul>
+<h3 id="113-三项边界修法2026-12-05-收尾批">11.3 三项边界修法（2026-12-05 收尾批）</h3>
+<p>切流落地后浮出来的三处边界，都不在原施工包的字面范围内；用户拍板「直接在 main 改」后落的。三处各自有红→绿证据：<code>tmp/31-前端切流/evidence/s6-three-fixes-red-green.log</code>。</p>
+<h4 id="1131-侧栏删除竞态已删的会话又冒回侧栏已修">11.3.1 侧栏删除竞态：已删的会话又冒回侧栏（已修）</h4>
+<p><strong>不修会怎样（一场戏）</strong>：A 窗口删掉一场会话，B 窗口（同一个浏览器）的侧栏里那一行本该消失。可 B 窗口恰好在删除发生<strong>前</strong>发起过一次侧栏重拉（「切到另一场会话」会触发一次），它的响应是删除之前的快照——那一行还在。响应落地，B 窗口把整棵树覆盖回去：刚删掉的会话又回来了，点进去是 404 死链。确定性复现（探针）：行数 1 → 广播删除后 0 → 在飞的重拉放行后又是 <strong>1</strong>。</p>
+<p><strong>改了什么</strong>：<code>App.vue</code> 记一份「已删会话 id」的墓碑（<code>deletedSessionIds</code>）：<code>removeSessionFromTree</code> 摘掉那一行时记一笔，<code>loadSidebarTree</code> 建树时把这些 id 滤掉。竞态的两端都对上了——摘行不会漏记，重建不会带回。会话 id 是 ULID、不会被复用，所以滤掉不会误伤别的东西。</p>
+<p><strong>验证</strong>：探针 <code>web/e2e/_probe_tree_race.spec.ts</code> 断言的是「竞态能复现」，所以修复后它判红恰恰是竞态没了：行数 1 → 0 → <strong>0</strong>，不再复活；删除广播诊断探针全程 0；e2e「后台会话被删后从侧栏消失」通过。</p>
+<p><strong>没做</strong>：没动服务端（服务端删完就没了，问题是前端拿旧快照盖回去）；没用「请求序号」那套更重的做法。</p>
+<h4 id="1132--batch-window-0-空转已修">11.3.2 <code>-batch-window 0</code> 空转（已修）</h4>
+<p>修的是 §11.1 末尾登记的那条已知边界。</p>
+<p><strong>不修会怎样（一场戏）</strong>：有人用 <code>-batch-window 0</code> 起引擎。<code>ReadFrames</code> 在 w≤0 时是「只答存在性」的探测口，永远返空批；而流 handler 判「读满」用的是 <code>len(frames) == s.w</code>，0==0 恒成立 → 一直 <code>continue</code>、跳过 tail 睡眠 → 每轮读 0 条、100% CPU。挂着一条流的浏览器，就等于挂着一个满速空转的核。</p>
+<p><strong>改了什么</strong>：<code>server.go</code> 的判据改成「读满<strong>且非空</strong>」——<code>if s.w &gt; 0 &amp;&amp; len(frames) == s.w { continue }</code>。W&gt;0 时「读满」必然非空，与原写法逐字等价；W=0 时空批一律按 tail 睡。</p>
+<p><strong>验证</strong>：单测 <code>TestRunStreamBatchWindowZeroDoesNotSpin</code>，判据是<strong>心跳条数</strong>（空转时循环体每轮都跑，300ms 内写了 279 条心跳；睡对了 ≤60）。第一版用例拿「handler 是否返回」当判据，红绿不分——ctx 到期后 <code>ReadFrames</code> 报错也会让它返回，两种实现都返回——已改。</p>
+<p><strong>已知边界</strong>：<code>--batch-window 0</code> 下流这一路读不出帧（frames 端点同样读不出，w≤0 的语义就是「只答存在性」）。流会保持连接、每 15 秒一行心跳，但推不出帧——这是 w=0 这个退化配置本身的语义，不是本次修的东西。</p>
+<h4 id="1133-新流半开看门狗已加固">11.3.3 新流半开：看门狗（已加固）</h4>
+<p>修的是 §11.2 末尾登记的那条已知边界。</p>
+<p><strong>不修会怎样（一场戏）</strong>：服务端那半边死了，中间那层代理却把连接留着。浏览器收不到 FIN，<code>EventSource</code> 一个 <code>error</code> 都不派发——页内那条「断流 → 3 秒后重新接管」的路等的就是 error，于是永远等不到。而状态查询照常答「run 还在跑」，没有任何信号说「该重新接管了」：用户看着一个永远转圈的页面，直到 run 自己结束才一次性出全文。</p>
+<p><strong>改了什么</strong>（<code>web/src/chat.ts</code>）：</p>
+<ul>
+<li><strong>看门狗</strong>：连着 8 拍（每拍 2 秒，≈16 秒）没有新帧到过、run 仍 live、手上这条流还开着 → 重放重接管。连着几次没救回来就翻倍退避（8/16/32/64 拍，最长 ≈128 秒），收到帧即清零。</li>
+<li><strong>不清场</strong>：重接管走 <code>reattach(preserve=true)</code> 这一路——屏上已经有的正文一个字都不动；重放里的旧帧按 eventOffset 跳过（帧契约自带的去重规则「见过的 eventOffset 跳过」），只补新帧。安静期（长工具调用、模型还在想）也会触发看门狗，不清场就不会把用户看到的正文闪一下。</li>
+</ul>
+<p><strong>验证</strong>：新增 e2e 第 8 条「流半开：连着不推帧也不报错，看门狗自己重接管」——第一条流挂住不响应（连接开着、既不推帧也不结束），第二条流把帧送来。带看门狗时 ≈16 秒后第二条流建立、帧落到屏上（实测 17.5 秒）；撤掉看门狗则 30 秒内第二条流始终不出现（判红）。</p>
+<p><strong>已知边界</strong>：看门狗判的是「这条连接没有新帧」，不是「这条连接死了」。安静期（模型在想、长工具在跑）也会触发一次重放重接管——代价是多一条连接和一次重放（重放幂等、屏上不动），退避就是为了别在安静期反复重放。</p>
+<p><strong>所以这解决了什么</strong>：切流的正确性不再依赖「流一定会报错」这一条假设——断了会报错、半开不报错，两种都有人管；服务端在退化配置下不再空转烧核；侧栏不会把已删的会话复活。这三处都不新增端点、不改契约字节。</p>
+<p><strong>顺带修的一处验收脚本时序假设</strong>（<code>scripts/acceptance/run_stream_ui_check.mjs</code> 场景 5）：断言「全部收口后切回某场不再开新流」原本假设 API 说收口 = 页面侧观察者也已知晓。实际页面观察者每 2 秒才核一次会话状态，API 刚报收口时它可能还没注意到，这时切回那一场会重新挂一条流（服务端把已结束的 run 重放一遍、页面再按 log 收口）。<strong>对照实测</strong>：撤掉本批三处改动后同一句断言同样红（多开 1 条，runId 一并打进失败信息），确认是脚本自身的时序假设、不是产品行为。改法：切回之前先等页面侧观察者收口（观察者收口时必拉一次 log 对账，这是可观察信号），等到了再切；有上限，等不到也不新增失败。改后同批实跑：<strong>五场 60 条断言全过</strong>。</p>
 
 </main>
 <footer class="foot">

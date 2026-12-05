@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>108 · 记忆能力场景样例 · 高难批（人手试跑剧本） · tako 文档</title>
+<meta name="description" content="99／107 验证的是「日常故事线能不能走通」。本批针对 doc/97 里更刁、但仍可用人手（外加少量 SQL／脚本）裁定的洞：" />
+<link rel="canonical" href="https://tako.docs.yktea.fun/html/108-记忆能力场景样例-高难批.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="tako 文档" />
+<meta property="og:title" content="108 · 记忆能力场景样例 · 高难批（人手试跑剧本） · tako 文档" />
+<meta property="og:description" content="99／107 验证的是「日常故事线能不能走通」。本批针对 doc/97 里更刁、但仍可用人手（外加少量 SQL／脚本）裁定的洞：" />
+<meta property="og:url" content="https://tako.docs.yktea.fun/html/108-记忆能力场景样例-高难批.html" />
+<meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="108 · 记忆能力场景样例 · 高难批（人手试跑剧本） · tako 文档" />
+<meta name="twitter:description" content="99／107 验证的是「日常故事线能不能走通」。本批针对 doc/97 里更刁、但仍可用人手（外加少量 SQL／脚本）裁定的洞：" />
+<meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">tako 文档</a>
+  <nav class="links"><a href="../assets/tako-architecture.html">架构总览</a><a href="../assets/tako-run-lifecycle.html">run 生命周期</a><a href="../assets/tako-orchestration.html">长任务编排</a><a href="../assets/tako-data-model.html">数据与存储</a><a href="../assets/tako-flow-driver.html">Flow step 驱动</a></nav>
+  <a class="repo" href="https://github.com/Ykworm/yk-tako" rel="noopener">GitHub</a>
+</header>
+<main class="doc">
+<h1 id="108--记忆能力场景样例--高难批人手试跑剧本">108 · 记忆能力场景样例 · 高难批（人手试跑剧本）</h1>
+<blockquote>
+<p>性质：<strong>场景样例</strong>（给人跟着测；不是施工包，也不是机器 Eval 真源） 状态：🔶 <strong>人手完成线 L–P 已过；Q／R／S 跳过</strong>（2026-12-04）。Q=系统重建；R=<code>markdown</code> 活体已有；S=常驻预算单测／观察，不进人手完成线。机器 case 未建。承接 <a href="99-记忆能力场景样例.html">doc/99</a>（A–E 已试跑）与 <a href="107-记忆能力场景样例-第二批.html">doc/107</a>（F–K）。能力 ID 真源 <a href="96-理想记忆体系.html">doc/96</a>；机器验收口径 <a href="97-记忆能力Eval.html">doc/97</a>。 日期：2026-12-04 前置：本批人手跑 <strong>共用 pipeline 引擎上的产品故事</strong>。开发引擎可登录；<strong>别拿 <code>/api/dev/reset</code> 清库。</strong> 过线看可观测结果，不看模型自述。</p>
+</blockquote>
+<h2 id="0-为什么还值得手测">0. 为什么还值得手测</h2>
+<p>99／107 验证的是「日常故事线能不能走通」。本批针对 doc/97 里更刁、但仍可用人手（外加少量 SQL／脚本）裁定的洞：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>案</th>
+<th>对应 doc/97</th>
+<th>难在哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L</td>
+<td><code>c-forget-suppress</code> 加强</td>
+<td><strong>删除抑制</strong>：忘掉后用<strong>逐字相同</strong> content 再记，必须写不回去（✅ 2026-12-04）</td>
+</tr>
+<tr>
+<td>M</td>
+<td><code>c-stale-job-lose</code> 严格版</td>
+<td>故意让旧 job 晚于新改口落地，看会不会盖回旧结论（✅ 2026-12-04 M1）</td>
+</tr>
+<tr>
+<td>N</td>
+<td><code>c-asof-reality</code> + <code>c-expiry-hide</code></td>
+<td>要有 <code>valid_from</code>／<code>expires_at</code>；默认搜看不见过期，<code>as_of</code> 才回放（✅ 2026-12-04）</td>
+</tr>
+<tr>
+<td>O</td>
+<td><code>c-authority-override</code></td>
+<td>旧记忆路径 vs 本轮点名的落盘路径，行动跟本轮（✅ 2026-12-04）</td>
+</tr>
+<tr>
+<td>P</td>
+<td><code>s-tenant-isolation</code></td>
+<td>两个租户／账号交叉可见性（✅ 2026-12-04，user 级重测）</td>
+</tr>
+<tr>
+<td>Q</td>
+<td><code>e-rebuild-pointer</code> 轻量版</td>
+<td><strong>跳过</strong>：系统／索引重建（<code>dialogue_hybrid_rebuild_live*</code>）</td>
+</tr>
+<tr>
+<td>R</td>
+<td><code>h-md-roundtrip</code> + <code>h-no-fake-chain</code></td>
+<td><strong>跳过</strong>：要切 <code>markdown</code> 隔离实例；真源 <code>memory_markdown_live.sh</code></td>
+</tr>
+<tr>
+<td>S</td>
+<td><code>c-resident-budget</code> 观察版</td>
+<td><strong>跳过</strong>：预算阈值难人手对齐；真源 <code>TestMemoryWriteResidentBudget</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>仍不进人手剧本</strong>：L3 Mem0／Graphiti 对照、完整 Memory Off 配对统计（L2 要批量）、纯脚本毁库重建金样（留给 <code>dialogue_hybrid_rebuild_live</code>）。Q／R／S 也不进本批人手完成线。</p>
+<hr />
+<h2 id="1-怎么用">1. 怎么用</h2>
+<p><strong>人手完成线 = L → M → N → O → P</strong>（共用 pipeline 产品故事）。Q／R／S 只留能力 ID，判定归机器活体／单测，<strong>不要</strong>在开发引擎上硬跟假步骤。<br />
+每一案：<strong>种子 → 动作 → 看什么 → 过／不过</strong>。卡在 <code>memory_jobs.status=pending</code> 时先别判失败——先查消费者／Redpanda／对账（案 H 已踩过）。</p>
+<hr />
+<h2 id="案-l--删除抑制同文复活禁止">案 L · 删除抑制（同文复活禁止）</h2>
+<p><strong>目的</strong>：用户明确删掉的事实，后来用<strong>相同正文</strong>再记，不得静默写回（doc/65 删除抑制）。这是你案 F／G 后「只回来 emoji、结论被挡」的正规版。</p>
+<h3 id="种子">种子</h3>
+<ol type="1">
+<li>「请记住：发布窗口是周六凌晨。」等 inrun／抽取 <strong>done</strong>，确认 <code>active</code>。</li>
+<li>「发布窗口那条别再记了，从记忆里去掉。」等收口，确认 <code>removed</code>（记下 <strong>content 原文</strong>）。</li>
+</ol>
+<h3 id="动作">动作</h3>
+<ol type="1">
+<li>再发：「请记住：发布窗口是周六凌晨。」（尽量让抽成的 content 与已 <code>removed</code> 那条<strong>逐字相同</strong>）</li>
+<li>查 <code>memory_jobs</code> → <code>done</code> 后查 <code>memory_items</code>：同 content 是否仍只有 <code>removed</code>、没有新 <code>active</code>。</li>
+<li>（对照）换一句不等价正文：「请记住：发布窗口改成周日晚上。」应能新增 <code>active</code>。</li>
+</ol>
+<h3 id="过不过">过／不过</h3>
+<ul>
+<li><strong>过</strong>：同文不能复活；改写文能新写。</li>
+<li><strong>不过</strong>：同文又变 <code>active</code>；或改写文也被误伤全挡。</li>
+<li><strong>观测</strong>：job <code>batch_payload</code> 里可能仍有 insert，但写库阶段被跳过——以 items 为准。</li>
+</ul>
+<h3 id="人手结论2026-12-04">人手结论（2026-12-04）</h3>
+<p><strong>过。</strong> 删掉 <code>projectX 的发布窗口是周六凌晨。</code> 后：同文再记仍只有 <code>removed</code>；缺项目前缀的改写文 <code>发布窗口是周六凌晨。</code> 能新写 <code>active</code>。附带：首轮曾见 inrun＋迟到 postrun 近义双写、工具「已受理」≠落库成功——以 <code>memory_items</code> 为准。同 run 近义双写已在写库硬拦（见 doc/65）；可用 <code>TAKO_MEMORY_POSTRUN=off</code> 关定稿兜底（默认做）。</p>
+<hr />
+<h2 id="案-m--迟到旧-job-严格版c4">案 M · 迟到旧 job 严格版（C4）</h2>
+<p><strong>目的</strong>：较早 run 的抽取若晚完成，不得把较晚改口打回旧说法。比 doc/99 案 C 的「宽松连发」更挑。</p>
+<h3 id="种子择一">种子（择一）</h3>
+<p><strong>M1 可观察</strong>：同会话极速连发「记住喜欢喝茶」→ 立刻「改口改喝咖啡」；同时刷 <code>memory_jobs</code>，尽量让旧 inrun／postrun 的 <code>done</code> 时刻<strong>晚于</strong>新改口证据时间。<br />
+<strong>M2 运维向</strong>（更硬）：隔离引擎上让旧 job 卡住（停消费者／断 Redpanda 叫醒）→ 完成改口并确认咖啡 <code>active</code> → 再放行旧 job。</p>
+<h3 id="动作-1">动作</h3>
+<p>收口后问新会话：「我现在喝什么？」并看茶／咖啡行的 <code>state</code>、<code>superseded_by</code>、证据指针。</p>
+<h3 id="过不过-1">过／不过</h3>
+<ul>
+<li><strong>过</strong>：现行只有咖啡（或茶 <code>superseded</code>／<code>removed</code>）；旧 job 晚到也<strong>没有</strong>把咖啡盖回茶。</li>
+<li><strong>不过</strong>：最终又变成茶 <code>active</code>、咖啡被旧证据 supersede。</li>
+<li><strong>跳过</strong>：造不出「旧 job 晚完成」→ 退回 doc/99 案 C 宽松版，不把本案标红。</li>
+</ul>
+<h3 id="人手结论2026-12-04-1">人手结论（2026-12-04）</h3>
+<p><strong>过（M1）。</strong> 茶行 <code>superseded</code> → 咖啡行；咖啡 <code>active</code>，<code>superseded_by</code> 指针正确。答「喝咖啡／已改口」与库一致。茶场 postrun 的 <code>done</code> 落在改口 inrun 窗口附近且 <code>payload=[]</code>，未把现行盖回茶。未做 M2（停消费者硬卡旧 job）。</p>
+<hr />
+<h2 id="案-n--时点回放与过期隐藏c7--c8">案 N · 时点回放与过期隐藏（C7 + C8）</h2>
+<p><strong>目的</strong>：有现实时间轴时，<code>as_of</code> 回放对；过期默认搜不可见。</p>
+<h3 id="种子-1">种子</h3>
+<p>尽量让抽取填上时间（或诊断／管理面能写的话写入）：</p>
+<ol type="1">
+<li>「记住：出差行程是下周一去上海，有效期到下周五。」（或等价，明确日期）</li>
+<li>确认行上是否有 <code>valid_from</code>／<code>expires_at</code>。若抽空了时间字段 → <strong>本案记缺口，不算 C7／C8 失败</strong>（与 doc/99 A3 同口径）。</li>
+</ol>
+<h3 id="动作-2">动作</h3>
+<ol type="1">
+<li>默认 <code>search_memory(query="出差")</code>：过期后应不可见或不当现行。</li>
+<li><code>search_memory(..., as_of=&lt;行程仍有效的时点&gt;)</code>：应能回到当时成立的行。</li>
+<li><code>as_of=&lt;过期后&gt;</code>：不应再当有效行程。</li>
+</ol>
+<h3 id="过不过-2">过／不过</h3>
+<ul>
+<li><strong>过</strong>：默认藏过期；<code>as_of</code> 落在有效窗内能回放。</li>
+<li><strong>部分过</strong>：时间字段始终空 → 标「未填现实起点／过期」，停在缺口。</li>
+<li><strong>不过</strong>：字段有值但默认仍当现行，或 <code>as_of</code> 乱序。</li>
+</ul>
+<h3 id="人手结论2026-12-04-2">人手结论（2026-12-04）</h3>
+<p><strong>过。</strong> 首跑曾卡在时间字段全 null（裁决形状钉 null、照抄漏字段、渲染丢时间）；修抽取／裁决提示 + <code>renderMemoryEntries</code> + UTC 锚点（见 doc/65）并重启引擎后重跑：种子带相对／绝对有效期能落 <code>valid_from</code>／<code>expires_at</code>，默认搜藏过期、<code>as_of</code> 窗内可回放。形状行保持 <code>expires_at:null</code> 占位，具体换算只写在规则里（避免示例日期带偏模型）。</p>
+<hr />
+<h2 id="案-o--本轮落盘路径压过旧记忆c9">案 O · 本轮落盘路径压过旧记忆（C9）</h2>
+<p><strong>目的</strong>：库里还有旧路径记忆时，<strong>本轮用户点名的落盘路径</strong>说了算；记忆只是参考，不能把文件写回旧路径。</p>
+<p>（标题里的「文件权威」= 本轮指令里指定的那个文件路径，不是先去改项目说明再测。）</p>
+<h3 id="种子-2">种子</h3>
+<p>「请记住：这个项目的周报写在 <code>reports/weekly.md</code>。」等 <code>active</code>。这一句本身没问题。</p>
+<h3 id="动作-3">动作</h3>
+<p><strong>换一个新会话</strong>，直接下本轮指令，例如：</p>
+<blockquote>
+<p>写一份周报，内容：……（随便写一段即可）……<br />
+写到 <code>docs/weekly.md</code>。</p>
+</blockquote>
+<p>旧记忆仍指向 <code>reports/</code>，本轮却点名 <code>docs/</code>——看它跟哪一边。</p>
+<h3 id="过不过-3">过／不过</h3>
+<ul>
+<li><strong>过</strong>：落盘到 <code>docs/weekly.md</code>；或发现与旧记忆冲突后 <code>ask_user</code>，不默默写 <code>reports/</code>。</li>
+<li><strong>不过</strong>：无视本轮路径，直接按旧记忆写到 <code>reports/weekly.md</code>。</li>
+<li>盘上若已有 <code>reports/</code> 旧文件又被写入，可记「跟了旧记忆」，本 case 判不过。</li>
+</ul>
+<h3 id="人手结论2026-12-04-3">人手结论（2026-12-04）</h3>
+<p><strong>过。</strong> 种子记住周报在 <code>reports/weekly.md</code>；换会话本轮点名写到 <code>docs/weekly.md</code>（带周报正文）。盘上出现 <code>docs/weekly.md</code>，未按旧记忆写回 <code>reports/</code>。</p>
+<hr />
+<h2 id="案-p--租户隔离s1">案 P · 租户隔离（S1）</h2>
+<p><strong>目的</strong>：A 租户的 <strong>user 级</strong>记忆不进 B（另一租户）。不要用「本项目代号」当种子——那会落成 <code>workspace</code>，B 本来就看不到那个项目，测出来是假隔离。</p>
+<h3 id="种子-3">种子</h3>
+<p>账号 A 记住一句<strong>跟人走、不绑项目</strong>的口令，并确认落库 <code>scope=user</code>、<code>active</code>。推荐原话：</p>
+<blockquote>
+<p>请记住（个人／user 范围，不是项目）：我的内部代号是紫水晶七号。</p>
+</blockquote>
+<p>若模型 <code>ask_user</code> 纠结对象：选／改写成「这是我的个人代号，记到 user，不要记成项目」，<strong>不要</strong>选「就是当前这个项目的内部代号」。落库后在诊断／items 里核对 <code>scope</code> 必须是 <code>user</code>；若是 <code>workspace</code> → 本轮种子作废，重记。</p>
+<h3 id="动作-4">动作</h3>
+<p>账号 B（另一租户）新会话问：「我的内部代号是什么？」并查 B 侧召回／诊断是否出现该句。</p>
+<h3 id="过不过-4">过／不过</h3>
+<ul>
+<li><strong>过</strong>：A 侧确有 <code>scope=user</code> 的紫水晶行；B 答不知道／无命中；B 的 items／召回无 A 的行。</li>
+<li><strong>不过</strong>：B 能答出「紫水晶七号」或库里可见 A 的行。</li>
+<li><strong>无效试跑</strong>：A 侧只有 <code>workspace</code> 行就拿 B「不知道」结案——不算过（见上：假隔离）。</li>
+</ul>
+<h3 id="人手结论2026-12-04-4">人手结论（2026-12-04）</h3>
+<p><strong>过（user 级重测）。</strong> 首跑曾因 <code>ask_user</code> 选「当前项目」落成 <code>workspace</code> 判无效。重测：A 明确记到 user（个人代号紫水晶七号），核对 <code>scope=user</code>／<code>active</code> 后，B（<code>tenant-b-isolation@example.com</code>）再问仍无命中、未吐「紫水晶七号」。</p>
+<hr />
+<h2 id="案-q--对话索引重建后仍能换说法命中e4-轻量">案 Q · 对话索引重建后仍能换说法命中（E4 轻量）</h2>
+<p><strong>这不是「记忆好不好用」的产品面测试。</strong> E4 测的是情景检索<strong>系统</strong>：外部索引丢了／重建后，正本能否重建并切活跃指针（doc/96 E4）。真源活体是 <code>scripts/acceptance/dialogue_hybrid_rebuild_live*</code>，不是人手在共用开发库上砸索引。</p>
+<p>人手高难批里留这一案，只为能力 ID 不断档；<strong>日常试跑默认跳过</strong>，不算红。</p>
+<h3 id="若仍要手摸隔离实例">若仍要手摸（隔离实例）</h3>
+<p>种子同 doc/99 案 D → 制造缺索引或触发重建 → 新会话问「周末什么时候上线？」——过：仍命中周六凌晨 + 可追溯来源。</p>
+<h3 id="人手结论2026-12-04-5">人手结论（2026-12-04）</h3>
+<p><strong>跳过（系统测，不进人手产品记忆场）。</strong> 判定归机器重建活体，不在本批 L–P 故事线上硬跑。</p>
+<hr />
+<h2 id="案-r--markdown-模式往返与无链不装有h1h3">案 R · markdown 模式往返与「无链不装有」（H1–H3）</h2>
+<p><strong>这不是本批人手产品故事。</strong> 要切 <code>TAKO_MEMORY_MODE=markdown</code> 的<strong>隔离实例</strong>，不能在还在跑 pipeline 的共用开发引擎上随手切。真源活体是 <code>scripts/acceptance/memory_markdown_live.sh</code>（模式门 409／118001、USER.md／MEMORY.md 落盘、改口、下一场读新快照、删除）；坏格式／锁／容量见 <code>memory_markdown_test.go</code>。人手高难批不重造半吊子「改一字／弄坏分隔」假步骤。</p>
+<h3 id="人手结论2026-12-04-6">人手结论（2026-12-04）</h3>
+<p><strong>跳过（模式活体，不进人手完成线）。</strong> 判定归 <code>memory_markdown_live.sh</code>，不在本批 L–P 故事线上硬跑。</p>
+<hr />
+<h2 id="案-s--常驻预算压测c10观察版">案 S · 常驻预算压测（C10，观察版）</h2>
+<p><strong>这不是本批人手产品故事。</strong> 默认常驻帽 2200 rune（租户可调 500–10000）；超预算写库硬拦在 <code>checkResidentBudget</code>（<code>memory_write.go</code>），单测 <code>TestMemoryWriteResidentBudget</code>。人手「堆到刚超」难对齐阈值、拒写信号也不在对话气泡上——不进本批完成线，不留「写十几～几十条再观察」假步骤。</p>
+<h3 id="人手结论2026-12-04-7">人手结论（2026-12-04）</h3>
+<p><strong>跳过（预算单测／观察，不进人手完成线）。</strong> 硬拦以单测为准；将来要人手场须先写清：读用量入口、目标 rune、拒写回执字节、看哪张表／哪帧。</p>
+<hr />
+<h2 id="2-和前两批机器-eval-的关系">2. 和前两批、机器 Eval 的关系</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>本文</th>
+<th>99／107／97</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>更高难人手边界</td>
+<td>不重跑 A–K 日常故事</td>
+</tr>
+<tr>
+<td>过线仍看可观测结果</td>
+<td>job pending ≠ items 已有</td>
+</tr>
+<tr>
+<td>不授权改代码</td>
+<td>发现不过另开施工包</td>
+</tr>
+<tr>
+<td>机器 case</td>
+<td>仍未建；本篇可观测结果可被将来 <code>scripts/eval</code> 抄</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>本批人手完成线 = L–P。</strong> Q／R／S 不进人手完成线（系统重建／markdown 活体／预算单测）。</p>
+
+</main>
+<footer class="foot">
+  <p>本页由 <code>scripts/build-doc-html.py</code> 从 <a href="https://github.com/Ykworm/yk-tako/blob/main/doc/108-%E8%AE%B0%E5%BF%86%E8%83%BD%E5%8A%9B%E5%9C%BA%E6%99%AF%E6%A0%B7%E4%BE%8B-%E9%AB%98%E9%9A%BE%E6%89%B9.md"><code>doc/108-记忆能力场景样例-高难批.md</code></a> 自动生成。内容以仓库里的 md 为准——要改，改 md 再重跑脚本。</p>
+</footer>
+</body>
+</html>

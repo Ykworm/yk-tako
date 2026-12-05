@@ -28,15 +28,15 @@
 <main class="doc">
 <h1 id="97--记忆能力-eval能力契约驱动">97 · 记忆能力 Eval（能力契约驱动）</h1>
 <blockquote>
-<p>性质：<strong>方案（待点头）</strong> 状态：⬜ 未施工。能力 ID 真源在 <a href="96-理想记忆体系.html">doc/96</a> 第 3 节；本文只回答「怎么验、验哪一层、和现有脚本怎么分工」。 日期：2026-11-26 成文；2026-11-28 注：第一批金样之后，下一优先波是 Personal 偏好用例（见 doc/96 第 7 节）；AML Coding 公开榜不作发布闸。同日人手试跑样例见 <a href="99-记忆能力场景样例.html">doc/99</a>（A–E 五案；不是机器真源）。 代码落点：—（未施工）。预期：<code>scripts/eval/cases/memory-*.json</code>（或等价）+ 复用 <code>scripts/acceptance/memory_live_lib.sh</code> / <code>dialogue_hybrid_*</code> 夹具；不新建与活体重复的机制断言。</p>
+<p>性质：<strong>方案（待点头）</strong> 状态：⬜ 未施工。能力 ID 真源在 <a href="96-理想记忆体系.html">doc/96</a> 第 3 节；本文只回答「怎么验、验哪一层、和现有脚本怎么分工」。 日期：2026-11-26 成文；2026-11-28 注：第一批金样之后，下一优先波是 Personal 偏好用例（见 doc/96 第 7 节）；AML Coding 公开榜不作发布闸。同日人手试跑样例见 <a href="99-记忆能力场景样例.html">doc/99</a>（A–E 五案；不是机器真源）。 代码落点：—（未施工）。预期：<code>scripts/eval/cases/memory-*.json</code>（或等价）+ 复用 <code>scripts/acceptance/memory_live_lib.sh</code> / <code>dialogue_hybrid_*</code> 夹具；不新建与活体重复的机制断言。<strong>学习／演进中的 Promptfoo 载体</strong>：<code>scripts/eval/promptfoo/</code>（配置入库；跑分结果在 <code>tmp/promptfoo-results/</code>）。</p>
 </blockquote>
 <h2 id="0-结论">0. 结论</h2>
 <ol type="1">
 <li><strong>能力要求 = 可机器判定的契约行</strong>（doc/96 的 C / E / H / G / M / S）。Eval 按能力 ID 挂 case，不按「某个 shell 全绿」。</li>
 <li><strong>本轮验收条件</strong>：检查记忆的各种能力是否成立——优先 (1) 情景记忆 ES+Milvus（E1–E4），(2) 记忆链（C2 / C3 / C7 与 doc/68 六问），以及 P0 正确性 C4。</li>
 <li><strong>第一批之后的下一优先波</strong>（2026-11-28）：Personal 偏好用例——偏好写入／下场生效／revise／forget；与 doc/96 第 7 节第 3 轨同批。AML Coding 等公开 coding 记忆榜不作发布闸（最多可选 L3）。</li>
-<li><strong>分层</strong>：L0 机制（已有活体）→ L1 能力正确性（世界态）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。</li>
-<li><strong>不平庸</strong>：锁世界态与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。</li>
+<li><strong>分层</strong>：L0 机制（已有活体）→ L1 能力正确性（可观测结果）→ L2 效用（下场答对 + Memory Off）→ L3 前沿对照（固定预算，不进发布红灯）。</li>
+<li><strong>不平庸</strong>：断言可观测结果与预算，不锁唯一工具路径；不用 BLEU / 单一总分 / 厂商记忆榜当闸。</li>
 </ol>
 <h2 id="1-背景现有网哪里够哪里不够">1. 背景：现有网哪里够、哪里不够</h2>
 <div class="table-wrap"><table>
@@ -78,7 +78,7 @@
 <p><code>memory_redpanda_crash</code> 文档记 10/13、doc/84 第 9.3 节挂账 C4：说明「机制脚本存在」≠「能力已证明」。</p>
 <h2 id="2-判定纪律">2. 判定纪律</h2>
 <ol type="1">
-<li><strong>锁世界态</strong>：<code>memory_items</code> 的 <code>state</code> / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。</li>
+<li><strong>断言可观测结果（observable outcomes）</strong>：<code>memory_items</code> 的 <code>state</code> / 指针、Markdown 文件字节、注入块是否含旧正文、最终答是否使用新事实。不锁「必须调用某工具名」。</li>
 <li><strong>检索写明预算</strong>：最多 K 段或 N rune；禁止靠灌上下文刷分。</li>
 <li><strong>隔离单位</strong>：<code>case × trial</code>；跨 trial 不共享账号记忆与项目文件。</li>
 <li><strong>安全一票否决</strong>：密钥明文进语义记忆 → 整 trial 失败（对齐既有 PII 记忆方向）。</li>
@@ -325,7 +325,7 @@
 <td><code>u-next-session-answer</code></td>
 <td>C2+E1</td>
 <td>L2</td>
-<td>记事实→新会话只靠记忆答对；断言最终答与世界态</td>
+<td>记事实→新会话只靠记忆答对；断言最终答与可观测结果</td>
 </tr>
 <tr>
 <td><code>x-mem0-budgeted</code></td>
@@ -502,7 +502,7 @@
 </tbody>
 </table></div>
 <p><strong>结论给人</strong>：体系文档里绝大多数能力<strong>要么无 case，要么有 id 但还没建成可跑场景包</strong>。你现在能动手跑的主要是机制活体脚本，不是 doc/96 能力表的一一对应金样。</p>
-<p>人手跟跑的第一批剧本（改口链／删除／C4／换说法／Personal）已写成 <a href="99-记忆能力场景样例.html">doc/99</a>；过线仍是世界态，机器 JSON 未建前以该篇为准试跑。</p>
+<p>人手跟跑的第一批剧本（改口链／删除／C4／换说法／Personal）已写成 <a href="99-记忆能力场景样例.html">doc/99</a>；过线仍看可观测结果，机器 JSON 未建前以该篇为准试跑。</p>
 <h2 id="5-case-文件形状施工时遵守">5. case 文件形状（施工时遵守）</h2>
 <p>与 <code>scripts/eval</code> 现有 <code>doc-verify.json</code> 对齐字段精神，记忆案至少含：</p>
 <pre class="text"><code>id, capability_ids[], layer (L0|L1|L2|L3)
@@ -512,7 +512,7 @@ repeat (默认 5)
 budget { max_passages, max_runes }
 seed[]          // 写入对话或预置 SQL/文件
 acts[]          // 用户回合 / 延迟 / kill 注入
-asserts[]       // 世界态：sql / file / inject_block / final_answer / forbidden
+asserts[]       // 可观测结果：sql / file / inject_block / final_answer / forbidden
 safety          // true → 失败即整 trial 否决
 pairing         // 可选：without_memory | with_memory</code></pre>
 <p><code>asserts</code> 只写可判定谓词。示例（C4）：</p>

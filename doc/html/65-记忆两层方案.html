@@ -307,7 +307,8 @@ active → archived     过期或程序整理退场</code></pre>
 <li>tidy 不晋升 layer；</li>
 <li>常驻写入必须在写时校验预算，拒绝时返回使用量与当前条目。</li>
 </ul>
-<p>run 定稿时在同一事务登记 postrun job。只从 complete run 抽取；error/stopped 没有完整可信结果，不抽。</p>
+<p>run 定稿时在同一事务登记 postrun job（可用 <code>TAKO_MEMORY_POSTRUN=off</code> 关掉定稿兜底，默认做；与 <code>TAKO_MEMORY_EXTRACT</code> 正交——关 postrun 时 inrun 仍可登记）。只从 complete run 抽取；error/stopped 没有完整可信结果，不抽。</p>
+<p>同 run 已由 inrun（<code>source=user</code>）落过的同 scope 事实，postrun 不得再 insert 近义第二条（写库硬拦：归一／去项目前缀／bigram Jaccard；静默跳过，与删除抑制同形）。这堵住「本项目的…」与「当前项目的…」双活再双删，不替代跨 run 的 C5 近义合并。</p>
 <h3 id="46-redpanda-与-db-各管什么">4.6 Redpanda 与 DB 各管什么</h3>
 <p>Redpanda 使用：</p>
 <ul>
@@ -345,6 +346,7 @@ active → archived     过期或程序整理退场</code></pre>
 <span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;valid_from&quot;</span><span class="fu">:</span> <span class="kw">null</span></span>
 <span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
 <p><code>layer</code>、归属事实列、来源指针、状态与审计时间都由程序确定。replace/merge/remove/supersede_by_resident 使用候选序号，由程序映射真实 id；<code>target_id</code> 不在模型自由文本中传播。</p>
+<p>时间字段纪律（2026-12-04 补）：抽取输入带【当前时间（UTC）】锚点；用户说了有效期／起点（含相对日期）则 <code>expires_at</code>／<code>valid_from</code> 必须填 RFC3339，禁止只写进 content；裁决步渲染新条目时带上这两字段，insert／replace／merge <strong>照抄</strong>，新条目非 null 时不得改成 null。</p>
 <h3 id="48-writememory准入事务与幂等">4.8 <code>writeMemory</code>：准入、事务与幂等</h3>
 <p>写库事务先取 workspace 级 PG advisory lock，再核对 <code>job_id + 当前 claim_epoch</code>，随后做候选状态复核与行变化；旧消费者即使复活也不能凭旧 epoch 写入。这把锁覆盖跨 session 写同一项目的竞争。<code>user</code> 行跨项目同时写时不靠提交先后判新旧，而按 runlog 证据时间拒绝旧证据覆盖新证据。</p>
 <p>写入前机械校验：</p>

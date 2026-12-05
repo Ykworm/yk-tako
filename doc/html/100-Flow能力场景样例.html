@@ -4,18 +4,18 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>100 · Flow 能力场景样例（人手试跑剧本） · tako 文档</title>
-<meta name="description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<meta name="description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看可观测结果（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
 <link rel="canonical" href="https://tako.docs.yktea.fun/html/100-Flow能力场景样例.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="tako 文档" />
 <meta property="og:title" content="100 · Flow 能力场景样例（人手试跑剧本） · tako 文档" />
-<meta property="og:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<meta property="og:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看可观测结果（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
 <meta property="og:url" content="https://tako.docs.yktea.fun/html/100-Flow能力场景样例.html" />
 <meta property="og:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="100 · Flow 能力场景样例（人手试跑剧本） · tako 文档" />
-<meta name="twitter:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看世界态（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
+<meta name="twitter:description" content="每一案固定四段：种子 → 动作 → 你看什么 → 过／不过。 过线优先看可观测结果（Flow 状态词、通知、content/ 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。" />
 <meta name="twitter:image" content="https://tako.docs.yktea.fun/assets/tako-architecture.png" />
 <link rel="stylesheet" href="style.css" />
 </head>
@@ -32,7 +32,7 @@
 </blockquote>
 <h2 id="0-怎么用">0. 怎么用</h2>
 <p>每一案固定四段：<strong>种子 → 动作 → 你看什么 → 过／不过</strong>。<br />
-过线优先看<strong>世界态</strong>（Flow 状态词、通知、<code>content/</code> 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。</p>
+过线优先看<strong>可观测结果</strong>（Flow 状态词、通知、<code>content/</code> 发布文件、父会话是否误自动起 run），不看模型有没有自称「Flow 已完成」。</p>
 <p>机制活体（<code>scripts/acceptance/flow_*_live.sh</code>）已经钉过契约与假模型路径；本篇测的是<strong>真模型 + UI 上你能不能把故事走完</strong>。假模型绿 ≠ 本篇过。</p>
 <div class="table-wrap"><table>
 <thead>
