@@ -150,6 +150,7 @@ function createTracker(page) {
   const frames = []
   const sessionGets = []
   const runs = []
+  const logs = []
   // 主框架导航次数：场景 3／4 要证明「断流与恢复都发生在页内，没有整页重载」。
   let navigations = 0
   page.on('framenavigated', (frame) => {
@@ -159,6 +160,7 @@ function createTracker(page) {
   const isStream = (u) => /\/api\/runs\/[^/?]+\/stream(?:\?|$)/.test(u)
   const isFrames = (u) => /\/api\/runs\/[^/?]+\/frames(?:\?|$)/.test(u)
   const isSessionGet = (u) => /\/api\/sessions\/[^/?]+(?:\?|$)/.test(u)
+  const isSessionLog = (u) => /\/api\/sessions\/[^/?]+\/log(?:\?|$)/.test(u)
   const runIdOf = (u) => (u.match(/\/api\/runs\/([^/?]+)\/stream/) || [])[1] || ''
 
   const lastOpen = (list, u) => {
@@ -185,6 +187,10 @@ function createTracker(page) {
       frames.push({ url: u, startedAt: Date.now() })
     } else if (isSessionGet(u) && r.method() === 'GET') {
       sessionGets.push({ url: u, status: null, failed: false, at: Date.now() })
+    } else if (isSessionLog(u) && r.method() === 'GET') {
+      // 页面侧观察者收口时会拉一次 log 对账（closeOut → drainLog）：这是「页面也知道
+      // 这场 run 结束了」的可观察信号。
+      logs.push({ sessionId: (u.match(/\/api\/sessions\/([^/?]+)\/log/) || [])[1] || '', at: Date.now() })
     }
   })
 
@@ -238,6 +244,7 @@ function createTracker(page) {
     frames,
     sessionGets,
     runs,
+    logs,
     navigations: () => navigations,
   }
 }
@@ -914,6 +921,29 @@ async function scenario5(ctx) {
   }
   truthy('场景5：5 场全部收口', settled.length === 5)
 
+  // API 说 5 场都收口了，但**页面的观察者**每 2 秒才核一次会话状态：它可能还没注意到
+  // 「这场 run 结束了」。这时切回那一场，页面会重新挂一条流（服务端把已结束的 run 重放一遍、
+  // 页面再按 log 收口），「切回已收口的会话不再开新流」这条断言就会偶发红——与产品行为无关，
+  // 是断言在替观察者做时序假设。
+  // 等法：等每场会话的 log 都被页面拉过一次（观察者收口时必拉 log 对账），等到了再切。
+  // 有上限；等不到也不新增失败——下面的断言照旧会说话。
+  const settledAt = Date.now()
+  try {
+    await waitFor(
+      '页面侧观察者收口（5 场的 log 都拉过）',
+      () =>
+        sessions.every((s) =>
+          tracker.logs.some((l) => l.sessionId === s.sessionId && l.at >= settledAt - 3000),
+        )
+          ? true
+          : null,
+      15000,
+      300,
+    )
+  } catch {
+    /* 等不到就让下面的断言自己判红 */
+  }
+
   // —— 收口后再逐个切回：应直接展示定稿、不再开流 ——
   for (const s of sessions) {
     const before = tracker.streams.length
@@ -921,7 +951,14 @@ async function scenario5(ctx) {
     await page.locator(SEL.assistantText).first().waitFor({ timeout: 60000 })
     await sleep(1200)
     const opened = tracker.streams.length > before
-    truthy(`场景5：全部收口后切回第 ${s.i} 场不再开新流`, !opened, `多开了 ${tracker.streams.length - before} 条`)
+    truthy(
+      `场景5：全部收口后切回第 ${s.i} 场不再开新流`,
+      !opened,
+      `多开了 ${tracker.streams.length - before} 条：${tracker.streams
+        .slice(before)
+        .map((x) => x.runId)
+        .join(',')}`,
+    )
     await assertPageEqualsLog(page, `场景5 第 ${s.i} 场`, s.sessionId, s.runId)
   }
 

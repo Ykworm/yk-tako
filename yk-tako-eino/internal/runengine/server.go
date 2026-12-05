@@ -1500,7 +1500,11 @@ func (s *Server) getRunStream(c *gin.Context) {
 			}
 		}
 		from = next
-		if len(frames) == s.w {
+		// 「读满且非空」才不睡：w<=0 时 ReadFrames 走的是「只答存在性」的探测分支
+		// （redisstore.go:154 / durable_live.go:65），永远返回空批——此时 len(frames)==s.w
+		// 恒成立（0==0），照旧 continue 就是不睡的空转：每轮读 0 条、100% CPU。
+		// 空批一律按 tail 睡（W>0 时「读满」必然非空，这条判据等价于原来的写法）。
+		if s.w > 0 && len(frames) == s.w {
 			continue
 		}
 		select {

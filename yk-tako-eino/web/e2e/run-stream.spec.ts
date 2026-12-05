@@ -524,3 +524,38 @@ test('7 旧 error 延续和旧重连定时器不能覆盖新连接', async ({ pa
   expect(ctl.logFinal).toBe(1)
   expect(framesCount(seen)).toBe(0)
 })
+
+// 8 流半开（看门狗，doc/31 §11）：第一条流**连着、既不推帧也不报错**——服务端那半边已经死了，
+// 中间那层代理把连接留着。浏览器收不到 FIN、EventSource 也不派发 error，页内既进不了
+// 「断流重连」那条路（它等的是 error），状态查询又照常说 run 在跑 → 没有第二个信号会告诉你
+// 「该重新接管了」。看门狗就是补这个信号：连着 8 拍（每拍 2s）没有新帧到过就重放重接管。
+//
+// 可观察结果：第二条流被建立，帧送到后正文出现在屏上（旧帧按 eventOffset 跳过，不会拼两遍）。
+test('8 流半开：连着不推帧也不报错，看门狗自己重接管', async ({ page }) => {
+  test.slow() // 看门狗要等满 8 拍（≈16s）：默认 30s 超时不够宽裕，放宽它。
+  const ctl = newCtl({
+    live: { [A]: RUN },
+    streams: [
+      // 第一条：挂住不响应（连接开着，既不推帧也不结束）。
+      {},
+      // 第二条（看门狗重放重接管）：把帧送来。
+      { body: sse([{ eventOffset: 1, kind: 'delta', text: '补上的正文' }]) },
+    ],
+  })
+  const seen = recordRequests(page)
+  await mockRunStream(page, ctl)
+  await login(page)
+  await openA(page)
+
+  // 第一条流挂着：一条帧都没到，屏上也没有正文。
+  await expect.poll(() => ctl.streamHits).toBe(1)
+  await expect(assistantText(page)).toHaveCount(0)
+
+  // 看门狗：8 拍（≈16s）没有新帧 → 重放重接管 → 第二条流。
+  await expect.poll(() => ctl.streamHits, { timeout: 30_000 }).toBe(2)
+
+  // 新流把帧送到 → 正文出现（不清场：屏上原本的内容一个字都不动）。
+  await expect(assistantText(page)).toHaveCount(1)
+  await expect(assistantText(page)).toHaveText('补上的正文')
+  expect(framesCount(seen)).toBe(0)
+})

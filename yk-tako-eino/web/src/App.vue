@@ -985,7 +985,14 @@ function collapseAll() {
   expandedProjects.value = new Set()
 }
 
+// 已删会话的墓碑：删除广播摘掉的是**当前**树里的那一行，但此刻可能有一次树重拉在飞
+// （它的响应是删除之前取的），落地时会把整棵树覆盖回去——刚删掉的会话又冒回侧栏，
+// 点进去是死链（404）。墓碑在每次建树时把这些 id 滤掉，堵住这条竞态。
+// 会话 id 是 ULID、不会被复用，所以滤掉不会误伤别的东西。
+const deletedSessionIds = new Set<string>()
+
 function removeSessionFromTree(id: string) {
+  deletedSessionIds.add(id)
   for (const g of sidebarGroups.value) g.sessions = g.sessions.filter((s) => s.id !== id)
   looseSessions.value = looseSessions.value.filter((s) => s.id !== id)
 }
@@ -1258,6 +1265,9 @@ async function loadSidebarTree() {
     const byWorkspace = new Map<string, SessionListItem[]>()
     const loose: SessionListItem[] = []
     for (const s of [...sessRes.sessions].sort(byCreatedDesc)) {
+      // 墓碑：删除之后才落地的列表（在飞的重拉、删除后紧接着的一次重拉）仍可能带着
+      // 那一行。滤掉它——已删的会话不该再回到侧栏。
+      if (deletedSessionIds.has(s.id)) continue
       if (!s.workspaceId) {
         loose.push(s)
         continue

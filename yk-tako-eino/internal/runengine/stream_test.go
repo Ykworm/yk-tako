@@ -227,3 +227,54 @@ func TestDurableRunStreamBacklogBeyondBatch(t *testing.T) {
 	}
 	assertStreamBacklogBeyondBatch(t, s, rid, p)
 }
+
+// 7. 单批上限 W=0：ReadFrames 走「只答存在性」的探测分支（redisstore.go:154 /
+//    durable_live.go:65），永远返回空批。handler 判「读满」时必须把空批排除，
+//    否则它不睡地空转（每轮读 0 条、100% CPU）。
+//    判据是**心跳条数**：心跳按 sseHeartbeatInterval 写一次。空转时循环体每轮都跑，
+//    300ms 内能写几百上千条；睡对了（tail=20ms）就只有十几条。
+//    注意不能用「handler 是否返回」当判据：ctx 到期后 ReadFrames 报错也会让它返回，
+//    两种实现都返回，红绿不分。
+func TestRunStreamBatchWindowZeroDoesNotSpin(t *testing.T) {
+	oldTail, oldBeat := sseTailInterval, sseHeartbeatInterval
+	sseTailInterval, sseHeartbeatInterval = 20*time.Millisecond, time.Millisecond
+	defer func() { sseTailInterval, sseHeartbeatInterval = oldTail, oldBeat }()
+
+	s := newTestStore(t, testLease, testTTL)
+	sid, rid := SessionID("s_1"), RunID("r_1")
+	s.mustAcquire(t, sid, rid, "m_1", "hi")
+	// 写一帧 → runlive 键存在（exists=true）：空转的前提是「键在、但一帧也读不出来」。
+	// 没有这一步，handler 会因 !exists 直接回 gone 退出，压根走不到循环体。
+	s.mustDelta(t, context.Background(), rid, "x")
+
+	gin.SetMode(gin.TestMode)
+	srv := &Server{store: s, w: 0}
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("tako.principal", testOwner); c.Next() })
+	r.GET("/api/runs/:runId/stream", srv.getRunStream)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest("GET", "/api/runs/"+string(rid)+"/stream", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		r.ServeHTTP(rec, req)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("W=0 时流 handler 没有退出：它不睡地空转，ctx 到期也不返回")
+	}
+	body := rec.Body.String()
+	// 睡对了：300ms / 20ms ≈ 15 轮，每轮一条心跳。空转：几百上千条。
+	if pings := strings.Count(body, ": ping\n\n"); pings > 60 {
+		t.Errorf("W=0 时 handler 在空转：300ms 内写了 %d 条心跳（睡对了应 ≤ 60）", pings)
+	}
+	// W=0 的语义是「只答存在性」：流这一路读不出帧（frames 端点同样读不出）。
+	if strings.Contains(body, "event: frame") {
+		t.Errorf("W=0 时不该推出帧，body =\n%s", body)
+	}
+}

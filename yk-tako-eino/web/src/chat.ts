@@ -206,6 +206,13 @@ const STREAM_RETRY_MS = 3000
 // assistant 行入 runlog），所以状态落定必然意味着 runlog 已定稿；terminal 帧是提交后的 Redis 半、
 // 可能比状态晚到，收口本就以 log 为准，这一拍只会让收口提前，不会误收。
 const STATUS_EVERY_MS = 2000
+// 看门狗（半开流，doc/31 §11）：流可以「连着、但不推帧、也不报错」——服务端那半边已经死了，
+// 中间那层代理却把连接留着（上游一死浏览器收不到 FIN/error，于是一条流静默地挂着）。
+// 这时状态查询照常说 run 在跑，页内就永远等不到帧，页面上只剩一个转圈。
+// 判据：连着几拍没有新帧到过（一拍 = STATUS_EVERY_MS）。动作：重放重接管。
+// 8 拍 ≈ 16s；连着几次都没救回来就翻倍退避（最长 64 拍 ≈ 128s），一收到帧就清零。
+const WATCHDOG_QUIET_TICKS = 8
+const WATCHDOG_MAX_TICKS = 64
 // 窗口化初始游标 = max(0, 高水位 - HISTORY_WINDOW)（19v6-01 §3：初始值不是 0；窗口大小客户端定）。
 // 10 = 刷新后先见最近五轮，更早的上滚翻页拿（U5）。
 const HISTORY_WINDOW = 10
@@ -745,6 +752,13 @@ export function useChat() {
     let unknownStreak = 0
     // 当前这条流开了之后还没等到第一帧（重放没开始）：这时不重复开新流。
     let awaitingReplay = false
+    // 已应用过的最大 eventOffset：帧契约自带的去重规则（19v6-01 §2「见过的 eventOffset 跳过」）。
+    // 看门狗重放时靠它跳过旧帧——不跳过，同一段正文就会被拼两遍。
+    let lastAppliedOffset = 0
+    // 看门狗计数：连续几拍没有新帧到过（收到帧即清零）。
+    let quietTicks = 0
+    // 看门狗连着几次都没把流救回来（用来退避，别在安静期反复重放）。
+    let watchdogFires = 0
     // 实时分段（doc/47 §5.5）：question 帧到达即封口当前段；封口后第一条正文/工具帧先
     // 新起一段再落内容。答案气泡由 qa 块按 answered 自动渲染，不用额外 push。
     let current = assistant
@@ -925,12 +939,16 @@ export function useChat() {
     }
 
     // reattach（D3）：重新接管 = 关旧流 → 从第 1 帧重放。触发点：后台实例被切回（setActive(true)）、
-    // 断流后的重连定时器、状态查询恢复（引擎刚才连不上、现在通了）。
+    // 断流后的重连定时器、状态查询恢复（引擎刚才连不上、现在通了）、看门狗（流半开）。
     //
     // **清场推迟到重放的第一帧到达**：服务端连不上时新流一个帧都拿不到，先清空再开流会把
     // 用户已经看到的正文抹掉、还把状态改回 streaming（离线提示消失）。所以这里只关旧流、换序号，
     // 等第一条重放帧真的到了才作废分段气泡、清空流式字段并置 streaming。
-    const reattach = () => {
+    //
+    // preserve=true（看门狗那一路）：**不清场**——屏上已经有的正文一个字都不动，重放里的
+    // 旧帧按 eventOffset 跳过（lastAppliedOffset），只补新帧。安静期（长工具调用、模型还在想）
+    // 触发看门狗时，用户看到的正文不会闪一下。
+    const reattach = (preserve = false) => {
       if (stopped || settling || token !== pollToken || !active.value) return
       closeStream()
       clearRetry()
@@ -962,6 +980,8 @@ export function useChat() {
           sealed = false
           segIndex = 0
           awaitingReplay = false
+          // 清场 = 这段正文作废重来，重放从第 1 帧起 → 游标也归零。
+          lastAppliedOffset = 0
         }
         next.addEventListener('frame', (ev) => {
           if (!isCurrent(seq, next)) return
@@ -972,13 +992,27 @@ export function useChat() {
             return // 坏 JSON 只丢这一条；收口会从 log 整场重建
           }
           framesSinceTick++
-          if (!replayed) {
-            replayed = true
-            resetLive()
+          quietTicks = 0
+          watchdogFires = 0
+          if (!preserve) {
+            if (!replayed) {
+              replayed = true
+              resetLive()
+            }
+          } else {
+            // 不清场的一路：这条连接是活的（哪怕这一帧是旧帧、下面会被跳过），
+            // 屏上的正文不动。
+            awaitingReplay = false
           }
           if (f.kind === 'terminal') {
             void settle(f.status ?? 'complete')
             return
+          }
+          // 见过的 eventOffset 跳过（帧契约自带的去重规则）：看门狗重放时旧帧不再拼第二遍。
+          // eventOffset 缺省（写侧不设、读侧注入，理论上总有）时不套去重，照常应用。
+          if (typeof f.eventOffset === 'number') {
+            if (f.eventOffset <= lastAppliedOffset) return
+            lastAppliedOffset = f.eventOffset
           }
           applyFrame(f)
         })
@@ -1052,6 +1086,22 @@ export function useChat() {
         // 查询通了、run 还在跑，但屏上是 offline（断流后，或刚才连不上）：旧流可能已经死了，
         // 重新接管（D3 从第 1 帧重放）。有重连定时器在等、或新流还没等到第一帧时不重复开。
         if (current.state === 'offline' && retryTimer === null && !awaitingReplay) reattach()
+      }
+      // 看门狗（半开流）：run 还活着、这一拍也没有新帧到过、而手上这条流还开着——
+      // 说明这条流不推帧也不报错（服务端那半边已经死了，中间那层代理却把连接留着）。
+      // 这时重放重接管（不清场：屏上的正文不动，旧帧按 eventOffset 跳过，只补新帧）。
+      // 安静期（长工具调用、模型还在想）也会走到这里：重放是幂等的，代价只是多一条连接，
+      // 所以连着几次没救回来就翻倍退避，别在安静期反复重放。
+      if (probe === 'live' && quiet && es !== null && retryTimer === null) {
+        quietTicks++
+        const limit = Math.min(WATCHDOG_QUIET_TICKS * 2 ** watchdogFires, WATCHDOG_MAX_TICKS)
+        if (quietTicks >= limit) {
+          quietTicks = 0
+          watchdogFires++
+          reattach(true)
+        }
+      } else {
+        quietTicks = 0
       }
       scheduleStatus()
     }
