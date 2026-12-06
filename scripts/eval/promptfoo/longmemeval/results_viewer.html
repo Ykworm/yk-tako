@@ -59,21 +59,86 @@
     }
     button.secondary { background: #fff; color: var(--ink); border-color: var(--line); }
     label.file input { display: none; }
-    main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr); gap: 0; min-height: calc(100vh - 5.5rem); }
-    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-    .list, .detail {
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) minmax(280px, 1fr) minmax(320px, 1.1fr);
+      min-height: calc(100vh - 5.5rem);
+    }
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      .summary, .list, .detail { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+    .summary, .list, .detail {
       background: var(--panel);
       border-right: 1px solid var(--line);
       overflow: auto;
       max-height: calc(100vh - 5.5rem);
     }
     .detail { border-right: 0; padding: 1.25rem 1.5rem; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 0.55rem 0.85rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
-    tr { cursor: pointer; }
-    tr:hover td { background: #fafaf9; }
-    tr.active td { background: #ecfdf5; }
+    .summary { padding: 1rem 1.1rem 1.5rem; }
+    .summary h2 {
+      margin: 0 0 0.65rem;
+      font-size: 0.95rem;
+    }
+    .summary h3 {
+      margin: 1rem 0 0.4rem;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 650;
+    }
+    .summary table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .summary th, .summary td {
+      text-align: left;
+      padding: 0.35rem 0.3rem;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    .summary th {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .summary tr.clickable { cursor: pointer; }
+    .summary tr.clickable:hover td { background: #fafaf9; }
+    .summary tr.active td { background: #ecfdf5; }
+    .note {
+      margin: 0.5rem 0 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.4;
+    }
+    .bar {
+      height: 6px;
+      background: #f5f5f4;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 0.2rem;
+      display: flex;
+    }
+    .bar .p { background: var(--pass); }
+    .bar .f { background: var(--fail); }
+    .bar .u { background: #d6d3d1; }
+    table.list-table { width: 100%; border-collapse: collapse; }
+    .list-table th, .list-table td {
+      text-align: left;
+      padding: 0.55rem 0.85rem;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    .list-table th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .list-table tr { cursor: pointer; }
+    .list-table tr:hover td { background: #fafaf9; }
+    .list-table tr.active td { background: #ecfdf5; }
     .pill {
       display: inline-block;
       padding: 0.1rem 0.45rem;
@@ -95,6 +160,72 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    pre.block.json {
+      max-height: 28rem;
+      overflow: auto;
+      font-size: 0.78rem;
+      line-height: 1.4;
+      margin: 0;
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
+    .json-panel {
+      margin: 0.75rem 0 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .json-panel-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.45rem;
+      border-bottom: 1px solid var(--line);
+      background: #fafaf9;
+    }
+    .json-tabs {
+      display: flex;
+      gap: 0.25rem;
+      flex: 1;
+      min-width: 0;
+    }
+    .json-tab {
+      font: inherit;
+      font-size: 0.78rem;
+      padding: 0.28rem 0.55rem;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .json-tab:hover { color: var(--ink); background: #fff; border-color: var(--line); }
+    .json-tab.active {
+      color: var(--ink);
+      background: #fff;
+      border-color: var(--line);
+      font-weight: 600;
+    }
+    .json-copy {
+      font: inherit;
+      font-size: 0.75rem;
+      padding: 0.28rem 0.55rem;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .json-copy:hover { border-color: var(--accent); color: var(--accent); }
+    .json-copy.copied { border-color: var(--pass); color: var(--pass); }
+    .json-meta {
+      font-size: 0.72rem;
+      color: var(--muted);
+      padding: 0.35rem 0.75rem 0;
+    }
+    .json-panel .block.json { border: 0; border-radius: 0; }
     .stats { display: flex; gap: 0.75rem; flex-wrap: wrap; }
     .stat {
       padding: 0.35rem 0.6rem;
@@ -104,24 +235,52 @@
       font-size: 0.85rem;
     }
     .empty { padding: 2rem 1.5rem; color: var(--muted); }
-    h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
-    h3 { margin: 1.1rem 0 0.35rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    h2.detail-title { margin: 0 0 0.5rem; font-size: 1.05rem; }
+    h3.detail-h {
+      margin: 1.1rem 0 0.35rem;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .rate { font-variant-numeric: tabular-nums; white-space: nowrap; }
   </style>
 </head>
 <body>
   <header>
     <div>
       <h1>LongMemEval 结果</h1>
-      <div class="sub">按 question_id 浏览 · 数据目录 <span class="mono">tmp/longmemeval-results/by_question/</span></div>
+      <div class="sub">按题型／拒答／tier 看分 · <span class="mono">tmp/longmemeval-results/</span></div>
     </div>
     <div class="controls">
       <div class="stats" id="stats"></div>
-      <input type="search" id="q" placeholder="筛 question_id / 题型…" />
+      <input type="search" id="q" placeholder="筛 question_id / 题型 / hypothesis…" />
+      <select id="filterType">
+        <option value="">全部题型</option>
+      </select>
+      <select id="filterAbs">
+        <option value="">拒答：全部</option>
+        <option value="yes">仅拒答 (_abs)</option>
+        <option value="no">非拒答</option>
+      </select>
+      <select id="filterTier">
+        <option value="">全部 tier</option>
+        <option value="core">core</option>
+        <option value="conditional">conditional</option>
+        <option value="unset">unset</option>
+      </select>
       <select id="filterLabel">
         <option value="">全部判分</option>
         <option value="pass">PASS</option>
         <option value="fail">FAIL</option>
         <option value="unknown">未知</option>
+      </select>
+      <select id="sortBy" title="列表排序">
+        <option value="id">排序：question_id</option>
+        <option value="tokens_desc">排序：total tokens ↓</option>
+        <option value="tokens_asc">排序：total tokens ↑</option>
+        <option value="completion_desc">排序：completion ↓</option>
+        <option value="prompt_desc">排序：prompt ↓</option>
       </select>
       <button type="button" class="secondary" id="reload">从服务端刷新</button>
       <label class="file">打开 JSON 文件…
@@ -129,32 +288,52 @@
       </label>
     </div>
   </header>
-  <main>
+  <div class="layout">
+    <aside class="summary" id="summaryPane">
+      <h2>Summary</h2>
+      <p class="note">加载结果后显示 overall 与各维度。</p>
+    </aside>
     <section class="list">
-      <table>
+      <table class="list-table">
         <thead>
           <tr>
             <th>question_id</th>
             <th>题型</th>
             <th>判分</th>
-            <th>ingest</th>
+            <th>Judge tokens</th>
+            <th>tier</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>
       <div class="empty" id="empty">还没有结果。用下面方式之一加载：<br />
-        1）在本目录跑 <span class="mono">python3 view_results.py</span> 后点「从服务端刷新」<br />
+        1）跑 <span class="mono">python3 view_results.py</span> 后点「从服务端刷新」<br />
         2）或用「打开 JSON 文件」选中 <span class="mono">by_question/*.json</span>
       </div>
     </section>
     <section class="detail" id="detail">
-      <p class="muted">点左侧一行查看 hypothesis 与 Judge 摘要。</p>
+      <p class="muted">点中间一行查看 hypothesis、Judge、原 sessions 与抽取后 items。</p>
     </section>
-  </main>
+  </div>
   <script>
     /** @type {Record<string, any>} */
     let byId = {};
+    /** @type {Record<string, any>} */
+    let goldenById = {};
+    /** @type {any} */
+    let serverSummary = null;
     let activeId = null;
+    let activeDim = null; // {kind, key}
+    let detailSeq = 0;
+
+    const TYPE_LABEL = {
+      "knowledge-update": "知识更新",
+      "single-session-user": "单场用户事实",
+      "multi-session": "跨多场聚合",
+      "temporal-reasoning": "时间推理",
+      "single-session-preference": "偏好",
+      "single-session-assistant": "助手自述",
+    };
 
     function labelOf(row) {
       const v = row.autoeval_label ?? row.label;
@@ -166,38 +345,313 @@
       return "unknown";
     }
 
+    function enrich(row) {
+      const id = String(row.question_id || "");
+      const g = goldenById[id] || {};
+      const abstention = ("abstention" in row)
+        ? !!row.abstention
+        : (("abstention" in g) ? !!g.abstention : id.endsWith("_abs"));
+      const tier = row.tier || g.tier || "unset";
+      const question_type = row.question_type || g.question_type || "unknown";
+      return { ...row, question_id: id, abstention, tier, question_type };
+    }
+
     function pill(label) {
       const text = label === "pass" ? "PASS" : label === "fail" ? "FAIL" : "—";
       return `<span class="pill ${label}">${text}</span>`;
     }
 
-    function rowsFiltered() {
-      const q = document.getElementById("q").value.trim().toLowerCase();
-      const fl = document.getElementById("filterLabel").value;
-      return Object.values(byId).filter((row) => {
-        const id = String(row.question_id || "");
-        const typ = String(row.question_type || "");
-        const lab = labelOf(row);
-        if (fl && lab !== fl) return false;
-        if (!q) return true;
-        return id.toLowerCase().includes(q) || typ.toLowerCase().includes(q);
-      }).sort((a, b) => String(a.question_id).localeCompare(String(b.question_id)));
+    function usageOf(row) {
+      const u = row.judge_usage || row.usage || {};
+      const num = (v) => (typeof v === "number" && !Number.isNaN(v) ? v : null);
+      return {
+        prompt_tokens: num(u.prompt_tokens),
+        completion_tokens: num(u.completion_tokens),
+        total_tokens: num(u.total_tokens),
+      };
     }
 
-    function renderStats() {
-      const all = Object.values(byId);
+    function tokenSortKey(row, field) {
+      const v = usageOf(row)[field];
+      return v == null ? -1 : v;
+    }
+
+    function formatTokens(row) {
+      const u = usageOf(row);
+      if (u.total_tokens == null && u.prompt_tokens == null && u.completion_tokens == null) {
+        return `<span class="muted">—</span>`;
+      }
+      const total = u.total_tokens != null ? String(u.total_tokens) : "—";
+      const detail = (u.prompt_tokens != null || u.completion_tokens != null)
+        ? `<div class="muted" style="font-size:0.72rem">${u.prompt_tokens ?? "—"}+${u.completion_tokens ?? "—"}</div>`
+        : "";
+      return `<span class="mono rate">${total}</span>${detail}`;
+    }
+
+    function rateText(st) {
+      if (!st || st.pass_rate == null) return "—";
+      return `${(st.pass_rate * 100).toFixed(1)}%`;
+    }
+
+    function barHtml(st) {
+      const n = st.n || 0;
+      if (!n) return "";
+      const pw = (100 * (st.pass || 0) / n).toFixed(2);
+      const fw = (100 * (st.fail || 0) / n).toFixed(2);
+      const uw = (100 * (st.unknown || 0) / n).toFixed(2);
+      return `<div class="bar"><span class="p" style="width:${pw}%"></span><span class="f" style="width:${fw}%"></span><span class="u" style="width:${uw}%"></span></div>`;
+    }
+
+    function bucketLocal(rows) {
       let p = 0, f = 0, u = 0;
-      for (const row of all) {
+      for (const row of rows) {
         const lab = labelOf(row);
         if (lab === "pass") p++;
         else if (lab === "fail") f++;
         else u++;
       }
+      const judged = p + f;
+      return {
+        n: rows.length,
+        pass: p,
+        fail: f,
+        unknown: u,
+        judged,
+        pass_rate: judged ? p / judged : null,
+      };
+    }
+
+    function computeSummaryFromRows() {
+      const rows = Object.values(byId).map(enrich);
+      const byType = {};
+      const byAbs = { abstention: [], non_abstention: [] };
+      const byTier = {};
+      const byTypeAbs = {};
+      for (const row of rows) {
+        (byType[row.question_type] ||= []).push(row);
+        (row.abstention ? byAbs.abstention : byAbs.non_abstention).push(row);
+        (byTier[row.tier] ||= []).push(row);
+        const k = `${row.question_type}|${row.abstention ? "abstention" : "non_abstention"}`;
+        (byTypeAbs[k] ||= []).push(row);
+      }
+      const map = (obj) => Object.fromEntries(
+        Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, bucketLocal(v)])
+      );
+      let golden_coverage = null;
+      let missing_question_ids = [];
+      if (Object.keys(goldenById).length) {
+        const expected = new Set(Object.keys(goldenById));
+        const got = new Set(rows.map((r) => r.question_id));
+        missing_question_ids = [...expected].filter((id) => !got.has(id)).sort();
+        const typeCounts = {};
+        const tierCounts = {};
+        let absN = 0;
+        for (const g of Object.values(goldenById)) {
+          typeCounts[g.question_type] = (typeCounts[g.question_type] || 0) + 1;
+          tierCounts[g.tier || "unset"] = (tierCounts[g.tier || "unset"] || 0) + 1;
+          if (g.abstention) absN++;
+        }
+        golden_coverage = {
+          total: expected.size,
+          have: [...got].filter((id) => expected.has(id)).length,
+          missing: missing_question_ids.length,
+          extra: [...got].filter((id) => !expected.has(id)).length,
+          by_type: typeCounts,
+          by_tier: tierCounts,
+          abstention: absN,
+        };
+      }
+      return {
+        overall: bucketLocal(rows),
+        by_question_type: map(byType),
+        by_abstention: map(byAbs),
+        by_tier: map(byTier),
+        by_question_type_and_abstention: map(byTypeAbs),
+        golden_coverage,
+        missing_question_ids,
+        note: "按题型／拒答／tier 看分；overall 只作合计，不作发布单一分数",
+        _local: true,
+      };
+    }
+
+    function activeSummary() {
+      // Prefer live recompute so filters / local files stay consistent; merge note from server if present
+      const s = computeSummaryFromRows();
+      if (serverSummary && serverSummary.note) s.note = serverSummary.note;
+      return s;
+    }
+
+    function dimMatch(row, kind, key) {
+      if (kind === "type") return row.question_type === key;
+      if (kind === "abs") return (row.abstention ? "abstention" : "non_abstention") === key;
+      if (kind === "tier") return row.tier === key;
+      if (kind === "type_abs") {
+        const [t, a] = key.split("|");
+        return row.question_type === t && (row.abstention ? "abstention" : "non_abstention") === a;
+      }
+      return true;
+    }
+
+    function rowsFiltered() {
+      const q = document.getElementById("q").value.trim().toLowerCase();
+      const fl = document.getElementById("filterLabel").value;
+      const ft = document.getElementById("filterType").value;
+      const fa = document.getElementById("filterAbs").value;
+      const ftier = document.getElementById("filterTier").value;
+      const sortBy = document.getElementById("sortBy").value;
+      const rows = Object.values(byId).map(enrich).filter((row) => {
+        const lab = labelOf(row);
+        if (fl && lab !== fl) return false;
+        if (ft && row.question_type !== ft) return false;
+        if (fa === "yes" && !row.abstention) return false;
+        if (fa === "no" && row.abstention) return false;
+        if (ftier && row.tier !== ftier) return false;
+        if (activeDim && !dimMatch(row, activeDim.kind, activeDim.key)) return false;
+        if (!q) return true;
+        const hyp = String(row.hypothesis || "").toLowerCase();
+        return row.question_id.toLowerCase().includes(q)
+          || row.question_type.toLowerCase().includes(q)
+          || (TYPE_LABEL[row.question_type] || "").includes(q)
+          || hyp.includes(q);
+      });
+      rows.sort((a, b) => {
+        if (sortBy === "tokens_desc") return tokenSortKey(b, "total_tokens") - tokenSortKey(a, "total_tokens");
+        if (sortBy === "tokens_asc") return tokenSortKey(a, "total_tokens") - tokenSortKey(b, "total_tokens");
+        if (sortBy === "completion_desc") {
+          return tokenSortKey(b, "completion_tokens") - tokenSortKey(a, "completion_tokens");
+        }
+        if (sortBy === "prompt_desc") {
+          return tokenSortKey(b, "prompt_tokens") - tokenSortKey(a, "prompt_tokens");
+        }
+        return a.question_id.localeCompare(b.question_id);
+      });
+      return rows;
+    }
+
+    function fillTypeFilter(summary) {
+      const sel = document.getElementById("filterType");
+      const cur = sel.value;
+      const types = Object.keys(summary.by_question_type || {});
+      sel.innerHTML = `<option value="">全部题型</option>` + types.map((t) =>
+        `<option value="${escapeAttr(t)}">${escapeHtml(TYPE_LABEL[t] || t)} (${t})</option>`
+      ).join("");
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    }
+
+    function dimRow(kind, key, label, st) {
+      const active = activeDim && activeDim.kind === kind && activeDim.key === key ? "active" : "";
+      return `<tr class="clickable ${active}" data-kind="${escapeAttr(kind)}" data-key="${escapeAttr(key)}">
+        <td>${label}${barHtml(st)}</td>
+        <td class="rate">${st.n}</td>
+        <td class="rate">${st.pass}/${st.fail}/${st.unknown}</td>
+        <td class="rate">${rateText(st)}</td>
+      </tr>`;
+    }
+
+    function renderSummary() {
+      const summary = activeSummary();
+      const pane = document.getElementById("summaryPane");
+      const ov = summary.overall || { n: 0, pass: 0, fail: 0, unknown: 0, pass_rate: null };
+      fillTypeFilter(summary);
+
+      let covHtml = "";
+      const cov = summary.golden_coverage;
+      if (cov) {
+        covHtml = `
+          <h3>相对 golden 覆盖</h3>
+          <table>
+            <thead><tr><th>项</th><th>值</th></tr></thead>
+            <tbody>
+              <tr><td>已有结果 / golden 总数</td><td class="rate">${cov.have} / ${cov.total}</td></tr>
+              <tr><td>尚缺</td><td class="rate">${cov.missing}</td></tr>
+              <tr><td>golden 外多余</td><td class="rate">${cov.extra || 0}</td></tr>
+            </tbody>
+          </table>`;
+      }
+
+      const typeRows = Object.entries(summary.by_question_type || {}).map(([k, st]) =>
+        dimRow("type", k, `${escapeHtml(TYPE_LABEL[k] || k)}<div class="muted mono" style="font-size:0.72rem">${escapeHtml(k)}</div>`, st)
+      ).join("");
+
+      const absRows = Object.entries(summary.by_abstention || {}).map(([k, st]) =>
+        dimRow("abs", k, k === "abstention" ? "拒答 (_abs)" : "非拒答", st)
+      ).join("");
+
+      const tierRows = Object.entries(summary.by_tier || {}).map(([k, st]) =>
+        dimRow("tier", k, escapeHtml(k), st)
+      ).join("");
+
+      const typeAbsRows = Object.entries(summary.by_question_type_and_abstention || {}).map(([k, st]) => {
+        const [t, a] = k.split("|");
+        const label = `${escapeHtml(TYPE_LABEL[t] || t)} · ${a === "abstention" ? "拒答" : "非拒答"}`;
+        return dimRow("type_abs", k, label, st);
+      }).join("");
+
+      pane.innerHTML = `
+        <h2>Summary</h2>
+        <p class="note">${escapeHtml(summary.note || "")}</p>
+        <h3>Overall（合计，非发布单一分）</h3>
+        <table>
+          <thead><tr><th>维度</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>
+            ${dimRow("overall", "all", "全部已跑结果", ov)}
+          </tbody>
+        </table>
+        ${covHtml}
+        <h3>按题型</h3>
+        <table>
+          <thead><tr><th>题型</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>${typeRows || `<tr><td colspan="4" class="muted">无</td></tr>`}</tbody>
+        </table>
+        <h3>按拒答</h3>
+        <table>
+          <thead><tr><th>面</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>${absRows || `<tr><td colspan="4" class="muted">无</td></tr>`}</tbody>
+        </table>
+        <h3>按 tier</h3>
+        <table>
+          <thead><tr><th>tier</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>${tierRows || `<tr><td colspan="4" class="muted">无</td></tr>`}</tbody>
+        </table>
+        <h3>题型 × 拒答</h3>
+        <table>
+          <thead><tr><th>切片</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>${typeAbsRows || `<tr><td colspan="4" class="muted">无</td></tr>`}</tbody>
+        </table>
+      `;
+
+      pane.querySelectorAll("tr.clickable").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const kind = tr.getAttribute("data-kind");
+          const key = tr.getAttribute("data-key");
+          if (kind === "overall") {
+            activeDim = null;
+          } else if (activeDim && activeDim.kind === kind && activeDim.key === key) {
+            activeDim = null;
+          } else {
+            activeDim = { kind, key };
+          }
+          // sync dropdowns lightly
+          if (kind === "type") document.getElementById("filterType").value = activeDim ? key : "";
+          if (kind === "abs") {
+            document.getElementById("filterAbs").value = !activeDim ? "" : (key === "abstention" ? "yes" : "no");
+          }
+          if (kind === "tier") document.getElementById("filterTier").value = activeDim ? key : "";
+          renderList();
+          renderSummary();
+        });
+      });
+    }
+
+    function renderStats() {
+      const ov = activeSummary().overall || {};
+      const rate = ov.pass_rate == null ? "—" : `${(ov.pass_rate * 100).toFixed(1)}%`;
       document.getElementById("stats").innerHTML = `
-        <span class="stat">题数 ${all.length}</span>
-        <span class="stat">PASS ${p}</span>
-        <span class="stat">FAIL ${f}</span>
-        <span class="stat">未知 ${u}</span>`;
+        <span class="stat">题数 ${ov.n || 0}</span>
+        <span class="stat">PASS ${ov.pass || 0}</span>
+        <span class="stat">FAIL ${ov.fail || 0}</span>
+        <span class="stat">未知 ${ov.unknown || 0}</span>
+        <span class="stat">合计 pass rate ${rate}</span>`;
     }
 
     function renderList() {
@@ -208,49 +662,175 @@
       empty.style.display = Object.keys(byId).length ? "none" : "block";
       for (const row of rows) {
         const tr = document.createElement("tr");
-        const id = String(row.question_id || "");
-        if (id === activeId) tr.classList.add("active");
+        if (row.question_id === activeId) tr.classList.add("active");
         tr.innerHTML = `
-          <td class="mono">${escapeHtml(id)}</td>
-          <td>${escapeHtml(String(row.question_type || "—"))}</td>
+          <td class="mono">${escapeHtml(row.question_id)}${row.abstention ? ' <span class="muted">abs</span>' : ""}</td>
+          <td>${escapeHtml(TYPE_LABEL[row.question_type] || row.question_type)}</td>
           <td>${pill(labelOf(row))}</td>
-          <td class="muted">${escapeHtml(String(row.ingest || "—"))}</td>`;
-        tr.addEventListener("click", () => selectRow(id));
+          <td>${formatTokens(row)}</td>
+          <td class="muted">${escapeHtml(String(row.tier || "—"))}</td>`;
+        tr.addEventListener("click", () => selectRow(row.question_id));
         tb.appendChild(tr);
       }
       renderStats();
     }
 
+    function prettyJson(data) {
+      return JSON.stringify(data, null, 2);
+    }
+
+    async function fetchJson(url) {
+      const r = await fetch(url, { cache: "no-store" });
+      const text = await r.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (_) { body = text; }
+      return { ok: r.ok, status: r.status, body };
+    }
+
+    function jsonTextOf({ ok, status, body }, emptyHint) {
+      if (!ok) {
+        if (body && typeof body === "object" && body.error) return prettyJson(body);
+        return `${emptyHint}（HTTP ${status}）`;
+      }
+      return typeof body === "string" ? body : prettyJson(body);
+    }
+
+    function bindJsonPanel(root, id) {
+      const tabs = [...root.querySelectorAll(".json-tab")];
+      const panes = {
+        sessions: root.querySelector('[data-pane="sessions"]'),
+        items: root.querySelector('[data-pane="items"]'),
+      };
+      const meta = root.querySelector("[data-json-meta]");
+      const copyBtn = root.querySelector("[data-json-copy]");
+      const paths = {
+        sessions: `GET /sessions/${id}.json`,
+        items: `GET /fixtures/${id}/items.json`,
+      };
+      let active = "sessions";
+
+      function show(whichtab) {
+        active = whichtab;
+        for (const tab of tabs) {
+          tab.classList.toggle("active", tab.dataset.tab === active);
+        }
+        for (const [key, pane] of Object.entries(panes)) {
+          if (pane) pane.hidden = key !== active;
+        }
+        if (meta) meta.textContent = paths[active] || "";
+        if (copyBtn) {
+          copyBtn.textContent = "Copy";
+          copyBtn.classList.remove("copied");
+        }
+      }
+
+      for (const tab of tabs) {
+        tab.addEventListener("click", () => show(tab.dataset.tab));
+      }
+      if (copyBtn) {
+        copyBtn.addEventListener("click", async () => {
+          const pane = panes[active];
+          const text = pane ? pane.textContent : "";
+          try {
+            await navigator.clipboard.writeText(text || "");
+            copyBtn.textContent = "Copied";
+            copyBtn.classList.add("copied");
+            setTimeout(() => {
+              if (copyBtn.textContent === "Copied") {
+                copyBtn.textContent = "Copy";
+                copyBtn.classList.remove("copied");
+              }
+            }, 1200);
+          } catch (_) {
+            copyBtn.textContent = "Copy failed";
+          }
+        });
+      }
+      show("sessions");
+      return panes;
+    }
+
     function selectRow(id) {
       activeId = id;
-      const row = byId[id];
+      const row = enrich(byId[id] || {});
       renderList();
       const el = document.getElementById("detail");
-      if (!row) {
+      if (!byId[id]) {
         el.innerHTML = `<p class="muted">无数据</p>`;
         return;
       }
       const lab = labelOf(row);
+      const u = usageOf(row);
+      const usageLine = (u.total_tokens == null && u.prompt_tokens == null && u.completion_tokens == null)
+        ? "—"
+        : `total=${u.total_tokens ?? "—"}  prompt=${u.prompt_tokens ?? "—"}  completion=${u.completion_tokens ?? "—"}`;
+      const seq = ++detailSeq;
       el.innerHTML = `
-        <h2 class="mono">${escapeHtml(id)}</h2>
-        <div class="muted">${escapeHtml(String(row.question_type || ""))} · ingest=${escapeHtml(String(row.ingest || "—"))} · ${pill(lab)}</div>
-        <h3>question</h3>
+        <h2 class="detail-title mono">${escapeHtml(id)}</h2>
+        <div class="muted">${escapeHtml(TYPE_LABEL[row.question_type] || row.question_type)} ·
+          ${row.abstention ? "拒答" : "非拒答"} · tier=${escapeHtml(String(row.tier))} ·
+          ingest=${escapeHtml(String(row.ingest || "—"))} · ${pill(lab)}</div>
+        <h3 class="detail-h">question</h3>
         <div class="block">${escapeHtml(String(row.question || "—"))}</div>
-        <h3>answer（金标）</h3>
+        <h3 class="detail-h">answer（金标）</h3>
         <div class="block">${escapeHtml(String(row.answer || "—"))}</div>
-        <h3>hypothesis</h3>
+        <h3 class="detail-h">hypothesis</h3>
         <div class="block">${escapeHtml(String(row.hypothesis || "—"))}</div>
-        <h3>Judge</h3>
+        <h3 class="detail-h">Judge</h3>
         <div class="block">${escapeHtml(String(row.judge_raw || row.judge || JSON.stringify(row.autoeval_label ?? lab, null, 2)))}</div>
-        <h3>更新时间</h3>
+        <h3 class="detail-h">Judge tokens</h3>
+        <div class="muted mono">${escapeHtml(usageLine)}</div>
+        <h3 class="detail-h">更新时间</h3>
         <div class="muted mono">${escapeHtml(String(row.updated_at || row.finished_at || "—"))}</div>
+        <h3 class="detail-h">Sessions / Items</h3>
+        <div class="json-panel" id="detail-json-panel">
+          <div class="json-panel-bar">
+            <div class="json-tabs">
+              <button type="button" class="json-tab active" data-tab="sessions">原 sessions</button>
+              <button type="button" class="json-tab" data-tab="items">抽取后 items</button>
+            </div>
+            <button type="button" class="json-copy" data-json-copy>Copy</button>
+          </div>
+          <p class="json-meta mono" data-json-meta></p>
+          <pre class="block json mono" data-pane="sessions">加载中…</pre>
+          <pre class="block json mono" data-pane="items" hidden>加载中…</pre>
+        </div>
       `;
+
+      const panel = document.getElementById("detail-json-panel");
+      const panes = bindJsonPanel(panel, id);
+      Promise.all([
+        fetchJson(`./sessions/${encodeURIComponent(id)}.json`),
+        fetchJson(`./fixtures/${encodeURIComponent(id)}/items.json`),
+      ]).then(([sessions, items]) => {
+        if (seq !== detailSeq) return;
+        if (panes.sessions) {
+          panes.sessions.textContent = jsonTextOf(
+            sessions,
+            "无 oracle sessions；确认 data/longmemeval_oracle.json 且用 view_results.py 起服务",
+          );
+        }
+        if (panes.items) {
+          panes.items.textContent = jsonTextOf(
+            items,
+            "无夹具；确认 fixtures/<qid>/items.json 存在",
+          );
+        }
+      }).catch((e) => {
+        if (seq !== detailSeq) return;
+        const msg = "加载失败：" + e;
+        if (panes.sessions) panes.sessions.textContent = msg;
+        if (panes.items) panes.items.textContent = msg;
+      });
     }
 
     function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, (c) => ({
+      return String(s).replace(/[&<>"']/g, (c) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       })[c]);
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/\n/g, " ");
     }
 
     function ingestRows(rows) {
@@ -258,41 +838,89 @@
         if (!row || !row.question_id) continue;
         byId[String(row.question_id)] = row;
       }
+      renderSummary();
       renderList();
       if (activeId && byId[activeId]) selectRow(activeId);
     }
 
+    async function loadGolden() {
+      try {
+        const r = await fetch("./golden_set.json", { cache: "no-store" });
+        if (!r.ok) return;
+        const g = await r.json();
+        goldenById = {};
+        for (const q of (g.questions || [])) {
+          goldenById[q.question_id] = q;
+        }
+      } catch (_) { /* optional */ }
+    }
+
     async function loadFromServer() {
       try {
+        await loadGolden();
+        try {
+          const s = await fetch("./summary.json", { cache: "no-store" });
+          if (s.ok) serverSummary = await s.json();
+        } catch (_) { serverSummary = null; }
+
         const idx = await fetch("./by_question/index.json", { cache: "no-store" });
         if (!idx.ok) throw new Error("no index");
         const list = await idx.json();
         const ids = Array.isArray(list) ? list : (list.question_ids || []);
         const rows = [];
-        for (const id of ids) {
-          const r = await fetch(`./by_question/${encodeURIComponent(id)}.json`, { cache: "no-store" });
-          if (r.ok) rows.push(await r.json());
+        // fetch in small parallel batches
+        const chunk = 40;
+        for (let i = 0; i < ids.length; i += chunk) {
+          const part = ids.slice(i, i + chunk);
+          const got = await Promise.all(part.map(async (id) => {
+            const r = await fetch(`./by_question/${encodeURIComponent(id)}.json`, { cache: "no-store" });
+            return r.ok ? r.json() : null;
+          }));
+          rows.push(...got.filter(Boolean));
         }
         byId = {};
         ingestRows(rows);
       } catch (e) {
         alert("服务端加载失败。请先运行 python3 view_results.py，或改用「打开 JSON 文件」。\n" + e);
+        renderSummary();
+        renderList();
       }
     }
 
+    function rerender() {
+      renderSummary();
+      renderList();
+    }
+
     document.getElementById("reload").addEventListener("click", loadFromServer);
-    document.getElementById("q").addEventListener("input", renderList);
-    document.getElementById("filterLabel").addEventListener("change", renderList);
+    document.getElementById("q").addEventListener("input", rerender);
+    document.getElementById("filterLabel").addEventListener("change", () => { activeDim = null; rerender(); });
+    document.getElementById("filterType").addEventListener("change", () => { activeDim = null; rerender(); });
+    document.getElementById("filterAbs").addEventListener("change", () => { activeDim = null; rerender(); });
+    document.getElementById("filterTier").addEventListener("change", () => { activeDim = null; rerender(); });
+    document.getElementById("sortBy").addEventListener("change", rerender);
     document.getElementById("files").addEventListener("change", async (ev) => {
       const files = [...ev.target.files];
       const rows = [];
       for (const f of files) {
-        rows.push(JSON.parse(await f.text()));
+        const text = await f.text();
+        const data = JSON.parse(text);
+        if (data && Array.isArray(data.questions) && data.name) {
+          // golden_set dropped in
+          goldenById = {};
+          for (const q of data.questions) goldenById[q.question_id] = q;
+          continue;
+        }
+        if (data && data.by_question_type && data.overall) {
+          serverSummary = data;
+          continue;
+        }
+        rows.push(data);
       }
-      ingestRows(rows);
+      if (rows.length) ingestRows(rows);
+      else rerender();
     });
 
-    // 若由 view_results.py 托管，自动拉一次
     loadFromServer().catch(() => {});
   </script>
 </body>

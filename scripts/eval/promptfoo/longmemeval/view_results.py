@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Serve LongMemEval result viewer over HTTP (file:// cannot fetch JSON).
 
-Rebuilds by_question/index.json, then serves tmp/longmemeval-results/ so the
-viewer can load ./by_question/<qid>.json.
+Rebuilds by_question/index.json + summary.json（含各题型／拒答／tier），
+then serves tmp/longmemeval-results/ so the viewer can load them.
+
+Extra paths（详情栏用）:
+  GET /sessions/<qid>.json   ← oracle 里该题的 haystack_sessions 等
+  GET /fixtures/<qid>/…      ← remember／batch 落盘的夹具（items.json 等）
 
 Usage (repo root or this directory):
   python3 scripts/eval/promptfoo/longmemeval/view_results.py
@@ -16,24 +20,122 @@ import json
 import shutil
 import sys
 from functools import partial
+from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from summary import write_summary
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 DEFAULT_RESULTS = REPO / "tmp" / "longmemeval-results"
+DEFAULT_GOLDEN = HERE / "golden_set.json"
+DEFAULT_ORACLE = HERE / "data" / "longmemeval_oracle.json"
+DEFAULT_FIXTURES = HERE / "fixtures"
 VIEWER_NAME = "results_viewer.html"
 
+SESSION_FIELDS = (
+    "question_id",
+    "question_type",
+    "question_date",
+    "haystack_dates",
+    "haystack_session_ids",
+    "answer_session_ids",
+    "haystack_sessions",
+)
 
-def rebuild_index(results_dir: Path) -> list[str]:
-    qdir = results_dir / "by_question"
-    qdir.mkdir(parents=True, exist_ok=True)
-    ids = sorted(p.stem for p in qdir.glob("*.json") if p.name != "index.json")
-    (qdir / "index.json").write_text(
-        json.dumps({"question_ids": ids}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    return ids
+
+def load_oracle_index(path: Path) -> dict[str, dict[str, Any]]:
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise SystemExit(f"oracle must be a JSON array: {path}")
+    out: dict[str, dict[str, Any]] = {}
+    for row in raw:
+        if isinstance(row, dict) and row.get("question_id"):
+            out[str(row["question_id"])] = row
+    return out
+
+
+def session_payload(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row.get(k) for k in SESSION_FIELDS}
+
+
+class ViewerHandler(SimpleHTTPRequestHandler):
+    """results 根目录 + /sessions/<qid>.json + /fixtures/<qid>/…"""
+
+    oracle_by_id: dict[str, dict[str, Any]] = {}
+    fixtures_dir: Path = DEFAULT_FIXTURES
+
+    def __init__(self, *args: Any, directory: str | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, directory=directory, **kwargs)
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        # keep default; quieter than dumping every fixture byte
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path or "/")
+
+        if path.startswith("/sessions/") and path.endswith(".json"):
+            qid = path[len("/sessions/") : -len(".json")]
+            self._send_session(qid)
+            return
+
+        if path.startswith("/fixtures/"):
+            rel = path[len("/fixtures/") :]
+            self._send_fixture(rel)
+            return
+
+        super().do_GET()
+
+    def _send_json(self, code: int, body: Any) -> None:
+        data = json.dumps(body, ensure_ascii=False, indent=2).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_session(self, qid: str) -> None:
+        if not qid or "/" in qid or ".." in qid:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "bad_question_id"})
+            return
+        row = self.oracle_by_id.get(qid)
+        if row is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"error": "session_not_found", "question_id": qid},
+            )
+            return
+        self._send_json(HTTPStatus.OK, session_payload(row))
+
+    def _send_fixture(self, rel: str) -> None:
+        if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+            self.send_error(HTTPStatus.BAD_REQUEST, "bad_fixture_path")
+            return
+        target = (self.fixtures_dir / rel).resolve()
+        try:
+            target.relative_to(self.fixtures_dir.resolve())
+        except ValueError:
+            self.send_error(HTTPStatus.FORBIDDEN, "fixture_escape")
+            return
+        if not target.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND, "fixture_not_found")
+            return
+        data = target.read_bytes()
+        ctype = "application/json; charset=utf-8" if target.suffix == ".json" else "application/octet-stream"
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
 
 def main() -> int:
@@ -44,8 +146,16 @@ def main() -> int:
         default=DEFAULT_RESULTS,
         help=f"results root (default: {DEFAULT_RESULTS})",
     )
+    ap.add_argument("--golden-set", type=Path, default=DEFAULT_GOLDEN)
+    ap.add_argument("--oracle", type=Path, default=DEFAULT_ORACLE)
+    ap.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument(
+        "--write-only",
+        action="store_true",
+        help="只重写 index／summary，不起 HTTP",
+    )
     args = ap.parse_args()
 
     results_dir = args.results.resolve()
@@ -57,13 +167,41 @@ def main() -> int:
         print(f"missing viewer: {viewer_src}", file=sys.stderr)
         return 1
     shutil.copy2(viewer_src, results_dir / "index.html")
+    if args.golden_set.is_file():
+        shutil.copy2(args.golden_set, results_dir / "golden_set.json")
 
-    ids = rebuild_index(results_dir)
+    summary = write_summary(results_dir, golden_path=args.golden_set)
+    overall = summary.get("overall") or {}
     print(f"results: {results_dir}")
-    print(f"questions indexed: {len(ids)}")
+    print(
+        f"questions={overall.get('n', 0)} "
+        f"PASS={overall.get('pass', 0)} FAIL={overall.get('fail', 0)} "
+        f"未知={overall.get('unknown', 0)}"
+    )
+    for typ, st in (summary.get("by_question_type") or {}).items():
+        rate = st.get("pass_rate")
+        rate_s = f"{rate:.1%}" if rate is not None else "—"
+        print(f"  {typ}: n={st['n']} pass_rate={rate_s}")
+    cov = summary.get("golden_coverage")
+    if cov:
+        print(
+            f"golden coverage: {cov.get('have')}/{cov.get('total')} "
+            f"missing={cov.get('missing')}"
+        )
+
+    if args.write_only:
+        print(f"wrote {results_dir / 'summary.json'}")
+        return 0
+
+    oracle_by_id = load_oracle_index(args.oracle.resolve())
+    fixtures_dir = args.fixtures.resolve()
+    print(f"oracle: {args.oracle} ({len(oracle_by_id)} questions)")
+    print(f"fixtures: {fixtures_dir} (exists={fixtures_dir.is_dir()})")
     print(f"open http://{args.host}:{args.port}/")
 
-    handler = partial(SimpleHTTPRequestHandler, directory=str(results_dir))
+    ViewerHandler.oracle_by_id = oracle_by_id
+    ViewerHandler.fixtures_dir = fixtures_dir
+    handler = partial(ViewerHandler, directory=str(results_dir))
     with ThreadingHTTPServer((args.host, args.port), handler) as httpd:
         try:
             httpd.serve_forever()

@@ -20,6 +20,8 @@
 | 2026-11-20 | [Flow arena 最终综合记录](2026-11-20-Flow-Arena最终综合.md) | 评审综合 | 85／86-GPT／86-ds 的评分、base、移植、拒绝项与静态验证；唯一候选落地真源为 doc/85 |
 | 2026-11-23 | [用 QuickJS 的复杂性](2026-11-23-用QuickJS的复杂性.md) | 文章 | 自维护 WASM 构建链、C 层 rejection 补丁、整批求值协议与三层防护各自挡掉的故障；不作施工真源 |
 | 2026-12-01 | [记忆抽取误升格排查](2026-12-01-记忆抽取误升格排查-handoff.md) | 排查交接 | 一条 workspace 记忆把程序生成的任务提示词当成「项目约定」的五步链路、postrun 抽取流程、`memory_items` 表设计速查与三个处置选项（未拍板）；记录不作施工真源 |
+| 2026-12-06 | [tako-mem 方案交接与 doc/109 清空](2026-12-06-tako-mem方案交接与doc109清空-handoff.md) | 交接 | tako-mem 方案停在「等第一包施工包点头」；doc/109 曾被脚本清空，同日已从快照恢复；LiteLLM 本机 pip 未起；网关顺序定为先 Bifrost、不行再 Portkey |
+| 2026-12-06 | [LongMemEval core 失败分桶](2026-12-06-longmemeval-core失败分桶.md) | 诊断 | core 287 题约 40%：extract_miss 111／partial 29／库内仍拒答 27／库内答错 6；处置未拍 |
 
 ## 子目录
 

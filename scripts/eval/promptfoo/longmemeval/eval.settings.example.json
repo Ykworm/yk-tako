@@ -10,6 +10,7 @@
   "judge": {
     "baseUrl": "https://api.deepseek.com",
     "apiKey": "sk-…",
-    "model": "deepseek-chat"
+    "model": "deepseek-chat",
+    "verifySsl": true
   }
 }

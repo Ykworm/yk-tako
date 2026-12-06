@@ -3,6 +3,7 @@
 **不用 Promptfoo。** 自写 Runner（Python）按 LongMemEval 协议跑：灌历史 → 终问一次 → **照抄**官方 `get_anscheck_prompt` 拼 Judge 提示 → 调 Judge LLM → yes／no。  
 原因：官方是「question + answer + response 已在同一段 prompt」；Promptfoo `llm-rubric` 是另一套外层包装，对不齐。  
 能力面取舍见 [memory-benchmark-suitability.md](../../memory-benchmark-suitability.md)。  
+**Golden set**（[`golden_set.json`](./golden_set.json)）：对照层 `tier=core` 收齐 oracle 内全部 knowledge-update／single-session-user／multi-session，并收齐叠在 temporal 上的 `_abs`（约 287 题）；`conditional` 为 temporal 探针 + preference 全收（不当发布闸）；**不含** `single-session-assistant`。默认 `--golden` 跑 core；按题型报分，不认 overall 500。  
 未接完之前，只说「链路／子集就绪」，不说「已验过 tako 的 LongMemEval」。
 
 目录暂放 `scripts/eval/promptfoo/longmemeval/`（历史路径）；与根上 tea 的 Promptfoo 配置无关。
@@ -26,6 +27,8 @@ clear
 强制刷新：删该题 `items.json` 或 `--refresh-fixture`。  
 报告注明 ingest 是 batch 还是 remember；仅 batch 绿不得写成「抽取已验过」。
 
+**续跑（默认开）**：`--golden` 会跳过 `by_question/<qid>.json` 里已有完整 hypothesis 的题；中途 token 过期／刷新会写回 `eval.settings.json`；遇 429／113001／模型暂不可用会退避重试，单题失败标 `incomplete` 并继续后面的题。再跑同一条命令即续上。全量重跑加 `--no-resume`；只重跑 Judge 判 FAIL 的加 `--rerun-failed`。
+
 **夹具**
 
 ```text
@@ -33,7 +36,7 @@ fixtures/<question_id>/items.json
 fixtures/<question_id>/meta.json     # 可选
 ```
 
-batch 为新 HTTP（待施工）；`remember` 语义不改。
+batch = `POST /api/memory/batch`（直写 `items[]`，不抽）；`remember` 语义不改。
 
 **两个日期**
 
@@ -46,13 +49,14 @@ batch 为新 HTTP（待施工）；`remember` 语义不改。
 
 ```bash
 POST /api/memory/clear
-POST /api/memory/remember          # 无夹具／刷新时
-# batch 待施工
+POST /api/memory/remember          # 无夹具／刷新时（同步抽）
+POST /api/memory/batch             # 有夹具时直写 items[]，不抽
+GET  /api/memory/items             # remember 后 dump 夹具
 # 启动日志：memory: mode=pipeline extract=false postrun=… recall=… rag=…
 POST /api/runs                     # 终问
 ```
 
-pipeline；`TAKO_MEMORY_EXTRACT=off`／`-memory-extract=false`；开跑后对上日志 `extract=false`。
+pipeline；`TAKO_MEMORY_EXTRACT=off`／`-memory-extract=false`；开跑后对上日志 `extract=false`。终问不登记 inrun／postrun；remember／batch 仍可写库。
 
 ### 连接配置（JSON，不靠环境变量）
 
@@ -117,7 +121,7 @@ python3 scripts/eval/promptfoo/longmemeval/view_results.py
 # 浏览器打开 http://127.0.0.1:8765/
 ```
 
-页面：[`results_viewer.html`](./results_viewer.html)（脚本会拷到结果目录作 `index.html`）。按 `question_id` 列表筛 PASS／FAIL，点开看 question／answer／hypothesis／Judge。无结果时可「打开 JSON 文件」多选 `by_question/*.json`。
+页面：[`results_viewer.html`](./results_viewer.html)（脚本会拷到结果目录作 `index.html`，并写 `summary.json`／`suite/latest.json`）。左侧 Summary 含 overall 合计、按题型、按拒答、按 tier、题型×拒答，以及相对 golden 的覆盖；中间列表可筛题型／拒答／tier／判分；点开看 hypothesis、Judge、**原 sessions**（`/sessions/<qid>.json` ← oracle）与 **抽取后 items**（`/fixtures/<qid>/items.json`）。overall 只作合计，按题型报分。无结果时可「打开 JSON 文件」多选 `by_question/*.json`（也可顺带选 `golden_set.json`）；sessions／fixtures 仍要靠 `view_results.py` 起的 HTTP 才能拉。
 
 ## 数据（不入库）
 
@@ -135,10 +139,11 @@ python3 ../inventory.py
 
 | 步 | 内容 | 状态 |
 |---|---|---|
-| 1 | oracle + `inventory.py` | 已有 |
-| 2 | `remember`／`clear` HTTP | 引擎已有（未 commit 以 git 为准） |
-| 3 | batch insert 口＋`fixtures/<qid>/items.json` | 未做 |
-| 4 | `run_eval.py` 一条龙（batch\|remember → 终问） | 未做 |
-| 5 | `judge.py` 复刻官方 `get_anscheck_prompt` | 未做 |
-| 6 | 结果落 `tmp/longmemeval-results/by_question/<qid>.json` | 未做 |
-| 7 | 子集绿跑（优先 knowledge-update + `_abs`） | 未做 |
+| 1 | oracle + `inventory.py` | **已有** |
+| 2 | `remember`／`clear` HTTP | **已有** |
+| 3 | `POST /api/memory/batch` + remember 后 dump `fixtures/<qid>/items.json` | **已有** |
+| 4 | `run_eval.py` 一条龙（batch\|remember → 终问 → Judge → 落盘／summary） | **已有** |
+| 5 | `judge.py` 复刻官方 `get_anscheck_prompt` | **已有** |
+| 6 | 结果 + HTML Summary（按题型／拒答／tier） | **已有** |
+| 7 | `golden_set.json`（对照加厚：core≈287／含 conditional≈319） | **已有** |
+| 8 | 对照绿跑 `--golden`（默认 tier=core，按题型报分） | 冒烟已通（`6a1eabeb` remember→dump→batch→终问→Judge=PASS）；全量 core 用 `--golden`／`--limit` 分批开跑 |
