@@ -14,6 +14,21 @@ fence returns fenced JSON so stripJSONFence can be live-verified.
 Set TAKO_FLOW_FAKE_KEY in the environment. It is compared in constant time and
 is never printed. Bind/listen settings are CLI arguments, not hard-coded ports.
 
+POST /v1/embeddings and /embeddings are OpenAI-compatible (dimension 64):
+"周六/周末" texts land on one direction, every other text on an orthogonal
+direction, so "换了说法能查到" and "罕见标识符只靠词面命中" are both provable.
+
+Two optional switches, both OFF by default (existing scripts are byte-for-byte
+unaffected; the response only changes when the env var is on):
+  TAKO_FLOW_FAKE_ECHO_MODEL=1  the reply carries the requested model name
+                              (JSON replies get a "fake_model" field, non-JSON
+                              replies get a " [fake-model=<name>]" suffix — the
+                              JSON shape is kept so the memory extractor can
+                              still parse it).
+  TAKO_FLOW_FAKE_EMBED_DELAY=<seconds>  the embeddings route sleeps first, so a
+                              live test can observe the window in which the
+                              re-embed jobs are still running.
+
 Recovery rounds (doc/95 §8) are keyed on the frontend pointer seed, which reads
 「接手处理 Flow <flowId>：…」 verbatim: round 1 calls read_flow, round 2 asks the
 user via ask_user (TAKEOVER_OPTIONS), and the posted answer text picks the
@@ -22,6 +37,7 @@ existing branch — start_flow(recoveryOf) / TaskCreate(source_flow_id) / defer.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -45,6 +61,13 @@ PARENT_READ_RE = re.compile(r"FLOW_PARENT_READ=([A-Za-z0-9_-]+)")
 # 种子本身不带 FLOW_V2_SCENARIO 标记，用 flowId 直接当恢复目标。
 TAKEOVER_RE = re.compile(r"接手处理 Flow ([A-Za-z0-9_-]+)")
 USAGE = {"prompt_tokens": 17, "completion_tokens": 9, "total_tokens": 26}
+
+# —— embeddings（OpenAI 兼容）：记忆向量的活体验收要证明「换了说法能查到」——
+# 存一条含「周六」的记忆、用「周末」查询，两者必须落在同一方向（相似度 1.0）；
+# 罕见标识符（如 TAKO-1234）必须落不进向量候选（相似度 0，低于阈值），只靠词面命中。
+# 所以这里用正交基向量，不用随机数：相似度要「恰好 0」，不是「接近 0」。
+EMBEDDING_DIM = 64
+WEEKEND_MARKERS = ("周六", "周末")
 
 # ask_user 的三个固定选项：答案文本同时是分支指令（脚本按选项 POST answer）。
 TAKEOVER_OPTIONS = [
@@ -345,6 +368,78 @@ printf 'PROBE_DONE\n'
     return command
 
 
+def embedding_vector(text: str) -> list[float]:
+    """确定性向量（维度固定 EMBEDDING_DIM）。
+
+    含「周六/周末」→ 第 0 个分量为 1.0，其余全 0；
+    其它文本 → sha256(文本) 的第一个字节 % 63 + 1 定位到第 1..63 个分量，该分量为 1.0，其余全 0。
+    两组用的分量不重叠，所以「周六/周末」与其它文本的余弦相似度恰好是 0；同一个文本永远同一个向量。
+    """
+    vector = [0.0] * EMBEDDING_DIM
+    if any(marker in text for marker in WEEKEND_MARKERS):
+        vector[0] = 1.0
+        return vector
+    index = hashlib.sha256(text.encode("utf-8")).digest()[0] % (EMBEDDING_DIM - 1) + 1
+    vector[index] = 1.0
+    return vector
+
+
+def embedding_inputs(request: dict[str, Any]) -> list[str] | None:
+    """取 OpenAI 兼容的 input：字符串或字符串数组。形状不认识时返回 None（调用方回 400）。"""
+    if "input" not in request:
+        return None
+    value = request["input"]
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
+                for item in value]
+    return None
+
+
+def env_flag(name: str) -> bool:
+    """环境变量开关：1 / true / on / yes 算开，其余（含没设）算关。"""
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "on", "yes"}
+
+
+def env_seconds(name: str) -> float:
+    """环境变量里的秒数；没设或不是数字算 0。"""
+    try:
+        return max(0.0, float(os.environ.get(name, "").strip() or 0))
+    except ValueError:
+        return 0.0
+
+
+def echo_model(content: str, model: str) -> str:
+    """TAKO_FLOW_FAKE_ECHO_MODEL=1 时把模型名塞进回答。
+
+    JSON 回答塞字段、非 JSON 回答追加后缀：抽取器要解析回答（{"entries":[…]}），
+    拼字符串会把 JSON 拼坏，整条抽取就失败了。默认关——没开时逐字返回原内容。
+    """
+    if not env_flag("TAKO_FLOW_FAKE_ECHO_MODEL"):
+        return content
+    name = (model or "").strip() or "fake-model"
+    try:
+        parsed = json.loads(content)
+    except (ValueError, TypeError):
+        return content + " [fake-model=" + name + "]"
+    if isinstance(parsed, dict):
+        parsed["fake_model"] = name
+        return json.dumps(parsed, ensure_ascii=False)
+    return content + " [fake-model=" + name + "]"
+
+
+def embeddings_response(request: dict[str, Any], texts: list[str]) -> dict[str, Any]:
+    """OpenAI 兼容的 embeddings 响应：data[i].index 是输入在数组里的下标。"""
+    data: list[dict[str, Any]] = []
+    prompt_tokens = 0
+    for index, text in enumerate(texts):
+        data.append({"object": "embedding", "embedding": embedding_vector(text), "index": index})
+        prompt_tokens += len(text)
+    return {"object": "list", "data": data, "model": request.get("model", "fake-model"),
+            "usage": {"prompt_tokens": prompt_tokens, "total_tokens": prompt_tokens}}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "FlowV2Fake/1"
@@ -363,6 +458,9 @@ class Handler(BaseHTTPRequestHandler):
         return bool(expected) and hmac.compare_digest(expected, supplied)
 
     def do_POST(self) -> None:  # noqa: N802 (stdlib API)
+        if self.path.rstrip("/") in {"/v1/embeddings", "/embeddings"}:
+            self.handle_embeddings()
+            return
         if self.path.rstrip("/") not in {"/v1/chat/completions", "/chat/completions",
                                           "/v1/messages", "/messages"}:
             self.reply(404, {"error": {"message": "not found"}})
@@ -383,6 +481,9 @@ class Handler(BaseHTTPRequestHandler):
         content, call, delay = choose(request)
         if delay:
             time.sleep(delay)
+        self.log_model_request(request)
+        # 模型名回显（默认关）：回答里带上这次请求的 model，验收据此看「谁答的」。
+        content = echo_model(content, request.get("model", ""))
         anthropic = self.path.rstrip("/").endswith("/messages")
         stream = bool(request.get("stream"))
         request_id = "fake_" + uuid.uuid4().hex
@@ -390,6 +491,47 @@ class Handler(BaseHTTPRequestHandler):
             self.stream_reply(request, content, call, anthropic, request_id)
         else:
             self.reply(200, response(request, content, call, anthropic, request_id), request_id)
+
+    def handle_embeddings(self) -> None:
+        """POST /v1/embeddings 与 /embeddings（OpenAI 兼容，维度固定 EMBEDDING_DIM）。
+
+        鉴权与既有路由同一套：Authorization: Bearer <key> 或 x-api-key: <key>，
+        与 TAKO_FLOW_FAKE_KEY 比对；环境变量没设时一律 401。
+        """
+        if not self.authorized():
+            self.reply(401, {"error": {"message": "unauthorized"}})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if size <= 0 or size > 2 << 20:
+                raise ValueError("invalid body size")
+            request = json.loads(self.rfile.read(size))
+            if not isinstance(request, dict):
+                raise ValueError("body must be an object")
+        except (ValueError, json.JSONDecodeError):
+            self.reply(400, {"error": {"message": "invalid JSON request"}})
+            return
+        texts = embedding_inputs(request)
+        if texts is None:
+            self.reply(400, {"error": {"message": "invalid input"}})
+            return
+        # 延迟（默认关）：给活体留出「补算还在进行」的观察窗。
+        embed_delay = env_seconds("TAKO_FLOW_FAKE_EMBED_DELAY")
+        if embed_delay > 0:
+            time.sleep(embed_delay)
+        self.reply(200, embeddings_response(request, texts))
+
+    def log_model_request(self, request: dict[str, Any]) -> None:
+        """可选的请求观测（默认关）：把模型名与工具面记进日志。
+
+        只记工具的**数量**与模型名，不记工具参数、提示词或任何请求体——日志里
+        不能出现用户内容与凭据。
+        """
+        if not env_flag("TAKO_FLOW_FAKE_LOG_TOOLS"):
+            return
+        tools = request.get("tools") or []
+        print("fake-model request %s model=%s tools=%d" % (
+            self.path, request.get("model", ""), len(tools)), file=sys.stderr, flush=True)
 
     def reply(self, status: int, body: dict[str, Any], request_id: str = "") -> None:
         data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()

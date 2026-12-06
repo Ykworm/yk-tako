@@ -1,6 +1,7 @@
 package runengine
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,7 +66,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
 		return
 	}
-	filter := memoryDiagnosticFilter{
+	filter := MemoryDiagFilter{
 		Layer: strings.TrimSpace(c.Query("layer")),
 		Scope: strings.TrimSpace(c.Query("scope")),
 		State: strings.TrimSpace(c.Query("state")),
@@ -124,8 +125,12 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	if !s.memoryPipelineOnly(c) {
 		return
 	}
-	items, total, err := s.store.ListWorkspaceMemoryItems(
-		c.Request.Context(), p, ws.ID, filter, limit, offset,
+	if s.store.memPorts.ListDiag == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
+	items, total, err := s.store.memPorts.ListDiag(
+		c.Request.Context(), p.TenantID, p.UserID, ws.ID, filter, limit, offset,
 	)
 	if err != nil {
 		internal(c, err)
@@ -198,7 +203,11 @@ func (s *Server) devMemoryItemsDelete(c *gin.Context) {
 	if !s.memoryPipelineOnly(c) {
 		return
 	}
-	deleted, skipped, err := s.store.RemoveVisibleMemoryItems(c.Request.Context(), p, ws.ID, ids)
+	if s.store.memPorts.DeleteDiag == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
+	deleted, skipped, err := s.store.memPorts.DeleteDiag(c.Request.Context(), p.TenantID, p.UserID, ws.ID, ids)
 	if err != nil {
 		internal(c, err)
 		return

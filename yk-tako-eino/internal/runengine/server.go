@@ -255,6 +255,11 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.GET("/api/me/invitations", authn, s.myInvitations)
 	r.POST("/api/me/invitations/:id/accept", authn, s.acceptInvitation)
 	r.POST("/api/me/invitations/:id/decline", authn, s.declineInvitation)
+	// 模型配置面（doc/109 第一包 M4）：用户自己的三格。
+	r.GET("/api/me/model-slots", authn, s.getMyModelSlots)
+	r.GET("/api/me/model-slots/effective", authn, s.getMyEffectiveModelSlots)
+	r.PUT("/api/me/model-slots/:slot", authn, s.putMyModelSlot)
+	r.DELETE("/api/me/model-slots/:slot", authn, s.deleteMyModelSlot)
 	r.GET("/api/invitations/:token", s.lookupInvitation)
 	r.POST("/api/auth/register-by-invite", s.registerByInvite)
 	ten := r.Group("/api/tenants/:id", authn, s.auth.PathTenantMatch())
@@ -262,6 +267,10 @@ func (s *Server) RouterFor() *gin.Engine {
 	ten.POST("/members", s.auth.RequireTenantRole("owner"), s.addMember)
 	ten.PUT("/members/:user_id", s.auth.RequireTenantRole("owner"), s.updateMember)
 	ten.DELETE("/members/:user_id", s.auth.RequireTenantRole("owner"), s.removeMember)
+	// 管理员代配模型（doc/109 M4）：写进被代配那位**用户级**的表，updated_by 记管理员。
+	ten.GET("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.getMemberModelSlot)
+	ten.PUT("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.putMemberModelSlot)
+	ten.DELETE("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.deleteMemberModelSlot)
 	ten.POST("/leave", s.auth.RequireTenantRole("viewer"), s.leaveTenant)
 	ten.POST("/transfer-owner", s.auth.RequireTenantRole("owner"), s.transferOwner)
 	ten.GET("/audit-log", s.auth.RequireTenantRole("admin"), s.tenantAudit)
@@ -1621,7 +1630,11 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
-	items, err := s.store.ListMemoryItems(c.Request.Context(), c.Query("layer"), state, limit)
+	if s.store.memPorts.ListItems == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
+	items, err := s.store.memPorts.ListItems(c.Request.Context(), c.Query("layer"), state, limit)
 	if err != nil {
 		internal(c, err)
 		return
@@ -1642,7 +1655,7 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 // markdown 模式统一回 409/118001，不返回空数组假装文件里没有记忆。
 // dialogue 观测口两种模式都保留，不过这道守卫。
 func (s *Server) memoryPipelineOnly(c *gin.Context) bool {
-	if s.store.markdownMode() {
+	if s.store.memPorts.Markdown {
 		writeEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)
 		return false
 	}
@@ -1655,10 +1668,13 @@ func (s *Server) memoryPipelineOnly(c *gin.Context) bool {
 // claimEpoch/nextAttemptAt。字段序由 TestContractMemoryObserveBytes 与
 // expected.json 用例 37 钉住。
 type memoryJobResponse struct {
-	ID            string     `json:"id"`
-	RunID         RunID      `json:"runId"`
-	Kind          string     `json:"kind"`
-	TargetLayer   string     `json:"targetLayer"`
+	ID          string `json:"id"`
+	RunID       RunID  `json:"runId"`
+	Kind        string `json:"kind"`
+	TargetLayer string `json:"targetLayer"`
+	// TargetID 是向量任务的**目标**：embed 任务 = 记忆 id；reembed 任务 = 空间号。
+	// 旧的三种任务不带这个键（omitempty）——它们的行字节不变。
+	TargetID       string     `json:"targetId,omitempty"`
 	Status        string     `json:"status"`
 	Attempts      int        `json:"attempts"`
 	ClaimEpoch    int64      `json:"claimEpoch"`
@@ -1678,20 +1694,21 @@ func (s *Server) getMemoryJobs(c *gin.Context) {
 	if !s.memoryPipelineOnly(c) {
 		return
 	}
-	jobs, err := s.store.ListMemoryJobs(c.Request.Context(), RunID(c.Query("runId")))
+	if s.store.memPorts.ListJobs == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
+	jobs, err := s.store.memPorts.ListJobs(c.Request.Context(), RunID(c.Query("runId")))
 	if err != nil {
 		internal(c, err)
 		return
 	}
 	out := make([]memoryJobResponse, 0, len(jobs))
 	for _, j := range jobs {
-		targetLayer := ""
-		if j.TargetLayer != nil {
-			targetLayer = *j.TargetLayer
-		}
 		out = append(out, memoryJobResponse{
-			ID: j.ID, RunID: j.RunID, Kind: j.Kind, TargetLayer: targetLayer,
-			Status: j.Status, Attempts: j.Attempts, ClaimEpoch: j.ClaimEpoch,
+			ID: j.ID, RunID: j.RunID, Kind: j.Kind, TargetLayer: j.TargetLayer,
+			TargetID: j.TargetID,
+			Status:   j.Status, Attempts: j.Attempts, ClaimEpoch: j.ClaimEpoch,
 			LeaseUntil: j.LeaseUntil, NextAttemptAt: j.NextAttemptAt,
 			LastError: j.LastError, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 		})

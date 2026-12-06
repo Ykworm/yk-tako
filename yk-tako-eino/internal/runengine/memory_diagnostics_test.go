@@ -16,6 +16,7 @@ import (
 func TestDevMemoryItemsVisibilityFiltersAndPagination(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	base := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	expired := base.Add(-time.Hour)
@@ -71,6 +72,7 @@ func TestDevMemoryItemsVisibilityFiltersAndPagination(t *testing.T) {
 
 func TestDevMemoryItemsSuccessBytesWithEmptyEvidence(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	stamp := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
 	item := MemoryItem{
@@ -93,6 +95,7 @@ func TestDevMemoryItemsSuccessBytesWithEmptyEvidence(t *testing.T) {
 
 func TestDevMemoryItemsGuardsAndModes(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	srv := &Server{store: s}
 	cases := []struct {
@@ -126,6 +129,7 @@ func TestDevMemoryItemsGuardsAndModes(t *testing.T) {
 
 func TestDevMemoryItemsRouteRequiresDevAndAuth(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	for _, tc := range []struct {
 		dev  bool
 		want int
@@ -143,6 +147,7 @@ func TestDevMemoryItemsRouteRequiresDevAndAuth(t *testing.T) {
 func TestDevMemoryItemsDeleteBatch(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	leftActive := base
@@ -187,6 +192,7 @@ func TestDevMemoryItemsDeleteBatch(t *testing.T) {
 
 func TestDevMemoryItemsDeleteGuards(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	srv := &Server{store: s}
 	tooMany := make([]string, 201)
@@ -228,6 +234,7 @@ func TestDevMemoryItemsDeleteGuards(t *testing.T) {
 
 func TestDevMemoryItemsDeleteRouteRequiresDevAndAuth(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	for _, tc := range []struct {
 		dev  bool
 		want int
@@ -247,6 +254,7 @@ func TestDevMemoryItemsDeleteRouteRequiresDevAndAuth(t *testing.T) {
 func TestDevMemoryItemsDeleteIdempotent(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	item := MemoryItem{
 		ID: "mem_del_twice", TenantID: testOwner.TenantID, UserID: testOwner.UserID,
@@ -277,6 +285,7 @@ func TestDevMemoryItemsDeleteIdempotent(t *testing.T) {
 
 func TestDevMemoryItemsDeleteSuccessBytes(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	item := MemoryItem{
 		ID: "mem_del_bytes", TenantID: testOwner.TenantID, UserID: testOwner.UserID,
@@ -296,6 +305,7 @@ func TestDevMemoryItemsDeleteSuccessBytes(t *testing.T) {
 
 func TestDevMemoryItemsDeleteEmptyArraysNotNull(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	wsID := seedMemoryDiagnosticWorkspace(t, s)
 	srv := &Server{store: s}
 	w := memoryDiagnosticDeleteCall(t, srv, `{"workspaceId":"`+wsID+`","ids":["mem_none"]}`)

@@ -102,11 +102,12 @@ func seedTxSessionRunChunk(t *testing.T, db *gorm.DB, sid, rid, workspaceID, ten
 func composeHybridApp(t *testing.T) (*runengine.Store, *dialogue.DialogueStore, *runengine.Server, string) {
 	t.Helper()
 	st, dsn := openAppStore(t)
-	mem := runengine.MemoryConfig{
-		TenantID: "default", Workspace: "/tmp/ws-test", RAG: true, Mode: runengine.MemoryModePipeline,
+	if _, err := app.ComposeMemory(st, app.MemorySetup{
+		TenantID: "default", Workspace: "/tmp/ws-test", ModeRaw: "pipeline", RAG: true,
+	}); err != nil {
+		t.Fatal(err)
 	}
-	st.ConfigureMemory(mem)
-	ds, err := app.ComposeDialogue(context.Background(), st.Postgres(), st, mem, nil)
+	ds, err := app.ComposeDialogue(context.Background(), st.Postgres(), st, "default", "/tmp/ws-test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestDialogueDeleteCascadeRegistersDeleteJobs(t *testing.T) {
 
 // TestDialogueMoveJobsOnSetSessionWorkspace（外部集成版）：真实 HTTP PATCH 驱动——
 // 会话移动的同一笔事务里给每个有 chunk 的 run 登记 kind=move 任务
-//（归属 = 新项目 id；解绑 = ""）。
+// （归属 = 新项目 id；解绑 = ""）。
 func TestDialogueMoveJobsOnSetSessionWorkspace(t *testing.T) {
 	st, _, srv, dsn := composeHybridApp(t)
 	r := srv.RouterFor()

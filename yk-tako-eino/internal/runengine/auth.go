@@ -261,6 +261,17 @@ const (
 	// 没有 HTTP 提交面——实际拒绝走工具错误句子（submitErrText 的 errSubmitJobsRunning）。
 	codeJobMissing      = 117117 // 404 找不到这条命令（不存在、不可见或跨租户）
 	codeJobNotStoppable = 117118 // 409 这条命令正在停止中，不能重复请求
+	// 121 = 模型配置面（doc/109 第一包 M4/M5；登记在 doc/40 §4.2h）。
+	// 1210xx 是这一段的输入与可见性问题；121009 是 embedding 格存不了。
+	codeSlotBad          = 121001 // 400 :slot 不是 agent / memory.extract / embedding 之一
+	codeSlotBadRef       = 121002 // 400 模型引用格式不对（或厂商不在目录里又没填地址）
+	codeSlotBadBaseURL   = 121003 // 400 地址不合法，或内网/环回地址而实例没放开
+	codeSlotBadAPIKey    = 121004 // 400 密钥格式不对（超长、含空白或控制字符）
+	codeSlotKeyChanged   = 121005 // 409 保留旧密钥，但厂商或地址变了
+	codeSlotForbidden    = 121006 // 403 改的不是自己的格，又不是本组织管理员
+	codeSlotNotMember    = 121007 // 404 这位用户不是本组织成员
+	codeSlotNotAssembled = 121008 // 503 模型配置模块没有装配
+	codeSlotEmbedRejected = 121009 // 400 embedding 格存不了（实测不通过／维度超上限／空间数到上限）
 	codeInternal = 111901
 )
 

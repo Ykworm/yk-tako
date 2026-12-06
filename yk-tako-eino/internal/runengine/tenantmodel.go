@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Ykworm/yk-tako-mem/calllog"
+	"github.com/Ykworm/yk-tako-mem/modelconfig"
 	"github.com/cloudwego/eino/components/model"
 )
 
@@ -34,6 +36,23 @@ type TenantModels struct {
 	platform         []string
 	rootRef          string
 	keepPlatformKeys bool
+	// slots 是模型配置真源（doc/109 M4）。空 = 没有用户级覆盖，一切与今天一致。
+	slots *modelconfig.Resolver
+}
+
+// SetSlots 注入模型配置真源（app 装配时调一次，之后只读）。
+func (m *TenantModels) SetSlots(r *modelconfig.Resolver) {
+	if m != nil {
+		m.slots = r
+	}
+}
+
+// Slots 返回模型配置真源。没装返回 nil。
+func (m *TenantModels) Slots() *modelconfig.Resolver {
+	if m == nil {
+		return nil
+	}
+	return m.slots
 }
 
 // UsePlatformKeys 让解析保留进程环境里的 *_API_KEY。租户自己带了同名密钥时，仍以租户的为准。
@@ -54,18 +73,57 @@ func (m *TenantModels) RootRef() string {
 	return m.rootRef
 }
 
+// modelPlan 是一次模型解析的成品：给解析器的引用、环境变量对、客户端缓存键。
+//
+// 三个样是「同一份客户端」的身份：引用说调哪家哪个模型，环境变量对说拿哪把密钥走哪个地址，
+// 缓存键说这份客户端归谁。三样齐了才是可比较的。
+//
+// Call 是模型调用日志要的那几样（用途、来源、级别、密钥指纹——见 modelcall.go）。
+// **它们在建客户端的那一处填**：那一刻才知道这一份配置来自哪一级、用的哪一把密钥。
+type modelPlan struct {
+	// Ref 是给解析器的引用（厂商/模型）。
+	Ref string
+	// Env 是环境变量对（KEY=VALUE）。
+	Env []string
+	// CacheKey 是客户端缓存键。
+	CacheKey string
+	// Call 是模型调用日志的身份。
+	Call modelCallMeta
+}
+
 // Resolve 用租户解开的 secrets 盖住平台环境里的密钥，再按 tenant + ref + 配置版本取客户端。
-func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, configRaw string, secrets map[string]string) (TenantBuilt, string, error) {
+//
+// level 是这一份配置的生效级别（doc/109 M7 的调用日志要它）：
+// 这一档走的是**组织**的配置（组织的 ModelRef + 组织 Secrets），记 org；
+// 引用落到实例主模型时记 instance。
+func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, level, configRaw string, secrets map[string]string) (TenantBuilt, string, error) {
 	ref = strings.TrimSpace(ref)
 	ver := configVersion(configRaw)
-	cacheKey := tenantID + "\x00" + ref + "\x00" + ver
-	built, err := m.source.Build(ctx, cacheKey, ref, tenantEnvPairs(m.platform, secrets, m.keepPlatformKeys))
+	meta := agentCallMeta()
+	meta.Level = level
+	meta.TenantID = tenantID
+	return m.buildPlan(ctx, modelPlan{
+		Ref:      ref,
+		Env:      tenantEnvPairs(m.platform, secrets, m.keepPlatformKeys),
+		CacheKey: tenantID + "\x00" + ref + "\x00" + ver,
+		Call:     meta,
+	})
+}
+
+// buildPlan 按一份解析计划建客户端。返回的第二个值是缓存键的摘要（与今天同形）。
+func (m *TenantModels) buildPlan(ctx context.Context, plan modelPlan) (TenantBuilt, string, error) {
+	built, err := m.source.Build(ctx, plan.CacheKey, plan.Ref, plan.Env)
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}
-	sum := sha256.Sum256([]byte(cacheKey))
+	sum := sha256.Sum256([]byte(plan.CacheKey))
 	if built.Chat != nil {
-		built.Chat = wrapChatModel(built.Chat, built.Ref)
+		meta := plan.Call
+		// 这一把密钥的指纹：建客户端时才知道（拿到的是解析后的那把）。
+		meta.KeyFP = built.KeyFP
+		// 密钥明文只为清洗失败原因（不进任何日志）。
+		meta.maskKeys = apiKeyValues(plan.Env)
+		built.Chat = wrapChatModel(built.Chat, built.Ref, meta)
 	}
 	return built, hex.EncodeToString(sum[:]), nil
 }
@@ -73,6 +131,83 @@ func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, configRaw str
 func configVersion(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
+}
+
+// ResolveAgent 解析这场 run 的模型。八处按租户解析模型的调用点统一走它。
+//
+// 优先级（doc/109 M5）：
+//  1. 这次调用**显式要的**模型（子代理自带模型、任务自带 ref）——照旧优先，不叠用户级覆盖
+//     （「让他们自己乱来就好」，不加约束）；
+//  2. 用户自己填的 agent 格；
+//  3. 组织 ModelRef；
+//  4. 实例主模型。
+//
+// 用户级没生效时，引用、环境变量对、缓存键三样与今天**逐字节相同**——走的就是今天的 Resolve。
+func (m *TenantModels) ResolveAgent(ctx context.Context, tenantID, userID, explicitRef, tenantRef, configRaw string, secrets map[string]string) (TenantBuilt, string, error) {
+	ref := strings.TrimSpace(explicitRef)
+	level := calllog.LevelOrg
+	if ref == "" || isInheritRef(ref) {
+		eff, ok, err := m.userEffective(ctx, tenantID, userID, modelconfig.SlotAgent)
+		if err != nil {
+			return TenantBuilt{}, "", err
+		}
+		if ok {
+			return m.resolveEffective(ctx, tenantID, userID, eff)
+		}
+		ref = tenantRef
+		if strings.TrimSpace(tenantRef) == "" {
+			// 组织没配 ModelRef、这次也没显式要模型 → 落到实例主模型。
+			level = calllog.LevelInstance
+		}
+	}
+	return m.Resolve(ctx, tenantID, effectiveModelRef(ref, "", m.rootRef), level, configRaw, secrets)
+}
+
+// userEffective 问用户自己填的那一格。没填（或没装模型配置真源）→ found=false。
+func (m *TenantModels) userEffective(ctx context.Context, tenantID, userID string, slot modelconfig.SlotName) (modelconfig.Effective, bool, error) {
+	if m == nil || m.slots == nil || tenantID == "" || userID == "" {
+		return modelconfig.Effective{}, false, nil
+	}
+	eff, err := m.slots.Effective(ctx, tenantID, userID, slot)
+	if err != nil {
+		return modelconfig.Effective{}, false, err
+	}
+	if eff.Level != modelconfig.LevelUser {
+		return modelconfig.Effective{}, false, nil
+	}
+	return eff, true, nil
+}
+
+// resolveEffective 按生效记录建客户端：引用 + 环境变量对 + 缓存键。
+//
+// 缓存键 = Origin + "\x00" + 引用 + "\x00" + Version。Origin 带用户（用户级）或租户（组织级），
+// 所以同租户两个填了同一把模型但密钥不同的人各拿各的客户端。
+func (m *TenantModels) resolveEffective(ctx context.Context, tenantID, userID string, eff modelconfig.Effective) (TenantBuilt, string, error) {
+	pairs, ref, err := m.slots.SlotEnvFor(ctx, tenantID, userID, eff)
+	if err != nil {
+		return TenantBuilt{}, "", err
+	}
+	base, err := m.slots.BaseEnv(ctx, tenantID, eff.Level)
+	if err != nil {
+		return TenantBuilt{}, "", err
+	}
+	env := append(append([]string{}, base...), pairs...)
+	cacheKey := eff.Origin + "\x00" + ref + "\x00" + eff.Version
+	meta := agentCallMeta()
+	meta.Level = string(eff.Level)
+	meta.TenantID = tenantID
+	meta.UserID = userID
+	built, err := m.source.Build(ctx, cacheKey, ref, env)
+	if err != nil {
+		return TenantBuilt{}, "", err
+	}
+	sum := sha256.Sum256([]byte(cacheKey))
+	if built.Chat != nil {
+		meta.KeyFP = built.KeyFP
+		meta.maskKeys = apiKeyValues(env)
+		built.Chat = wrapChatModel(built.Chat, built.Ref, meta)
+	}
+	return built, hex.EncodeToString(sum[:]), nil
 }
 
 func isAPIKeyEnv(name string) bool {

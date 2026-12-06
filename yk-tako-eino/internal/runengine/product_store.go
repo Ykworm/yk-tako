@@ -600,8 +600,8 @@ func teamInstructionsSection(text string) string {
 	return "租户规范（本租户统一的规矩，优先于一般偏好）：\n" + text
 }
 
-// DevMemorySeed 是 dev 数据准备口（POST /api/dev/memory）的输入：新行结构的五个字段
-// 加 scope=workspace 时的项目 id。词表校验在 handler 做，这里只落库。
+// DevMemorySeed 是 dev 数据准备口（POST /api/dev/memory）的输入。
+// 落库在记忆内核；这里留同名字段，handler 填完交给端口。
 type DevMemorySeed struct {
 	Layer       string
 	Scope       string
@@ -609,38 +609,6 @@ type DevMemorySeed struct {
 	Content     string
 	Quote       string
 	WorkspaceID string
-}
-
-// SeedMemoryFact 插一条手动种下的记忆（dev 工具用）。
-//
-// 新结构（doc/65 §4.2）没有 kind/topic 两列：分类改成 layer（读在哪一层）+ scope（谁能看），
-// 来源用 source='model'（doc/65 §4.2：直接工具写入的行）。
-// 种历史行（state 非 active）时补 left_active_at/removed_at，让时间审计列与状态一致。
-func (s *Store) SeedMemoryFact(ctx context.Context, seed DevMemorySeed) (string, error) {
-	sc := scopeFrom(ctx)
-	id, err := newRowID("mem_")
-	if err != nil {
-		return "", err
-	}
-	userID := sc.UserID
-	if seed.Scope == MemoryScopeWorkspace {
-		userID = ""
-	}
-	var leftActive, removedAt *time.Time
-	now := time.Now()
-	if seed.State != MemoryStateActive {
-		leftActive = &now
-	}
-	if seed.State == MemoryStateRemoved {
-		removedAt = &now
-	}
-	err = s.db.WithContext(ctx).Exec(`
-INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote,
-        source, source_session_id, source_run_id, source_seq, state, left_active_at, removed_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'model', '', '', 0, ?, ?, ?, now(), now())`,
-		id, sc.TenantID, userID, seed.WorkspaceID, seed.Layer, seed.Scope, seed.Content, seed.Quote,
-		seed.State, leftActive, removedAt).Error
-	return id, err
 }
 
 func (s *Store) EnsureDevSession(ctx context.Context, p principal) (SessionID, error) {
@@ -899,6 +867,69 @@ type runtimeConfig struct {
 	TeamInstructions string `json:"teamInstructions,omitempty"`
 	// Memory 是记忆相关的租户配置（doc/65 §5.1 的 memory.residentRunes）。
 	Memory memoryRuntimeConfig `json:"memory,omitempty"`
+	// MemoryExtract / Embedding 是组织级的两格（doc/109 M4）：记忆抽取模型与 embedding 模型。
+	//
+	// agent 那一格沿用上面的 ModelRef + Secrets，不换形状——组织级只加这两格。
+	// 密钥封存在 APIKeySealed 里，另存 KeyFP 供读接口回显；**明文永不回显**。
+	MemoryExtract *runtimeSlot `json:"memoryExtract"`
+	Embedding    *runtimeSlot `json:"embedding"`
+}
+
+// runtimeSlot 是组织级一格的落库形状（存在 tenant_settings 的 JSON 列里）。
+//
+// APIKeySealed 是封存后的密钥（seal2:…）。KeyFP 是密钥指纹，读接口回显它。
+type runtimeSlot struct {
+	Ref         string `json:"ref"`
+	BaseURL     string `json:"baseUrl"`
+	Protocol    string `json:"protocol"`
+	APIKeySealed string `json:"apiKeySealed,omitempty"`
+	KeyFP       string `json:"keyFP"`
+}
+
+// runtimeSlotView 是组织级一格读出来的形状：没有密钥，只回指纹。
+type runtimeSlotView struct {
+	Ref      string `json:"ref"`
+	BaseURL  string `json:"baseUrl"`
+	Protocol string `json:"protocol"`
+	KeyFP    string `json:"keyFP"`
+}
+
+// runtimeConfigView 是 GET /runtime-config 回给前端的形状。
+//
+// 老字段（modelRef / mcpServers / secrets / sandbox / teamInstructions / memory）**逐字节不变**；
+// 两个新键是加法：没配是 null，配了是 {ref,baseUrl,protocol,keyFP}——**没有密钥**。
+type runtimeConfigView struct {
+	ModelRef         string                     `json:"modelRef"`
+	McpServers       map[string]McpServerConfig `json:"mcpServers"`
+	Secrets          map[string]string          `json:"secrets,omitempty"`
+	Sandbox          runtimeSandbox             `json:"sandbox"`
+	TeamInstructions string                     `json:"teamInstructions,omitempty"`
+	Memory           memoryRuntimeConfig        `json:"memory,omitempty"`
+	MemoryExtract    *runtimeSlotView           `json:"memoryExtract"`
+	Embedding        *runtimeSlotView           `json:"embedding"`
+}
+
+// runtimeConfigViewOf 把落库形状转成读出来的形状：密钥那一列整个丢掉。
+func runtimeConfigViewOf(cfg runtimeConfig) runtimeConfigView {
+	masked := maskSecrets(cfg)
+	return runtimeConfigView{
+		ModelRef:         masked.ModelRef,
+		McpServers:       masked.McpServers,
+		Secrets:          masked.Secrets,
+		Sandbox:          masked.Sandbox,
+		TeamInstructions: masked.TeamInstructions,
+		Memory:           masked.Memory,
+		MemoryExtract:    runtimeSlotViewOf(masked.MemoryExtract),
+		Embedding:        runtimeSlotViewOf(masked.Embedding),
+	}
+}
+
+// runtimeSlotViewOf 把落库形状转成读出来的形状。密钥那一列整个丢掉。
+func runtimeSlotViewOf(slot *runtimeSlot) *runtimeSlotView {
+	if slot == nil {
+		return nil
+	}
+	return &runtimeSlotView{Ref: slot.Ref, BaseURL: slot.BaseURL, Protocol: slot.Protocol, KeyFP: slot.KeyFP}
 }
 
 // memoryRuntimeConfig 是租户的记忆相关配置。
@@ -920,6 +951,14 @@ func normalizeRuntime(cfg runtimeConfig) runtimeConfig {
 	// TeamInstructions 只做无害归一：去首尾空白。**不截断**——超长是校验的事（拒绝），
 	// 截断会把管理员写的半句话当成完整规范。
 	cfg.TeamInstructions = strings.TrimSpace(cfg.TeamInstructions)
+	for _, slot := range []*runtimeSlot{cfg.MemoryExtract, cfg.Embedding} {
+		if slot == nil {
+			continue
+		}
+		slot.Ref = strings.TrimSpace(slot.Ref)
+		slot.BaseURL = strings.TrimSpace(slot.BaseURL)
+		slot.Protocol = strings.TrimSpace(slot.Protocol)
+	}
 	for name, sc := range cfg.McpServers {
 		if sc.Args == nil {
 			sc.Args = []string{}

@@ -1,6 +1,7 @@
 package runengine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -12,10 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Ykworm/yk-tako-mem/modelconfig"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+
+	"yk-tako-eino/internal/config"
 )
 
 func (s *Server) requirePrincipal(c *gin.Context) (principal, bool) {
@@ -633,8 +637,12 @@ func (s *Server) postDevMemory(c *gin.Context) {
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
 		return
 	}
+	if s.store.memPorts.Seed == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"})
-	id, err := s.store.SeedMemoryFact(ctx, DevMemorySeed{
+	id, err := s.store.memPorts.Seed(ctx, DevMemorySeed{
 		Layer: req.Layer, Scope: req.Scope, State: req.State,
 		Content: req.Content, Quote: req.Quote, WorkspaceID: req.WorkspaceID,
 	})
@@ -649,7 +657,7 @@ func (s *Server) postDevMemory(c *gin.Context) {
 
 // devMemoryFileData 是 GET /api/dev/memory-file 的响应体。
 // 格式读不懂时 usageKnown=false：usedRunes/entryCount 不报 0 冒充「文件是空的」。
-type devMemoryFileData struct {
+type DevMemoryFileData struct {
 	Target     string `json:"target"`
 	FileName   string `json:"fileName"`
 	Content    string `json:"content"`
@@ -668,20 +676,16 @@ func (s *Server) getDevMemoryFile(c *gin.Context) {
 		return
 	}
 	target := strings.TrimSpace(c.Query("target"))
-	var dir, fileName string
-	var capacity int
-	var err error
+	workspaceID := ""
 	switch target {
 	case memoryTargetUser:
-		dir, err = userDir(s.mediaRoot, p.TenantID, p.UserID)
-		fileName, capacity = memoryUserFileName, memoryUserCap
 	case memoryTargetWorkspace:
-		wid := strings.TrimSpace(c.Query("workspaceId"))
-		if wid == "" {
+		workspaceID = strings.TrimSpace(c.Query("workspaceId"))
+		if workspaceID == "" {
 			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "target=workspace 必须带 workspaceId", nil)
 			return
 		}
-		if _, verr := s.store.VisibleWorkspace(c.Request.Context(), wid, p.TenantID, p.UserID); verr != nil {
+		if _, verr := s.store.VisibleWorkspace(c.Request.Context(), workspaceID, p.TenantID, p.UserID); verr != nil {
 			if errors.Is(verr, ErrWorkspaceNotFound) {
 				writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 				return
@@ -689,32 +693,22 @@ func (s *Server) getDevMemoryFile(c *gin.Context) {
 			internal(c, verr)
 			return
 		}
-		dir, err = projectMemoryDir(s.mediaRoot, p.TenantID, wid)
-		fileName, capacity = memoryWorkspaceFileName, memoryWorkspaceCap
 	default:
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "target 只能是 user 或 workspace", nil)
 		return
 	}
-	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "id 不合法，定位不到记忆文件", nil)
+	if s.store.memPorts.ReadFile == nil {
+		internal(c, errors.New("memory ports 未装配"))
 		return
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, fileName))
-	if err != nil && !os.IsNotExist(err) {
+	data, err := s.store.memPorts.ReadFile(c.Request.Context(), s.mediaRoot, target, p.TenantID, p.UserID, workspaceID)
+	if errors.Is(err, ErrMemoryFileID) {
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, ErrMemoryFileID.Error(), nil)
+		return
+	}
+	if err != nil {
 		internal(c, err)
 		return
-	}
-	data := devMemoryFileData{
-		Target: target, FileName: fileName, Content: string(raw),
-		Cap: capacity, UsageKnown: true,
-	}
-	entries, perr := parseMemoryEntries(raw)
-	if perr != nil {
-		data.UsageKnown = false
-		data.ParseError = perr.Error()
-	} else {
-		data.UsedRunes = memoryEntriesRunes(entries)
-		data.EntryCount = len(entries)
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", data)
 }
@@ -1450,8 +1444,57 @@ func (s *Server) getRuntimeConfig(c *gin.Context) {
 		return
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
-		Config runtimeConfig `json:"config"`
-	}{Config: maskSecrets(cfg)})
+		Config runtimeConfigView `json:"config"`
+	}{Config: runtimeConfigViewOf(cfg)})
+}
+
+// runtimeConfigBody 是 PUT /runtime-config 的请求体。
+//
+// 老字段与 runtimeConfig 同形同语义，一个字不变。两个新键用 runtimeSlotPatch，
+// 因为它们要分得开「缺席」与「null」——老前端整份读出来改一改再整份存回去，
+// 它不认识新键，按「缺席」处理才不会抹掉已配好的格。
+type runtimeConfigBody struct {
+	ModelRef         string                     `json:"modelRef"`
+	McpServers       map[string]McpServerConfig `json:"mcpServers"`
+	Secrets          map[string]string          `json:"secrets"`
+	Sandbox          runtimeSandbox             `json:"sandbox"`
+	TeamInstructions string                     `json:"teamInstructions"`
+	Memory           memoryRuntimeConfig        `json:"memory"`
+	MemoryExtract    runtimeSlotPatch           `json:"memoryExtract"`
+	Embedding        runtimeSlotPatch           `json:"embedding"`
+}
+
+// runtimeSlotPatch 是组织级一格在 PUT 里的三态：
+// 缺席（键不在 body 里）/ null（键在、值是 null）/ 对象（覆盖）。
+type runtimeSlotPatch struct {
+	// Present 是这个键在 body 里出现过没有。
+	Present bool
+	// Clear 是给了 null。
+	Clear bool
+	// Slot 是给了对象时的内容。
+	Slot runtimeSlotInput
+}
+
+// UnmarshalJSON 把三态读出来。
+func (p *runtimeSlotPatch) UnmarshalJSON(data []byte) error {
+	p.Present = true
+	if strings.TrimSpace(string(data)) == "null" {
+		p.Clear = true
+		p.Slot = runtimeSlotInput{}
+		return nil
+	}
+	p.Clear = false
+	return json.Unmarshal(data, &p.Slot)
+}
+
+// runtimeSlotInput 是组织级一格在 PUT 里的对象形状。
+//
+// APIKey 是指针：缺席 = 保留旧密钥，空串 = 清掉密钥，「••••」= 保留旧密钥。
+type runtimeSlotInput struct {
+	Ref      string  `json:"ref"`
+	BaseURL  string  `json:"baseUrl"`
+	Protocol string  `json:"protocol"`
+	APIKey   *string `json:"apiKey"`
 }
 
 func (s *Server) putRuntimeConfig(c *gin.Context) {
@@ -1459,20 +1502,109 @@ func (s *Server) putRuntimeConfig(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var cfg runtimeConfig
-	if err := c.ShouldBindJSON(&cfg); err != nil {
+	var body runtimeConfigBody
+	if err := c.ShouldBindJSON(&body); err != nil {
 		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
+	cfg := runtimeConfig{
+		ModelRef:         body.ModelRef,
+		McpServers:       body.McpServers,
+		Secrets:          body.Secrets,
+		Sandbox:          body.Sandbox,
+		TeamInstructions: body.TeamInstructions,
+		Memory:           body.Memory,
+	}
+	// 老字段的校验与语义一个字不变。
 	if err := validateRuntime(cfg); err != nil {
 		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "MCP 配置不合法", nil)
 		return
 	}
+	old, err := s.store.GetRuntimeConfig(c.Request.Context(), p.TenantID)
+	if err != nil {
+		internal(c, err)
+		return
+	}
+	// 两个新键：缺席 = 不动这一格；null = 清空这一格；对象 = 覆盖。
+	extract, err := s.orgSlotFromPatch(c.Request.Context(), p.TenantID, old.MemoryExtract, body.MemoryExtract, modelconfig.SlotMemoryExtract)
+	if err != nil {
+		writeSlotError(c, err)
+		return
+	}
+	embed, err := s.orgSlotFromPatch(c.Request.Context(), p.TenantID, old.Embedding, body.Embedding, modelconfig.SlotEmbedding)
+	if err != nil {
+		writeSlotError(c, err)
+		return
+	}
+	cfg.MemoryExtract = extract
+	cfg.Embedding = embed
 	if err := s.store.PutRuntimeConfig(c.Request.Context(), p.TenantID, p.UserID, cfg); err != nil {
 		internal(c, err)
 		return
 	}
+	// 组织配置改了：本进程丢这个租户的全部缓存，并发一条广播（尽力而为）。
+	if slots := s.store.ModelConfig(); slots != nil {
+		slots.OrgChanged(c.Request.Context(), p.TenantID)
+	}
 	s.getRuntimeConfig(c)
+}
+
+// orgSlotFromPatch 把 PUT 里的一格变成落库形状。
+//
+// 缺席 = 照旧；null = 清空；对象 = 覆盖（密钥三态：缺席/「••••」保留，空串清掉）。
+func (s *Server) orgSlotFromPatch(ctx context.Context, tenantID string, old *runtimeSlot, patch runtimeSlotPatch, slot modelconfig.SlotName) (*runtimeSlot, error) {
+	if !patch.Present {
+		return old, nil
+	}
+	if patch.Clear {
+		return nil, nil
+	}
+	slots := s.store.ModelConfig()
+	if slots == nil {
+		return nil, modelconfig.ErrNotWired
+	}
+	in := patch.Slot
+	oldRec := modelconfig.Slot{}
+	oldKey := ""
+	if old != nil {
+		plain, err := unsealSecret(old.APIKeySealed)
+		if err != nil {
+			return nil, err
+		}
+		oldKey = plain
+		oldRec = modelconfig.Slot{Ref: old.Ref, BaseURL: old.BaseURL, Protocol: old.Protocol}
+	}
+	baseURL, err := modelconfig.NormalizeBaseURL(in.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	rec := modelconfig.Slot{
+		Ref:      strings.TrimSpace(in.Ref),
+		BaseURL:  baseURL,
+		Protocol: strings.TrimSpace(in.Protocol),
+	}
+	if in.APIKey == nil || *in.APIKey == maskedSecretValue {
+		// 保留旧密钥：厂商或地址变了就不能沿用（121005）。
+		if old != nil && !modelconfig.KeyKeepAllowed(oldRec, rec) {
+			return nil, modelconfig.ErrKeyChanged
+		}
+		rec.APIKey = oldKey
+	} else {
+		rec.APIKey = *in.APIKey
+	}
+	if err := slots.ValidateSlot(ctx, tenantID, "", slot, rec, modelconfig.LevelOrg); err != nil {
+		return nil, err
+	}
+	out := &runtimeSlot{Ref: rec.Ref, BaseURL: rec.BaseURL, Protocol: rec.Protocol}
+	if rec.APIKey != "" {
+		sealed, err := sealSecret(rec.APIKey)
+		if err != nil {
+			return nil, err
+		}
+		out.APIKeySealed = sealed
+		out.KeyFP = config.KeyFingerprint(rec.APIKey)
+	}
+	return out, nil
 }
 
 func (s *Server) createInvitation(c *gin.Context) {
@@ -1665,10 +1797,7 @@ func (s *Server) getModelResolve(c *gin.Context) {
 		return
 	}
 	ref := strings.TrimSpace(c.Query("ref"))
-	if ref == "" {
-		ref = effectiveModelRef("", cfg.ModelRef, s.worker.models.RootRef())
-	}
-	built, cacheKey, err := s.worker.models.Resolve(c.Request.Context(), p.TenantID, ref, raw, secrets)
+	built, cacheKey, err := s.worker.models.ResolveAgent(c.Request.Context(), p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 	if err != nil {
 		log.Printf("model-resolve tenant=%s ref=%s: %v", p.TenantID, ref, err)
 		writeEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)

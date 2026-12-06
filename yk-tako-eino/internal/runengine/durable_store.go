@@ -117,15 +117,33 @@ func migrateDurable(db *gorm.DB) error {
 		&RunlogEntry{},
 		&RunJournal{},
 		&RunQuestion{},
-		&MemoryItem{},
 		&durableLiveFrame{},
 		&durableEpoch{},
 	); err != nil {
 		return fmt.Errorf("durable migrate: %w", err)
 	}
 	// 聊天起手要读常驻记忆。表是空的，不抽取、不召回，只让这一读得到「没有笔记」而不是缺表。
-	if err := ensureMemoryViews(db); err != nil {
-		return fmt.Errorf("durable memory views: %w", err)
+	// schema 空：SQLite 把带点的表名当成附加库。
+	if ApplyDurableMemorySchema != nil {
+		if err := ApplyDurableMemorySchema(db); err != nil {
+			return fmt.Errorf("durable memory schema: %w", err)
+		}
+	}
+	if ApplyDurableMemoryViews != nil {
+		if err := ApplyDurableMemoryViews(db); err != nil {
+			return fmt.Errorf("durable memory views: %w", err)
+		}
+	}
+	if ApplyDurableModelConfigSchema != nil {
+		if err := ApplyDurableModelConfigSchema(db); err != nil {
+			return fmt.Errorf("durable model config schema: %w", err)
+		}
+	}
+	// 模型调用日志那张表（doc/109 M7）：durable 形态也要建（向量臂不在，调用日志在）。
+	if ApplyDurableCallLogSchema != nil {
+		if err := ApplyDurableCallLogSchema(db); err != nil {
+			return fmt.Errorf("durable call log schema: %w", err)
+		}
 	}
 	// GORM 的 where 标签在 SQLite 上不一定会带出部分索引。没有 WHERE，
 	// 一场已经结束的 run 也会占住会话，下一句发不出去。

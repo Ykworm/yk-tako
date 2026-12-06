@@ -450,7 +450,7 @@ func TestContractSessionListRowAndIconBytes(t *testing.T) {
 	// 没设图标：空串照写，不省键。
 	got = mustJSON(t, sessionListItem{
 		ID: "s_02", Title: "闲聊", Icon: "", Visibility: "private", Owner: true,
-		CreatedAt: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC),
+		CreatedAt:   time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC),
 		WorkspaceID: func() *string { v := "ws_1"; return &v }(),
 	})
 	const wantNoIcon = `{"id":"s_02","title":"闲聊","icon":"","visibility":"private","owner":true,"createdAt":"2026-11-28T10:00:00Z","workspaceId":"ws_1"}`
@@ -1365,7 +1365,7 @@ func TestContractCookieAuthGate(t *testing.T) {
 	}
 	for name, val := range map[string]string{
 		"无cookie": "",
-		"伪造sid":  "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+		"伪造sid":   "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
 	} {
 		if got := me(val); got.Code != http.StatusUnauthorized || got.Body.String() != want401 {
 			t.Fatalf("%s → me = %d %s\nwant %s", name, got.Code, got.Body.String(), want401)
@@ -1552,4 +1552,98 @@ func refreshTokenFromBody(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return parsed.Data.RefreshToken
+}
+
+// —— 模型配置面（doc/109 第一包 M4；契约 tmp/109-tako-mem/契约-模型配置面.md）——
+//
+// 期望字节不是手写的：2026-12-06 从隔离引擎（127.0.0.1:8952，PG tako_mem109）实跑抄下：
+//
+//	GET /api/me/model-slots
+//	{"code":0,"message":"","data":{"slots":{"agent":null,"memory.extract":null,"embedding":null}}}
+//	GET /api/me/model-slots/effective
+//	{"code":0,"message":"","data":{"slots":{"agent":{"slot":"agent","level":"instance","ref":"deepseek/deepseek-flash","baseUrl":"","protocol":"","keyFP":"","origin":"i"},…}}}
+//	PUT /api/me/model-slots/agent
+//	{"code":0,"message":"","data":{"ref":"deepseek/deepseek-chat","baseUrl":"","protocol":"","keyFP":"889811770cb3","updatedAt":"2026-12-06T11:29:43Z"}}
+//	DELETE /api/me/model-slots/agent
+//	{"code":0,"message":"","data":null}
+//
+// 这一组不依赖 PG/Redis：只钉**响应形状**（字段序与键名），业务值由 runengine 的端点测试与活体断言兜。
+
+// TestContractModelSlotViewBytes 钉住用户级一格的视图字段序：
+// ref → baseUrl → protocol → keyFP → updatedAt。密钥明文不在里面。
+func TestContractModelSlotViewBytes(t *testing.T) {
+	got := mustJSON(t, modelSlotViewBody{
+		Ref:       "deepseek/deepseek-chat",
+		BaseURL:   "",
+		Protocol:  "",
+		KeyFP:     "889811770cb3",
+		UpdatedAt: "2026-12-06T11:29:43Z",
+	})
+	const want = `{"ref":"deepseek/deepseek-chat","baseUrl":"","protocol":"","keyFP":"889811770cb3","updatedAt":"2026-12-06T11:29:43Z"}`
+	if got != want {
+		t.Fatalf("一格视图字节序漂移：\n得到 %s\n期望 %s", got, want)
+	}
+}
+
+// TestContractModelSlotViewsBytes 钉住三格视图的**键序**：agent → memory.extract → embedding。
+//
+// 为什么用结构体不用 map：map 会被 JSON 编码器按字典序排（agent → embedding → memory.extract），
+// 契约要求的顺序就变了。
+func TestContractModelSlotViewsBytes(t *testing.T) {
+	got := mustJSON(t, modelSlotViewsBody{})
+	const want = `{"agent":null,"memory.extract":null,"embedding":null}`
+	if got != want {
+		t.Fatalf("三格视图键序漂移：\n得到 %s\n期望 %s", got, want)
+	}
+	one := mustJSON(t, modelSlotViewsBody{
+		Agent: &modelSlotViewBody{Ref: "deepseek/deepseek-chat", KeyFP: "889811770cb3", UpdatedAt: "2026-12-06T11:29:43Z"},
+	})
+	const wantOne = `{"agent":{"ref":"deepseek/deepseek-chat","baseUrl":"","protocol":"","keyFP":"889811770cb3","updatedAt":"2026-12-06T11:29:43Z"},"memory.extract":null,"embedding":null}`
+	if one != wantOne {
+		t.Fatalf("三格视图（填了一格）字节漂移：\n得到 %s\n期望 %s", one, wantOne)
+	}
+}
+
+// TestContractModelSlotEffectiveBytes 钉住生效视图的字段序：
+// slot → level → ref → baseUrl → protocol → keyFP → origin。
+func TestContractModelSlotEffectiveBytes(t *testing.T) {
+	got := mustJSON(t, modelSlotEffectivesBody{
+		Agent: modelSlotEffectiveBody{
+			Slot: "agent", Level: "instance", Ref: "deepseek/deepseek-flash",
+			BaseURL: "", Protocol: "", KeyFP: "", Origin: "i",
+		},
+		MemoryExtract: modelSlotEffectiveBody{
+			Slot: "memory.extract", Level: "none", Ref: "", BaseURL: "", Protocol: "", KeyFP: "", Origin: "",
+		},
+		Embedding: modelSlotEffectiveBody{
+			Slot: "embedding", Level: "none", Ref: "", BaseURL: "", Protocol: "", KeyFP: "", Origin: "",
+		},
+	})
+	const want = `{"agent":{"slot":"agent","level":"instance","ref":"deepseek/deepseek-flash","baseUrl":"","protocol":"","keyFP":"","origin":"i"},` +
+		`"memory.extract":{"slot":"memory.extract","level":"none","ref":"","baseUrl":"","protocol":"","keyFP":"","origin":""},` +
+		`"embedding":{"slot":"embedding","level":"none","ref":"","baseUrl":"","protocol":"","keyFP":"","origin":""}}`
+	if got != want {
+		t.Fatalf("生效视图字节序漂移：\n得到 %s\n期望 %s", got, want)
+	}
+}
+
+// TestContractRuntimeConfigOrgSlotsBytes 钉住组织级两格在 runtime-config 里的位置与形状。
+//
+// 老字段（modelRef / mcpServers / secrets / sandbox / teamInstructions / memory）**逐字节不变**，
+// 两个新键是加法：没配是 null，配了是 {ref,baseUrl,protocol,keyFP}——**没有密钥**。
+func TestContractRuntimeConfigOrgSlotsBytes(t *testing.T) {
+	got := mustJSON(t, runtimeConfigView{
+		ModelRef:   "deepseek/deepseek-flash",
+		McpServers: map[string]McpServerConfig{},
+		Sandbox:    runtimeSandbox{Network: false},
+		Memory:     memoryRuntimeConfig{},
+		MemoryExtract: &runtimeSlotView{
+			Ref: "deepseek/deepseek-chat", BaseURL: "", Protocol: "", KeyFP: "6021ffa5485c",
+		},
+	})
+	const want = `{"modelRef":"deepseek/deepseek-flash","mcpServers":{},"sandbox":{"network":false},"memory":{},` +
+		`"memoryExtract":{"ref":"deepseek/deepseek-chat","baseUrl":"","protocol":"","keyFP":"6021ffa5485c"},"embedding":null}`
+	if got != want {
+		t.Fatalf("runtime-config 字节序漂移：\n得到 %s\n期望 %s", got, want)
+	}
 }

@@ -521,14 +521,19 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 		// **两层都删**（resident 与 recall 不分）；scope='user' 的记忆**保留**
 		//（它跟人走，即使产生于这个被删的项目）。
 		// runs / runlog_entries / usage 不动（运行档案留着）；单场会话删除不动记忆。
-		if err := tx.Exec(
-			`DELETE FROM memory_items WHERE scope = 'workspace' AND workspace = ?`, id).Error; err != nil {
-			return err
-		}
-		// 这个项目的记忆任务也清掉（否则旧 MQ 消息会指向已删项目的 job）。
-		if err := tx.Exec(
-			`DELETE FROM memory_jobs WHERE workspace = ?`, id).Error; err != nil {
-			return err
+		if s.memPorts.OnWorkspaceDeleted != nil {
+			if err := s.memPorts.OnWorkspaceDeleted(ctx, tx, id); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.Exec(
+				`DELETE FROM memory_items WHERE scope = 'workspace' AND workspace = ?`, id).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec(
+				`DELETE FROM memory_jobs WHERE workspace = ?`, id).Error; err != nil {
+				return err
+			}
 		}
 		// 历史对话检索的删除事件（doc/84 §6.3）：由注入的端口在同笔事务里登记 delete
 		// 任务并删对话块；端口未注入是装配错误，禁止静默跳过。
@@ -1026,9 +1031,35 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 	if err := expandWorkspaceTouchedAt(db); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(&Session{}, &Run{}, &RunModelMessage{}, &RunlogEntry{}, &RunJournal{},
-		&MemoryItem{}, &MemoryJob{}); err != nil {
+	if err := db.AutoMigrate(&Session{}, &Run{}, &RunModelMessage{}, &RunlogEntry{}, &RunJournal{}); err != nil {
 		return err
+	}
+	if hooks.MemoryModels != nil {
+		if err := hooks.MemoryModels(db); err != nil {
+			return err
+		}
+	} else if ApplyMemorySchema != nil {
+		if err := ApplyMemorySchema(db); err != nil {
+			return err
+		}
+	}
+	// 索引空间登记表（doc/109 M6）。只在 PG 形态建——向量臂不在 durable 形态里。
+	if ApplyMemoryVectorSchema != nil {
+		if err := ApplyMemoryVectorSchema(db); err != nil {
+			return err
+		}
+	}
+	// 用户级模型配置那张表（doc/109 M4）。跟记忆表一样由 app 指过来，引擎不 import 子仓。
+	if ApplyModelConfigSchema != nil {
+		if err := ApplyModelConfigSchema(db); err != nil {
+			return err
+		}
+	}
+	// 模型调用日志那张表（doc/109 M7）。同样由 app 指过来。
+	if ApplyCallLogSchema != nil {
+		if err := ApplyCallLogSchema(db); err != nil {
+			return err
+		}
 	}
 	if hooks.DialogueModels != nil {
 		if err := hooks.DialogueModels(db); err != nil {
@@ -1074,8 +1105,14 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 	// 读视图：普通应用读取只打视图（doc/65 §4.1）。视图与 BM25 索引由
 	// EnsureMemoryIndexes 在启动装配期建（main.go 调）；这里先把视图建出来，
 	// 让迁移期间的读口与测试有视图可用（幂等，EnsureMemoryIndexes 会重建）。
-	if err := ensureMemoryViews(db); err != nil {
-		return err
+	if hooks.MemoryViews != nil {
+		if err := hooks.MemoryViews(db); err != nil {
+			return err
+		}
+	} else if ApplyMemoryViews != nil {
+		if err := ApplyMemoryViews(db); err != nil {
+			return err
+		}
 	}
 	// memory_jobs 的 run_id **不再全局唯一**（doc/65 §4.5：一个 run 可有 inrun/postrun/tidy
 	// 多条任务，幂等由 dedup_key 保证，EndRun 已走 dedup_key 登记）。
@@ -1181,6 +1218,7 @@ WHERE is_default`).Error
 }
 
 // newRowID 生成行级代理主键：前缀 + ULID（同 s_/r_ 的铸法）。
+// 记忆写入口用 memoryRowID（同一字节格式）。迁移工具仍走这里。
 func newRowID(prefix string) (string, error) {
 	id, err := ulid.New(ulid.Now(), rand.Reader)
 	if err != nil {

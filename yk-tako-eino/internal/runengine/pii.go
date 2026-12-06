@@ -8,7 +8,8 @@
 //	② 模型输入的唯一转换口（toSchemaMessages）——首轮装配、mid-run fold、救援采用都走它，
 //	   打在这里三条路一次覆盖。**不能只挂 prepareInput**：折叠的原料是 mh 原文（user 行按设计
 //	   存原文给页面显示）→ 只管首轮的话，折叠一次 PII 就复活（短对话安全、长对话漏）。
-//	③ 记忆抽取入库前（memory.go）——记忆要复用，密钥类整条拒收，证件类打码后入库。
+//	③ 记忆抽取入库前（memory_text_guard.go 的 memoryMaskPII）——记忆要复用，密钥类整条拒收，证件类打码后入库。
+//	   记忆侧的入口是 memoryMaskPII / memoryHasSecretPII，与这里互指。
 //
 // 规则继承 doc/06 旧线（7 条密钥正则、头尾各 4 位打星、幂等），扩到证件类（身份证/手机/邮箱/银行卡）。
 package runengine

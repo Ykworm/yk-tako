@@ -10873,6 +10873,482 @@
           }
         }
       ]
+    },
+    {
+      "id": "111-model-slots-own",
+      "case": "用例 111",
+      "tier": "core",
+      "desc": "模型配置面·用户自己的三格（doc/109 第一包 M4；契约 tmp/109-tako-mem/契约-模型配置面.md §1–§5）：GET 的三个键永远都在、没填的格是 null；PUT 回写后的**那一格视图**（data 不包 slots，密钥永不回显，只回 12 位指纹）；生效视图给的是级别与来源；DELETE 清掉这一格",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": null,
+                "memory.extract": null,
+                "embedding": null
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": "sk-member-7f3a"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-chat",
+              "baseUrl": "",
+              "protocol": "",
+              "keyFP": "889811770cb3",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": {
+                  "ref": "deepseek/deepseek-chat",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "keyFP": "889811770cb3",
+                  "updatedAt": "$any"
+                },
+                "memory.extract": null,
+                "embedding": null
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots/effective",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": {
+                  "slot": "agent",
+                  "level": "user",
+                  "ref": "deepseek/deepseek-chat",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "keyFP": "889811770cb3",
+                  "origin": "$any"
+                },
+                "memory.extract": {
+                  "slot": "memory.extract",
+                  "level": "user",
+                  "ref": "deepseek/deepseek-chat",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "keyFP": "889811770cb3",
+                  "origin": "$any"
+                },
+                "embedding": {
+                  "slot": "embedding",
+                  "level": "none",
+                  "ref": "",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "keyFP": "",
+                  "origin": ""
+                }
+              }
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/me/model-slots/agent",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": null,
+                "memory.extract": null,
+                "embedding": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "112-model-slots-key-states",
+      "case": "用例 112",
+      "tier": "core",
+      "desc": "模型配置面·密钥三态（契约 §4）：apiKey 缺席 = 保留旧密钥；apiKey 给「••••」= 保留旧密钥；apiKey 给空串 = 清掉密钥（指纹随之清空；这一档要求组织侧有同名厂商的密钥，否则这一格没有可用密钥，保存被 121002 拒）；保留旧密钥但厂商变了 → 409 121005",
+      "steps": [
+        {
+          "op": "signup"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": "sk-first"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "keyFP": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat-mini"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-chat-mini",
+              "keyFP": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": "••••"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "keyFP": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "openai/gpt-4o",
+            "apiKey": "••••"
+          },
+          "expect": {
+            "http": 409,
+            "code": 121005,
+            "message": "厂商或地址变了，不能保留旧密钥",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": ""
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "keyFP": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "113-model-slots-member-proxy",
+      "case": "用例 113",
+      "tier": "core",
+      "desc": "模型配置面·管理员代配（契约 §6）：GET/PUT/DELETE /api/tenants/{ten}/members/{uid}/model-slots/{slot} 读写被代配那位的**用户级**那一格；目标不是本组织成员 → 404 121007",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "sql": "SELECT id FROM users WHERE email = '{email}'",
+          "capture_stdout": [
+            "uid"
+          ]
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/members/{uid}/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": "sk-admin-set"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-chat",
+              "baseUrl": "",
+              "protocol": "",
+              "keyFP": "259d26071e37",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/members/{uid}/model-slots/agent",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-chat",
+              "keyFP": "259d26071e37"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/members/u_not_a_member/model-slots/agent",
+          "expect": {
+            "http": 404,
+            "code": 121007,
+            "message": "这位用户不是本组织成员",
+            "data": null
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/tenants/{ten}/members/{uid}/model-slots/agent",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "114-model-slots-error-codes",
+      "case": "用例 114",
+      "tier": "core",
+      "desc": "模型配置面·业务码（契约 §8）：121001 格名不对／121002 引用格式不对／121003 地址不合法／121004 密钥格式不对；失败体一律 {code,message,data:null}",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/nosuch",
+          "body": {
+            "ref": "deepseek/deepseek-chat"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121001,
+            "message": "格名不是 agent / memory.extract / embedding 之一",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "gpt-4o"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121002,
+            "message": "模型引用格式不对",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "baseUrl": "ftp://x/v1",
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121003,
+            "message": "地址不合法：地址要以 http:// 或 https:// 开头",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-chat",
+            "apiKey": "sk bad"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121004,
+            "message": "密钥格式不对：密钥里不能有空格或控制字符",
+            "data": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "115-runtime-config-org-slots",
+      "case": "用例 115",
+      "tier": "core",
+      "desc": "模型配置面·组织级两格（契约 §7）：runtime-config 的 data.config 下多 memoryExtract／embedding 两个键（没配是 null，配了是 {ref,baseUrl,protocol,keyFP}，**没有密钥**）；PUT 里这两个键**缺席 = 不动这一格**（老前端整份回存不抹掉），给 null = 清空这一格",
+      "steps": [
+        {
+          "op": "signup"
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": null,
+                "embedding": null
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "body": {
+            "modelRef": "deepseek/deepseek-flash",
+            "mcpServers": {},
+            "secrets": {
+              "DEEPSEEK_API_KEY": "{key}"
+            },
+            "sandbox": {
+              "network": false
+            },
+            "memoryExtract": {
+              "ref": "deepseek/deepseek-chat",
+              "apiKey": "sk-org-key"
+            }
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": {
+                  "ref": "deepseek/deepseek-chat",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "keyFP": "6021ffa5485c"
+                },
+                "embedding": null
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "body": {
+            "modelRef": "deepseek/deepseek-flash",
+            "mcpServers": {},
+            "secrets": {
+              "DEEPSEEK_API_KEY": "{key}"
+            },
+            "sandbox": {
+              "network": false
+            }
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": {
+                  "ref": "deepseek/deepseek-chat",
+                  "keyFP": "6021ffa5485c"
+                }
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "body": {
+            "modelRef": "deepseek/deepseek-flash",
+            "mcpServers": {},
+            "secrets": {
+              "DEEPSEEK_API_KEY": "{key}"
+            },
+            "sandbox": {
+              "network": false
+            },
+            "memoryExtract": null
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": null,
+                "embedding": null
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "declared_not_asserted": {

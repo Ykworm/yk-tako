@@ -7,10 +7,11 @@ tako 是一个 agent 运行时（不是知识库；RAG/记忆只作横切支撑�
 
 ```text
 yk-tako/
-  yk-tako-eino/            Go 引擎 + Vue 前端（唯一施工面）
+  yk-tako-eino/            Go 引擎 + Vue 前端
     cmd/yktako/            唯一入口
-    internal/runengine/    运行引擎：API、worker、存储、工具、子代理、记忆、MCP
+    internal/runengine/    运行引擎：API、worker、存储、工具、子代理、MCP
     internal/config/       模型厂商目录、模型客户端、系统提示词
+    third_party/yk-tako-mem/  记忆内核／模型配置／调用日志（git 子仓库，独立模块）
     agents/                出厂子代理规格（coder.md / researcher.md）
     web/                   Vue 3 + Vite 前端
     mcp.example.json       MCP 配置样例（本机真配置 mcp.json 不入库）
@@ -26,7 +27,7 @@ yk-tako/
   README.md                项目门面与快速开始
 ```
 
-- 所有 Go 代码在 `yk-tako-eino/` 下，Go 命令都以它为 cwd（`go run ./cmd/yktako`、`go test ./internal/runengine`）。
+- 施工面是 `yk-tako-eino/` 和它的子仓库 `third_party/yk-tako-mem/`。Go 命令以 `yk-tako-eino/` 为 cwd（`go run ./cmd/yktako`、`go test ./internal/runengine`）；子仓库内另跑 `cd yk-tako-eino/third_party/yk-tako-mem && go test ./...`。
 - 运行时产物不入库：`yk-tako-eino/workspace/`、`yk-tako-eino/tmp/`、`tmp/`、`yk-tako-eino/mcp.json`、`.env`。
 - 方案与实现记录放 `doc/`；执行期施工材料放 `tmp/<方案名>/`（不入库），验收后按下面「施工包与留档」留档到 `doc/log/`。
 
@@ -259,13 +260,17 @@ PATH="$HOME/sdk/go1.27.0/bin:$PATH" go test ./internal/runengine
 PATH="$HOME/sdk/go1.27.0/bin:$PATH" go vet ./internal/runengine
 PATH="$HOME/sdk/go1.27.0/bin:$PATH" go build ./cmd/yktako
 
-cd web
+cd third_party/yk-tako-mem
+PATH="$HOME/sdk/go1.27.0/bin:$PATH" go test ./...
+PATH="$HOME/sdk/go1.27.0/bin:$PATH" go vet ./...
+
+cd ../../web
 npm run typecheck                 # vue-tsc -b
 npm run build                     # vue-tsc -b && vite build
 ```
 
 - 单元测试不打模型，不需要 API Key。
-- 大任务交付前跑 `go test ./internal/runengine` + `go vet ./internal/runengine`；改前端再加 `npm run typecheck` 与 `npm run build`。
+- 大任务交付前跑 `go test ./internal/runengine` + `go vet ./internal/runengine` + 子仓库 `go test ./...`；改前端再加 `npm run typecheck` 与 `npm run build`。
 - **改了契约字节**（端点的请求/响应/帧格式/业务码）→ 额外跑活体验收：
   ```bash
   # 起一个隔离引擎（别拿开发库当靶子），起法见 scripts/acceptance/README.md
@@ -285,7 +290,7 @@ npm run build                     # vue-tsc -b && vite build
 
 - Go 不在 PATH：用 `PATH="$HOME/sdk/go1.27.0/bin:$PATH" go ...`
 - **本机没有 docker/podman，开发测试不走 docker**：Redpanda 用服务器上的 broker，配置在 `yk-tako-eino/.env` 的 `TAKO_REDPANDA_BROKERS`（引擎 godotenv 自读，2026-11-28 实测连通）；`dev.sh` 已识别这份配置，不会因为没有容器运行时而拒绝启动 pipeline 模式。
-- 所有代码在仓库子目录 `yk-tako-eino/` 下，Go 命令都以它为 cwd（目录地图见「仓库结构」）。
+- 施工面是 `yk-tako-eino/` 与子仓库 `third_party/yk-tako-mem/`；引擎侧 Go 命令以 `yk-tako-eino/` 为 cwd（目录地图见「仓库结构」）。
 - 开发启动：仓库根执行 `./scripts/dev.sh`；手动起引擎与依赖见根 `README.md`。
 - **端口被占时先 `lsof` 查是谁**，可能是用户自己留着的实例——换一个端口验收，不要杀别人的进程。
 - **要跑 curl / 浏览器验收，需要一个能登录的账号**：`yk-tako-eino/.env` 里存着本地测试账号

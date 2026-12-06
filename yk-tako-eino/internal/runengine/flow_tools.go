@@ -115,8 +115,7 @@ func (s *Server) assembleFlowPlanningRun(ctx context.Context, p principal, agent
 		agentEffective = row
 		ref = row.ModelRef
 	}
-	ref = effectiveModelRef(ref, cfg.ModelRef, s.worker.models.RootRef())
-	built, _, err := s.worker.models.Resolve(ctx, p.TenantID, ref, raw, secrets)
+	built, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 	if err != nil {
 		return nil, failAssemble(409, codeModelUnavailable, "这个工作区的模型还不可用", err)
 	}
@@ -144,7 +143,7 @@ func (s *Server) assembleFlowPlanningRun(ctx context.Context, p principal, agent
 		Instruction: instruction, Tools: []tool.BaseTool{st},
 		ConfigVer: configVersion(raw), KeyFP: built.KeyFP, Provider: built.Provider,
 		Vision:   built.Vision,
-		Resolver: tenantResolver{models: s.worker.models, tenantID: p.TenantID, raw: raw, secrets: secrets},
+		Resolver: tenantResolver{models: s.worker.models, tenantID: p.TenantID, userID: p.UserID, raw: raw, secrets: secrets},
 	}, nil
 }
 

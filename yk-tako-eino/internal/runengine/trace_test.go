@@ -102,7 +102,7 @@ func TestTraceSpanTree(t *testing.T) {
 	)
 	finishSpan(step, nil)
 
-	m := wrapChatModel(stubChat{}, "deepseek/deepseek-flash")
+	m := wrapChatModel(stubChat{}, "deepseek/deepseek-flash", agentCallMeta())
 	sr, err := m.Stream(ctx, []*schema.Message{
 		{Role: schema.System, Content: "sys"},
 		{Role: schema.User, Content: "hi"},

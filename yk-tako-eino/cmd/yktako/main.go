@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Ykworm/yk-tako-mem/calllog"
 	"github.com/cloudwego/eino/components/model"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -118,6 +119,16 @@ func intEnv(key string, fallback int) int {
 // 用于 TAKO_MEMORY_EXTRACT／TAKO_MEMORY_RECALL／TAKO_MEMORY_POSTRUN／TAKO_RAG 等。
 func envOn(key string) bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv(key)), "off")
+}
+
+// envFlagOn 读「默认关」的开关：只有字面 on/true/1/yes 才开，没设置或别的值都是关。
+// 与 envOn（默认开、字面 off 才关）相反——这一类开关不写就是不做那件事。
+func envFlagOn(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "on", "true", "1", "yes":
+		return true
+	}
+	return false
 }
 
 // engineListenPort 取监听地址的端口部分：最后一个冒号之后的数字串；
@@ -413,6 +424,15 @@ func main() {
 		}
 		log.Printf("redis %s + pg %s (runlive ttl %s, lease %s renew %s)", *redisAddr, *pgDSN, runliveTTL, *leaseTTL, *leaseRenew)
 	}
+	// 模型调用日志（doc/109 M7）：落库口指给引擎（run 的每一次模型调用、记忆抽取），
+	// 记忆内核那一路（向量化）在 app/memory.go 里转接同一个口。
+	// 保留 180 天：起一个每天一次的清理循环。
+	callLogRT := app.ComposeCallLog(store, *durable)
+	if callLogRT != nil {
+		stopCallLog := callLogRT.StartPurgeLoop(ctx)
+		_ = stopCallLog // 进程生命周期与 main 一致（log.Fatal 退出）
+		log.Printf("model call log: 保留 %d 天，每天清一次", calllog.RetentionDays)
+	}
 	// 密钥缺失在这里退，不让后面的抽取循环先跑起来再被 Fatal 掐掉。
 	auth, err := runengine.NewAuth(store, *dev)
 	if err != nil {
@@ -487,36 +507,20 @@ func main() {
 	//
 	// 记忆**模式**（doc/65 §0 / §5）：实例级开关，pipeline（默认）或 markdown。
 	// 非法值启动即退——「以为切了模式、其实没切」这种半状态不能活到线上。
-	memMode, err := runengine.ParseMemoryMode(os.Getenv("TAKO_MEMORY_MODE"))
-	if err != nil {
-		log.Fatalf("TAKO_MEMORY_MODE: %v", err)
-	}
-	postrunOn := *memoryPostrun
-	memCfg := runengine.MemoryConfig{
+	memRT, err := app.ComposeMemory(store, app.MemorySetup{
+		ModeRaw:   os.Getenv("TAKO_MEMORY_MODE"),
 		TenantID:  "default",
 		Workspace: wsAbs,
 		Extract:   *memoryExtract,
 		Recall:    envOn("TAKO_MEMORY_RECALL"),
+		Postrun:   *memoryPostrun,
 		RAG:       envOn("TAKO_RAG"),
-		Mode:      memMode,
-		Postrun:   &postrunOn,
+		Durable:   *durable,
+	})
+	if err != nil {
+		log.Fatalf("TAKO_MEMORY_MODE: %v", err)
 	}
-	// markdown 模式：只装配文件工具——抽取消费者、memory_jobs、postrun、每回合 BM25 召回
-	// 全不启动。环境变量即使还写着 on 也不生效（下面那行日志会显示 extract=false recall=false）。
-	if memCfg.Mode == runengine.MemoryModeMarkdown {
-		memCfg.Extract = false
-		memCfg.Recall = false
-		off := false
-		memCfg.Postrun = &off
-	}
-	if *durable {
-		memCfg.Extract = false
-		memCfg.Recall = false
-		memCfg.RAG = false
-		off := false
-		memCfg.Postrun = &off
-	}
-	store.ConfigureMemory(memCfg)
+	memCfg := memRT.Config()
 
 	// 批次 1：对话检索侧由 app 组合根装配，注入 Store 的召回组合器与事务端口。
 	// counter 可能为 nil（compact-window=0），但 embedding 分批需要计数器，这里兜底建一个。
@@ -529,7 +533,7 @@ func main() {
 				log.Fatalf("dialogue counter (cl100k): %v", err)
 			}
 		}
-		dialogueStore, err = app.ComposeDialogue(ctx, store.Postgres(), store, memCfg, counter)
+		dialogueStore, err = app.ComposeDialogue(ctx, store.Postgres(), store, memCfg.TenantID, memCfg.Workspace, counter)
 		if err != nil {
 			log.Fatalf("dialogue composition: %v", err)
 		}
@@ -545,7 +549,7 @@ func main() {
 	// 线二重建（doc/29 §11 D3）：显式清空派生副本，索引循环从 complete 的 runs 反查重建。
 	// RAG 关时索引循环不启动——清空后没人重建，所以旗标与开关互斥，手误启动即退。
 	if *rebuildDialogue {
-		if !memCfg.RAG {
+		if !store.RAG() {
 			log.Fatalf("rebuild-dialogue 需要 TAKO_RAG=on：索引循环未启动，清空后没人重建")
 		}
 		n, err := dialogueStore.ResetDialogueChunks(ctx)
@@ -554,7 +558,7 @@ func main() {
 		}
 		log.Printf("rebuild-dialogue: 清空 dialogue_chunks %d 行，等待索引循环重建", n)
 	}
-	log.Printf("memory: mode=%s extract=%v postrun=%v recall=%v rag=%v", memCfg.Mode, memCfg.Extract, memCfg.PostrunEnabled(), memCfg.Recall, memCfg.RAG)
+	log.Printf("memory: mode=%s extract=%v postrun=%v recall=%v rag=%v", memCfg.Mode, memCfg.Extract, memCfg.PostrunEnabled(), memCfg.Recall, store.RAG())
 
 	// C5-A7：摘要预算上限的硬顶（正整数 tok；缺省/0 = 不顶；解析失败/负由 intEnv fail fast）。
 	maxOutput := intEnv("TAKO_MODEL_MAX_OUTPUT", 0)
@@ -568,6 +572,16 @@ func main() {
 		tenantModels.UsePlatformKeys()
 	}
 	store.SetTenantModels(tenantModels)
+
+	// 模型配置真源（doc/109 M4）：用户自己的三格 + 组织级两格。
+	// 装配顺序在租户模型口之后——解析器要拿到底噪环境（平台环境）与组织配置。
+	app.ComposeModelConfig(store, tenantModels, app.ModelConfigSetup{
+		// 用户自填地址的出站校验：默认关（成员填的地址不许指向内网），
+		// 实例开关 TAKO_MODEL_URL_ALLOW_PRIVATE=on 或 -dev 模式放开。
+		AllowPrivate: envFlagOn("TAKO_MODEL_URL_ALLOW_PRIVATE") || *dev,
+		// embedding 的实例默认（对话检索那套）只在 TAKO_MEMORY_VECTOR=on 时才有。
+		InstanceEmbedding: envFlagOn("TAKO_MEMORY_VECTOR"),
+	})
 
 	// 开发期：.env／进程环境的 *_API_KEY 与主模型 ref（opened.Ref）同步进
 	// TAKO_DEV_TEST_EMAIL 个人租户（配置页不好用时改 .env 再启动即可）。-dev 默认开；
@@ -594,7 +608,7 @@ func main() {
 	// pg_search 缺失启动即退。**与 dialogue 的索引检查分开执行**——记忆检查的错误文案
 	// 不建议「设 TAKO_RAG=off」（TAKO_RAG 从此只控制 dialogue_chunks，施工包 §5.1）。
 	if memCfg.Mode == runengine.MemoryModePipeline && (memCfg.Extract || memCfg.Recall) {
-		if err := store.EnsureMemoryIndexes(ctx); err != nil {
+		if err := memRT.EnsureIndexes(ctx); err != nil {
 			log.Fatalf("memory index: %v", err)
 		}
 	}
@@ -613,7 +627,6 @@ func main() {
 	// broker 不可达 / 认证失败 / topic 不存在 = 启动即退（fail fast）。
 	// Extract=off 不要求 broker（没有登记方，任务侧本来就没有流量）。
 	// markdown 模式两者都不碰（上面 ConfigureMemory 已把开关按关处理）。
-	var memoryWake runengine.MemoryWakeFunc
 	if memCfg.Mode == runengine.MemoryModePipeline && memCfg.Extract {
 		memoryModelRef := strings.TrimSpace(os.Getenv("TAKO_MEMORY_MODEL"))
 		getModel := func(ctx context.Context) (model.BaseChatModel, error) {
@@ -626,12 +639,15 @@ func main() {
 			}
 			return inst.Chat, nil
 		}
-		stop, wake, err := runengine.StartMemoryConsumer(ctx, store, getModel, counter, queueGroupSuffix)
+		stop, err := memRT.StartConsumer(ctx, getModel, counter, queueGroupSuffix)
 		if err != nil {
 			log.Fatalf("memory consumer: %v", err)
 		}
-		memoryWake = wake
 		_ = stop // 进程生命周期与 main 一致（log.Fatal 退出）；显式停服路径归 API 层
+	} else {
+		memRT.SetExtractor(func(ctx context.Context) (model.BaseChatModel, error) {
+			return opened.Chat, nil
+		}, counter)
 	}
 
 	// 历史对话混合检索（doc/84）：hybrid 模式才启动——启动前真打外部（ES mapping/analyzer、
@@ -646,7 +662,7 @@ func main() {
 		}
 		// 线二索引循环（doc/29 §5.2）：RAG 关时不启动；反查「complete 且未入 dialogue_chunks」，
 		// 删行/漏写由下一轮自愈，不建 outbox。
-		if memCfg.RAG {
+		if store.RAG() {
 			go dialogueStore.RunDialogueIndexer(ctx)
 		}
 	}
@@ -655,7 +671,7 @@ func main() {
 	// T3：agentsDir 只是规格目录位置（装载是 run 起手扫盘、失败降级为 log）——目录不存在不算启动错误。
 	mediaSend := envOn("TAKO_MEDIA_SEND")
 	log.Printf("media: send=%v", mediaSend)
-	worker, err := runengine.NewWorker(store, opened.Chat, runengine.TranslatorFor(string(opened.Protocol)), config.SystemPrompt(), wsAbs, *agentsDir, *leaseRenew, *compactWindow, opened.Ref, maxOutput, *subagentConcurrency, *subagentReturnCap, modelRegistryResolver{modelRegistry}, counter, mediaSend, *archiveTTL, memoryWake)
+	worker, err := runengine.NewWorker(store, opened.Chat, runengine.TranslatorFor(string(opened.Protocol)), config.SystemPrompt(), wsAbs, *agentsDir, *leaseRenew, *compactWindow, opened.Ref, maxOutput, *subagentConcurrency, *subagentReturnCap, modelRegistryResolver{modelRegistry}, counter, mediaSend, *archiveTTL)
 	if err != nil {
 		log.Fatalf("agent 装配: %v", err)
 	}

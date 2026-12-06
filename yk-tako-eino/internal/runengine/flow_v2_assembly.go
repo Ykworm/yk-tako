@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ykworm/yk-tako-mem/modelconfig"
 	"github.com/jackc/pgx/v5"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -273,7 +274,13 @@ func newFlowModelHTTPClient() *http.Client {
 	}}
 }
 
-func (r *flowTenantModelResolver) resolve(ctx context.Context, tenantID, ref string) (FlowResolvedModel, error) {
+// resolve 按 Flow 自己的拼法解析模型路由。
+//
+// 环境还是今天的拼法（平台**全部**密钥 + 组织 Secrets），再叠用户级的覆盖对；
+// 引用按同一个优先级定：显式要的 ref → 用户自己填的 agent 格 → 组织 ModelRef → 实例主模型。
+// 用户级的地址非空时，协议变量对必须显式给（BuildSlotEnv 总是给三个，协议留空按 openai）——
+// Flow 的严格解析不认回退。
+func (r *flowTenantModelResolver) resolve(ctx context.Context, tenantID, userID, ref string) (FlowResolvedModel, error) {
 	if r == nil || r.store == nil || r.source == nil || tenantID == "" {
 		return FlowResolvedModel{}, errors.New("Flow model resolver is not configured")
 	}
@@ -292,7 +299,18 @@ func (r *flowTenantModelResolver) resolve(ctx context.Context, tenantID, ref str
 	for key, value := range secrets {
 		env[key] = value
 	}
-	resolved, err := r.source.ResolveFlowRoute(env, effectiveModelRef(ref, cfg.ModelRef, r.platform["TAKO_MODEL"]))
+	resolvedRef := effectiveModelRef(ref, cfg.ModelRef, r.platform["TAKO_MODEL"])
+	if strings.TrimSpace(ref) == "" || isInheritRef(ref) {
+		// 没人显式指定模型：用户自己填的 agent 格接管（引用与密钥一起换）。
+		if slotRef, pairs, ok := r.userOverlay(ctx, tenantID, userID); ok {
+			resolvedRef = slotRef
+			for _, pair := range pairs {
+				key, value, _ := strings.Cut(pair, "=")
+				env[key] = value
+			}
+		}
+	}
+	resolved, err := r.source.ResolveFlowRoute(env, resolvedRef)
 	if err != nil {
 		return FlowResolvedModel{}, errors.New("resolve Flow tenant model route failed")
 	}
@@ -310,6 +328,41 @@ func (r *flowTenantModelResolver) resolve(ctx context.Context, tenantID, ref str
 	return resolved, nil
 }
 
+// userOverlay 问用户自己填的 agent 格。没填（或没装模型配置真源）→ ok=false。
+func (r *flowTenantModelResolver) userOverlay(ctx context.Context, tenantID, userID string) (string, []string, bool) {
+	if r == nil || r.store == nil || tenantID == "" || userID == "" {
+		return "", nil, false
+	}
+	slots := r.store.ModelConfig()
+	if slots == nil {
+		return "", nil, false
+	}
+	eff, err := slots.Effective(ctx, tenantID, userID, modelconfig.SlotAgent)
+	if err != nil || eff.Level != modelconfig.LevelUser {
+		return "", nil, false
+	}
+	pairs, ref, err := slots.SlotEnvFor(ctx, tenantID, userID, eff)
+	if err != nil {
+		return "", nil, false
+	}
+	return ref, pairs, true
+}
+
+// flowUserOf 查这场 flow 是谁发起的。Flow 的冻结快照里没有用户列，从 flow_runs 拿。
+func (r *flowTenantModelResolver) flowUserOf(ctx context.Context, flowID, tenantID string) string {
+	if r == nil || r.store == nil || flowID == "" {
+		return ""
+	}
+	var row struct {
+		UserID string `gorm:"column:user_id"`
+	}
+	if err := r.store.db.WithContext(ctx).
+		Where("id = ? AND tenant_id = ?", flowID, tenantID).Take(&row).Error; err != nil {
+		return ""
+	}
+	return row.UserID
+}
+
 func (r *flowTenantModelResolver) Resolve(ctx context.Context, call FlowDriverCall) (FlowModelRouteConfig, error) {
 	if call.ID == "" || call.ExecutionID == "" || call.TenantID == "" || call.ModelRef == "" {
 		return FlowModelRouteConfig{}, errors.New("incomplete frozen Flow model call")
@@ -325,7 +378,12 @@ func (r *flowTenantModelResolver) Resolve(ctx context.Context, call FlowDriverCa
 	if frozenRef != call.ModelRef {
 		return FlowModelRouteConfig{}, errors.New("Flow call modelRef does not match its frozen snapshot")
 	}
-	resolved, err := r.resolve(ctx, call.TenantID, call.ModelRef)
+	// 冻结的 ref 一般非空（冻结那一刻就定死了）；为空时才需要按发起人找用户级覆盖。
+	userID := ""
+	if strings.TrimSpace(call.ModelRef) == "" || isInheritRef(call.ModelRef) {
+		userID = r.flowUserOf(ctx, row.FlowID, call.TenantID)
+	}
+	resolved, err := r.resolve(ctx, call.TenantID, userID, call.ModelRef)
 	if err != nil {
 		return FlowModelRouteConfig{}, err
 	}
@@ -413,7 +471,7 @@ func freezeFlowAgentWithProtocol(ctx context.Context, tx *gorm.DB, tenantID, use
 	if err != nil {
 		return "", "", err
 	}
-	resolved, err := models.resolve(ctx, tenantID, modelRef)
+	resolved, err := models.resolve(ctx, tenantID, userID, modelRef)
 	if err != nil {
 		return "", "", err
 	}

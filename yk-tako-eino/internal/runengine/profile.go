@@ -92,12 +92,14 @@ func failAssemble(status, code int, message string, err error) *assembleError {
 type tenantResolver struct {
 	models   *TenantModels
 	tenantID string
+	userID   string
 	raw      string
 	secrets  map[string]string
 }
 
 func (r tenantResolver) Get(ctx context.Context, ref string) (ModelInstance, error) {
-	built, _, err := r.models.Resolve(ctx, r.tenantID, ref, r.raw, r.secrets)
+	// 这里的 ref 是子代理（或任务计划）**显式要的**模型——照旧优先，不叠用户级覆盖。
+	built, _, err := r.models.ResolveAgent(ctx, r.tenantID, r.userID, ref, "", r.raw, r.secrets)
 	if err != nil {
 		return ModelInstance{}, err
 	}
@@ -133,10 +135,9 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 		log.Printf("assemble unseal tenant=%s: %v", p.TenantID, err)
 		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
-	ref := effectiveModelRef(agent.ModelRef, cfg.ModelRef, s.worker.models.RootRef())
-	built, cacheKey, err := s.worker.models.Resolve(ctx, p.TenantID, ref, raw, secrets)
+	built, cacheKey, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, agent.ModelRef, cfg.ModelRef, raw, secrets)
 	if err != nil {
-		log.Printf("assemble model tenant=%s ref=%s: %v", p.TenantID, ref, err)
+		log.Printf("assemble model tenant=%s ref=%s: %v", p.TenantID, effectiveModelRef(agent.ModelRef, cfg.ModelRef, s.worker.models.RootRef()), err)
 		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
 	}
 	log.Printf("assemble model tenant=%s ref=%s provider=%s keyfp=%s cache=%s", p.TenantID, built.Ref, built.Provider, built.KeyFP, cacheKey)
@@ -211,7 +212,7 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 		Provider:    built.Provider,
 		Vision:      built.Vision,
 		Resolver: tenantResolver{
-			models: s.worker.models, tenantID: p.TenantID, raw: raw, secrets: secrets,
+			models: s.worker.models, tenantID: p.TenantID, userID: p.UserID, raw: raw, secrets: secrets,
 		},
 		conns: conns,
 	}
@@ -548,7 +549,7 @@ func (s *Server) checkSubagentBounds(ctx context.Context, p principal, rootTools
 	}
 	for _, row := range rows {
 		if ref := strings.TrimSpace(row.ModelRef); ref != "" && !isInheritRef(ref) {
-			if _, _, err := s.worker.models.Resolve(ctx, p.TenantID, ref, raw, secrets); err != nil {
+			if _, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, "", raw, secrets); err != nil {
 				log.Printf("assemble subagent %s model %s: %v", row.Name, ref, err)
 				return failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
 			}

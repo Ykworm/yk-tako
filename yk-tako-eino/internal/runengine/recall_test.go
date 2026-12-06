@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Ykworm/yk-tako-mem/memory"
 )
 
 // 线一召回的单测（doc/65 §4.4）：**C3 起 BM25 整体替换了旧 ILIKE**——
@@ -192,7 +194,7 @@ func (s *Store) addMemoryWithEvidence(t *testing.T, content string, at time.Time
 		Source:          MemorySourceExtracted,
 		Content:         content,
 		SourceSessionID: "s_seed",
-		SourceRunID:     evidRun,
+		SourceRunID:     memory.RunID(evidRun),
 		SourceSeq:       evidSeq,
 		CreatedAt:       at,
 	}

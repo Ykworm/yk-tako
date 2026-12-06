@@ -172,9 +172,11 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 				sourceRef = row.ModelRef
 			}
 		}
-		ref = effectiveModelRef(sourceRef, cfg.ModelRef, s.worker.models.RootRef())
+		ref = sourceRef
 	}
-	built, _, err := s.worker.models.Resolve(ctx, p.TenantID, ref, raw, secrets)
+	// 任务显式要的 ref 与来源会话助手的 ref 照旧优先；都没有时才是「没人指定模型」，
+	// 那时用户自己填的 agent 格接管（doc/109 M5）。
+	built, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 	if err != nil {
 		log.Printf("task assemble model tenant=%s ref=%s: %v", p.TenantID, ref, err)
 		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
@@ -224,7 +226,7 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 		Provider:    built.Provider,
 		Vision:      built.Vision,
 		Resolver: tenantResolver{
-			models: s.worker.models, tenantID: p.TenantID, raw: raw, secrets: secrets,
+			models: s.worker.models, tenantID: p.TenantID, userID: p.UserID, raw: raw, secrets: secrets,
 		},
 		conns: conns,
 	}, nil

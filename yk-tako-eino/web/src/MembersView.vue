@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api } from './configureApi'
+import {
+  api,
+  deleteMemberModelSlot,
+  getMemberModelSlot,
+  putMemberModelSlot,
+  type ModelSlotName,
+  type ModelSlotView,
+  type ModelSlotWrite,
+} from './configureApi'
 import { authFetch, clearAuth, rememberRole, switchTenant, tenantState } from './auth'
+import ModelSlotDialog from './ModelSlotDialog.vue'
+import { SLOT_ORDER, slotErrorText } from './modelSlot'
 
 type Member = { userId: string; email: string; role: string; status: string }
 type Invite = { id: string; email: string; role: string; status: string; expiresAt: string }
@@ -63,6 +73,8 @@ async function createTeamWorkspace() {
 }
 
 const isOwner = computed(() => myRole.value === 'owner')
+// 代配模型是主人和管理员的权限（契约 §9）；普通成员和查看者看不到那个按钮。
+const isAdmin = computed(() => myRole.value === 'owner' || myRole.value === 'admin')
 const others = computed(() => members.value.filter((m) => m.userId !== meId.value))
 
 function roleLabel(role: string): string {
@@ -296,6 +308,89 @@ function archive() {
   confirmArchive.value = false
   void depart('DELETE', `/api/tenants/${tenantId}`)
 }
+
+// ===== 代配模型（doc/109 第一包 M4；契约 §6）=====
+
+// 打开某位成员的「代配模型」对话框：先把他那三格读出来（没配的是 null）。
+const proxyTarget = ref<Member | null>(null)
+const proxyViews = ref<Record<ModelSlotName, ModelSlotView | null>>({
+  agent: null,
+  'memory.extract': null,
+  embedding: null,
+})
+const proxyBusy = ref(false)
+const proxyError = ref('')
+
+async function openProxy(row: Member) {
+  proxyTarget.value = row
+  proxyError.value = ''
+  proxyBusy.value = true
+  // 先清空：对话框是「打开就显示」的，不清的话上一位成员的那三格会闪一下。
+  proxyViews.value = { agent: null, 'memory.extract': null, embedding: null }
+  try {
+    const results = await Promise.all(SLOT_ORDER.map((slot) => getMemberModelSlot(tenantId, row.userId, slot)))
+    const views: Record<ModelSlotName, ModelSlotView | null> = {
+      agent: null,
+      'memory.extract': null,
+      embedding: null,
+    }
+    for (let i = 0; i < SLOT_ORDER.length; i++) {
+      const res = results[i]
+      if (!res.ok) {
+        proxyError.value = slotErrorText(res.code, res.message)
+        return
+      }
+      views[SLOT_ORDER[i]] = res.data ?? null
+    }
+    proxyViews.value = views
+  } finally {
+    proxyBusy.value = false
+  }
+}
+
+function closeProxy() {
+  proxyTarget.value = null
+  proxyError.value = ''
+}
+
+// 保存走代配端点（契约 §6）：写进这位成员**自己的**用户级表。
+async function saveProxy(slot: ModelSlotName, payload: ModelSlotWrite) {
+  const row = proxyTarget.value
+  if (!row) return
+  proxyBusy.value = true
+  proxyError.value = ''
+  try {
+    const res = await putMemberModelSlot(tenantId, row.userId, slot, payload)
+    if (!res.ok) {
+      proxyError.value = slotErrorText(res.code, res.message)
+      return
+    }
+    const next = { ...proxyViews.value }
+    next[slot] = res.data ?? null
+    proxyViews.value = next
+  } finally {
+    proxyBusy.value = false
+  }
+}
+
+async function removeProxy(slot: ModelSlotName) {
+  const row = proxyTarget.value
+  if (!row) return
+  proxyBusy.value = true
+  proxyError.value = ''
+  try {
+    const res = await deleteMemberModelSlot(tenantId, row.userId, slot)
+    if (!res.ok) {
+      proxyError.value = slotErrorText(res.code, res.message)
+      return
+    }
+    const next = { ...proxyViews.value }
+    next[slot] = null
+    proxyViews.value = next
+  } finally {
+    proxyBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -336,6 +431,9 @@ function archive() {
             </select>
             <span v-else class="role" data-role-label>{{ roleLabel(row.role) }}</span>
             <span v-if="row.userId === meId" class="own">
+              <button v-if="isAdmin" type="button" :disabled="busy" data-proxy-models @click="openProxy(row)">
+                代配模型
+              </button>
               <template v-if="!confirmLeave">
                 <button type="button" :disabled="busy" data-leave @click="confirmLeave = true">离开团队</button>
               </template>
@@ -355,13 +453,19 @@ function archive() {
                 </template>
               </template>
             </span>
-            <span v-else-if="isOwner" class="own">
-              <template v-if="confirmRemove !== row.userId">
-                <button type="button" :disabled="busy" data-remove @click="confirmRemove = row.userId">移除</button>
-              </template>
-              <template v-else>
-                <button type="button" class="danger" :disabled="busy" data-remove-confirm @click="removeMember(row)">确认移除</button>
-                <button type="button" :disabled="busy" @click="confirmRemove = ''">取消</button>
+            <span v-else class="own">
+              <!-- 代配：主人和管理员能给成员填模型（契约 §6、§9）。 -->
+              <button v-if="isAdmin" type="button" :disabled="busy" data-proxy-models @click="openProxy(row)">
+                代配模型
+              </button>
+              <template v-if="isOwner">
+                <template v-if="confirmRemove !== row.userId">
+                  <button type="button" :disabled="busy" data-remove @click="confirmRemove = row.userId">移除</button>
+                </template>
+                <template v-else>
+                  <button type="button" class="danger" :disabled="busy" data-remove-confirm @click="removeMember(row)">确认移除</button>
+                  <button type="button" :disabled="busy" @click="confirmRemove = ''">取消</button>
+                </template>
               </template>
             </span>
           </li>
@@ -412,6 +516,18 @@ function archive() {
         </div>
       </section>
     </template>
+
+    <!-- 代配模型（契约 §6）：写进被代配那位自己的用户级表。 -->
+    <ModelSlotDialog
+      v-if="proxyTarget"
+      :title="`代配模型：${proxyTarget.email}`"
+      :views="proxyViews"
+      :busy="proxyBusy"
+      :error="proxyError"
+      @save="saveProxy"
+      @remove="removeProxy"
+      @cancel="closeProxy"
+    />
   </div>
 </template>
 

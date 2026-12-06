@@ -33,7 +33,8 @@ func (s *Server) taskPlanEnv(ctx context.Context, p principal) (planEnv, error) 
 		return planEnv{}, err
 	}
 	return planEnv{resolveModel: func(ctx context.Context, ref string) error {
-		_, _, err := s.worker.models.Resolve(ctx, p.TenantID, ref, raw, secrets)
+		// 计划里的 ref 是显式要的模型——照旧优先，不叠用户级覆盖。
+		_, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 		return err
 	}}, nil
 }
