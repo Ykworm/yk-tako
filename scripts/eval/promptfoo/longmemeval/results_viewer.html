@@ -139,6 +139,30 @@
     .list-table tr { cursor: pointer; }
     .list-table tr:hover td { background: #fafaf9; }
     .list-table tr.active td { background: #ecfdf5; }
+    .list-table tr.handled td { opacity: 0.72; }
+    .list-table td.handled-cell { width: 2.4rem; text-align: center; }
+    .list-table input[type="checkbox"],
+    .handled-toggle input[type="checkbox"] {
+      width: 1rem;
+      height: 1rem;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+    .handled-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin: 0.65rem 0 0;
+      padding: 0.45rem 0.7rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      font-size: 0.88rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    .handled-toggle.saving { opacity: 0.55; pointer-events: none; }
+    .handled-toggle .status { color: var(--muted); font-size: 0.78rem; }
     .pill {
       display: inline-block;
       padding: 0.1rem 0.45rem;
@@ -250,7 +274,7 @@
   <header>
     <div>
       <h1>LongMemEval 结果</h1>
-      <div class="sub">按题型／拒答／tier 看分 · <span class="mono">tmp/longmemeval-results/</span></div>
+      <div class="sub">按题型／拒答／tier／错误类别看分 · <span class="mono">tmp/longmemeval-results/</span></div>
     </div>
     <div class="controls">
       <div class="stats" id="stats"></div>
@@ -275,6 +299,14 @@
         <option value="fail">FAIL</option>
         <option value="unknown">未知</option>
       </select>
+      <select id="filterErrorCat" title="错误类别（来自 error_categories.json）">
+        <option value="">全部错误类别</option>
+      </select>
+      <select id="filterHandled" title="人工已处理标记（handled.json）">
+        <option value="">处理：全部</option>
+        <option value="yes">仅已处理</option>
+        <option value="no">仅未处理</option>
+      </select>
       <select id="sortBy" title="列表排序">
         <option value="id">排序：question_id</option>
         <option value="tokens_desc">排序：total tokens ↓</option>
@@ -297,9 +329,11 @@
       <table class="list-table">
         <thead>
           <tr>
+            <th title="已处理">钩</th>
             <th>question_id</th>
             <th>题型</th>
             <th>判分</th>
+            <th>错误类别</th>
             <th>Judge tokens</th>
             <th>tier</th>
           </tr>
@@ -320,11 +354,16 @@
     let byId = {};
     /** @type {Record<string, any>} */
     let goldenById = {};
+    /** @type {Record<string, string>} */
+    let errorCategoryLabels = {};
+    /** @type {Record<string, boolean>} */
+    let handledById = {};
     /** @type {any} */
     let serverSummary = null;
     let activeId = null;
     let activeDim = null; // {kind, key}
     let detailSeq = 0;
+    let handledSaving = false;
 
     const TYPE_LABEL = {
       "knowledge-update": "知识更新",
@@ -427,12 +466,16 @@
       const byAbs = { abstention: [], non_abstention: [] };
       const byTier = {};
       const byTypeAbs = {};
+      const byErrorCat = {};
       for (const row of rows) {
         (byType[row.question_type] ||= []).push(row);
         (row.abstention ? byAbs.abstention : byAbs.non_abstention).push(row);
         (byTier[row.tier] ||= []).push(row);
         const k = `${row.question_type}|${row.abstention ? "abstention" : "non_abstention"}`;
         (byTypeAbs[k] ||= []).push(row);
+        const err = String(row.error_category || "").trim();
+        if (err) (byErrorCat[err] ||= []).push(row);
+        else if (labelOf(row) === "fail") (byErrorCat.__unset__ ||= []).push(row);
       }
       const map = (obj) => Object.fromEntries(
         Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, bucketLocal(v)])
@@ -467,11 +510,17 @@
         by_abstention: map(byAbs),
         by_tier: map(byTier),
         by_question_type_and_abstention: map(byTypeAbs),
+        by_error_category: map(byErrorCat),
         golden_coverage,
         missing_question_ids,
-        note: "按题型／拒答／tier 看分；overall 只作合计，不作发布单一分数",
+        note: "按题型／拒答／tier／错误类别看分；overall 只作合计，不作发布单一分数",
         _local: true,
       };
+    }
+
+    function errorCatLabel(key) {
+      if (key === "__unset__") return "未分类 FAIL";
+      return errorCategoryLabels[key] || key;
     }
 
     function activeSummary() {
@@ -489,7 +538,16 @@
         const [t, a] = key.split("|");
         return row.question_type === t && (row.abstention ? "abstention" : "non_abstention") === a;
       }
+      if (kind === "error_cat") {
+        const err = String(row.error_category || "").trim();
+        if (key === "__unset__") return !err && labelOf(row) === "fail";
+        return err === key;
+      }
       return true;
+    }
+
+    function isHandled(qid) {
+      return Boolean(handledById[String(qid || "")]);
     }
 
     function rowsFiltered() {
@@ -498,6 +556,8 @@
       const ft = document.getElementById("filterType").value;
       const fa = document.getElementById("filterAbs").value;
       const ftier = document.getElementById("filterTier").value;
+      const ferr = document.getElementById("filterErrorCat").value;
+      const fhandled = document.getElementById("filterHandled").value;
       const sortBy = document.getElementById("sortBy").value;
       const rows = Object.values(byId).map(enrich).filter((row) => {
         const lab = labelOf(row);
@@ -506,13 +566,26 @@
         if (fa === "yes" && !row.abstention) return false;
         if (fa === "no" && row.abstention) return false;
         if (ftier && row.tier !== ftier) return false;
+        if (ferr) {
+          const err = String(row.error_category || "").trim();
+          if (ferr === "__unset__") {
+            if (err || lab !== "fail") return false;
+          } else if (err !== ferr) return false;
+        }
+        if (fhandled === "yes" && !isHandled(row.question_id)) return false;
+        if (fhandled === "no" && isHandled(row.question_id)) return false;
         if (activeDim && !dimMatch(row, activeDim.kind, activeDim.key)) return false;
         if (!q) return true;
         const hyp = String(row.hypothesis || "").toLowerCase();
+        const reason = String(row.error_reason || "").toLowerCase();
+        const ecat = String(row.error_category || "").toLowerCase();
         return row.question_id.toLowerCase().includes(q)
           || row.question_type.toLowerCase().includes(q)
           || (TYPE_LABEL[row.question_type] || "").includes(q)
-          || hyp.includes(q);
+          || hyp.includes(q)
+          || reason.includes(q)
+          || ecat.includes(q)
+          || errorCatLabel(row.error_category || "").toLowerCase().includes(q);
       });
       rows.sort((a, b) => {
         if (sortBy === "tokens_desc") return tokenSortKey(b, "total_tokens") - tokenSortKey(a, "total_tokens");
@@ -538,6 +611,28 @@
       if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
     }
 
+    function fillErrorCatFilter(summary) {
+      const sel = document.getElementById("filterErrorCat");
+      if (!sel) return;
+      const cur = sel.value;
+      const keys = new Set([
+        ...Object.keys(errorCategoryLabels),
+        ...Object.keys(summary.by_error_category || {}),
+      ]);
+      // Prefer stable order: seed-ish keys first, then alpha; __unset__ last
+      const ordered = [...keys].sort((a, b) => {
+        if (a === "__unset__") return 1;
+        if (b === "__unset__") return -1;
+        return a.localeCompare(b);
+      });
+      sel.innerHTML = `<option value="">全部错误类别</option>` + ordered.map((k) => {
+        const st = (summary.by_error_category || {})[k];
+        const n = st ? ` · n=${st.n}` : "";
+        return `<option value="${escapeAttr(k)}">${escapeHtml(errorCatLabel(k))} (${escapeHtml(k)})${n}</option>`;
+      }).join("");
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    }
+
     function dimRow(kind, key, label, st) {
       const active = activeDim && activeDim.kind === kind && activeDim.key === key ? "active" : "";
       return `<tr class="clickable ${active}" data-kind="${escapeAttr(kind)}" data-key="${escapeAttr(key)}">
@@ -553,6 +648,7 @@
       const pane = document.getElementById("summaryPane");
       const ov = summary.overall || { n: 0, pass: 0, fail: 0, unknown: 0, pass_rate: null };
       fillTypeFilter(summary);
+      fillErrorCatFilter(summary);
 
       let covHtml = "";
       const cov = summary.golden_coverage;
@@ -587,6 +683,15 @@
         return dimRow("type_abs", k, label, st);
       }).join("");
 
+      const errRows = Object.entries(summary.by_error_category || {}).map(([k, st]) =>
+        dimRow(
+          "error_cat",
+          k,
+          `${escapeHtml(errorCatLabel(k))}<div class="muted mono" style="font-size:0.72rem">${escapeHtml(k)}</div>`,
+          st,
+        )
+      ).join("");
+
       pane.innerHTML = `
         <h2>Summary</h2>
         <p class="note">${escapeHtml(summary.note || "")}</p>
@@ -598,6 +703,11 @@
           </tbody>
         </table>
         ${covHtml}
+        <h3>按错误类别</h3>
+        <table>
+          <thead><tr><th>类别</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
+          <tbody>${errRows || `<tr><td colspan="4" class="muted">尚无分类；跑 classify_errors.py</td></tr>`}</tbody>
+        </table>
         <h3>按题型</h3>
         <table>
           <thead><tr><th>题型</th><th>n</th><th>P/F/?</th><th>pass rate</th></tr></thead>
@@ -637,6 +747,10 @@
             document.getElementById("filterAbs").value = !activeDim ? "" : (key === "abstention" ? "yes" : "no");
           }
           if (kind === "tier") document.getElementById("filterTier").value = activeDim ? key : "";
+          if (kind === "error_cat") {
+            document.getElementById("filterErrorCat").value = activeDim ? key : "";
+            if (activeDim) document.getElementById("filterLabel").value = "fail";
+          }
           renderList();
           renderSummary();
         });
@@ -663,16 +777,74 @@
       for (const row of rows) {
         const tr = document.createElement("tr");
         if (row.question_id === activeId) tr.classList.add("active");
+        if (isHandled(row.question_id)) tr.classList.add("handled");
+        const ecat = String(row.error_category || "").trim();
+        const ecatCell = ecat
+          ? `<span title="${escapeAttr(errorCatLabel(ecat))}">${escapeHtml(ecat)}</span>`
+          : (labelOf(row) === "fail" ? `<span class="muted">未分类</span>` : `<span class="muted">—</span>`);
+        const checked = isHandled(row.question_id) ? "checked" : "";
         tr.innerHTML = `
+          <td class="handled-cell"><input type="checkbox" data-handled-qid="${escapeAttr(row.question_id)}" ${checked} title="标记已处理" /></td>
           <td class="mono">${escapeHtml(row.question_id)}${row.abstention ? ' <span class="muted">abs</span>' : ""}</td>
           <td>${escapeHtml(TYPE_LABEL[row.question_type] || row.question_type)}</td>
           <td>${pill(labelOf(row))}</td>
+          <td class="mono" style="font-size:0.75rem">${ecatCell}</td>
           <td>${formatTokens(row)}</td>
           <td class="muted">${escapeHtml(String(row.tier || "—"))}</td>`;
+        const cb = tr.querySelector('input[type="checkbox"]');
+        if (cb) {
+          cb.addEventListener("click", (ev) => ev.stopPropagation());
+          cb.addEventListener("change", () => {
+            setHandled(row.question_id, cb.checked, cb).catch(() => {});
+          });
+        }
         tr.addEventListener("click", () => selectRow(row.question_id));
         tb.appendChild(tr);
       }
       renderStats();
+    }
+
+    function syncHandledUi(id) {
+      renderList();
+      const detailCb = document.getElementById("detail-handled");
+      if (activeId === id && detailCb) detailCb.checked = isHandled(id);
+      const label = document.querySelector(".handled-toggle");
+      if (activeId === id && label) label.classList.toggle("saving", handledSaving);
+    }
+
+    async function setHandled(qid, handled, checkboxEl) {
+      const id = String(qid || "");
+      if (!id || handledSaving) {
+        if (checkboxEl) checkboxEl.checked = isHandled(id);
+        return;
+      }
+      const prev = isHandled(id);
+      if (handled) handledById[id] = true;
+      else delete handledById[id];
+      handledSaving = true;
+      syncHandledUi(id);
+      try {
+        const r = await fetch("./handled", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question_id: id, handled: Boolean(handled) }),
+        });
+        const text = await r.text();
+        let body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (_) { body = null; }
+        if (!r.ok) {
+          throw new Error((body && body.error) || `HTTP ${r.status}`);
+        }
+        if (body && body.handled) handledById[id] = true;
+        else delete handledById[id];
+      } catch (e) {
+        if (prev) handledById[id] = true;
+        else delete handledById[id];
+        alert("写入 handled.json 失败。请用 view_results.py 起 HTTP 服务后再打钩。\n" + e);
+      } finally {
+        handledSaving = false;
+        syncHandledUi(id);
+      }
     }
 
     function prettyJson(data) {
@@ -765,17 +937,29 @@
         ? "—"
         : `total=${u.total_tokens ?? "—"}  prompt=${u.prompt_tokens ?? "—"}  completion=${u.completion_tokens ?? "—"}`;
       const seq = ++detailSeq;
+      const handledChecked = isHandled(id) ? "checked" : "";
       el.innerHTML = `
         <h2 class="detail-title mono">${escapeHtml(id)}</h2>
         <div class="muted">${escapeHtml(TYPE_LABEL[row.question_type] || row.question_type)} ·
           ${row.abstention ? "拒答" : "非拒答"} · tier=${escapeHtml(String(row.tier))} ·
           ingest=${escapeHtml(String(row.ingest || "—"))} · ${pill(lab)}</div>
+        <label class="handled-toggle">
+          <input type="checkbox" id="detail-handled" ${handledChecked} />
+          <span>已处理</span>
+          <span class="status mono">→ handled.json</span>
+        </label>
         <h3 class="detail-h">question</h3>
         <div class="block">${escapeHtml(String(row.question || "—"))}</div>
         <h3 class="detail-h">answer（金标）</h3>
         <div class="block">${escapeHtml(String(row.answer || "—"))}</div>
         <h3 class="detail-h">hypothesis</h3>
         <div class="block">${escapeHtml(String(row.hypothesis || "—"))}</div>
+        <h3 class="detail-h">错误类别</h3>
+        <div class="block">${row.error_category
+          ? `<span class="mono">${escapeHtml(String(row.error_category))}</span> · ${escapeHtml(errorCatLabel(row.error_category))}`
+          : (labelOf(row) === "fail" ? "未分类（跑 classify_errors.py）" : "—")}</div>
+        <h3 class="detail-h">错误原因</h3>
+        <div class="block">${escapeHtml(String(row.error_reason || "—"))}</div>
         <h3 class="detail-h">Judge</h3>
         <div class="block">${escapeHtml(String(row.judge_raw || row.judge || JSON.stringify(row.autoeval_label ?? lab, null, 2)))}</div>
         <h3 class="detail-h">Judge tokens</h3>
@@ -796,6 +980,13 @@
           <pre class="block json mono" data-pane="items" hidden>加载中…</pre>
         </div>
       `;
+
+      const detailCb = document.getElementById("detail-handled");
+      if (detailCb) {
+        detailCb.addEventListener("change", () => {
+          setHandled(id, detailCb.checked, detailCb).catch(() => {});
+        });
+      }
 
       const panel = document.getElementById("detail-json-panel");
       const panes = bindJsonPanel(panel, id);
@@ -855,9 +1046,50 @@
       } catch (_) { /* optional */ }
     }
 
+    async function loadErrorCategories() {
+      try {
+        const r = await fetch("./error_categories.json", { cache: "no-store" });
+        if (!r.ok) return;
+        const data = await r.json();
+        const cats = data.categories || {};
+        errorCategoryLabels = {};
+        if (Array.isArray(cats)) {
+          for (const item of cats) {
+            if (item && item.key) errorCategoryLabels[item.key] = item.label || item.key;
+          }
+        } else if (cats && typeof cats === "object") {
+          for (const [k, v] of Object.entries(cats)) {
+            errorCategoryLabels[k] = String(v || k);
+          }
+        }
+      } catch (_) { /* optional until classify_errors.py runs */ }
+    }
+
+    async function loadHandled() {
+      try {
+        const r = await fetch("./handled.json", { cache: "no-store" });
+        if (!r.ok) {
+          handledById = {};
+          return;
+        }
+        const data = await r.json();
+        handledById = {};
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+          for (const [k, v] of Object.entries(data)) {
+            if (k.startsWith("_")) continue;
+            if (v) handledById[String(k)] = true;
+          }
+        }
+      } catch (_) {
+        handledById = {};
+      }
+    }
+
     async function loadFromServer() {
       try {
         await loadGolden();
+        await loadErrorCategories();
+        await loadHandled();
         try {
           const s = await fetch("./summary.json", { cache: "no-store" });
           if (s.ok) serverSummary = await s.json();
@@ -898,6 +1130,12 @@
     document.getElementById("filterType").addEventListener("change", () => { activeDim = null; rerender(); });
     document.getElementById("filterAbs").addEventListener("change", () => { activeDim = null; rerender(); });
     document.getElementById("filterTier").addEventListener("change", () => { activeDim = null; rerender(); });
+    document.getElementById("filterErrorCat").addEventListener("change", () => {
+      const v = document.getElementById("filterErrorCat").value;
+      activeDim = v ? { kind: "error_cat", key: v } : null;
+      rerender();
+    });
+    document.getElementById("filterHandled").addEventListener("change", () => { activeDim = null; rerender(); });
     document.getElementById("sortBy").addEventListener("change", rerender);
     document.getElementById("files").addEventListener("change", async (ev) => {
       const files = [...ev.target.files];

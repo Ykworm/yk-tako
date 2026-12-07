@@ -4,6 +4,7 @@
 > 状态：分桶与证据已写入；**处置方案未拍**——第 4 节先留空位，下一轮讨论填。
 > 日期：2026-12-06。依据 `tmp/longmemeval-results/`（core 全量跑完，summary 合计 287 题）与 `scripts/eval/promptfoo/longmemeval/fixtures/`。
 > 跑法备忘：几乎全是 `ingest=remember`（284／287），测的是抽取 → 入库 → 召回 → 作答，不是 batch 直灌。
+> 抽取与 mem0 的对照见 [2026-12-06-mem0与tako抽取对照.md](2026-12-06-mem0与tako抽取对照.md)。
 
 ## 0. 总分（只作背景）
 
@@ -35,7 +36,7 @@
 合计 111＋29＋27＋6＝173。  
 173 道 FAIL 里约 **156** 道 hypothesis 是拒答口吻——「没把握就说没有」在 `_abs` 上是加分项，在非拒答题上把抽取缺口和时间戳问题一起放大了。
 
-分桶脚本是一次性诊断，**没有入库**；要复算可按「标准答案 vs 夹具 blob 重叠 ＋ hypothesis 拒答标记」重跑。边界题（例如答案是纯数字、夹具里碰巧有同数字）可能被粗标误伤，处置前对代表题做人工核对。
+早期分桶是一次性 token 重叠诊断。之后可用 LLM 归因入库：`python3 scripts/eval/promptfoo/longmemeval/classify_errors.py`（写回每题 `error_category`／`error_reason`，类别 map 在 `tmp/longmemeval-results/error_categories.json`）。边界题（例如答案是纯数字、夹具里碰巧有同数字）仍可能被粗标误伤，处置前对代表题做人工核对。
 
 ## 2. 每桶在讲什么戏
 

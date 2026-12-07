@@ -815,6 +815,9 @@ func expandLegacyMemorySchema(db *gorm.DB) error {
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS removed_at timestamptz`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS valid_from timestamptz`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS expires_at timestamptz`,
+		// 证据时间：这条原话**被说出**的时刻（不是提交时刻 created_at）。
+		// 取不到就是 NULL——渲染退到 valid_from → created_at，行为与存量行一致。
+		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS evidence_at timestamptz`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS updated_at timestamptz`,
 		`ALTER TABLE memory_jobs ADD COLUMN IF NOT EXISTS kind text`,
 		`ALTER TABLE memory_jobs ADD COLUMN IF NOT EXISTS target_layer text`,

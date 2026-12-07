@@ -121,7 +121,21 @@ python3 scripts/eval/promptfoo/longmemeval/view_results.py
 # 浏览器打开 http://127.0.0.1:8765/
 ```
 
-页面：[`results_viewer.html`](./results_viewer.html)（脚本会拷到结果目录作 `index.html`，并写 `summary.json`／`suite/latest.json`）。左侧 Summary 含 overall 合计、按题型、按拒答、按 tier、题型×拒答，以及相对 golden 的覆盖；中间列表可筛题型／拒答／tier／判分；点开看 hypothesis、Judge、**原 sessions**（`/sessions/<qid>.json` ← oracle）与 **抽取后 items**（`/fixtures/<qid>/items.json`）。overall 只作合计，按题型报分。无结果时可「打开 JSON 文件」多选 `by_question/*.json`（也可顺带选 `golden_set.json`）；sessions／fixtures 仍要靠 `view_results.py` 起的 HTTP 才能拉。
+页面：[`results_viewer.html`](./results_viewer.html)（脚本会拷到结果目录作 `index.html`，并写 `summary.json`／`suite/latest.json`）。左侧 Summary 含 overall 合计、按题型、按拒答、按 tier、题型×拒答、**按错误类别**，以及相对 golden 的覆盖；中间列表可筛题型／拒答／tier／判分／**错误类别**／**已处理**；点开看 hypothesis、**错误类别／原因**、Judge、**原 sessions**（`/sessions/<qid>.json` ← oracle）与 **抽取后 items**（`/fixtures/<qid>/items.json`）。列表与详情可打钩「已处理」，经 `PUT /handled` 写入结果根 `handled.json`（`qid → true`；与 `by_question` 分开，避免重跑覆盖）。overall 只作合计，按题型报分。无结果时可「打开 JSON 文件」多选 `by_question/*.json`（也可顺带选 `golden_set.json`）；sessions／fixtures／打钩落盘仍要靠 `view_results.py` 起的 HTTP。
+
+### 失败归因（错误类别）
+
+对已有 `by_question/*.json` 的 FAIL，用与 Judge 相同的 LLM（`eval.settings.json` 的 `judge`，可另写 `classifier`）打标：
+
+```bash
+python3 scripts/eval/promptfoo/longmemeval/classify_errors.py
+python3 scripts/eval/promptfoo/longmemeval/classify_errors.py --limit 5   # 先小批
+python3 scripts/eval/promptfoo/longmemeval/classify_errors.py --rerun    # 重打
+```
+
+- 每题回写 `error_category`、`error_reason`（另有 `error_classified_at`／模型名）。
+- 类别 map 持久化在结果目录 `tmp/longmemeval-results/error_categories.json`（`key → 中文说明`）；**已有 key 不新增**，模型只有对不上时才加新 key。
+- 种子类别与 [doc/log/2026-12-06-longmemeval-core失败分桶.md](../../../doc/log/2026-12-06-longmemeval-core失败分桶.md) 四桶对齐。页面下拉读这份文件。
 
 ## 数据（不入库）
 

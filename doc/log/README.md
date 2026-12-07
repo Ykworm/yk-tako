@@ -22,6 +22,7 @@
 | 2026-12-01 | [记忆抽取误升格排查](2026-12-01-记忆抽取误升格排查-handoff.md) | 排查交接 | 一条 workspace 记忆把程序生成的任务提示词当成「项目约定」的五步链路、postrun 抽取流程、`memory_items` 表设计速查与三个处置选项（未拍板）；记录不作施工真源 |
 | 2026-12-06 | [tako-mem 方案交接与 doc/109 清空](2026-12-06-tako-mem方案交接与doc109清空-handoff.md) | 交接 | tako-mem 方案停在「等第一包施工包点头」；doc/109 曾被脚本清空，同日已从快照恢复；LiteLLM 本机 pip 未起；网关顺序定为先 Bifrost、不行再 Portkey |
 | 2026-12-06 | [LongMemEval core 失败分桶](2026-12-06-longmemeval-core失败分桶.md) | 诊断 | core 287 题约 40%：extract_miss 111／partial 29／库内仍拒答 27／库内答错 6；处置未拍 |
+| 2026-12-06 | [mem0 与 tako 抽取对照](2026-12-06-mem0与tako抽取对照.md) | 对照 | 对照 ref-agent/mem0 现行 additive 抽取与 tako 三段；Observation 锚点／保真／覆盖／merge／终问；`031748ae_abs` 应改终问不改抽取；改法未拍 |
 
 ## 子目录
 

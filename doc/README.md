@@ -312,7 +312,7 @@
 
 - **65** [记忆双模式（`pipeline` = PG 两层 + 统一抽取代理 + Redpanda；`markdown` = `USER.md` / `MEMORY.md` 同步直写）](65-记忆两层方案.md) ✅（**2026-11-10 落地**）
   - 落点：`internal/runengine/{memory.go,memory_pipeline.go,memory_queue.go,memory_search.go,memory_store.go,memory_types.go,memory_mode.go,memory_dispatch.go,memory_markdown.go,memory_migrate.go,memory_write.go,memory_text_guard.go,atomicfile.go,notes.go}`、`cmd/yktako/main.go`（`TAKO_MEMORY_MODE`）；`scripts/acceptance/memory_*.sh` 六件活体；演进记录见 `doc/log/2026-11-09-记忆两层方案演进.md`（非方案）
-  - 两种模式是独立运行形态，不是同一管线的两个存储后端。`pipeline`：`memory_items` 两层（resident/recall）+ Redpanda 按会话分区派工 + 消费者三段流抽取（抽条目 → 全量筛候选 → 终局动作）+ 每回合 BM25 召回 + `search_memory` 现实时点回放与历史链；`markdown`：master 用 add/replace/remove/batch 同步维护两份文件，不启动抽取/MQ/BM25
+  - 两种模式是独立运行形态，不是同一管线的两个存储后端。`pipeline`：`memory_items` 两层（resident/recall）+ Redpanda 按会话分区派工 + 消费者三段流抽取（抽取模型输出 → 全量筛候选 → 终局动作）+ 每回合 BM25 召回 + `search_memory` 现实时点回放与历史链；`markdown`：master 用 add/replace/remove/batch 同步维护两份文件，不启动抽取/MQ/BM25
   - 同批统一：取消记忆管理面与管理 API；inrun 由 master 登记 `targetLayer`，postrun 永不写常驻；证据时间取 `source_run_id + source_seq → runlog_entries.created_at`；项目删除按 `scope='workspace'` 清记忆、保留 `user` 行（[doc/37](37-删除与档案清理.md) D-l 同批落地）
   - 可靠性与并发：Redpanda 按 session 分区 + consumer group，PG `memory_jobs` 仍是状态真源，DB 前置条件保证 postrun 不越过未完成 inrun，对账器兜住漏投与崩溃；写事务用 workspace advisory lock；候选全量扫描但按 token 分批，不设 150 行上限；写幂等用持久化 job/批次身份，不用正文去重
   - Markdown 写入只给 master，锁内重读 + 操作式修改 + 同目录临时文件原子 rename（`atomicfile.go`）；多副本用 PG advisory lock 协调。Rakazo 的真实内置存储已核为 PG document + revision，Hermes 才是纯文件参照

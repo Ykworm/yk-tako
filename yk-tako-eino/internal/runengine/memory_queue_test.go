@@ -225,10 +225,10 @@ func TestMemoryPostrunWaitsForUnfinishedInrun(t *testing.T) {
 	ctx := context.Background()
 	s := newMemoryStore(t)
 	c, _, m := fastConsumer(t, s,
-		// r_p2（无候选 → 筛选零批）：抽条目 + 最终裁决。
+		// r_p2（无候选 → 筛选零批）：抽取模型输出 + 最终裁决。
 		`{"entries":[{"scope":"user","content":"整场抽出的条目","quote":"原话"}]}`,
 		`{"actions":[{"op":"insert","scope":"user","content":"整场抽出的条目","quote":"原话"}]}`,
-		// r_p1（此时「整场抽出的条目」已是候选 → 筛选有一批）：抽条目 + 筛相关 + 最终裁决。
+		// r_p1（此时「整场抽出的 item」已是候选 → 筛选有一批）：抽取模型输出 + 筛相关 + 最终裁决。
 		`{"entries":[{"scope":"user","content":"整场抽出的条目","quote":"原话"}]}`,
 		`{"relevant":[]}`,
 		`{"actions":[{"op":"insert","scope":"user","content":"整场抽出的条目","quote":"原话"}]}`,

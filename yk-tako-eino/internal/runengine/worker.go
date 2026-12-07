@@ -1438,6 +1438,9 @@ func (w *Worker) recallBlock(ctx context.Context, sessionID SessionID, runID Run
 	}
 	log.Printf("memory recall %s/%s: memoryHits=%d dialogueHits=%d injected=%d runes",
 		sessionID, runID, res.MemoryHits, res.DialogueHits, res.InjectedRunes)
+	// 诊断：把真正注入本轮 user 消息的块打全（截断防刷屏）。
+	log.Printf("memory recall %s/%s injected block:\n%s",
+		sessionID, runID, truncateForRecallLog(res.Block, 2000))
 	return res.Block
 }
 

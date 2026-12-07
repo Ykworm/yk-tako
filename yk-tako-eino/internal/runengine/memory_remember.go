@@ -2,7 +2,7 @@ package runengine
 
 // Remember：把一段对话 messages 同步抽进 memory_items（对齐 Mem0 add 测法）。
 //
-// 不登记 memory_jobs、不写 runlog、不跑 Agent。复用抽取三段（抽条目 → 筛相关 → 裁决）
+// 不登记 memory_jobs、不写 runlog、不跑 Agent。复用抽取三段（抽取模型输出 → 筛相关 → 裁决）
 // 与写库治理；用进程内 synthetic job 只携带 tenant/user/workspace，不落 jobs 表。
 
 import (
@@ -32,7 +32,12 @@ type RememberMessage struct {
 type RememberRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Messages    []RememberMessage `json:"messages"`
-	// ObservedAt 是观测时间（RFC3339）。可空：空则用当前 UTC；C4 在无 runlog 时本拍只作记录，不替代 run 证据链。
+	// EvidenceAt 是**证据时间**（RFC3339）：这段对话**被说出**的时刻。
+	// 可空：空则不落证据时间（行上 evidence_at 为 NULL），抽取输入改印【当前时间】。
+	EvidenceAt string `json:"evidenceAt"`
+	// ObservedAt 是**旧名**（已改名为 evidenceAt）。这里仍然解析它，只是为了回一条明确的
+	// 400：ShouldBindJSON 默认忽略未知字段 → 旧调用方会静默变成「用当前时间」，
+	// 那比报错更坏（写进去的行带着错的证据时间，召回时模型对着日期判不了新旧）。
 	ObservedAt string `json:"observedAt"`
 }
 
@@ -43,13 +48,20 @@ type RememberResult struct {
 	Actions      int `json:"actions"`
 }
 
-// renderRememberInput 把 messages 收成抽取器吃的对话文本（带观测时间锚点）。
-func renderRememberInput(messages []RememberMessage, observedAt time.Time) string {
+// renderRememberInput 把 messages 收成抽取器吃的对话文本（带时间锚点）。
+//
+// **锚点只有一个**：有证据时间（这段对话被说出的时刻）就印【观测时间】，
+// 没有才印墙钟【当前时间】。两个时间摆在一起，模型一定用错一个
+//（把「什么时候说的」当成「什么时候写的」，相对日期就整体错位）。
+func renderRememberInput(messages []RememberMessage, evidenceAt time.Time) string {
 	var b strings.Builder
-	b.WriteString("【观测时间（UTC）】")
-	b.WriteString(observedAt.UTC().Format(time.RFC3339))
-	b.WriteString("\n")
-	b.WriteString(memoryNowLine())
+	if evidenceAt.IsZero() {
+		b.WriteString(memoryNowLine())
+	} else {
+		b.WriteString("【观测时间（UTC）】")
+		b.WriteString(evidenceAt.UTC().Format(time.RFC3339))
+		b.WriteString("\n")
+	}
 	for _, m := range messages {
 		role := strings.TrimSpace(m.Role)
 		content := strings.TrimSpace(m.Content)
@@ -71,7 +83,10 @@ func renderRememberInput(messages []RememberMessage, observedAt time.Time) strin
 }
 
 // processRemember 同步跑抽取三段并写库（无 MemoryJob 行、无 runlog）。
-func (e *memoryExtractor) processRemember(ctx context.Context, tenantID, userID, workspace string, messages []RememberMessage, observedAt time.Time) (RememberResult, error) {
+//
+// evidenceAt 是**证据时间**（这段对话被说出的时刻）：零值 = 调用方没给 →
+// 抽取输入改印墙钟，落库时行上 evidence_at 留 NULL（**不拿墙钟冒充证据时间**）。
+func (e *memoryExtractor) processRemember(ctx context.Context, tenantID, userID, workspace string, messages []RememberMessage, evidenceAt time.Time) (RememberResult, error) {
 	var out RememberResult
 	if e == nil || e.store == nil {
 		return out, errors.New("抽取器未装配")
@@ -92,9 +107,6 @@ func (e *memoryExtractor) processRemember(ctx context.Context, tenantID, userID,
 	if !hasContent {
 		return out, errors.New("messages 没有有效正文")
 	}
-	if observedAt.IsZero() {
-		observedAt = time.Now().UTC()
-	}
 
 	job := &MemoryJob{
 		ID:         "remember_" + strings.ToLower(ulid.Make().String()),
@@ -105,12 +117,17 @@ func (e *memoryExtractor) processRemember(ctx context.Context, tenantID, userID,
 		Status:     MemoryJobStatusRunning,
 		ClaimEpoch: 1,
 	}
+	// 证据时间带在 job 上（瞬态）：落行时写进 memory_items.evidence_at。
+	if !evidenceAt.IsZero() {
+		at := evidenceAt.UTC()
+		job.EvidenceAt = &at
+	}
 
 	m, err := e.memoryModel(ctx, job)
 	if err != nil {
 		return out, err
 	}
-	input := renderRememberInput(messages, observedAt)
+	input := renderRememberInput(messages, evidenceAt)
 	entries, err := e.extractEntries(ctx, m, job, input)
 	if err != nil {
 		return out, err
@@ -260,18 +277,25 @@ func (s *Server) postMemoryRemember(c *gin.Context) {
 			return
 		}
 	}
-	observedAt := time.Now().UTC()
+	// 旧名 observedAt：明确报错，不静默忽略。
+	// （ShouldBindJSON 默认忽略未知字段 → 旧调用方会静默变成「用当前时间」，
+	//  写进去的行带着错的证据时间，召回时模型对着日期判不了新旧。报错比写错好。）
 	if strings.TrimSpace(req.ObservedAt) != "" {
-		t, err := time.Parse(time.RFC3339, strings.TrimSpace(req.ObservedAt))
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "observedAt 已改名为 evidenceAt，请改用 evidenceAt（RFC3339）", nil)
+		return
+	}
+	var evidenceAt time.Time
+	if strings.TrimSpace(req.EvidenceAt) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(req.EvidenceAt))
 		if err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "observedAt 必须是 RFC3339", nil)
+			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "evidenceAt 必须是 RFC3339", nil)
 			return
 		}
-		observedAt = t.UTC()
+		evidenceAt = t.UTC()
 	}
 
 	ext := newMemoryExtractor(s.store, nil, nil)
-	result, err := ext.processRemember(c.Request.Context(), p.TenantID, p.UserID, workspace, req.Messages, observedAt)
+	result, err := ext.processRemember(c.Request.Context(), p.TenantID, p.UserID, workspace, req.Messages, evidenceAt)
 	if err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "messages") || strings.Contains(msg, "缺租户") {

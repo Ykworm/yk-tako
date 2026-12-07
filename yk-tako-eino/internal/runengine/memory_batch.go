@@ -29,6 +29,9 @@ type BatchMemoryItem struct {
 	ExpiresAt *string `json:"expiresAt"`
 	// CreatedAt 可选：夹具复现观测先后时用（RFC3339）；空则用当前 UTC。
 	CreatedAt *string `json:"createdAt"`
+	// EvidenceAt 可选：**证据时间**（RFC3339）——这条原话被说出的时刻。
+	// 空则行上 evidence_at 为 NULL（不拿 created_at 冒充）。
+	EvidenceAt *string `json:"evidenceAt"`
 }
 
 // BatchMemoryRequest 是 POST /api/memory/batch 的请求体。
@@ -142,6 +145,16 @@ func (s *Store) BatchInsertMemoryItems(ctx context.Context, tenantID, userID, wo
 			tt := t.UTC()
 			row.ExpiresAt = &tt
 		}
+		// 证据时间：解析不了就报错（不许静默忽略——静默忽略 = 写进去的行没有证据时间，
+		// 召回时前缀日期退到 created_at，模型对着日期判不了新旧）。
+		if it.EvidenceAt != nil && strings.TrimSpace(*it.EvidenceAt) != "" {
+			t, err := time.Parse(time.RFC3339, strings.TrimSpace(*it.EvidenceAt))
+			if err != nil {
+				return out, fmt.Errorf("items[%d].evidenceAt 必须是 RFC3339", i)
+			}
+			tt := t.UTC()
+			row.EvidenceAt = &tt
+		}
 		rows = append(rows, row)
 	}
 
@@ -151,6 +164,9 @@ func (s *Store) BatchInsertMemoryItems(ctx context.Context, tenantID, userID, wo
 	}
 	out.Written = res.Written
 	out.Rejected = res.Rejected
+	// 向量写入（实验档位开着时才有这一步）：**写完行再算向量**——embedding 是外部 HTTP
+	// 调用，不能放在写行的事务里。失败不阻塞写入：该行向量留空，召回时自然被跳过。
+	s.writeMemoryVectors(ctx, res.IDs)
 	return out, nil
 }
 

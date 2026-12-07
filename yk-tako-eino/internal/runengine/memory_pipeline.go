@@ -9,8 +9,8 @@ package runengine
 // 需要**比全部当前记忆**才能做。只有 master 看到的那点上下文，它不知道哪条旧记忆
 // 被这次的话取代了。所以流程是三段（doc/65 §4.7）：
 //
-//	拿到 job → ①从输入抽新条目 → ②候选全量分批、每批与新条目比较（模型只回序号）
-//	→ ③新条目 + 全部相关候选做最终裁决 → 一个事务里写库
+//	拿到 job → ①从输入抽取模型输出 → ②候选全量分批、每批与抽取结果 item 比较（模型只回序号）
+//	→ ③抽取结果 item + 全部相关候选做最终裁决 → 一个事务里写库
 //
 // 三条硬要求：
 //
@@ -81,9 +81,9 @@ type memoryExtractCandidate struct {
 // 它**不是**失败：job 要保持 pending、不消耗 attempts，由对账器稍后重新叫醒。
 var errPostrunWaiting = errors.New("postrun 前置未满足（同 session 还有未完成的 inrun）")
 
-// memoryEntry 是**新条目**（doc/65 §4.7）：模型从输入里抽出、要写进记忆的内容。
+// memoryEntry 是**抽取结果 item**（doc/65 §4.7）：模型从输入里抽出、要写进记忆的内容。
 //
-// 字段形状按 doc/65 §4.7 逐字对应：模型输出条目只含 scope/content/quote/expires_at/valid_from
+// 字段形状按 doc/65 §4.7 逐字对应：模型输出 item 只含 scope/content/quote/expires_at/valid_from
 // 这五样；layer、归属列、来源指针、状态与审计时间都由程序确定。
 type memoryEntry struct {
 	Scope     string  `json:"scope"`
@@ -112,11 +112,11 @@ type memoryExtractResult struct {
 //
 // 三段流（doc/65 §4.7）：
 //
-//	① 抽新条目：从输入抽出这一场要记的内容；
-//	② 分批筛相关：每批候选与**新条目**比较，模型只回候选序号；
-//	③ 最终裁决：新条目 + **全部相关候选** → 动作列表 → 一个事务写库。
+//	① 抽取模型输出：从输入抽出这一场要记的内容；
+//	② 分批筛相关：每批候选与**抽取结果 item**比较，模型只回候选序号；
+//	③ 最终裁决：抽取结果 item + **全部相关候选** → 动作列表 → 一个事务写库。
 //
-// 全部批次跑完之前不写库；相关集合超预算明确失败；没有新条目直接收尾（不打候选）。
+// 全部批次跑完之前不写库；相关集合超预算明确失败；没有抽取结果 item 直接收尾（不打候选）。
 func (e *memoryExtractor) process(ctx context.Context, job *MemoryJob) (memoryExtractResult, error) {
 	var res memoryExtractResult
 	if job == nil {
@@ -147,7 +147,7 @@ func (e *memoryExtractor) process(ctx context.Context, job *MemoryJob) (memoryEx
 		return res, err
 	}
 
-	// ① 新条目：没有要记的 → 空批次收尾，不打候选（省掉整轮模型调用）。
+	// ① 抽取结果 item：没有要记的 → 空批次收尾，不打候选（省掉整轮模型调用）。
 	entries, err := e.extractEntries(ctx, m, job, input)
 	if err != nil {
 		return res, err
@@ -161,7 +161,7 @@ func (e *memoryExtractor) process(ctx context.Context, job *MemoryJob) (memoryEx
 		return res, nil
 	}
 
-	// ② 分批筛相关：候选全量（不设 150 行上限），每批与新条目比较。
+	// ② 分批筛相关：候选全量（不设 150 行上限），每批与抽取结果 item 比较。
 	candidates, err := e.loadCandidates(ctx, job)
 	if err != nil {
 		return res, err
@@ -173,7 +173,7 @@ func (e *memoryExtractor) process(ctx context.Context, job *MemoryJob) (memoryEx
 	}
 	res.Batches, res.Relevant, res.TokIn, res.TokOut = batches, len(relevant), tokIn, tokOut
 
-	// ③ 最终裁决：新条目 + 全部相关候选（不是全部候选——分批的意义就在这）。
+	// ③ 最终裁决：抽取结果 item + 全部相关候选（不是全部候选——分批的意义就在这）。
 	byIndex := make(map[int]memoryExtractCandidate, len(candidates))
 	for _, c := range candidates {
 		byIndex[c.Index] = c
@@ -324,10 +324,10 @@ func (e *memoryExtractor) loadCandidates(ctx context.Context, job *MemoryJob) ([
 	return out, nil
 }
 
-// extractEntries 抽新条目（三段流的第①步）：一次模型调用，从输入里抽出这一场
-// 要写进长期记忆的条目（doc/65 §4.7 的五字段形状）。
+// extractEntries 抽取模型输出（三段流的第①步）：一次模型调用，从输入里抽出这一场
+// 要写进长期记忆的 item（doc/65 §4.7 的五字段形状）。
 //
-// 单个条目字段非法 → **丢该条目**，其他条目继续（doc/65 §4.8 失败语义表）；
+// 单个 item 字段非法 → **丢该 item**，其他 item 继续（doc/65 §4.8 失败语义表）；
 // 整体 JSON 不可解析 → 整 job 重试。
 func (e *memoryExtractor) extractEntries(ctx context.Context, m model.BaseChatModel, job *MemoryJob, input string) ([]memoryEntry, error) {
 	out, err := e.callModel(ctx, m, memoryExtractPrompt, input)
@@ -345,9 +345,9 @@ func (e *memoryExtractor) extractEntries(ctx context.Context, m model.BaseChatMo
 		en.Quote = strings.TrimSpace(en.Quote)
 		switch {
 		case en.Scope != MemoryScopeUser && en.Scope != MemoryScopeWorkspace:
-			continue // scope 非法 → 丢该条目
+			continue // scope 非法 → 丢该 item
 		case en.Content == "" || utf8.RuneCountInString(en.Content) > memoryContentCap:
-			continue // content 空 / 超长 → 丢该条目
+			continue // content 空 / 超长 → 丢该 item
 		}
 		// quote 只截不拒：它是用户原话的引用，超长截断不丢事实。
 		en.Quote = clipMemoryText(en.Quote, memoryQuoteCap)
@@ -356,7 +356,7 @@ func (e *memoryExtractor) extractEntries(ctx context.Context, m model.BaseChatMo
 	return kept, nil
 }
 
-// parseMemoryEntryList 解析新条目输出：{"entries":[...]}。
+// parseMemoryEntryList 解析抽取结果 item 输出：{"entries":[...]}。
 //
 // （不叫 parseMemoryEntries：memory_markdown.go 已有一个同名函数，那边的 entries
 // 是 markdown 文件里的行，这边的是 JSON 抽取输出——两个形状，两个名字。）
@@ -373,7 +373,7 @@ func parseMemoryEntryList(raw string) ([]memoryEntry, error) {
 
 // screenCandidates 分批筛相关候选（三段流的第②步）。
 //
-// 每批只带**这一批**的候选（带序号），与**新条目**比较；模型回「哪几个序号相关」。
+// 每批只带**这一批**的候选（带序号），与**抽取结果 item**比较；模型回「哪几个序号相关」。
 // 全部批次跑完才汇总——这里任何一批失败 → 整个 job 失败重试（未扫完不写）。
 //
 // 返回相关候选的**序号集**（已滤掉越界序号；模型编序号 = 当它没说过）。
@@ -444,7 +444,7 @@ func (e *memoryExtractor) renderBatch(batch []memoryExtractCandidate) (string, e
 	return b.String(), nil
 }
 
-// finalActions 最终裁决（三段流的第③步）：新条目 + **全部相关候选** → 动作列表。
+// finalActions 最终裁决（三段流的第③步）：抽取结果 item + **全部相关候选** → 动作列表。
 //
 // 不再摆全部候选——分批筛的意义就是让最终调用只看相关集合。
 // 相关集合渲染超过 memoryFinalTokens → **明确失败**（整 job 重试）：
@@ -475,7 +475,7 @@ func (e *memoryExtractor) finalActions(ctx context.Context, m model.BaseChatMode
 	return actions, nil
 }
 
-// renderMemoryEntries 把新条目渲染给模型（筛选与最终裁决共用同一份）。
+// renderMemoryEntries 把抽取结果 item 渲染给模型（筛选与最终裁决共用同一份）。
 // 必须带上 valid_from／expires_at：裁决步要照抄这两个字段，渲染丢了模型就只能填 null。
 func renderMemoryEntries(entries []memoryEntry) (string, error) {
 	var b strings.Builder
@@ -547,12 +547,12 @@ func stripCodeFence(raw string) string {
 
 // ── 抽取器的系统提示 ─────────────────────────────────────────────────────────
 
-// memoryExtractPrompt 是**抽新条目**那一步的系统提示（三段流的第①步）。
+// memoryExtractPrompt 是**抽取模型输出**那一步的系统提示（三段流的第①步）。
 //
-// 这一步从输入里抽出「这一场要写进记忆的条目」——形状按 doc/65 §4.7：
+// 这一步从输入里抽出「这一场要写进记忆的 item」——形状按 doc/65 §4.7：
 // scope/content/quote/valid_from/expires_at 五样，layer 与来源指针由程序补。
-// 记住 / 改口 / 删除三种意图都先抽成条目，动作裁决留给最终调用。
-const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话现场（场中：用户刚说的话及其上下文；定稿后：整场 run 的轨迹）。输入开头有【当前时间（UTC）】，换算「下周」「下周五」等相对日期时用它。
+// 记住 / 改口 / 删除三种意图都先抽成 item，动作裁决留给最终调用。
+const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话现场（场中：用户刚说的话及其上下文；定稿后：整场 run 的轨迹）。输入开头有【观测时间（UTC）】或【当前时间（UTC）】：**相对日期一律按【观测时间】算**（观测时间=这段对话被说出的时刻）；输入里没有【观测时间】时才用【当前时间】。
 从中抽出**这一场要写进长期记忆的新条目**，输出纯 JSON（可带 ` + "```json" + ` 围栏）：
 {"entries":[{"scope":"user|workspace","content":"一条记忆，一句完整的话","quote":"支撑它的用户原话，没有就空串","valid_from":null,"expires_at":null}]}
 规则：
@@ -560,7 +560,7 @@ const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话
 - content 一条只说一件事，来自对话里明确说过的话或它的直接蕴含；不要推演、不要写没依据的话。
 - 用户要删除或改掉某条旧记忆时也抽出来：content 写成「删除：要删的事」或「改口：新说法」。
 - **时间字段（五样里的 valid_from／expires_at）**：
-  - 用户明确说了起点／有效期（含「从下周一开始」「有效期到下周五」等相对说法）→ **必须**填对应字段为 RFC3339（UTC），按【当前时间】换算；例：当前是 2026-12-04，用户说「有效期到下周五」→ expires_at 写成该周五的 UTC 时刻，不是把期限只写进 content；
+  - 用户明确说了起点／有效期（含「从下周一开始」「有效期到下周五」等相对说法）→ **必须**填对应字段为 RFC3339（UTC），按【观测时间】换算（没有【观测时间】才按【当前时间】）；例：观测时间是 2026-12-04，用户说「有效期到下周五」→ expires_at 写成该周五的 UTC 时刻，不是把期限只写进 content；
   - **禁止**只把期限写进 content 正文而让字段留 null；
   - 用户完全没提时间 → 两字段都保持 null（上面形状里的默认）。
 - 没有值得记的就输出 {"entries":[]}。
@@ -568,8 +568,8 @@ const memoryExtractPrompt = `你是 tako 的记忆抽取器。给你一段对话
 
 // memoryScreenPrompt 是**候选筛选**那一步的系统提示（三段流的第②步）。
 //
-// 这一步只回答一个问题：「这一批记忆里，哪几条与**新条目**有关」。
-// 它不改任何记忆、不产生新条目 —— 改与不改是最终裁决那一步的事。
+// 这一步只回答一个问题：「这一批记忆里，哪几条与**抽取结果 item**有关」。
+// 它不改任何记忆、不产生抽取结果 item —— 改与不改是最终裁决那一步的事。
 const memoryScreenPrompt = `你是 tako 的记忆筛选器。给你这次要写入的**新条目**，以及**一批**已有记忆（带编号）。
 只回答一个问题：这一批里哪几条与新条目**有关**（会被这次的内容取代、印证、合并、冲突，或就是同一件事，或用户说了要删它）。
 输出纯 JSON（可带 ` + "```json" + ` 围栏）：{"relevant":[序号,序号]}

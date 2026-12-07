@@ -266,6 +266,11 @@ func (e *memoryExtractor) insertAction(ctx context.Context, tx *gorm.DB, job *Me
 	if err := e.applyTimes(&item, a); err != nil {
 		return "", err
 	}
+	ev, err := evidenceTimeForItem(tx, job)
+	if err != nil {
+		return "", err
+	}
+	item.EvidenceAt = ev
 	res, err := e.store.writeMemoryItemsTx(ctx, tx, []MemoryItem{item})
 	if err != nil {
 		return "", err
@@ -317,6 +322,11 @@ func (e *memoryExtractor) replaceAction(ctx context.Context, tx *gorm.DB, job *M
 	if err := e.applyTimes(&item, a); err != nil {
 		return 0, err
 	}
+	ev, err := evidenceTimeForItem(tx, job)
+	if err != nil {
+		return 0, err
+	}
+	item.EvidenceAt = ev
 	res, err := e.store.writeMemoryItemsTx(ctx, tx, []MemoryItem{item})
 	if err != nil {
 		return 0, err
@@ -388,6 +398,11 @@ func (e *memoryExtractor) mergeAction(ctx context.Context, tx *gorm.DB, job *Mem
 	if err := e.applyTimes(&item, a); err != nil {
 		return 0, err
 	}
+	ev, err := evidenceTimeForItem(tx, job)
+	if err != nil {
+		return 0, err
+	}
+	item.EvidenceAt = ev
 	res, err := e.store.writeMemoryItemsTx(ctx, tx, []MemoryItem{item})
 	if err != nil {
 		return 0, err
@@ -591,6 +606,30 @@ func (e *memoryExtractor) applyTimes(item *MemoryItem, a memoryAction) error {
 		return errors.New("valid_from 不早于 expires_at")
 	}
 	return nil
+}
+
+// evidenceTimeForItem 取这一条要落库的**证据时间**（施工包「证据时间落地」§5.3）：
+//
+//	job.EvidenceAt 非空 → 用它（remember 走这条：请求里给的 evidenceAt 原话带下来）；
+//	否则按 source_run_id + source_seq 回查 runlog_entries.created_at（postrun／inrun 走这条）；
+//	都取不到 → nil（**不许猜**）。
+//
+// 落空不是故障：渲染退到 valid_from → created_at，行为与存量行一致。
+// postrun 的 source_seq 常为 0 → 回查不到 → nil（doc/96 C4 登记的同一个洞，本包不修它）。
+func evidenceTimeForItem(tx *gorm.DB, job *MemoryJob) (*time.Time, error) {
+	if job.EvidenceAt != nil && !job.EvidenceAt.IsZero() {
+		at := job.EvidenceAt.UTC()
+		return &at, nil
+	}
+	at, ok, err := memoryEvidenceTimeDB(tx, job.RunID, job.SourceSeq)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	utc := at.UTC()
+	return &utc, nil
 }
 
 // checkEvidenceNotOlder：旧证据不能覆盖较新证据。

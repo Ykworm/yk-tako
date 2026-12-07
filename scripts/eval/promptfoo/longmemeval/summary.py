@@ -57,6 +57,7 @@ def build_summary(
     by_abs: dict[str, list] = defaultdict(list)
     by_tier: dict[str, list] = defaultdict(list)
     by_type_abs: dict[str, list] = defaultdict(list)
+    by_error_cat: dict[str, list] = defaultdict(list)
 
     golden_by_id = {}
     if golden:
@@ -79,6 +80,11 @@ def build_summary(
         by_abs[abs_key].append(row)
         by_tier[tier].append(row)
         by_type_abs[f"{typ}|{abs_key}"].append(row)
+        err = str(row.get("error_category") or "").strip()
+        if err:
+            by_error_cat[err].append(row)
+        elif label_of(row) == "fail":
+            by_error_cat["__unset__"].append(row)
 
     def map_stats(groups: dict[str, list]) -> dict[str, Any]:
         return {k: bucket_stats(v) for k, v in sorted(groups.items())}
@@ -110,10 +116,11 @@ def build_summary(
         "by_abstention": map_stats(by_abs),
         "by_tier": map_stats(by_tier),
         "by_question_type_and_abstention": map_stats(by_type_abs),
+        "by_error_category": map_stats(by_error_cat),
         "golden_coverage": expected,
         "missing_question_ids": missing[:200],
         "missing_truncated": max(0, len(missing) - 200),
-        "note": "按题型／拒答／tier 看分；overall 只作合计，不作发布单一分数",
+        "note": "按题型／拒答／tier／错误类别看分；overall 只作合计，不作发布单一分数",
     }
 
 
