@@ -82,10 +82,6 @@ type Store struct {
 	// stateLock 是 -durable 那份 SQLite 的文件锁。进程活着就占着，Close 时放开。
 	// Postgres 模式是 nil。
 	stateLock *os.File
-	// memoryVec 是向量召回的运行期装配（实验档位，tmp/记忆向量召回实验/施工包.md）。
-	// nil = 关（默认）：召回只打 BM25，输出与今天逐字节一致。装配了才建侧表、
-	// 才算 embedding、才多一路候选。
-	memoryVec *MemoryVectorRuntime
 }
 
 // dialogueRetrievalCfg 是混合检索的运行配置（批次 1 后由 DialogueStore 持有）。

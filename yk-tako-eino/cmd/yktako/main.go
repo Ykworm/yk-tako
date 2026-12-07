@@ -518,34 +518,6 @@ func main() {
 	}
 	store.ConfigureMemory(memCfg)
 
-	// 向量召回的实验档位（tmp/记忆向量召回实验/施工包.md）：默认 off＝今天的字节完全一致。
-	// 两个开关都设才生效：TAKO_MEMORY_VECTOR=on ＋ TAKO_MEMORY_VECTOR_MODE=vector|hybrid。
-	// 启动预检打一次**真实** embedding 调用锁定维度（服务不在／维度不对 = 启动即退，
-	// 不静默降级——降级会让「向量档没生效」看起来像「向量召回归零」）。
-	vecCfg, err := runengine.ParseMemoryVectorConfig(os.Getenv)
-	if err != nil {
-		log.Fatalf("memory vector config: %v", err)
-	}
-	vecRT, err := runengine.NewMemoryVectorRuntime(vecCfg)
-	if err != nil {
-		log.Fatalf("memory vector runtime: %v", err)
-	}
-	if vecRT != nil {
-		dim, err := vecRT.Probe(ctx)
-		if err != nil {
-			log.Fatalf("memory vector embedding 预检失败（不静默降级）: %v", err)
-		}
-		// 先挂上运行时再建表——EnsureMemoryVectorIndex 按生效档位决定要不要建表。
-		store.SetMemoryVectorRuntime(vecRT)
-		if err := store.EnsureMemoryVectorIndex(ctx); err != nil {
-			log.Fatalf("memory vector index: %v", err)
-		}
-		log.Printf("memory vector: mode=%s model=%s dim=%d embedText=%s threshold=%.4f",
-			vecCfg.EffectiveMode(), vecCfg.Model, dim, vecCfg.EmbedText, vecCfg.Threshold)
-	} else {
-		store.SetMemoryVectorRuntime(nil)
-	}
-
 	// 批次 1：对话检索侧由 app 组合根装配，注入 Store 的召回组合器与事务端口。
 	// counter 可能为 nil（compact-window=0），但 embedding 分批需要计数器，这里兜底建一个。
 	// -durable 不接外部检索，也不建 dialogue 的表。

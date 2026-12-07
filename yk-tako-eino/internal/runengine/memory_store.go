@@ -416,13 +416,6 @@ func (s *Store) ClearMemoryForPrincipal(ctx context.Context, tenantID, userID, w
 		}
 		itemsDeleted = res.RowsAffected
 
-		// 向量侧表（实验档位）：真源行没了，向量行也清——不留孤儿。
-		// 口径是「真源表里已没有这一行」，**不按当前召回档位分叉**——
-		// 档位从 vector 切回 off 时，遗留的向量行也得被清掉。
-		if err := s.pruneMemoryVectors(ctx, tx); err != nil {
-			return err
-		}
-
 		if workspaceID == "" {
 			res = tx.Exec(
 				`DELETE FROM memory_jobs WHERE tenant_id = ? AND user_id = ?`,

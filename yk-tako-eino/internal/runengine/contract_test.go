@@ -506,39 +506,6 @@ func TestContractMemoryObserveBytes(t *testing.T) {
 	}
 }
 
-// TestContractMemoryEvidenceAtBytes 钉住记忆行上的**证据时间**字段（施工包「证据时间落地」§7.3）。
-//
-// 证据时间 = 这条原话**被说出**的时刻（区别于 createdAt 的提交时刻）。
-// 这条断言钉三件事：①键序（evidenceAt 排在 createdAt 之后）；②RFC3339 格式；
-// ③没有证据时间的行回 null（**不许拿 createdAt 冒充**）。
-//
-// 期望字节是实跑抄下来的（下面两行 want 就是引擎真跑出来的字节），不是手写的。
-func TestContractMemoryEvidenceAtBytes(t *testing.T) {
-	at := time.Date(2023, 5, 1, 0, 32, 0, 0, time.UTC)
-	got := mustJSON(t, gin.H{"items": []memoryItemResponse{{
-		ID: "mem_evi_01", Layer: "recall", Scope: "user", State: "active",
-		Content: "用户帮忙组织过一场慈善瑜伽活动，筹集了 600 美元",
-		Quote:   "raised $600",
-		Source:  "extracted", SourceSessionID: "ses_1", SourceRunID: "run_1", SourceSeq: 3,
-		CreatedAt: at, EvidenceAt: &at,
-	}}})
-	const want = `{"items":[{"id":"mem_evi_01","layer":"recall","scope":"user","state":"active","content":"用户帮忙组织过一场慈善瑜伽活动，筹集了 600 美元","quote":"raised $600","source":"extracted","sourceSessionId":"ses_1","sourceRunId":"run_1","sourceSeq":3,"createdAt":"2023-05-01T00:32:00Z","evidenceAt":"2023-05-01T00:32:00Z"}]}`
-	if got != want {
-		t.Fatalf("带证据时间的记忆行字节 = %s\nwant %s", got, want)
-	}
-	// 没有证据时间的行：回 null（不是零值时间，也不是省略键）。
-	got = mustJSON(t, gin.H{"items": []memoryItemResponse{{
-		ID: "mem_evi_02", Layer: "recall", Scope: "user", State: "active",
-		Content: "用户喜欢喝手冲咖啡",
-		Quote:   "手冲咖啡", Source: "extracted",
-		CreatedAt: at,
-	}}})
-	const wantNull = `{"items":[{"id":"mem_evi_02","layer":"recall","scope":"user","state":"active","content":"用户喜欢喝手冲咖啡","quote":"手冲咖啡","source":"extracted","sourceSessionId":"","sourceRunId":"","sourceSeq":0,"createdAt":"2023-05-01T00:32:00Z","evidenceAt":null}]}`
-	if got != wantNull {
-		t.Fatalf("没有证据时间的记忆行字节 = %s\nwant %s", got, wantNull)
-	}
-}
-
 func TestContractDevMemoryItemsBytes(t *testing.T) {
 	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	superseded, conflict := "mem_old", "mem_conflict"

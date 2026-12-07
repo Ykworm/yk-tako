@@ -95,16 +95,6 @@ type MemoryItem struct {
 	// CreatedAt/UpdatedAt 是提交时间，**不能**用来判「哪句话先说」。
 	CreatedAt time.Time `gorm:"not null;index:memory_items_created_at"`
 	UpdatedAt time.Time `gorm:"not null"`
-	// EvidenceAt 是**证据时间**：这条原话**被说出**的时刻（区别于 created_at 的提交时刻）。
-	//
-	// 三者别混（施工包「证据时间落地」§2）：
-	//   - EvidenceAt：证据时间——原话被说出的时刻；
-	//   - CreatedAt：提交时间——这行写进库的时刻；
-	//   - ValidFrom/ExpiresAt：有效期——这条事实何时为真。
-	//
-	// 取不到就是 NULL（**不许猜**）。渲染与排序统一走 fact_at 取值链：
-	// COALESCE(evidence_at, valid_from, created_at)。
-	EvidenceAt *time.Time
 	// LeftActiveAt 只在首次离开 active 时写一次（普通元数据更新不覆盖它）。
 	LeftActiveAt *time.Time
 	// RemovedAt 只在用户明确删除时写。
@@ -160,14 +150,6 @@ type MemoryJob struct {
 	LastError string    `gorm:"not null;default:''"`
 	CreatedAt time.Time `gorm:"not null"`
 	UpdatedAt time.Time `gorm:"not null"`
-	// EvidenceAt 是本次抽取的**证据时间**（瞬态，不落 memory_jobs 表）。
-	//
-	// 它从哪来（施工包「证据时间落地」§5.3）：
-	//   - remember：请求里的 evidenceAt（这段对话被说出的时刻）直接带下来；
-	//   - postrun／inrun：落行时按 source_run_id + source_seq 回查 runlog_entries.created_at。
-	//
-	// 两条都取不到 → 留空（不猜），落库时 evidence_at 为 NULL，渲染退到 valid_from → created_at。
-	EvidenceAt *time.Time `gorm:"-"`
 }
 
 // TableName 是 `memory_jobs`。

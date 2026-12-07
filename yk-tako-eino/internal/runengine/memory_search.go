@@ -48,12 +48,10 @@ type memoryBM25Row struct {
 	LeftAt    *time.Time `gorm:"column:left_active_at"`
 	RemovedAt *time.Time
 	ExpiresAt *time.Time
-	// FactAt 是**事实时间**（渲染与排序同源）：COALESCE(evidence_at, valid_from, created_at)。
-	// evidence_at = 证据时间（原话被说出的时刻）；valid_from = 事实何时为真；
-	// created_at = 写进库的时刻。三者取第一个非空的——存量行 evidence_at 为 NULL，
-	// 退到 valid_from → created_at，行为与今天一致。
-	FactAt time.Time
-	Score float64
+	// EvidenceAt 是证据时间（runlog_entries.created_at，按 source_run_id+source_seq 关联）。
+	// 取不到证据的行是 NULL——排序放最后（NULLS LAST）。
+	EvidenceAt *time.Time
+	Score      float64
 }
 
 // memoryBM25Mode 区分两种查询谓词。
@@ -67,18 +65,18 @@ const (
 	memoryBM25AsOf
 )
 
-// memoryRecallVisibilitySQL 是召回两路（**BM25 与向量**）共用的可见性谓词。
+// bm25MemoryRows 是召回与 search_memory 共用的 BM25 查询（doc/65 §4.4）。
 //
-// 两路必须看到**同一批**行——向量路各写一套谓词，漏一条就是跨租户泄露。
-// 四个占位符固定顺序：tenant、user（空串放开 user 维度）、user、workspace。
-const memoryRecallVisibilitySQL = `(m.tenant_id = ? AND ((m.scope = 'user' AND (? = '' OR m.user_id = ?)) OR (m.scope = 'workspace' AND m.workspace = ?)))`
-
-// memoryRecallIdentity 取召回两路共用的身份三元组（tenant / user / workspace）。
-//
-// 身份两条通道（scope.go）：HTTP 读口把身份放 dataScope，run 内 ctx 放 principal——
-// 谁在用谁，两通道在本仓库的路径上不相交。scope=tenant 是管理员预览，放开 user 维度。
-func (s *Store) memoryRecallIdentity(ctx context.Context) (tenantID, userID, workspaceID string) {
-	tenantID, userID, workspaceID = memoryVisibilityArgs(ctx)
+// ORDER BY score DESC, 证据时间 DESC, id DESC（doc/65 §4.4）；证据时间取不到的行
+// 排在同分最后（NULLS LAST）。resident 不进普通检索——查询打 recall_items 视图。
+func (s *Store) bm25MemoryRows(ctx context.Context, query string, limit int, mode memoryBM25Mode, asOf time.Time) ([]memoryBM25Row, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	// 身份两条通道（scope.go：dataScope 是笔记与长期记忆的读写范围）：HTTP 读口把身份放
+	// dataScope（memoryContext），run 内 ctx 放 principal——谁在用谁，两通道在本仓库的路径上不相交。
+	// scope=tenant 是管理员预览，放开 user 维度（与 memoryRecallFilter 同口径）。
+	tenantID, userID, workspaceID := memoryVisibilityArgs(ctx)
 	if sc := scopeFrom(ctx); scopeActive(sc) {
 		tenantID = sc.TenantID
 		switch {
@@ -91,25 +89,9 @@ func (s *Store) memoryRecallIdentity(ctx context.Context) (tenantID, userID, wor
 	if tenantID == "" {
 		tenantID = s.memoryCfg.TenantID
 	}
-	return tenantID, userID, workspaceID
-}
-
-// bm25MemoryRows 是召回与 search_memory 共用的 BM25 查询（doc/65 §4.4）。
-//
-// ORDER BY score DESC, 事实时间 DESC, id DESC（doc/65 §4.4；施工包「证据时间落地」§6.1：
-// 排序与渲染同键，不搞两套）。事实时间 = COALESCE(evidence_at, valid_from, created_at)——
-// 证据时间（原话被说出的时刻）优先，退到有效期起点，再退到提交时刻。
-func (s *Store) bm25MemoryRows(ctx context.Context, query string, limit int, mode memoryBM25Mode, asOf time.Time) ([]memoryBM25Row, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	// 身份两条通道（scope.go：dataScope 是笔记与长期记忆的读写范围）：HTTP 读口把身份放
-	// dataScope（memoryContext），run 内 ctx 放 principal——谁在用谁，两通道在本仓库的路径上不相交。
-	// scope=tenant 是管理员预览，放开 user 维度（与 memoryRecallFilter 同口径）。
-	tenantID, userID, workspaceID := s.memoryRecallIdentity(ctx)
 	// 可见性谓词：统一两分支；没有身份时放开 user 维度（与旧召回的无身份行为同形），
 	// workspace 维度没有兜底来源——没身份就看不见 workspace 行。
-	vis := memoryRecallVisibilitySQL
+	vis := `(tenant_id = ? AND ((scope = 'user' AND (? = '' OR user_id = ?)) OR (scope = 'workspace' AND workspace = ?)))`
 	where := vis + `
 	   AND (m.expires_at IS NULL OR m.expires_at > now())`
 	switch mode {
@@ -134,14 +116,16 @@ func (s *Store) bm25MemoryRows(ctx context.Context, query string, limit int, mod
 SELECT m.id, m.scope, m.layer, m.state, m.content, m.quote, m.created_at,
        m.left_active_at, m.removed_at, m.expires_at,
        paradedb.score(m.id) AS score,
-       COALESCE(m.evidence_at, m.valid_from, m.created_at) AS fact_at
+       (SELECT e.created_at FROM runlog_entries e
+         WHERE e.run_id = m.source_run_id AND e.seq = m.source_seq
+         ORDER BY e.created_at LIMIT 1) AS evidence_at
   FROM recall_items m
  WHERE m.id @@@ paradedb.boolean(should => ARRAY(
          SELECT paradedb.term('content', token)
            FROM paradedb.tokenize('`+memoryTokenizerJSON+`'::jsonb, ?::text)
           WHERE token ~ '\S'))
    AND `+where+`
- ORDER BY score DESC, fact_at DESC, m.id DESC
+ ORDER BY score DESC, evidence_at DESC NULLS LAST, m.id DESC
  LIMIT ?`, args...).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -215,12 +199,9 @@ func newSearchMemoryTool(store *Store) (tool.BaseTool, error) {
 }
 
 // renderSearchMemoryRow 渲染一条命中（带状态与日期，模型要能判断新旧）。
-//
-// 前缀日期是**事实时间**（COALESCE(evidence_at, valid_from, created_at)）——
-// 不是写进库的时刻：模型要拿它判断「这件事什么时候发生的」。
 func renderSearchMemoryRow(r memoryBM25Row) string {
 	var b strings.Builder
-	b.WriteString("- [" + r.Layer + "/" + r.Scope + " · " + r.State + "] " + memoryItemDate(r.FactAt) + " " + r.Content)
+	b.WriteString("- [" + r.Layer + "/" + r.Scope + " · " + r.State + "] " + memoryItemDate(r.CreatedAt) + " " + r.Content)
 	if r.Quote != "" {
 		b.WriteString("（原话：" + clipMemoryText(r.Quote, memoryQuoteCap) + "）")
 	}
@@ -257,8 +238,7 @@ func (s *Store) memoryHistoryChain(ctx context.Context, rootID string, depth int
 				visited[*succID] = true
 				var row memoryBM25Row
 				if err := s.db.WithContext(ctx).Raw(`
-SELECT id, scope, layer, state, content, quote, created_at, left_active_at, removed_at, expires_at,
-       COALESCE(evidence_at, valid_from, created_at) AS fact_at
+SELECT id, scope, layer, state, content, quote, created_at, left_active_at, removed_at, expires_at
   FROM memory_items WHERE id = ?`, *succID).Scan(&row).Error; err != nil {
 					return nil, err
 				}
@@ -270,8 +250,7 @@ SELECT id, scope, layer, state, content, quote, created_at, left_active_at, remo
 			// 前驱：superseded_by 指向本行的行。
 			var preds []memoryBM25Row
 			if err := s.db.WithContext(ctx).Raw(`
-SELECT id, scope, layer, state, content, quote, created_at, left_active_at, removed_at, expires_at,
-       COALESCE(evidence_at, valid_from, created_at) AS fact_at
+SELECT id, scope, layer, state, content, quote, created_at, left_active_at, removed_at, expires_at
   FROM memory_items WHERE superseded_by = ?`, id).Scan(&preds).Error; err != nil {
 				return nil, err
 			}

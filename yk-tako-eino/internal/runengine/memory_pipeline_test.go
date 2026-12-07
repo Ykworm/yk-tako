@@ -3,7 +3,7 @@ package runengine
 // 统一抽取器三段流的确定性测试（doc/65 §4.7）。
 //
 // **模型行为不进单测**：用脚本化假模型（按调用次序吐固定 JSON）驱动，验的全是
-// 程序侧规则——item 准入、分批全覆盖、相关集合只进最终裁决、预算超了明确失败、
+// 程序侧规则——条目准入、分批全覆盖、相关集合只进最终裁决、预算超了明确失败、
 // 重放不重新分析。真模型的行为归活体验收（memory_pipeline_live.sh）。
 
 import (
@@ -63,7 +63,7 @@ func claimJobFor(t *testing.T, s *Store, id string) *MemoryJob {
 	return job
 }
 
-// TestMemoryExtractEntriesDropsInvalid：单个 item 字段非法 → 丢该 item，其他继续
+// TestMemoryExtractEntriesDropsInvalid：单个条目字段非法 → 丢该条目，其他继续
 // （doc/65 §4.8 失败语义表）；quote 超长**截**不拒（它是原话引用，截断不丢事实）。
 func TestMemoryExtractEntriesDropsInvalid(t *testing.T) {
 	e, m := newScriptExtractor(t, nil, `{"entries":[
@@ -87,7 +87,7 @@ func TestMemoryExtractEntriesDropsInvalid(t *testing.T) {
 		t.Fatalf("quote %d 字, want 截到 %d", got, memoryQuoteCap)
 	}
 	if m.callCount() != 1 {
-		t.Fatalf("抽取模型输出只该调一次模型，实际 %d 次", m.callCount())
+		t.Fatalf("抽条目只该调一次模型，实际 %d 次", m.callCount())
 	}
 }
 
@@ -121,7 +121,7 @@ func TestMemoryZeroEntriesFinishesJob(t *testing.T) {
 		t.Fatalf("res = %+v, want Entries=0", res)
 	}
 	if m.callCount() != 1 {
-		t.Fatalf("模型调用 %d 次, want 1（只有抽取模型输出；没有 item 就不该再打候选）", m.callCount())
+		t.Fatalf("模型调用 %d 次, want 1（只有抽条目；没有条目就不该再打候选）", m.callCount())
 	}
 	row := s.jobOf(t, "r_z")
 	if row.Status != MemoryJobStatusDone || row.BatchCommittedAt == nil {
@@ -163,7 +163,7 @@ func TestMemoryCandidatesBatchFullCoverage(t *testing.T) {
 	}
 }
 
-// TestMemoryFinalSeesRelevantOnly：最终裁决的输入 = 抽取结果 item + **相关候选**——
+// TestMemoryFinalSeesRelevantOnly：最终裁决的输入 = 新条目 + **相关候选**——
 // 不相关的候选不许出现在第③次调用的输入里（分批筛的意义就在这）。
 func TestMemoryFinalSeesRelevantOnly(t *testing.T) {
 	ctx := context.Background()
@@ -190,14 +190,14 @@ func TestMemoryFinalSeesRelevantOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.callCount() != 3 {
-		t.Fatalf("模型调用 %d 次, want 3（抽取模型输出/筛相关/最终裁决）", m.callCount())
+		t.Fatalf("模型调用 %d 次, want 3（抽条目/筛相关/最终裁决）", m.callCount())
 	}
 	if res.Relevant != 1 || res.Actions != 1 {
 		t.Fatalf("res = %+v, want relevant=1 actions=1", res)
 	}
 	final := m.calls[2]
 	if !strings.Contains(final, "相关记忆乙的新说法") || !strings.Contains(final, "相关记忆乙") {
-		t.Errorf("最终裁决输入缺抽取结果 item/相关候选：\n%s", final)
+		t.Errorf("最终裁决输入缺新条目/相关候选：\n%s", final)
 	}
 	if strings.Contains(final, "无关记忆甲") || strings.Contains(final, "无关记忆丙") {
 		t.Errorf("最终裁决的输入混进了不相关候选（甲/丙不该出现）：\n%s", final)
@@ -321,7 +321,7 @@ func TestRenderMemoryEntriesIncludesTimes(t *testing.T) {
 		t.Fatalf("应渲染 expires_at：\n%s", out)
 	}
 	if !strings.Contains(out, "valid_from=null") || !strings.Contains(out, "expires_at=null") {
-		t.Fatalf("无时间的 item 应显式 null：\n%s", out)
+		t.Fatalf("无时间的条目应显式 null：\n%s", out)
 	}
 	if !strings.Contains(memoryFinalPrompt, "valid_from／expires_at") {
 		t.Fatal("裁决提示必须要求照抄时间字段")
