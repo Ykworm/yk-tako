@@ -53,6 +53,9 @@ type MemorySetup struct {
 	Postrun   bool
 	RAG       bool
 	Durable   bool
+	// Window 是**抽取模型**的上下文窗（token）。0 = 没声明 → 内核按参考窗 64k 算。
+	// 预算 = 窗 × 占用率（0.5）；声明了才准（施工包「抽取输入分批」§3）。
+	Window int
 }
 
 // MemoryRuntime 是装好的记忆内核。消费者和索引仍由 main 按原来的顺序调用。
@@ -142,6 +145,8 @@ func ComposeMemory(store *runengine.Store, setup MemorySetup) (*MemoryRuntime, e
 		Recall:    setup.Recall,
 		Mode:      mode,
 		Postrun:   &postrun,
+		// 抽取模型的上下文窗（0 = 没声明 → 内核按参考窗 64k 算预算）。
+		Window: setup.Window,
 	}
 	if cfg.TenantID == "" {
 		cfg.TenantID = "default"
@@ -170,11 +175,13 @@ func ComposeMemory(store *runengine.Store, setup MemorySetup) (*MemoryRuntime, e
 		if !cfg.Recall {
 			return "", 0, nil
 		}
-		items, err := svc.RecallMemoryItems(ctx, query)
+		// 带缺口计数（向量臂 D 块）：有记忆还没算好向量时，召回块里要如实标注，
+		// 不许静默少——跨语言提问词面那路救不回来，模型把残缺候选当全集就会答错。
+		res, err := svc.RecallMemoryItemsWithGap(ctx, query)
 		if err != nil {
 			return "", 0, err
 		}
-		block, n := memory.RenderMemoryBlock(items)
+		block, n := memory.RenderMemoryBlockWithGap(res.Items, res.MissingVectors)
 		return block, n, nil
 	})
 	return rt, nil
@@ -204,6 +211,9 @@ func memoryDeps(store *runengine.Store) memory.Deps {
 			return memory.RunBox{RunID: memory.RunID(runID), SessionID: memory.SessionID(sessionID), UserSeq: seq}, true
 		},
 		DDLLock: runengine.WithStartupDDLLock,
+		// 「请求装不下窗」的判据：**宿主那份才是权威**（overflow.go 的 24 条命中表，
+		// 照抄 WeKnora）。内核拿它做**预算减半重试**——窗没声明不该让整场白跑。
+		Overflow: runengine.IsOverflowError,
 		// ── M6：向量臂 ──
 		//
 		// Embedder 给一位用户取他此刻生效的 embedding 客户端与它所属的索引空间身份；
@@ -284,8 +294,6 @@ func viewerFrom(v runengine.MemoryViewer) memory.Viewer {
 }
 
 type hostRunlog struct{}
-
-func (hostRunlog) EvidenceColumnSQL() string { return runengine.MemoryEvidenceSQL() }
 
 func (hostRunlog) EvidenceTime(ctx context.Context, db *gorm.DB, runID memory.RunID, seq int64) (time.Time, bool, error) {
 	return runengine.MemoryEvidenceAt(ctx, db, runengine.RunID(runID), seq)
@@ -399,18 +407,18 @@ func memoryPorts(svc *memory.Service, glue *memoryGlue, cfg memory.MemoryConfig)
 				in[i] = memory.BatchMemoryItem{
 					Content: it.Content, Layer: it.Layer, Scope: it.Scope, Quote: it.Quote,
 					Source: it.Source, State: it.State, ValidFrom: it.ValidFrom,
-					ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt,
+					ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt, EvidenceAt: it.EvidenceAt,
 				}
 			}
 			res, err := svc.BatchInsertMemoryItems(ctx, tenantID, userID, workspace, in)
 			return res.Written, res.Rejected, mapMode(err)
 		},
-		Remember: func(ctx context.Context, tenantID, userID, workspace string, messages []runengine.RememberMessage, observedAt time.Time) (int, int, int, error) {
+		Remember: func(ctx context.Context, tenantID, userID, workspace string, messages []runengine.RememberMessage, evidenceAt time.Time) (int, int, int, error) {
 			in := make([]memory.RememberMessage, len(messages))
 			for i, m := range messages {
 				in[i] = memory.RememberMessage{Role: m.Role, Content: m.Content}
 			}
-			res, err := svc.Remember(ctx, tenantID, userID, workspace, in, observedAt, glue.getModel, glue.counter)
+			res, err := svc.Remember(ctx, tenantID, userID, workspace, in, evidenceAt, glue.getModel, glue.counter)
 			return res.Entries, res.ItemsWritten, res.Actions, err
 		},
 		Seed: func(ctx context.Context, seed runengine.DevMemorySeed) (string, error) {
@@ -467,7 +475,7 @@ func itemsToDTO(rows []memory.MemoryItem) []runengine.MemoryItemDTO {
 			SourceRunID:     runengine.RunID(it.SourceRunID),
 			SourceSeq:       it.SourceSeq, SupersededBy: it.SupersededBy, ConflictWith: it.ConflictWith,
 			ValidFrom: it.ValidFrom, ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt,
-			LeftActiveAt: it.LeftActiveAt, RemovedAt: it.RemovedAt,
+			LeftActiveAt: it.LeftActiveAt, RemovedAt: it.RemovedAt, EvidenceAt: it.EvidenceAt,
 		})
 	}
 	return out

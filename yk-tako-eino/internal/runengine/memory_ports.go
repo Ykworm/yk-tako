@@ -70,6 +70,9 @@ type MemoryItemDTO struct {
 	UpdatedAt       time.Time
 	LeftActiveAt    *time.Time
 	RemovedAt       *time.Time
+	// EvidenceAt 是**证据时间**：这条原话被说出的时刻（不是 created_at 的提交时刻）。
+	// 空 = 这行没有证据时间（调用方据此知道「别拿 createdAt 冒充」）。
+	EvidenceAt *time.Time
 }
 
 // MemoryJobDTO 是任务观测口要的一行。
@@ -122,7 +125,7 @@ type MemoryPorts struct {
 	RegisterReembed func(ctx context.Context, tenantID, userID, spaceID string) error
 	Clear     func(ctx context.Context, tenantID, userID, workspace string) (items, jobs int64, err error)
 	Batch     func(ctx context.Context, tenantID, userID, workspace string, items []BatchMemoryItem) (written, rejected int, err error)
-	Remember  func(ctx context.Context, tenantID, userID, workspace string, messages []RememberMessage, observedAt time.Time) (entries, itemsWritten, actions int, err error)
+	Remember  func(ctx context.Context, tenantID, userID, workspace string, messages []RememberMessage, evidenceAt time.Time) (entries, itemsWritten, actions int, err error)
 	Seed      func(ctx context.Context, seed DevMemorySeed) (string, error)
 	ReadFile  func(ctx context.Context, root, target, tenantID, userID, workspaceID string) (DevMemoryFileData, error)
 	ListDiag  func(ctx context.Context, tenantID, userID, workspaceID string, filter MemoryDiagFilter, limit, offset int) ([]MemoryItemDTO, int64, error)
@@ -140,6 +143,9 @@ type BatchMemoryItem struct {
 	ValidFrom *string `json:"validFrom"`
 	ExpiresAt *string `json:"expiresAt"`
 	CreatedAt *string `json:"createdAt"`
+	// EvidenceAt 可选：**证据时间**（RFC3339）——这条原话被说出的时刻。
+	// 空则行上 evidence_at 为 NULL（不拿 createdAt 冒充）。
+	EvidenceAt *string `json:"evidenceAt"`
 }
 
 type BatchMemoryRequest struct {
@@ -160,7 +166,13 @@ type RememberMessage struct {
 type RememberRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Messages    []RememberMessage `json:"messages"`
-	ObservedAt  string            `json:"observedAt"`
+	// EvidenceAt 是**证据时间**（RFC3339）：这段对话**被说出**的时刻。
+	// 可空：空则不落证据时间（行上 evidence_at 为 NULL），抽取输入改印【当前时间】。
+	EvidenceAt string `json:"evidenceAt"`
+	// ObservedAt 是**旧名**（已改名为 evidenceAt）。仍然解析它，只是为了回一条明确的
+	// 400：ShouldBindJSON 默认忽略未知字段 → 旧调用方会静默变成「用当前时间」，
+	// 那比报错更坏（写进去的行带着错的证据时间，召回时模型对着日期判不了新旧）。
+	ObservedAt string `json:"observedAt"`
 }
 
 type rememberResult struct {

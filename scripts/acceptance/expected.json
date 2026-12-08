@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-03",
-  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）",
+  "version": "2026-12-07",
+  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）",
   "note": [
     "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
     "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -11344,6 +11344,55 @@
               "config": {
                 "memoryExtract": null,
                 "embedding": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "116-memory-evidence-at",
+      "case": "用例 116",
+      "tier": "core",
+      "needs": "pipeline-mode",
+      "desc": "证据时间回显（施工包「证据时间落地」§7.4）：行上 evidence_at=2023-05-01（这条原话被说出的时刻）→ GET /api/memory/items 回 evidenceAt；没有证据时间的行回 null（不拿 createdAt 冒充）",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "sql": "INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote, state, source, created_at, updated_at, evidence_at) SELECT v.id, '{ten}', (SELECT id FROM users WHERE email='{email}'), '', 'recall', 'user', v.content, '', 'active', 'extracted', now(), now(), v.ev FROM (VALUES ('mem_116_01', '2023-05-01 用户帮忙组织过一场慈善瑜伽活动，筹集了 600 美元', '2023-05-01T00:32:00Z'::timestamptz), ('mem_116_02', '用户喜欢喝手冲咖啡', NULL::timestamptz)) AS v(id, content, ev)",
+          "expect_sql_success": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/memory/items?limit=10",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data_items_some": {
+              "path": "items",
+              "match": {
+                "id": "mem_116_01",
+                "evidenceAt": "2023-05-01T00:32:00Z"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/memory/items?limit=10",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data_items_some": {
+              "path": "items",
+              "match": {
+                "id": "mem_116_02",
+                "evidenceAt": null
               }
             }
           }

@@ -147,8 +147,8 @@ func contains(list []string, want string) bool {
 	return false
 }
 
-// TestRecallEvidenceTimeOrder：同分时按**证据时间**降序（doc/65 §4.4）——
-// 证据时间来自 runlog_entries.created_at（source_run_id+source_seq），不是提交时间。
+// TestRecallEvidenceTimeOrder：同分时按**证据时间**降序（doc/65 §4.4；施工包「证据时间落地」§6.1）——
+// 证据时间是**行上的列**（evidence_at，落行时从 runlog_entries.created_at 取来），不是提交时间。
 func TestRecallEvidenceTimeOrder(t *testing.T) {
 	ctx := context.Background()
 	s := newRecallStore(t)
@@ -177,6 +177,10 @@ func (s *Store) addMemory(t *testing.T, content string, at time.Time) {
 }
 
 // addMemoryWithEvidence 插一行并可指定证据行与证据时间（证据时间零值 = 不造 runlog 行）。
+//
+// 证据时间**同时**落在行上（evidence_at 列）与 runlog 行里：
+// 施工包「证据时间落地」§6.1 之后，查询侧读的是**列**——抽取器落行时已经把
+// runlog_entries.created_at 取来写进 evidence_at 了（runlog 行是它的出处）。
 func (s *Store) addMemoryWithEvidence(t *testing.T, content string, at time.Time, evidRun RunID, evidSeq int64, evidAt time.Time) string {
 	t.Helper()
 	id, err := newRowID("mem_test_")
@@ -208,6 +212,11 @@ func (s *Store) addMemoryWithEvidence(t *testing.T, content string, at time.Time
 		}
 		if err := s.db.Create(&en).Error; err != nil {
 			t.Fatalf("插入 runlog 证据行: %v", err)
+		}
+		// 抽取器落行时会把这条 runlog 的时刻写进行上的 evidence_at（施工包 §5.3）。
+		it.EvidenceAt = &evidAt
+		if err := s.db.Model(&MemoryItem{}).Where("id = ?", id).Update("evidence_at", evidAt).Error; err != nil {
+			t.Fatalf("写证据时间: %v", err)
 		}
 	}
 	return id

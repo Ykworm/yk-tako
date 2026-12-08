@@ -1606,6 +1606,9 @@ type memoryItemResponse struct {
 	SourceRunID     RunID     `json:"sourceRunId"`
 	SourceSeq       int64     `json:"sourceSeq"`
 	CreatedAt       time.Time `json:"createdAt"`
+	// EvidenceAt 是**证据时间**：这条原话被说出的时刻（不是 created_at 的提交时刻）。
+	// 空值回 null——调用方据此知道「这行没有证据时间」，别拿 createdAt 冒充。
+	EvidenceAt *time.Time `json:"evidenceAt"`
 }
 
 // getMemoryItems（doc/29 §7.2①）= 记忆列表（管理面 + 抽取验收口）。
@@ -1641,11 +1644,20 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 	}
 	out := make([]memoryItemResponse, 0, len(items))
 	for _, it := range items {
+		// 证据时间按 **UTC** 回显：PG 读回来的 timestamptz 带的是**服务器时区**（本机 +08:00），
+		// 直接回显同一个契约字节会随机器变（"…T00:32:00+08:00" vs "…T00:32:00Z"）。
+		// UTC 是同一瞬间的稳定写法，也与召回块前缀日期的口径一致。
+		var evidenceAt *time.Time
+		if it.EvidenceAt != nil {
+			u := it.EvidenceAt.UTC()
+			evidenceAt = &u
+		}
 		out = append(out, memoryItemResponse{
 			ID: it.ID, Layer: it.Layer, Scope: it.Scope, State: it.State,
 			Content: it.Content, Quote: it.Quote, Source: it.Source,
 			SourceSessionID: it.SourceSessionID, SourceRunID: it.SourceRunID,
 			SourceSeq: it.SourceSeq, CreatedAt: it.CreatedAt,
+			EvidenceAt: evidenceAt,
 		})
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"items": out})

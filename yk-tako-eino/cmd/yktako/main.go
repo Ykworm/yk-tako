@@ -209,6 +209,9 @@ func main() {
 	// -memory-extract=false 时 inrun／postrun 都不登记；POST /api/memory/remember 仍可同步抽。
 	memoryExtract := flag.Bool("memory-extract", envOn("TAKO_MEMORY_EXTRACT"), "pipeline: register inrun/postrun extract jobs (env TAKO_MEMORY_EXTRACT; off disables both)")
 	memoryPostrun := flag.Bool("memory-postrun", envOn("TAKO_MEMORY_POSTRUN"), "pipeline: register postrun on EndRun (env TAKO_MEMORY_POSTRUN; ignored when -memory-extract=false)")
+	// 抽取模型的上下文窗（token）。0 = 没声明 → 按参考窗 65536 算预算（窗 × 占用率 0.5）。
+	// 声明了才准：抽取输入按这个预算切段、候选按这个预算切块（施工包「抽取输入分批」§3）。
+	memoryWindow := flag.Int("memory-window", 0, "context window in tokens for the memory extract model; budget = window * 0.5; 0 = use the 64k reference window")
 	migrateProjectLayout := flag.Bool("migrate-project-layout", false, "offline project container layout migration: content/ + runtime/ split (doc/76 §8); stop all engine replicas first; does not start HTTP/worker/consumer")
 	migrateProjectID := flag.String("migrate-project-id", "", "with -migrate-project-layout, migrate only this workspace id (default: every project, at most 32 per run)")
 	flowMigrateV2 := flag.Bool("flow-migrate-v2", false, "offline Flow v2 schema migration; stop every engine replica first; does not load models or connect Redis")
@@ -516,6 +519,7 @@ func main() {
 		Postrun:   *memoryPostrun,
 		RAG:       envOn("TAKO_RAG"),
 		Durable:   *durable,
+		Window:    *memoryWindow,
 	})
 	if err != nil {
 		log.Fatalf("TAKO_MEMORY_MODE: %v", err)

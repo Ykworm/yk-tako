@@ -250,12 +250,13 @@ class Tako:
 
     def remember(self, messages: list[dict], observed_at: datetime) -> dict:
         # 阶段 4 remember 分支：一次写入一对消息 + 证据时间
+        # 字段名 observedAt → evidenceAt（引擎侧改名，旧名仍传会回 400 111002）。
         return self.request(
             "POST",
             "/api/memory/remember",
             {
                 "workspaceId": self.workspace,
-                "observedAt": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "evidenceAt": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "messages": messages,
             },
         )
@@ -391,6 +392,11 @@ def fixture_items_from_api(raw_items: list[dict]) -> list[dict]:
         created = it.get("createdAt")
         if isinstance(created, str) and created.endswith("+00:00"):
             created = created.replace("+00:00", "Z")
+        # 证据时间（原话被说出的时刻）：夹具要原样带回，否则 batch 回放出来的行没有证据时间，
+        # 召回前缀又退回到写入时刻。空则不带这个键。
+        evidence = it.get("evidenceAt")
+        if isinstance(evidence, str) and evidence.endswith("+00:00"):
+            evidence = evidence.replace("+00:00", "Z")
         row = {
             "content": it.get("content") or "",
             "layer": it.get("layer") or "recall",
@@ -401,6 +407,8 @@ def fixture_items_from_api(raw_items: list[dict]) -> list[dict]:
         }
         if created:
             row["createdAt"] = created
+        if evidence:
+            row["evidenceAt"] = evidence
         out.append(row)
     return out
 

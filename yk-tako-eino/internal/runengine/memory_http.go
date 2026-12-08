@@ -101,20 +101,27 @@ func (s *Server) postMemoryRemember(c *gin.Context) {
 			return
 		}
 	}
-	observedAt := time.Now().UTC()
+	// 旧名 observedAt：明确报错，不静默忽略。
+	// （ShouldBindJSON 默认忽略未知字段 → 旧调用方会静默变成「用当前时间」，
+	//  写进去的行带着错的证据时间，召回时模型对着日期判不了新旧。报错比写错好。）
 	if strings.TrimSpace(req.ObservedAt) != "" {
-		t, err := time.Parse(time.RFC3339, strings.TrimSpace(req.ObservedAt))
+		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "observedAt 已改名为 evidenceAt，请改用 evidenceAt（RFC3339）", nil)
+		return
+	}
+	var evidenceAt time.Time
+	if strings.TrimSpace(req.EvidenceAt) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(req.EvidenceAt))
 		if err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "observedAt 必须是 RFC3339", nil)
+			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "evidenceAt 必须是 RFC3339", nil)
 			return
 		}
-		observedAt = t.UTC()
+		evidenceAt = t.UTC()
 	}
 	if s.store.memPorts.Remember == nil {
 		internal(c, errors.New("memory ports 未装配"))
 		return
 	}
-	entries, written, actions, err := s.store.memPorts.Remember(c.Request.Context(), p.TenantID, p.UserID, workspace, req.Messages, observedAt)
+	entries, written, actions, err := s.store.memPorts.Remember(c.Request.Context(), p.TenantID, p.UserID, workspace, req.Messages, evidenceAt)
 	if err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "messages") || strings.Contains(msg, "缺租户") {

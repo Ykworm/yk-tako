@@ -178,8 +178,6 @@ func newRecallStore(t *testing.T) *Store {
 
 type engineRunlog struct{}
 
-func (engineRunlog) EvidenceColumnSQL() string { return MemoryEvidenceSQL() }
-
 func (engineRunlog) EvidenceTime(ctx context.Context, db *gorm.DB, runID memory.RunID, seq int64) (time.Time, bool, error) {
 	return MemoryEvidenceAt(ctx, db, RunID(runID), seq)
 }
@@ -291,6 +289,26 @@ func testMemoryPorts(svc *memory.Service, cfg memory.MemoryConfig) MemoryPorts {
 			}
 			return deleted, out, linkMode(err)
 		},
+		Batch: func(ctx context.Context, tenantID, userID, workspace string, items []BatchMemoryItem) (int, int, error) {
+			in := make([]memory.BatchMemoryItem, len(items))
+			for i, it := range items {
+				in[i] = memory.BatchMemoryItem{
+					Content: it.Content, Layer: it.Layer, Scope: it.Scope, Quote: it.Quote,
+					Source: it.Source, State: it.State, ValidFrom: it.ValidFrom,
+					ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt, EvidenceAt: it.EvidenceAt,
+				}
+			}
+			res, err := svc.BatchInsertMemoryItems(ctx, tenantID, userID, workspace, in)
+			return res.Written, res.Rejected, linkMode(err)
+		},
+		Remember: func(ctx context.Context, tenantID, userID, workspace string, messages []RememberMessage, evidenceAt time.Time) (int, int, int, error) {
+			in := make([]memory.RememberMessage, len(messages))
+			for i, m := range messages {
+				in[i] = memory.RememberMessage{Role: m.Role, Content: m.Content}
+			}
+			res, err := svc.Remember(ctx, tenantID, userID, workspace, in, evidenceAt, nil, nil)
+			return res.Entries, res.ItemsWritten, res.Actions, linkMode(err)
+		},
 	}
 }
 
@@ -310,7 +328,7 @@ func linkItems(rows []memory.MemoryItem) []MemoryItemDTO {
 			SourceSessionID: SessionID(it.SourceSessionID), SourceRunID: RunID(it.SourceRunID),
 			SourceSeq: it.SourceSeq, SupersededBy: it.SupersededBy, ConflictWith: it.ConflictWith,
 			ValidFrom: it.ValidFrom, ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt,
-			LeftActiveAt: it.LeftActiveAt, RemovedAt: it.RemovedAt,
+			LeftActiveAt: it.LeftActiveAt, RemovedAt: it.RemovedAt, EvidenceAt: it.EvidenceAt,
 		})
 	}
 	return out

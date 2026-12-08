@@ -60,12 +60,10 @@ func MemoryRunFrom(ctx context.Context) (runID RunID, sessionID SessionID, userS
 	return box.run, box.session, box.userSeq, true
 }
 
-// MemoryEvidenceSQL 是嵌进词面检索的证据时间子查询，不带列别名，也不带记忆 schema 前缀。
-func MemoryEvidenceSQL() string {
-	return `(SELECT e.created_at FROM runlog_entries e WHERE e.run_id = m.source_run_id AND e.seq = m.source_seq ORDER BY e.created_at LIMIT 1)`
-}
-
 // MemoryEvidenceAt 查 runlog 里这句话的时间。
+//
+// 抽取器落行时调它一次，把时刻写进 memory_items.evidence_at（证据时间）；
+// 读侧不现查 runlog——事实时间读的是**列**（evidence_at → valid_from → created_at）。
 func MemoryEvidenceAt(ctx context.Context, db *gorm.DB, runID RunID, seq int64) (time.Time, bool, error) {
 	if runID == "" || seq <= 0 || db == nil {
 		return time.Time{}, false, nil
