@@ -14,12 +14,13 @@
 #                   （本机没有真 AppKey，「新日志出现在 APMPlus 控制台」端到端不在本脚本断言内。）
 #
 # 参数（环境变量，全部有缺省）：
+#   TM_CARRIER        检索载体装配      缺省 pg（合法值：pg / pg-milvus / es-milvus / milvus）
 #   TAKO_BASE         引擎地址          缺省 http://127.0.0.1:8957
 #   TM_BASE           tm 地址            缺省 http://127.0.0.1:8958
 #   TAKO_PG_DSN       隔离库 DSN         缺省 host=127.0.0.1 port=5433 dbname=tako_live_tm2 sslmode=disable
 #   TAKO_PSQL         psql 路径          缺省 psql（createdb/dropdb 取同目录）
 #   TAKO_WS_ROOT      工作目录（日志等）  缺省 <仓库根>/tmp/tm-pack2-live
-#   TAKO_ENV          .env 路径（只读 TAKO_REDPANDA_BROKERS，值不打印）缺省 <仓库根>/yk-tako-eino/.env
+#   TAKO_ENV          .env 路径（读 Redpanda/Milvus/ES/厂商 key，值不打印）缺省 <仓库根>/yk-tako-eino/.env
 #   TM_FAKE_CHAT_PORT / TM_FAKE_EMBED_PORT / TM_REDIS_PORT   假模型两口与一次性 Redis（8959/8960/8961）
 #
 # 退出码：0 五场全绿；1 有失败；2 环境不对。
@@ -28,6 +29,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TM_CARRIER="${TM_CARRIER:-pg}"
+case "${TM_CARRIER}" in
+  pg|pg-milvus|es-milvus|milvus) ;;
+  *) echo "环境不对：TM_CARRIER=${TM_CARRIER} 不合法（要 pg / pg-milvus / es-milvus / milvus）" >&2; exit 2 ;;
+esac
+TS="$(date +%s)"
 TAKO_BASE="${TAKO_BASE:-http://127.0.0.1:8957}"
 TM_BASE="${TM_BASE:-http://127.0.0.1:8958}"
 TAKO_PG_DSN="${TAKO_PG_DSN:-host=127.0.0.1 port=5433 dbname=tako_live_tm2 sslmode=disable}"
@@ -37,6 +44,21 @@ TAKO_ENV="${TAKO_ENV:-$ROOT/yk-tako-eino/.env}"
 FAKE_CHAT_PORT="${TM_FAKE_CHAT_PORT:-8959}"
 FAKE_EMBED_PORT="${TM_FAKE_EMBED_PORT:-8960}"
 REDIS_PORT="${TM_REDIS_PORT:-8961}"
+TM_GROUP_SUFFIX="-tm-live-${TS}-${RANDOM}"
+TM_ES_INDEX_LIVE="${TM_ES_INDEX:-memory_lexical_live_${TS}_${RANDOM}}"
+TM_MILVUS_LEX_LIVE="${TM_MILVUS_LEXICAL_COLLECTION:-memory_lexical_live_${TS}_${RANDOM}}"
+USE_MILVUS=0
+USE_ES=0
+case "${TM_CARRIER}" in
+  pg-milvus|es-milvus|milvus) USE_MILVUS=1 ;;
+esac
+[ "${TM_CARRIER}" = "es-milvus" ] && USE_ES=1
+EXPECTED_CARRIER_LABEL="pgvector + pg_search（装配①）"
+case "${TM_CARRIER}" in
+  pg-milvus) EXPECTED_CARRIER_LABEL="pg_search + Milvus（装配②）" ;;
+  es-milvus) EXPECTED_CARRIER_LABEL="ES + Milvus（装配③）" ;;
+  milvus)    EXPECTED_CARRIER_LABEL="纯 Milvus（稀疏 BM25 + 稠密，装配④）" ;;
+esac
 
 # DSN 拆 host/port/dbname（createdb/dropdb 用；psql 直接吃整串）。
 PGHOST="$(echo "$TAKO_PG_DSN" | tr ' ' '\n' | sed -n 's/^host=//p' | head -1)"
@@ -79,8 +101,52 @@ cleanup() {
   [ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null || true
   [ -n "$REDIS_PID" ] && kill "$REDIS_PID" 2>/dev/null || true
   wait 2>/dev/null || true
+  echo "== 收尾清理确认（carrier=${TM_CARRIER}）=="
+  # Milvus 清理：在删 PG 库之前查出本轮登记的 memory_vec_*，再按前缀严格删除（绝不动 tako_dialogue_*）。
+  if [ "$USE_MILVUS" = 1 ] && [ -x "$WS/milvus-eval" ]; then
+    local vec_colls="" c=""
+    if [ "$DB_CREATED" = 1 ]; then
+      vec_colls="$(psqlq "SELECT table_name FROM tm.memory_embedding_spaces" 2>/dev/null || true)"
+    fi
+    for c in $vec_colls; do
+      case "$c" in
+        memory_vec_*)
+          TAKO_MILVUS_URI="${MILVUS_URI_LIVE}" TAKO_MILVUS_TOKEN="${MILVUS_TOKEN_LIVE}" \
+          TAKO_MILVUS_DB="${MILVUS_DB_LIVE}" TAKO_MILVUS_USE_TLS="${MILVUS_TLS_LIVE}" \
+            "$WS/milvus-eval" drop -collection "$c" >/dev/null 2>&1 \
+            && echo "  · 已删 Milvus 向量 collection：${c}" || echo "  ! 删 ${c} 失败"
+          ;;
+      esac
+    done
+    if [ "${TM_CARRIER}" = "milvus" ]; then
+      case "${TM_MILVUS_LEX_LIVE}" in
+        memory_lexical_live_*)
+          TAKO_MILVUS_URI="${MILVUS_URI_LIVE}" TAKO_MILVUS_TOKEN="${MILVUS_TOKEN_LIVE}" \
+          TAKO_MILVUS_DB="${MILVUS_DB_LIVE}" TAKO_MILVUS_USE_TLS="${MILVUS_TLS_LIVE}" \
+            "$WS/milvus-eval" drop -collection "${TM_MILVUS_LEX_LIVE}" >/dev/null 2>&1 \
+            && echo "  · 已删 Milvus 词面 collection：${TM_MILVUS_LEX_LIVE}" || echo "  ! 删 ${TM_MILVUS_LEX_LIVE} 失败"
+          ;;
+      esac
+    fi
+    local left_colls
+    left_colls="$(curl -sS -X POST "${MILVUS_URI_LIVE}/v2/vectordb/collections/list" \
+      -H "Authorization: Bearer ${MILVUS_TOKEN_LIVE}" -H "Content-Type: application/json" -d '{}' 2>/dev/null || true)"
+    echo "  · 清理后 Zilliz collections：${left_colls}"
+  fi
+  # ES 清理：只删本轮时间戳索引。
+  if [ "$USE_ES" = 1 ] && [ -n "${ES_URL_LIVE:-}" ]; then
+    case "${TM_ES_INDEX_LIVE}" in
+      memory_lexical_live_*)
+        curl -sS -o /dev/null -X DELETE -u "${ES_USER_LIVE}:${ES_PASS_LIVE}" "${ES_URL_LIVE%/}/${TM_ES_INDEX_LIVE}" 2>/dev/null || true
+        local es_code
+        es_code="$(curl -sS -o /dev/null -w '%{http_code}' -u "${ES_USER_LIVE}:${ES_PASS_LIVE}" "${ES_URL_LIVE%/}/${TM_ES_INDEX_LIVE}" 2>/dev/null || true)"
+        echo "  · 已删 ES 索引 ${TM_ES_INDEX_LIVE}（复查 HTTP ${es_code}）"
+        ;;
+    esac
+  fi
   if [ "$DB_CREATED" = 1 ]; then
     "$DROPDB" -h "$PGHOST" -p "$PGPORT" --if-exists "$PGDB" 2>/dev/null || true
+    echo "  · 已删隔离库 ${PGDB}"
   fi
 }
 trap cleanup EXIT
@@ -129,7 +195,22 @@ set +a
 TAKO_PG_DSN="$PG_DSN_ISOLATED"
 BROKERS="${TAKO_REDPANDA_BROKERS:-}"
 [ -n "$BROKERS" ] || die ".env 里没有 TAKO_REDPANDA_BROKERS——pipeline 引擎起不来"
-note "已载入 ${TAKO_ENV}（值不打印）：模型厂商 key + Redpanda broker"
+MILVUS_URI_LIVE="${TM_MILVUS_URI:-${TAKO_MILVUS_URI:-}}"
+MILVUS_TOKEN_LIVE="${TM_MILVUS_TOKEN:-${TAKO_MILVUS_TOKEN:-}}"
+MILVUS_DB_LIVE="${TM_MILVUS_DB:-${TAKO_MILVUS_DB:-}}"
+MILVUS_TLS_LIVE="${TM_MILVUS_USE_TLS:-${TAKO_MILVUS_USE_TLS:-}}"
+ES_URL_LIVE="${TM_ES_URL:-${TAKO_ES_URL:-}}"
+ES_USER_LIVE="${TM_ES_USERNAME:-${TAKO_ES_USERNAME:-}}"
+ES_PASS_LIVE="${TM_ES_PASSWORD:-${TAKO_ES_PASSWORD:-}}"
+if [ "$USE_MILVUS" = 1 ]; then
+  [ -n "$MILVUS_URI_LIVE" ] && [ -n "$MILVUS_TOKEN_LIVE" ] && [ -n "$MILVUS_DB_LIVE" ] && [ -n "$MILVUS_TLS_LIVE" ] \
+    || die "装配 ${TM_CARRIER} 缺少 Milvus 连接参数（在 ${TAKO_ENV} 或 TM_MILVUS_* 配齐）"
+fi
+if [ "$USE_ES" = 1 ]; then
+  [ -n "$ES_URL_LIVE" ] && [ -n "$ES_USER_LIVE" ] && [ -n "$ES_PASS_LIVE" ] \
+    || die "装配 ${TM_CARRIER} 缺少 ES 连接参数（在 ${TAKO_ENV} 或 TM_ES_* 配齐）"
+fi
+note "已载入 ${TAKO_ENV}（值不打印）：carrier=${TM_CARRIER} / Redpanda / 外部检索参数"
 
 rm -rf "$WS"
 mkdir -p "$WS/engine-ws"
@@ -147,7 +228,10 @@ ok "隔离库就绪（vector + pg_search）"
 
 ( cd "$ROOT/yk-tako-eino" && go build -o "$WS/yktako" ./cmd/yktako ) || die "编译引擎失败"
 ( cd "$ROOT/yk-tako-eino/third_party/yk-tako-mem" && go build -o "$WS/tmbin" ./cmd/tm ) || die "编译 tm 失败"
-ok "引擎与 tm 编译完成"
+if [ "$USE_MILVUS" = 1 ]; then
+  ( cd "$ROOT/yk-tako-eino" && go build -o "$WS/milvus-eval" ./cmd/tako-dialogue-eval ) || die "编译 milvus-eval 失败"
+fi
+ok "引擎与 tm 编译完成（carrier=${TM_CARRIER}）"
 
 # ───────────────────────── 起进程 ─────────────────────────
 echo "== 起进程 =="
@@ -226,6 +310,18 @@ start_tm() {
   TM_TRUSTED_SECRET="$JWT_SECRET" \
   TM_SERVICE_SECRET="$JWT_SECRET" \
   TM_DEPLOY_ADMINS="$1" \
+  TM_CARRIER="${TM_CARRIER}" \
+  TM_REDPANDA_BROKERS="${BROKERS}" \
+  TM_REDPANDA_GROUP_SUFFIX="${TM_GROUP_SUFFIX}" \
+  TM_MILVUS_URI="${MILVUS_URI_LIVE}" \
+  TM_MILVUS_TOKEN="${MILVUS_TOKEN_LIVE}" \
+  TM_MILVUS_DB="${MILVUS_DB_LIVE}" \
+  TM_MILVUS_USE_TLS="${MILVUS_TLS_LIVE}" \
+  TM_MILVUS_LEXICAL_COLLECTION="${TM_MILVUS_LEX_LIVE}" \
+  TM_ES_URL="${ES_URL_LIVE}" \
+  TM_ES_USERNAME="${ES_USER_LIVE}" \
+  TM_ES_PASSWORD="${ES_PASS_LIVE}" \
+  TM_ES_INDEX="${TM_ES_INDEX_LIVE}" \
   "$WS/tmbin" >"$WS/tm.log" 2>&1 &
   TM_PID=$!
 }
@@ -392,9 +488,38 @@ elif verb == "env_keys":      # 引擎信封 code/message/data 键序
 elif verb == "console_overview":
     d = v.get("data") or {}
     if v.get("code") != 0: die("config-overview code != 0: " + text[:200])
+    if len(sys.argv) > 3 and d.get("carrier") != sys.argv[3]:
+        die("carrier 不对: got=%r want=%r" % (d.get("carrier"), sys.argv[3]))
     if "fake/embed" not in (d.get("embeddingView") or ""): die("embeddingView 不含 fake/embed")
     if not d.get("pushLog"): die("pushLog 为空")
     if not isinstance(d.get("jobs"), list): die("jobs 不是数组")
+elif verb == "entities_shape":
+    want_spec = sys.argv[3]  # "agent:a_p5:1,run:r_p5:1,user:u_p5:2"
+    if not isinstance(v, list): die("entities 不是顶层数组: " + text[:200])
+    want_keys = ["id", "type", "total_memories", "created_at", "updated_at"]
+    got = []
+    for item in v:
+        if orders.get(id(item)) != want_keys:
+            die("entities 键序不对: " + json.dumps(orders.get(id(item))))
+        got.append("%s:%s:%s" % (item["type"], item["id"], item["total_memories"]))
+    expected = [s for s in want_spec.split(",") if s]
+    if got != expected:
+        die("entities 内容不对: got=%r want=%r" % (got, expected))
+elif verb == "literal_422":
+    d = v.get("detail")
+    if not isinstance(d, list) or d[0].get("type") != "literal_error" or d[0].get("loc") != ["path", "entity_type"]:
+        die("literal_error 422 形状不对: " + text[:200])
+elif verb == "gen_inst":
+    if orders.get(id(v)) != ["custom_instructions", "test_message"]:
+        die("generate-instructions 键序不对: " + json.dumps(orders.get(id(v))))
+    if not isinstance(v.get("custom_instructions"), str) or not v["custom_instructions"]:
+        die("custom_instructions 为空")
+    if not isinstance(v.get("test_message"), str) or not v["test_message"]:
+        die("test_message 为空")
+elif verb == "missing_use_case_422":
+    d = v.get("detail")
+    if not isinstance(d, list) or d[0].get("type") != "missing" or "use_case" not in d[0].get("loc", []):
+        die("missing use_case 422 形状不对: " + text[:200])
 elif verb == "array_nonempty":
     d = v.get("data")
     if not isinstance(d, list) or len(d) < 1: die("应为非空数组: " + text[:200])
@@ -451,9 +576,8 @@ wait_sql() {  # wait_sql <SQL> <期望值> <超时秒>
 }
 
 # ───────────────────────── 场 1：推送链路 ─────────────────────────
-echo "== 场 1：推送链路 =="
+echo "== 场 1：推送链路（carrier=${TM_CARRIER}）=="
 
-TS="$(date +%s)"
 A_EMAIL="tm2-live-a-$TS@tako.test"
 call POST "$TAKO_BASE/api/auth/signup" "" "{\"email\":\"$A_EMAIL\",\"password\":\"changeme123\"}"
 if [ "$HTTP_CODE" = "201" ] && check env_keys; then ok "注册 A（HTTP 201，信封键序对）"
@@ -538,6 +662,34 @@ fi
 if [ -n "$ID1" ] && [ -n "$ID2" ] && [ "${ID1:0:3}" != "BAD" ]; then ok "ADD 形状（actor_id:null＋role；两条）"
 else fail "ADD 形状断言失败：$(head -c 300 "$WS/last.body")"; fi
 
+# 装配③④：等 M6 词面同步任务把 ID1 落进外部词面索引并探测 active 命中。
+LEX_PROBE_BACKEND=""
+LEX_PROBE_TARGET=""
+if [ "${TM_CARRIER}" = "es-milvus" ]; then
+  LEX_PROBE_BACKEND="es"; LEX_PROBE_TARGET="${TM_ES_INDEX_LIVE}"
+elif [ "${TM_CARRIER}" = "milvus" ]; then
+  LEX_PROBE_BACKEND="milvus"; LEX_PROBE_TARGET="${TM_MILVUS_LEX_LIVE}"
+fi
+if [ -n "${LEX_PROBE_BACKEND}" ]; then
+  if wait_sql "SELECT count(*) FROM tm.memory_jobs WHERE kind='lexical_upsert' AND target_id='${ID1}' AND status='done'" 1 70; then
+    ok "M6 lexical_upsert 任务完成（${ID1}）"
+  else
+    fail "M6 lexical_upsert 70s 未完成（target=${ID1}）"
+  fi
+  if ( cd "$ROOT/yk-tako-eino/third_party/yk-tako-mem" && \
+       TM_LEX_PROBE_BACKEND="${LEX_PROBE_BACKEND}" TM_LEX_PROBE_TARGET="${LEX_PROBE_TARGET}" \
+       TM_LEX_PROBE_TENANT="${A_TEN}" TM_LEX_PROBE_USER="${A_UID}" TM_LEX_PROBE_QUERY="hiking" \
+       TM_LEX_PROBE_WANT_ACTIVE="${ID1}" \
+       TAKO_ES_URL="${ES_URL_LIVE}" TAKO_ES_USERNAME="${ES_USER_LIVE}" TAKO_ES_PASSWORD="${ES_PASS_LIVE}" \
+       TAKO_MILVUS_URI="${MILVUS_URI_LIVE}" TAKO_MILVUS_TOKEN="${MILVUS_TOKEN_LIVE}" \
+       TAKO_MILVUS_DB="${MILVUS_DB_LIVE}" TAKO_MILVUS_USE_TLS="${MILVUS_TLS_LIVE}" \
+       go test -count=1 ./memory -run '^TestLexicalIndexProbeLive$' ) >"$WS/lex_probe_add.log" 2>&1; then
+    ok "词面索引写入活体命中（${LEX_PROBE_BACKEND} active 含 ${ID1}）"
+  else
+    fail "词面索引写入探测失败：$(tail -10 "$WS/lex_probe_add.log")"
+  fi
+fi
+
 call GET "$TM_BASE/memories?user_id=$A_UID" "$A_TOK"
 if [ "$HTTP_CODE" = "200" ] && check list_shape "$A_UID" 2; then ok "按 user 列表（键序＋md5 hash＋metadata null）"
 else fail "by-user 列表：$(head -c 300 "$WS/last.body")"; fi
@@ -575,6 +727,8 @@ if [ "$HTTP_CODE" = "422" ] && check missing_422; then ok "增缺 messages 422�
 else fail "缺 messages 增：HTTP $HTTP_CODE body=$(head -c 200 "$WS/last.body")"; fi
 
 # 改：PUT 逐字；偏差 7——旧 id 不再是 active 行，新行新 id。
+T_BEFORE_PUT_MS="$(python3 -c 'import time; print(int(time.time()*1000))')"
+if [ -n "${LEX_PROBE_BACKEND}" ]; then sleep 1; fi
 call PUT "$TM_BASE/memories/$ID1" "$A_TOK" '{"text":"I love hiking on Saturday mornings."}'
 if [ "$HTTP_CODE" = "200" ] && body_is '{"message":"Memory updated successfully!"}'; then ok "PUT 响应逐字（与 mem0 实采一致）"
 else fail "PUT：HTTP $HTTP_CODE body=$(head -c 200 "$WS/last.body")"; fi
@@ -582,6 +736,28 @@ call GET "$TM_BASE/memories?user_id=$A_UID" "$A_TOK"
 NEW_ID="$(pyline 1 find_active "I love hiking on Saturday mornings.")"
 if [ -n "$NEW_ID" ] && [ "${NEW_ID:0:3}" != "BAD" ] && [ "$NEW_ID" != "$ID1" ]; then ok "PUT 产生新 id（偏差 7）"
 else fail "没找到 PUT 新行或 id 没变（NEW=$NEW_ID ID1=${ID1}）"; fi
+if [ -n "${LEX_PROBE_BACKEND}" ]; then
+  if wait_sql "SELECT count(*) FROM tm.memory_jobs WHERE kind='lexical_upsert' AND target_id='${ID1}' AND status='done'" 2 70 && \
+     wait_sql "SELECT count(*) FROM tm.memory_jobs WHERE kind='lexical_upsert' AND target_id='${NEW_ID}' AND status='done'" 1 70; then
+    ok "M6 tombstone + 新行 lexical_upsert 均完成"
+  else
+    fail "M6 tombstone/新行 lexical_upsert 70s 未完成（ID1=${ID1} NEW_ID=${NEW_ID}）"
+  fi
+  if ( cd "$ROOT/yk-tako-eino/third_party/yk-tako-mem" && \
+       TM_LEX_PROBE_BACKEND="${LEX_PROBE_BACKEND}" TM_LEX_PROBE_TARGET="${LEX_PROBE_TARGET}" \
+       TM_LEX_PROBE_TENANT="${A_TEN}" TM_LEX_PROBE_USER="${A_UID}" TM_LEX_PROBE_QUERY="hiking" \
+       TM_LEX_PROBE_WANT_ACTIVE="${NEW_ID}" TM_LEX_PROBE_FORBID_ACTIVE="${ID1}" \
+       TM_LEX_PROBE_ASOF_MS="${T_BEFORE_PUT_MS}" \
+       TM_LEX_PROBE_WANT_ASOF="${ID1}" TM_LEX_PROBE_FORBID_ASOF="${NEW_ID}" \
+       TAKO_ES_URL="${ES_URL_LIVE}" TAKO_ES_USERNAME="${ES_USER_LIVE}" TAKO_ES_PASSWORD="${ES_PASS_LIVE}" \
+       TAKO_MILVUS_URI="${MILVUS_URI_LIVE}" TAKO_MILVUS_TOKEN="${MILVUS_TOKEN_LIVE}" \
+       TAKO_MILVUS_DB="${MILVUS_DB_LIVE}" TAKO_MILVUS_USE_TLS="${MILVUS_TLS_LIVE}" \
+       go test -count=1 ./memory -run '^TestLexicalIndexProbeLive$' ) >"$WS/lex_probe_asof.log" 2>&1; then
+    ok "tombstone + as_of 活体命中（${LEX_PROBE_BACKEND}：active=${NEW_ID}，as_of 回放=${ID1}）"
+  else
+    fail "tombstone + as_of 探测失败：$(tail -10 "$WS/lex_probe_asof.log")"
+  fi
+fi
 call GET "$TM_BASE/memories/$ID1" "$A_TOK"
 if [ "$HTTP_CODE" = "200" ] && body_is "null"; then ok "旧 id 查不回 active 行（偏差 7）"
 else fail "旧 id GET：HTTP $HTTP_CODE body=$(head -c 200 "$WS/last.body")"; fi
@@ -633,6 +809,52 @@ call POST "$TM_BASE/reset" "$A_TOK"
 if [ "$HTTP_CODE" = "200" ] && body_is '{"message":"All memories reset"}'; then ok "reset（逐字）"
 else fail "reset：HTTP $HTTP_CODE body=$(head -c 200 "$WS/last.body")"; fi
 
+# P5 实采的 14 条：/entities 三端点 + /generate-instructions（cases 26–39）。
+call GET "$TM_BASE/entities" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && body_is "[]"; then ok "GET /entities 空库回 []"
+else fail "GET /entities 空库：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call POST "$TM_BASE/memories" "$A_TOK" '{"messages":[{"role":"user","content":"P5 user mem 1"}],"user_id":"u_p5","infer":false}'
+[ "$HTTP_CODE" = "200" ] && ok "P5 seed user 1" || fail "P5 seed user 1 HTTP ${HTTP_CODE}"
+call POST "$TM_BASE/memories" "$A_TOK" '{"messages":[{"role":"user","content":"P5 agent mem 1"}],"agent_id":"a_p5","infer":false}'
+[ "$HTTP_CODE" = "200" ] && ok "P5 seed agent 1" || fail "P5 seed agent 1 HTTP ${HTTP_CODE}"
+call POST "$TM_BASE/memories" "$A_TOK" '{"messages":[{"role":"user","content":"P5 run mem 1"}],"run_id":"r_p5","infer":false}'
+[ "$HTTP_CODE" = "200" ] && ok "P5 seed run 1" || fail "P5 seed run 1 HTTP ${HTTP_CODE}"
+call POST "$TM_BASE/memories" "$A_TOK" '{"messages":[{"role":"user","content":"P5 user mem 2"}],"user_id":"u_p5","infer":false}'
+[ "$HTTP_CODE" = "200" ] && ok "P5 seed user 2" || fail "P5 seed user 2 HTTP ${HTTP_CODE}"
+
+call GET "$TM_BASE/entities" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && check entities_shape "agent:a_p5:1,run:r_p5:1,user:u_p5:2"; then ok "GET /entities（排序＋五键序＋计数）"
+else fail "GET /entities：HTTP ${HTTP_CODE} body=$(head -c 300 "$WS/last.body")"; fi
+
+call DELETE "$TM_BASE/entities/user/u_p5" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && body_is '{"message":"Entity deleted"}'; then ok "DELETE /entities/user/u_p5（逐字）"
+else fail "DELETE entity：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call GET "$TM_BASE/entities" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && check entities_shape "agent:a_p5:1,run:r_p5:1"; then ok "删后 GET /entities 剩 agent+run"
+else fail "删后 GET /entities：HTTP ${HTTP_CODE} body=$(head -c 300 "$WS/last.body")"; fi
+
+call DELETE "$TM_BASE/entities/user/u_p5" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && body_is '{"message":"Entity deleted"}'; then ok "再删实体幂等 200（逐字）"
+else fail "再删实体：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call DELETE "$TM_BASE/entities/widget/w_1" "$A_TOK"
+if [ "$HTTP_CODE" = "422" ] && check literal_422; then ok "非法 entity_type 回 422 literal_error"
+else fail "非法 entity_type：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call POST "$TM_BASE/generate-instructions" "$A_TOK" '{"use_case":"personal assistant"}'
+if [ "$HTTP_CODE" = "200" ] && check gen_inst; then ok "POST /generate-instructions（两键序）"
+else fail "generate-instructions：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call POST "$TM_BASE/generate-instructions" "$A_TOK" '{}'
+if [ "$HTTP_CODE" = "422" ] && check missing_use_case_422; then ok "POST /generate-instructions 缺 use_case 回 422"
+else fail "generate-instructions 缺字段：HTTP ${HTTP_CODE} body=$(head -c 200 "$WS/last.body")"; fi
+
+call POST "$TM_BASE/reset" "$A_TOK"
+if [ "$HTTP_CODE" = "200" ] && body_is '{"message":"All memories reset"}'; then ok "P5 收尾 reset（逐字）"
+else fail "P5 收尾 reset：HTTP ${HTTP_CODE}"; fi
+
 # ───────────────────────── 场 3：双组织隔离 ─────────────────────────
 echo "== 场 3：双组织隔离 =="
 
@@ -683,7 +905,7 @@ call GET "$TAKO_BASE/api/auth/memory-token" "$A_TOK"
 note "GET /api/auth/memory-token → HTTP ${HTTP_CODE}（expected.json 用例 117 的第二步以这个实跑为准）"
 
 call GET "$TM_BASE/api/console/config-overview" "$SHORT_TOK"
-if [ "$HTTP_CODE" = "200" ] && check console_overview; then ok "config-overview（embeddingView=fake/embed；pushLog 有行）"
+if [ "$HTTP_CODE" = "200" ] && check console_overview "${EXPECTED_CARRIER_LABEL}"; then ok "config-overview（carrier=${EXPECTED_CARRIER_LABEL}；embeddingView=fake/embed；pushLog 有行）"
 else fail "config-overview：$(head -c 300 "$WS/last.body")"; fi
 call GET "$TM_BASE/api/console/request-logs" "$SHORT_TOK"
 if [ "$HTTP_CODE" = "200" ] && check array_nonempty; then ok "request-logs 页有数据"

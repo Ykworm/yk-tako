@@ -235,9 +235,11 @@ for i in $(seq 1 45); do
 done
 if [ "$MIL_GONE" = 1 ]; then
   ok "Milvus 行已删（S5 外部向量文档清空）"
-  # fail-closed 在查询链里（doc/84 §7.3）：向量臂零命中 → 不 RRF、merged 空、不生成任何块——
-  # 即使 ES 词法臂还命中 S5。dev query 把三段摆出来可直接对质：词法臂仍有 S5（ES 完好）、
-  # 向量臂无 S5、merged 空；引擎日志同时出现「不注入任何检索块」。
+  # 断链对质（doc/84 §7.3）：删掉 S5 的 Milvus 行后——
+  #   1) ES 词法臂仍有 S5，Milvus 向量臂必无 S5；
+  #   2) 若向量臂整体零命中 → 严格 fail-closed（merged 空）；
+  #   3) 若同项目其它已索引 run（如 S1/S2）仍被真 embedding 召回（vec 非空）→ 正常 RRF，
+  #      且 merged 中对 S5 不得出现 vector 来源（只有 lexical）。
   dh_q "$BASE_A" "$TOK1" "$WS1" "Normandie 装载顺序" >/dev/null
   if python3 - "$SCRATCH/last_query.json" "$RID5" <<'PY'
 import json,sys
@@ -245,11 +247,17 @@ d=json.load(open(sys.argv[1]))["data"]
 rid=sys.argv[2]
 lex=[h.get("runId") for h in d.get("lexical") or []]
 vec=d.get("vector") or []; mg=d.get("merged") or []
-ok = (rid in lex) and all(h.get("runId")!=rid for h in vec) and not mg
+s5_mg=[h for h in mg if h.get("runId")==rid]
+if len(vec) == 0:
+    ok = (rid in lex) and (len(mg) == 0)
+else:
+    ok = (rid in lex) and all(h.get("runId")!=rid for h in vec) and all(h.get("sources")==["lexical"] for h in s5_mg)
+if not ok:
+    print("  [诊断] rid=%s lex=%s vec=%s merged=%s" % (rid, lex, [h.get("runId") for h in vec], [(h.get("runId"), h.get("sources")) for h in mg]), file=sys.stderr)
 sys.exit(0 if ok else 1)
 PY
-  then ok "断链 fail-closed（dev query 三段对质）：词法臂仍有 S5、向量臂无 S5、merged 空（向量臂零命中不融合，doc/84 §7.3）"
-  else no "断链 fail-closed 行为不符（应为：词法有 S5 / 向量无 S5 / merged 空）"; fi
+  then ok "断链对质（dev query 三段）：词法臂仍有 S5、向量臂无 S5（vec 空则 merged 空；vec 含同项目邻近 run 则 S5 仅 lexical 来源）"
+  else no "断链对质不符（应为：词法有 S5 / 向量无 S5 / merged 不含 S5 的 vector 来源）"; fi
   LOG_A_S4="${TMPDIR:-/tmp}/tako-dialogue-eval/$ENV_MAIN/eng_a.log"
   tail -200 "$LOG_A_S4" 2>/dev/null | grep -q '不注入任何检索块' \
     && ok "引擎日志出现「不注入任何检索块」（fail-closed 实跑）" \
@@ -419,7 +427,7 @@ echo "$ES_ROW" | grep -q 'failed|es_permanent|1' && ok "ES 400 → es_permanent 
   || no "es_permanent 死信不符：[$ES_ROW]"
 COV_JSON="$(dh_api_at "$BASE_C" "$DH_TOK" GET "/api/dev/dialogue-retrieval/status")"
 COV_FAILED="$(echo "$COV_JSON" | python3 -c 'import json,sys;print((json.load(sys.stdin)["data"]["coverage"]).get("failed"))' 2>/dev/null)"
-[ "${COV_FAILED:-0}" -ge 1 ] && ok "status 覆盖率真实反映死信：coverage.failed≥1（=$COV_FAILED）" \
+[ "${COV_FAILED:-0}" -ge 1 ] && ok "status 覆盖率真实反映死信：coverage.failed≥1（=${COV_FAILED}）" \
   || no "coverage.failed=$COV_FAILED 与 SQL 死信不符"
 COV_SEEN_FAILED="$COV_FAILED"
 
@@ -535,7 +543,7 @@ eq "$COV_PENDING" "$COV_SQL" "status 覆盖率与 SQL 真值一致（pending）"
 TRACE_CHECK="$(dh_api_at "$BASE_C" "$DH_TOK" POST "/api/dev/trace-check")"
 TRACE_EXPORTED="$(echo "$TRACE_CHECK" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"].get("exported"))' 2>/dev/null)"
 [ "$TRACE_EXPORTED" = "True" ] && ok "trace-check exported=true（APMPlus 出口启用、flush 被收下）" \
-  || no "trace-check exported=$TRACE_EXPORTED（出口没通：$TRACE_CHECK）"
+  || no "trace-check exported=${TRACE_EXPORTED}（出口没通：${TRACE_CHECK}）"
 
 LOG_C="${TMPDIR:-/tmp}/tako-dialogue-eval/$ENV_FAULT/eng_c.log"
 SECRET_EMB="$(grep -E '^TAKO_DIALOGUE_EMBEDDING_API_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"

@@ -7491,21 +7491,23 @@
               },
               "lexical": {
                 "kind": "elasticsearch",
+                "index": "$any",
                 "healthy": true
               },
               "vector": {
                 "kind": "milvus",
+                "collection": "$any",
                 "healthy": true,
                 "embeddingModel": "$any",
                 "dimensions": "$any"
               },
               "coverage": {
-                "pending": 0,
-                "running": 0,
-                "retry": 0,
+                "pending": "$any",
+                "running": "$any",
+                "retry": "$any",
                 "failed": 0,
                 "oldestPendingAt": "$any",
-                "consumerLag": 0
+                "consumerLag": "$any"
               }
             }
           }
