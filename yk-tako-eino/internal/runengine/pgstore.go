@@ -1077,6 +1077,12 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{}); err != nil {
 		return err
 	}
+	// 组织两格的存量搬家（doc/109 §5.4，施工包 M9）：org_model_slot_settings 由上面的
+	// ApplyModelConfigSchema 建、tenant_settings 由上面那笔 AutoMigrate 建——两个都在了
+	// 才能把 runtime-config JSON 里的 memoryExtract/embedding 搬进表（幂等）。
+	if err := migrateOrgModelSlotsFromRuntimeConfig(db); err != nil {
+		return err
+	}
 	// Flow 四表禁止 AutoMigrate：doc/92 的 flow_v2_schema.sql 是唯一 DDL 真源。
 	// 这里只补 Task↔Flow 横切字段；Flow schema 由 autoMigrate 在外层 DDL 事务提交后创建。
 	if err := migrateFlowHandoffSchema(db); err != nil {

@@ -26,8 +26,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/milvus-io/milvus-sdk-go/v2/client"
-	"github.com/milvus-io/milvus-sdk-go/v2/entity"
+	"github.com/milvus-io/milvus/client/v2/column"
+	"github.com/milvus-io/milvus/client/v2/entity"
+	"github.com/milvus-io/milvus/client/v2/milvusclient"
 )
 
 // ── fakes ────────────────────────────────────────────────────────────────────
@@ -797,16 +798,12 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 	type scanCall struct {
 		expr     string
 		outFields []string
-		limit    int64
+		limit    int
 	}
 	// makeQuery 构造两段桩：第 n 次调用返回 preset。
-	makeQuery := func(t *testing.T, stages []client.ResultSet, onCall func(call scanCall)) dialogueMilvusQueryFunc {
-		return func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error) {
-			opt := &client.SearchQueryOption{}
-			for _, o := range opts {
-				o(opt)
-			}
-			call := scanCall{expr: expr, outFields: outputFields, limit: opt.Limit}
+	makeQuery := func(t *testing.T, stages []milvusclient.ResultSet, onCall func(call scanCall)) dialogueMilvusQueryFunc {
+		return func(ctx context.Context, expr string, outputFields []string, limit, offset int) (milvusclient.ResultSet, error) {
+			call := scanCall{expr: expr, outFields: outputFields, limit: limit}
 			if onCall != nil {
 				onCall(call)
 			}
@@ -817,32 +814,38 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 			}
 			if stage >= len(stages) {
 				t.Errorf("第 %d 段 Query 超出预期次数（expr=%q）", stage, expr)
-				return nil, nil
+				return milvusclient.ResultSet{}, nil
 			}
 			return stages[stage], nil
 		}
 	}
 
-	metaStage := func(runIDs []string, finished, indexed []int64) client.ResultSet {
-		return client.ResultSet{
-			entity.NewColumnVarChar("run_id", runIDs),
-			entity.NewColumnInt64("run_finished_at", finished),
-			entity.NewColumnInt64("indexed_at", indexed),
+	metaStage := func(runIDs []string, finished, indexed []int64) milvusclient.ResultSet {
+		return milvusclient.ResultSet{
+			ResultCount: len(runIDs),
+			Fields: milvusclient.DataSet{
+				column.NewColumnVarChar("run_id", runIDs),
+				column.NewColumnInt64("run_finished_at", finished),
+				column.NewColumnInt64("indexed_at", indexed),
+			},
 		}
 	}
-	fullStage := func(runIDs, sessions, passages []string) client.ResultSet {
-		return client.ResultSet{
-			entity.NewColumnVarChar("run_id", runIDs),
-			entity.NewColumnVarChar("session_id", sessions),
-			entity.NewColumnVarChar("passage", passages),
-			entity.NewColumnInt64("run_finished_at", make([]int64, len(runIDs))),
-			entity.NewColumnInt64("indexed_at", make([]int64, len(runIDs))),
+	fullStage := func(runIDs, sessions, passages []string) milvusclient.ResultSet {
+		return milvusclient.ResultSet{
+			ResultCount: len(runIDs),
+			Fields: milvusclient.DataSet{
+				column.NewColumnVarChar("run_id", runIDs),
+				column.NewColumnVarChar("session_id", sessions),
+				column.NewColumnVarChar("passage", passages),
+				column.NewColumnInt64("run_finished_at", make([]int64, len(runIDs))),
+				column.NewColumnInt64("indexed_at", make([]int64, len(runIDs))),
+			},
 		}
 	}
 
 	t.Run("空集短路不发第二段", func(t *testing.T) {
 		calls := 0
-		q := makeQuery(t, []client.ResultSet{metaStage(nil, nil, nil)}, func(call scanCall) {
+		q := makeQuery(t, []milvusclient.ResultSet{metaStage(nil, nil, nil)}, func(call scanCall) {
 			calls++
 			if call.limit != dialogueMilvusBrowseScanCap {
 				t.Errorf("第一段 limit = %d, want 扫描上限 %d", call.limit, dialogueMilvusBrowseScanCap)
@@ -854,7 +857,7 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 				t.Errorf("第一段 outFields = %q", got)
 			}
 		})
-		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10)
+		hits, err := browseLatestWith(ctx, q, `tenant_id == "t1"`, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -872,7 +875,7 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 	t.Run("排序截断与第二段乱序重组", func(t *testing.T) {
 		var secondExpr string
 		var stageCalls int
-		q := makeQuery(t, []client.ResultSet{
+		q := makeQuery(t, []milvusclient.ResultSet{
 			// 第一段：故意乱序 —— r_mid(11/2)、r_new(11/3)、r_old(11/1)、r_zero(无值)
 			metaStage(
 				[]string{"r_mid", "r_new", "r_old", "r_zero"},
@@ -892,7 +895,7 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 				}
 			}
 		})
-		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 2)
+		hits, err := browseLatestWith(ctx, q, `tenant_id == "t1"`, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -923,7 +926,7 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 
 	t.Run("run_id转义", func(t *testing.T) {
 		var secondExpr string
-		q := makeQuery(t, []client.ResultSet{
+		q := makeQuery(t, []milvusclient.ResultSet{
 			metaStage([]string{`r"a\b`}, []int64{100}, []int64{1}),
 			fullStage([]string{`r"a\b`}, []string{"s"}, []string{"p"}),
 		}, func(call scanCall) {
@@ -931,7 +934,7 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 				secondExpr = call.expr
 			}
 		})
-		if _, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10); err != nil {
+		if _, err := browseLatestWith(ctx, q, `tenant_id == "t1"`, 10); err != nil {
 			t.Fatal(err)
 		}
 		if secondExpr != `run_id in ["r\"a\\b"]` {
@@ -940,11 +943,11 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 	})
 
 	t.Run("零完成时间排最后", func(t *testing.T) {
-		q := makeQuery(t, []client.ResultSet{
+		q := makeQuery(t, []milvusclient.ResultSet{
 			metaStage([]string{"r_zero", "r_new"}, []int64{0, 100}, []int64{9, 1}),
 			fullStage([]string{"r_new"}, []string{"s"}, []string{"p"}),
 		}, nil)
-		hits, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 1)
+		hits, err := browseLatestWith(ctx, q, `tenant_id == "t1"`, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -954,10 +957,10 @@ func TestDialogueMilvusBrowseLatest(t *testing.T) {
 	})
 
 	t.Run("第一段错误上抛", func(t *testing.T) {
-		q := func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error) {
-			return nil, errors.New("server unavailable")
+		q := func(ctx context.Context, expr string, outputFields []string, limit, offset int) (milvusclient.ResultSet, error) {
+			return milvusclient.ResultSet{}, errors.New("server unavailable")
 		}
-		if _, err := browseLatestWith(ctx, q, "coll", `tenant_id == "t1"`, 10); err == nil {
+		if _, err := browseLatestWith(ctx, q, `tenant_id == "t1"`, 10); err == nil {
 			t.Fatal("第一段失败应上抛")
 		}
 	})

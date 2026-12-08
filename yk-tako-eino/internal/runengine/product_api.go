@@ -1538,13 +1538,33 @@ func (s *Server) putRuntimeConfig(c *gin.Context) {
 	}
 	cfg.MemoryExtract = extract
 	cfg.Embedding = embed
-	if err := s.store.PutRuntimeConfig(c.Request.Context(), p.TenantID, p.UserID, cfg); err != nil {
+	// 组织两格写透到独立表（真源），JSON 两键按原样回写（视图映射）——同一笔事务。
+	// 缺席 = 不动这一格（不写表）；null = 删行；对象 = 覆盖（version 在 SQL 里 +1）。
+	writes := make([]orgSlotWrite, 0, 2)
+	if body.MemoryExtract.Present {
+		writes = append(writes, orgSlotWriteFromPatch(modelconfig.SlotMemoryExtract, body.MemoryExtract.Clear, extract))
+	}
+	if body.Embedding.Present {
+		writes = append(writes, orgSlotWriteFromPatch(modelconfig.SlotEmbedding, body.Embedding.Clear, embed))
+	}
+	if err := s.store.PutRuntimeConfigWithOrgSlots(c.Request.Context(), p.TenantID, p.UserID, cfg, writes); err != nil {
 		internal(c, err)
 		return
 	}
 	// 组织配置改了：本进程丢这个租户的全部缓存，并发一条广播（尽力而为）。
 	if slots := s.store.ModelConfig(); slots != nil {
 		slots.OrgChanged(c.Request.Context(), p.TenantID)
+	}
+	// D4 即时推：只有这次 PUT 真的碰了组织格才推（老前端整份回存不带新键 = 没碰）。
+	// 覆盖/保留推当前真源（幂等推净）；清空的格推软删——不推的话副本要留着旧格
+	// 直到每小时对账才软删（清空也是「改」，也该立刻生效）。
+	if body.MemoryExtract.Present || body.Embedding.Present {
+		for _, w := range writes {
+			if w.Clear {
+				tmPushOrgSlotDeletedHook(p.TenantID, w.Slot)
+			}
+		}
+		tmPushOrgSlotsFromTruthHook(s.store, p.TenantID)
 	}
 	s.getRuntimeConfig(c)
 }

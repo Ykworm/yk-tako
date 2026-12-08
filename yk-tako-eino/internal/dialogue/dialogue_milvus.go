@@ -1,9 +1,13 @@
 package dialogue
 
 // 本文件是历史对话向量索引的 Milvus 客户端（doc/84 §5.2）：collection 创建（维度由
-// 真实 embedding 探针确定）、幂等 upsert/delete、标量过滤向量检索。用官方 SDK
-// github.com/milvus-io/milvus-sdk-go/v2（施工包 §2.3 唯一例外；P0 实测 v2.4.2 +
-// client.Config.APIKey token 认证）。
+// 真实 embedding 探针确定）、幂等 upsert/delete、标量过滤向量检索。
+//
+// **2026-12-08 迁到新客户端 `github.com/milvus-io/milvus/client/v2`**（用户拍板「有新的就用新的」）：
+// 旧 SDK `milvus-sdk-go/v2` 停在 v2.4.2 已 EOL，且与新客户端共享的 `milvus-proto/go-api/v2`
+// 全图只能选一个版本——两代 SDK 在同一构建里编译不过（证据 tmp/109-第三包/阶段0-D1共存冲突.md）。
+// 行为口径一字未改：collection 形状、HNSW M=16 efConstruction=200、查询 ef=64、
+// 冷启动重试、维度不符 = 永久错误。
 //
 // Zilliz Cloud serverless 的冷启动（P0 实测）会让首批调用偶发超时——重试 2 次内嵌在
 // doTransient 里；连续失败按 milvus_unavailable 瞬时分类走退避。
@@ -12,15 +16,18 @@ package dialogue
 // 维度，不符 = 永久错误（milvus_dimension_mismatch → 119004，必须显式重建，不混写）。
 // 本期固定 embedding 模型，不做模型迁移。
 
-import (	"context"
+import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/milvus-io/milvus-sdk-go/v2/client"
-	"github.com/milvus-io/milvus-sdk-go/v2/entity"
+	"github.com/milvus-io/milvus/client/v2/column"
+	"github.com/milvus-io/milvus/client/v2/entity"
+	"github.com/milvus-io/milvus/client/v2/index"
+	"github.com/milvus-io/milvus/client/v2/milvusclient"
 )
 
 // dialogueVecHit 是向量检索的一条命中（doc/84 §5.5：run_id、距离分数、index_version、
@@ -55,7 +62,7 @@ type dialogueMilvusRow struct {
 type dialogueMilvusClient struct {
 	coll string
 	dim  int
-	cli  client.Client
+	cli  *milvusclient.Client
 }
 
 // newDialogueMilvusClient 建 gRPC 客户端（懒连接：首轮真实调用才连上；serverless
@@ -64,7 +71,7 @@ func newDialogueMilvusClient(uri, token, db, collection string, useTLS bool, dim
 	if uri == "" || collection == "" {
 		return nil, fmt.Errorf("milvus 配置不全：uri 或 collection 为空")
 	}
-	cli, err := client.NewClient(context.Background(), client.Config{
+	cli, err := milvusclient.New(context.Background(), &milvusclient.ClientConfig{
 		Address:       uri,
 		APIKey:        token,
 		DBName:        db,
@@ -123,7 +130,7 @@ func dialogueSchemaDim(coll *entity.Collection) (int, bool) {
 	}
 	for _, f := range coll.Schema.Fields {
 		if f.Name == "embedding" && f.DataType == entity.FieldTypeFloatVector {
-			d, perr := strconv.ParseInt(f.TypeParams[entity.TypeParamDim], 10, 64)
+			d, perr := strconv.ParseInt(f.TypeParams["dim"], 10, 64)
 			if perr != nil || d <= 0 {
 				return 0, false
 			}
@@ -141,8 +148,15 @@ func (c *dialogueMilvusClient) EnsureCollection(ctx context.Context) error {
 		return &dialogueClientError{Class: dlgErrMilvusPermanent, Permanent: true,
 			Cause: fmt.Errorf("milvus 客户端未携带锁定维度（embedding 预检未跑？）")}
 	}
-	coll, err := c.cli.DescribeCollection(ctx, c.coll)
-	if err == nil {
+	has, err := c.cli.HasCollection(ctx, milvusclient.NewHasCollectionOption(c.coll))
+	if err != nil {
+		return &dialogueClientError{Class: dlgErrMilvusUnavailable, Cause: err}
+	}
+	if has {
+		coll, err := c.cli.DescribeCollection(ctx, milvusclient.NewDescribeCollectionOption(c.coll))
+		if err != nil {
+			return &dialogueClientError{Class: dlgErrMilvusUnavailable, Cause: err}
+		}
 		d, ok := dialogueSchemaDim(coll)
 		if !ok {
 			return &dialogueClientError{Class: dlgErrMilvusPermanent, Permanent: true,
@@ -154,32 +168,18 @@ func (c *dialogueMilvusClient) EnsureCollection(ctx context.Context) error {
 		}
 		return nil
 	}
-	// DescribeCollection 失败：区分「不存在」与「连不上」——不存在才走建路径。
-	// 「不存在」的报文实测过两种形态（2026-11-20 隔离引擎实测）：Milvus 开源形态
-	// 「can not find collection」与 Zilliz Cloud serverless 形态
-	// 「can't find collection[database=…][collection=…]」（多副本/重建与启动预检共用本判定）。
-	if !strings.Contains(err.Error(), "can not find collection") &&
-		!strings.Contains(err.Error(), "can't find collection") &&
-		!strings.Contains(err.Error(), "not found") &&
-		!strings.Contains(err.Error(), "describe collection failed") {
-		return &dialogueClientError{Class: dlgErrMilvusUnavailable, Cause: err}
-	}
 	if err := doTransient(ctx, func() error {
-		return c.cli.CreateCollection(ctx, dialogueMilvusSchema(c.coll, c.dim), 1)
-	}); err != nil {
-		return err
-	}
-	idx, err := entity.NewIndexHNSW(entity.COSINE, 16, 200)
-	if err != nil {
-		return &dialogueClientError{Class: dlgErrMilvusPermanent, Permanent: true, Cause: err}
-	}
-	if err := doTransient(ctx, func() error {
-		return c.cli.CreateIndex(ctx, c.coll, "embedding", idx, false)
+		return c.cli.CreateCollection(ctx, milvusclient.NewCreateCollectionOption(c.coll, dialogueMilvusSchema(c.coll, c.dim)).
+			WithIndexOptions(milvusclient.NewCreateIndexOption(c.coll, "embedding", index.NewHNSWIndex(entity.COSINE, 16, 200))))
 	}); err != nil {
 		return err
 	}
 	if err := doTransient(ctx, func() error {
-		return c.cli.LoadCollection(ctx, c.coll, false)
+		task, lerr := c.cli.LoadCollection(ctx, milvusclient.NewLoadCollectionOption(c.coll))
+		if lerr != nil {
+			return lerr
+		}
+		return task.Await(ctx)
 	}); err != nil {
 		return err
 	}
@@ -229,21 +229,21 @@ func (c *dialogueMilvusClient) Upsert(ctx context.Context, rows []dialogueMilvus
 		indexedAts = append(indexedAts, r.IndexedAt)
 		vecs = append(vecs, r.Embedding)
 	}
-	cols := []entity.Column{
-		entity.NewColumnVarChar("run_id", runIDs),
-		entity.NewColumnVarChar("session_id", sessionIDs),
-		entity.NewColumnVarChar("tenant_id", tenantIDs),
-		entity.NewColumnVarChar("user_id", userIDs),
-		entity.NewColumnVarChar("workspace_id", workspaceIDs),
-		entity.NewColumnVarChar("passage", passages),
-		entity.NewColumnInt64("index_version", indexVersions),
-		entity.NewColumnVarChar("embedding_model", models),
-		entity.NewColumnInt64("run_finished_at", finishedAts),
-		entity.NewColumnInt64("indexed_at", indexedAts),
-		entity.NewColumnFloatVector("embedding", c.dim, vecs),
+	cols := []column.Column{
+		column.NewColumnVarChar("run_id", runIDs),
+		column.NewColumnVarChar("session_id", sessionIDs),
+		column.NewColumnVarChar("tenant_id", tenantIDs),
+		column.NewColumnVarChar("user_id", userIDs),
+		column.NewColumnVarChar("workspace_id", workspaceIDs),
+		column.NewColumnVarChar("passage", passages),
+		column.NewColumnInt64("index_version", indexVersions),
+		column.NewColumnVarChar("embedding_model", models),
+		column.NewColumnInt64("run_finished_at", finishedAts),
+		column.NewColumnInt64("indexed_at", indexedAts),
+		column.NewColumnFloatVector("embedding", c.dim, vecs),
 	}
 	return doTransient(ctx, func() error {
-		_, err := c.cli.Upsert(ctx, c.coll, "", cols...)
+		_, err := c.cli.Upsert(ctx, milvusclient.NewColumnBasedInsertOption(c.coll, cols...))
 		return err
 	})
 }
@@ -254,7 +254,8 @@ func (c *dialogueMilvusClient) DeleteByRunIDs(ctx context.Context, runIDs []stri
 		return nil
 	}
 	return doTransient(ctx, func() error {
-		return c.cli.DeleteByPks(ctx, c.coll, "", entity.NewColumnVarChar("run_id", runIDs))
+		_, err := c.cli.Delete(ctx, milvusclient.NewDeleteOption(c.coll).WithExpr(dialogueBrowseInExpr(runIDs)))
+		return err
 	})
 }
 
@@ -262,30 +263,23 @@ func (c *dialogueMilvusClient) DeleteByRunIDs(ctx context.Context, runIDs []stri
 // 不重新 embedding——用原向量重写行）。行不存在返回 (nil, false, nil)。
 func (c *dialogueMilvusClient) GetVector(ctx context.Context, runID string) ([]float32, bool, error) {
 	expr := fmt.Sprintf(`run_id == "%s"`, milvusQuoteExpr(runID))
-	var rs client.ResultSet
+	var rs milvusclient.ResultSet
 	if err := doTransient(ctx, func() error {
 		var qerr error
-		rs, qerr = c.cli.Query(ctx, c.coll, []string{}, expr, []string{"embedding"})
+		rs, qerr = c.query(ctx, expr, []string{"embedding"}, 0, 0)
 		return qerr
 	}); err != nil {
 		return nil, false, err
 	}
-	if len(rs) == 0 || rs[0].Len() == 0 {
+	col, ok := rs.GetColumn("embedding").(*column.ColumnFloatVector)
+	if !ok || col == nil {
 		return nil, false, nil
 	}
-	v, err := rs[0].Get(0)
-	if err != nil {
-		return nil, false, &dialogueClientError{Class: dlgErrMilvusUnavailable, Cause: err}
+	data := col.Data()
+	if len(data) == 0 {
+		return nil, false, nil
 	}
-	switch vec := v.(type) {
-	case entity.FloatVector:
-		return []float32(vec), true, nil
-	case []float32:
-		return vec, true, nil
-	default:
-		return nil, false, &dialogueClientError{Class: dlgErrMilvusPermanent, Permanent: true,
-			Cause: fmt.Errorf("embedding 列返回类型 %T 不是向量", v)}
-	}
+	return data[0], true, nil
 }
 
 // milvusQuoteExpr 转义标量表达式里的字符串字面量（id 来自内部 ULID，防御性处理）。
@@ -315,7 +309,7 @@ func dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID string, index
 }
 
 // dialogueMilvusBrowseScanCap 是浏览模式第一段扫描的行数上限（doc/84 §8.3，长期契约）：
-// Milvus Query（SDK v2.4.2）没有 ORDER BY，「最近 N 条」的保证范围 = 过滤集前 1000 条——
+// Milvus Query 没有 ORDER BY，「最近 N 条」的保证范围 = 过滤集前 1000 条——
 // 第一段 Query 只取元数据，客户端排序截断；过滤集超过 1000 行时更旧的行不参与排序。
 const dialogueMilvusBrowseScanCap = 1000
 
@@ -350,68 +344,80 @@ func dialogueBrowseInExpr(runIDs []string) string {
 	return fmt.Sprintf(`run_id in [%s]`, strings.Join(quoted, ","))
 }
 
-// dialogueMilvusQueryFunc 是 Milvus Query 的执行面（签名与 client.Client.Query 一致）。
-// 真实现传 c.cli.Query；单测打桩不触网（施工包 §9.1.2：两段逻辑打桩接口面）。
-type dialogueMilvusQueryFunc func(ctx context.Context, coll string, partitions []string, expr string, outputFields []string, opts ...client.SearchQueryOptionFunc) (client.ResultSet, error)
+// dialogueMilvusQueryFunc 是 Milvus Query 的执行面（两段浏览逻辑的可注入桩，单测打桩不触网）。
+// limit<=0 = 不带上限。
+type dialogueMilvusQueryFunc func(ctx context.Context, expr string, outputFields []string, limit, offset int) (milvusclient.ResultSet, error)
 
-// BrowseLatest 浏览模式检索（空查询诊断用，doc/84 §8.3）：两段 Query（SDK v2.4.2 无
+// query 是真执行面（c.cli.Query 的选项拼装）。
+func (c *dialogueMilvusClient) query(ctx context.Context, expr string, outputFields []string, limit, offset int) (milvusclient.ResultSet, error) {
+	opt := milvusclient.NewQueryOption(c.coll).WithFilter(expr).WithOutputFields(outputFields...)
+	if limit > 0 {
+		opt = opt.WithLimit(limit)
+	}
+	if offset > 0 {
+		opt = opt.WithOffset(offset)
+	}
+	return c.cli.Query(ctx, opt)
+}
+
+// varColumnStrings 取 VarChar/String 列的全部值（类型不符回 nil）。
+func varColumnStrings(col column.Column) []string {
+	switch v := col.(type) {
+	case *column.ColumnVarChar:
+		return v.Data()
+	case *column.ColumnString:
+		return v.Data()
+	default:
+		return nil
+	}
+}
+
+// int64ColumnValues 取 Int64 列的全部值（类型不符回 nil）。
+func int64ColumnValues(col column.Column) []int64 {
+	if v, ok := col.(*column.ColumnInt64); ok {
+		return v.Data()
+	}
+	return nil
+}
+
+// BrowseLatest 浏览模式检索（空查询诊断用，doc/84 §8.3）：两段 Query（Milvus Query 无
 // ORDER BY）。第一段 Query 元数据至多 dialogueMilvusBrowseScanCap 行；第二段按
 // 第一段顺序取 passage。Score 一律 0（浏览没有相关性分数）。
 func (c *dialogueMilvusClient) BrowseLatest(ctx context.Context, tenantID, workspaceID, userID, sessionID string, indexVersion int64, topK int) ([]dialogueVecHit, error) {
-	return browseLatestWith(ctx, c.cli.Query, c.coll,
+	return browseLatestWith(ctx, c.query,
 		dialogueMilvusFilter(tenantID, workspaceID, userID, sessionID, indexVersion), topK)
 }
 
 // browseLatestWith 是 BrowseLatest 的两段执行体（Query 执行面可注入，单测打桩不触网）。
-// 第一段：Query 元数据（run_id/run_finished_at/indexed_at），WithLimit 扫描上限，
-// doTransient 兜 serverless 冷启动；客户端按 dialogueBrowseSortRows 排序截前 topK 个 run_id；
-// 第一段空集 → 直接返回空集，不发第二段。
+// 第一段：Query 元数据（run_id/run_finished_at/indexed_at），扫描上限
+// dialogueMilvusBrowseScanCap，doTransient 兜 serverless 冷启动；客户端按
+// dialogueBrowseSortRows 排序截前 topK 个 run_id；第一段空集 → 直接返回空集，不发第二段。
 // 第二段：`run_id in [...]` 取 passage 等字段（Query in 不保序，用 map 按第一段顺序重组）。
-func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, coll, expr string, topK int) ([]dialogueVecHit, error) {
-	var rs client.ResultSet
+func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, expr string, topK int) ([]dialogueVecHit, error) {
+	var rs milvusclient.ResultSet
 	if err := doTransient(ctx, func() error {
 		var qerr error
-		rs, qerr = query(ctx, coll, []string{}, expr,
-			[]string{"run_id", "run_finished_at", "indexed_at"},
-			client.WithLimit(dialogueMilvusBrowseScanCap))
+		rs, qerr = query(ctx, expr, []string{"run_id", "run_finished_at", "indexed_at"}, dialogueMilvusBrowseScanCap, 0)
 		return qerr
 	}); err != nil {
 		return nil, err
 	}
-	rows := make([]dialogueBrowseMetaRow, 0, len(rs))
-	if len(rs) > 0 {
-		var runCol entity.Column
-		for _, candidate := range rs {
-			if candidate.Name() == "run_id" {
-				runCol = candidate
-				break
-			}
+	runIDs1 := varColumnStrings(rs.GetColumn("run_id"))
+	fin1 := int64ColumnValues(rs.GetColumn("run_finished_at"))
+	idx1 := int64ColumnValues(rs.GetColumn("indexed_at"))
+	rows := make([]dialogueBrowseMetaRow, 0, len(runIDs1))
+	for i, id := range runIDs1 {
+		if id == "" {
+			continue
 		}
-		if runCol == nil {
-			runCol = rs[0]
+		row := dialogueBrowseMetaRow{RunID: id}
+		if i < len(fin1) {
+			row.FinishedAt = fin1[i]
 		}
-		finCol, idxCol := int64Column(rs, "run_finished_at"), int64Column(rs, "indexed_at")
-		for i := 0; i < runCol.Len(); i++ {
-			var row dialogueBrowseMetaRow
-			if v, gerr := runCol.Get(i); gerr == nil {
-				if s, ok := v.(string); ok {
-					row.RunID = s
-				}
-			}
-			if finCol != nil {
-				if iv, gerr := finCol.GetAsInt64(i); gerr == nil {
-					row.FinishedAt = iv
-				}
-			}
-			if idxCol != nil {
-				if iv, gerr := idxCol.GetAsInt64(i); gerr == nil {
-					row.IndexedAt = iv
-				}
-			}
-			if row.RunID != "" {
-				rows = append(rows, row)
-			}
+		if i < len(idx1) {
+			row.IndexedAt = idx1[i]
 		}
+		rows = append(rows, row)
 	}
 	rows = dialogueBrowseSortRows(rows, topK)
 	if len(rows) == 0 {
@@ -421,12 +427,11 @@ func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, coll, 
 	for _, r := range rows {
 		runIDs = append(runIDs, r.RunID)
 	}
-	var rs2 client.ResultSet
+	var rs2 milvusclient.ResultSet
 	if err := doTransient(ctx, func() error {
 		var qerr error
-		rs2, qerr = query(ctx, coll, []string{}, dialogueBrowseInExpr(runIDs),
-			[]string{"run_id", "session_id", "passage", "run_finished_at", "indexed_at"},
-			client.WithLimit(int64(topK)))
+		rs2, qerr = query(ctx, dialogueBrowseInExpr(runIDs),
+			[]string{"run_id", "session_id", "passage", "run_finished_at", "indexed_at"}, topK, 0)
 		return qerr
 	}); err != nil {
 		return nil, err
@@ -437,47 +442,30 @@ func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, coll, 
 		finishedAt int64
 		indexedAt  int64
 	}
-	byRun := make(map[string]browseRow, len(rs2))
-	if len(rs2) > 0 {
-		var runCol entity.Column
-		for _, candidate := range rs2 {
-			if candidate.Name() == "run_id" {
-				runCol = candidate
-				break
-			}
+	byRun := make(map[string]browseRow, len(runIDs))
+	ids2 := varColumnStrings(rs2.GetColumn("run_id"))
+	ses2 := varColumnStrings(rs2.GetColumn("session_id"))
+	pas2 := varColumnStrings(rs2.GetColumn("passage"))
+	fin2 := int64ColumnValues(rs2.GetColumn("run_finished_at"))
+	idx2 := int64ColumnValues(rs2.GetColumn("indexed_at"))
+	for i, id := range ids2 {
+		if id == "" {
+			continue
 		}
-		if runCol == nil {
-			runCol = rs2[0]
+		var row browseRow
+		if i < len(ses2) {
+			row.sessionID = ses2[i]
 		}
-		sesCol := varCharColumn(rs2, "session_id")
-		pasCol := varCharColumn(rs2, "passage")
-		finCol, idxCol := int64Column(rs2, "run_finished_at"), int64Column(rs2, "indexed_at")
-		for i := 0; i < runCol.Len(); i++ {
-			var row browseRow
-			if s, ok := varColumnString(sesCol, i); ok {
-				row.sessionID = s
-			}
-			if pasCol != nil {
-				if s, ok := varColumnString(pasCol, i); ok {
-					row.passage = s
-				}
-			}
-			if finCol != nil {
-				if iv, gerr := finCol.GetAsInt64(i); gerr == nil {
-					row.finishedAt = iv
-				}
-			}
-			if idxCol != nil {
-				if iv, gerr := idxCol.GetAsInt64(i); gerr == nil {
-					row.indexedAt = iv
-				}
-			}
-			if v, gerr := runCol.Get(i); gerr == nil {
-				if s, ok := v.(string); ok && s != "" {
-					byRun[s] = row
-				}
-			}
+		if i < len(pas2) {
+			row.passage = pas2[i]
 		}
+		if i < len(fin2) {
+			row.finishedAt = fin2[i]
+		}
+		if i < len(idx2) {
+			row.indexedAt = idx2[i]
+		}
+		byRun[id] = row
 	}
 	hits := make([]dialogueVecHit, 0, len(runIDs))
 	for _, id := range runIDs {
@@ -498,101 +486,55 @@ func browseLatestWith(ctx context.Context, query dialogueMilvusQueryFunc, coll, 
 	return hits, nil
 }
 
-// varColumnString 取 VarChar 列第 i 行的字符串值。
-func varColumnString(col entity.Column, i int) (string, bool) {
-	if col == nil {
-		return "", false
-	}
-	v, err := col.Get(i)
-	if err != nil {
-		return "", false
-	}
-	s, ok := v.(string)
-	return s, ok
-}
-
-// varCharColumn 从 ResultSet 里按名取 VarChar 列（缺则 nil）。
-func varCharColumn(rs client.ResultSet, name string) entity.Column {
-	for _, candidate := range rs {
-		if candidate.Name() == name {
-			return candidate
-		}
-	}
-	return nil
-}
-
-// int64Column 从 ResultSet 里按名取 Int64 列（缺则 nil）。
-func int64Column(rs client.ResultSet, name string) entity.Column {
-	for _, candidate := range rs {
-		if candidate.Name() == name {
-			return candidate
-		}
-	}
-	return nil
-}
-
 // Search 向量检索（doc/84 §5.5：COSINE + HNSW 查询 ef=64，Top-10；expr 为标量过滤）。
 func (c *dialogueMilvusClient) Search(ctx context.Context, vec []float32, expr string, topK int) ([]dialogueVecHit, error) {
 	if len(vec) != c.dim {
 		return nil, &dialogueClientError{Class: dlgErrMilvusDimMismatch, Permanent: true,
 			Cause: fmt.Errorf("查询向量维度 %d ≠ 锁定维度 %d", len(vec), c.dim)}
 	}
-	sp, err := entity.NewIndexHNSWSearchParam(64)
-	if err != nil {
-		return nil, &dialogueClientError{Class: dlgErrMilvusPermanent, Permanent: true, Cause: err}
-	}
 	outFields := []string{"run_id", "session_id", "passage", "index_version", "embedding_model", "run_finished_at", "indexed_at"}
-	var rs []client.SearchResult
+	var rs []milvusclient.ResultSet
 	if err := doTransient(ctx, func() error {
 		var serr error
-		rs, serr = c.cli.Search(ctx, c.coll, []string{}, expr, outFields,
-			[]entity.Vector{entity.FloatVector(vec)}, "embedding", entity.COSINE, topK, sp)
+		rs, serr = c.cli.Search(ctx, milvusclient.NewSearchOption(c.coll, topK, []entity.Vector{entity.FloatVector(vec)}).
+			WithANNSField("embedding").
+			WithFilter(expr).
+			WithOutputFields(outFields...).
+			WithSearchParam("ef", "64"))
 		return serr
 	}); err != nil {
 		return nil, err
 	}
 	hits := make([]dialogueVecHit, 0, topK)
-	for _, r := range rs {
-		for i := 0; i < r.ResultCount; i++ {
-			hit := dialogueVecHit{}
-			if r.IDs != nil {
-				if idv, gerr := r.IDs.Get(i); gerr == nil {
-					if s, ok := idv.(string); ok {
-						hit.RunID = s
-					}
-				}
+	for _, set := range rs {
+		if set.Err != nil {
+			return nil, &dialogueClientError{Class: dlgErrMilvusUnavailable, Cause: set.Err}
+		}
+		ids := varColumnStrings(set.IDs)
+		ses := varColumnStrings(set.GetColumn("session_id"))
+		pas := varColumnStrings(set.GetColumn("passage"))
+		vers := int64ColumnValues(set.GetColumn("index_version"))
+		fin := int64ColumnValues(set.GetColumn("run_finished_at"))
+		idx := int64ColumnValues(set.GetColumn("indexed_at"))
+		for i, id := range ids {
+			hit := dialogueVecHit{RunID: id}
+			if i < len(set.Scores) {
+				hit.Score = float64(set.Scores[i])
 			}
-			if i < len(r.Scores) {
-				hit.Score = float64(r.Scores[i])
+			if i < len(ses) {
+				hit.SessionID = ses[i]
 			}
-			if col := r.Fields.GetColumn("session_id"); col != nil {
-				if v, gerr := col.Get(i); gerr == nil {
-					if s, ok := v.(string); ok {
-						hit.SessionID = s
-					}
-				}
+			if i < len(pas) {
+				hit.Passage = pas[i]
 			}
-			if col := r.Fields.GetColumn("passage"); col != nil {
-				if v, gerr := col.Get(i); gerr == nil {
-					if s, ok := v.(string); ok {
-						hit.Passage = s
-					}
-				}
+			if i < len(vers) {
+				hit.IndexVersion = vers[i]
 			}
-			if col := r.Fields.GetColumn("index_version"); col != nil {
-				if iv, gerr := col.GetAsInt64(i); gerr == nil {
-					hit.IndexVersion = iv
-				}
+			if i < len(fin) {
+				hit.FinishedAt = milvusTimePtr(fin[i])
 			}
-			if col := r.Fields.GetColumn("run_finished_at"); col != nil {
-				if iv, gerr := col.GetAsInt64(i); gerr == nil {
-					hit.FinishedAt = milvusTimePtr(iv)
-				}
-			}
-			if col := r.Fields.GetColumn("indexed_at"); col != nil {
-				if iv, gerr := col.GetAsInt64(i); gerr == nil {
-					hit.IndexedAt = milvusTimePtr(iv)
-				}
+			if i < len(idx) {
+				hit.IndexedAt = milvusTimePtr(idx[i])
 			}
 			hits = append(hits, hit)
 		}
@@ -614,18 +556,22 @@ func (c *dialogueMilvusClient) Healthy(ctx context.Context) error {
 // 共享实例上它是幂等维护操作，只影响本 collection。
 func (c *dialogueMilvusClient) Flush(ctx context.Context) error {
 	return doTransient(ctx, func() error {
-		return c.cli.Flush(ctx, c.coll, false)
+		task, err := c.cli.Flush(ctx, milvusclient.NewFlushOption(c.coll))
+		if err != nil {
+			return err
+		}
+		return task.Await(ctx)
 	})
 }
 
-// CountDocs 计数当前 collection 行数（GetCollectionStatistics 的 row_count）。
+// CountDocs 计数当前 collection 行数（GetCollectionStats 的 row_count）。
 // collection 不在时报错（与 ES 不同：Milvus 消费者写入路径没有建 collection 的自愈，
 // 缺 collection 必须人工/重启预检介入，对账跳过该臂而不是当 0 处理）。
 func (c *dialogueMilvusClient) CountDocs(ctx context.Context) (int64, error) {
 	var stats map[string]string
 	if err := doTransient(ctx, func() error {
 		var err error
-		stats, err = c.cli.GetCollectionStatistics(ctx, c.coll)
+		stats, err = c.cli.GetCollectionStats(ctx, milvusclient.NewGetCollectionStatsOption(c.coll))
 		return err
 	}); err != nil {
 		return 0, err
@@ -650,34 +596,20 @@ func (c *dialogueMilvusClient) ListAllRunIDs(ctx context.Context, maxRuns int) (
 	const page = dialogueReconcileListPage
 	out := make(map[string]bool)
 	for offset := 0; ; offset += page {
-		var rs client.ResultSet
-		opts := []client.SearchQueryOptionFunc{client.WithLimit(int64(page)), client.WithOffset(int64(offset))}
+		var rs milvusclient.ResultSet
 		if err := doTransient(ctx, func() error {
 			var qerr error
-			rs, qerr = c.cli.Query(ctx, c.coll, []string{}, "index_version >= 0", []string{"run_id"}, opts...)
+			rs, qerr = c.query(ctx, "index_version >= 0", []string{"run_id"}, page, offset)
 			return qerr
 		}); err != nil {
 			return nil, false, err
 		}
+		ids := varColumnStrings(rs.GetColumn("run_id"))
 		n := 0
-		if len(rs) > 0 {
-			var col entity.Column
-			for _, candidate := range rs {
-				if candidate.Name() == "run_id" {
-					col = candidate
-					break
-				}
-			}
-			if col == nil {
-				col = rs[0]
-			}
-			for i := 0; i < col.Len(); i++ {
-				if v, gerr := col.Get(i); gerr == nil {
-					if s, ok := v.(string); ok && s != "" {
-						out[s] = true
-						n++
-					}
-				}
+		for _, id := range ids {
+			if id != "" {
+				out[id] = true
+				n++
 			}
 		}
 		if n < page || len(out) >= maxRuns {
@@ -690,6 +622,6 @@ func (c *dialogueMilvusClient) ListAllRunIDs(ctx context.Context, maxRuns int) (
 // Close 收连接。
 func (c *dialogueMilvusClient) Close() {
 	if c != nil && c.cli != nil {
-		c.cli.Close()
+		_ = c.cli.Close(context.Background())
 	}
 }

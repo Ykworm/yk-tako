@@ -9,7 +9,8 @@
       "$iso8601": "ISO 时间戳",
       "$hash": "32 位十六进制",
       "$float": "浮点分"
-    }
+    },
+    "p5_capture": "2026-12-08 P5 追加 14 条（三端点）：GET /entities（空/有数据/删后）、DELETE /entities/{type}/{id}（成功/重复删仍 200/非法 type 422）、POST /generate-instructions（成功/缺字段 422）。注意：generate-instructions 的 INSTRUCTIONS:/TEST_MESSAGE: 标记拆分路径用确定性假模型打不出来（假 LLM 输出不含标记，采到的是 fallback 形状），tm 实现按 mem0 源码的标记拆分逻辑照写。"
   },
   "deviations_registered": [
     {
@@ -538,6 +539,285 @@
     },
     {
       "id": "post-reset",
+      "method": "POST",
+      "path": "/reset",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"All memories reset\"}",
+      "body_template": {
+        "message": "All memories reset"
+      }
+    },
+    {
+      "id": "post-reset-prep",
+      "method": "POST",
+      "path": "/reset",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"All memories reset\"}",
+      "body_template": {
+        "message": "All memories reset"
+      }
+    },
+    {
+      "id": "get-entities-empty",
+      "method": "GET",
+      "path": "/entities",
+      "request": null,
+      "status": 200,
+      "body_raw": "[]",
+      "body_template": []
+    },
+    {
+      "id": "seed-user",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "P5 实体采集：用户喜欢徒步。"
+          }
+        ],
+        "user_id": "u_p5",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"c6429462-76e9-4c47-b274-90e063ff1264\",\"memory\":\"P5 实体采集：用户喜欢徒步。\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "P5 实体采集：用户喜欢徒步。",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "seed-agent",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "P5 实体采集：agent 的偏好。"
+          }
+        ],
+        "agent_id": "a_p5",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"ad8dc8be-f6a4-45fa-8d95-38fe19fcc393\",\"memory\":\"P5 实体采集：agent 的偏好。\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "P5 实体采集：agent 的偏好。",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "seed-run",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "P5 实体采集：run 级记忆。"
+          }
+        ],
+        "run_id": "r_p5",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"39244e3d-06e9-4d2f-9870-fe32a4c607b0\",\"memory\":\"P5 实体采集：run 级记忆。\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "P5 实体采集：run 级记忆。",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "seed-user-2",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "P5 实体采集：用户第二条。"
+          }
+        ],
+        "user_id": "u_p5",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"f0ebaa29-85a2-4df7-ade0-d0927b47b416\",\"memory\":\"P5 实体采集：用户第二条。\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "P5 实体采集：用户第二条。",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-entities",
+      "method": "GET",
+      "path": "/entities",
+      "request": null,
+      "status": 200,
+      "body_raw": "[{\"id\":\"a_p5\",\"type\":\"agent\",\"total_memories\":1,\"created_at\":\"2026-12-08T10:32:53.476517Z\",\"updated_at\":\"2026-12-08T10:32:53.476517Z\"},{\"id\":\"r_p5\",\"type\":\"run\",\"total_memories\":1,\"created_at\":\"2026-12-08T10:32:53.484344Z\",\"updated_at\":\"2026-12-08T10:32:53.484344Z\"},{\"id\":\"u_p5\",\"type\":\"user\",\"total_memories\":2,\"created_at\":\"2026-12-08T10:32:53.467497Z\",\"updated_at\":\"2026-12-08T10:32:53.491181Z\"}]",
+      "body_template": [
+        {
+          "id": "a_p5",
+          "type": "agent",
+          "total_memories": 1,
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601"
+        },
+        {
+          "id": "r_p5",
+          "type": "run",
+          "total_memories": 1,
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601"
+        },
+        {
+          "id": "u_p5",
+          "type": "user",
+          "total_memories": 2,
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601"
+        }
+      ]
+    },
+    {
+      "id": "delete-entity-user",
+      "method": "DELETE",
+      "path": "/entities/user/u_p5",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"Entity deleted\"}",
+      "body_template": {
+        "message": "Entity deleted"
+      }
+    },
+    {
+      "id": "get-entities-after-delete",
+      "method": "GET",
+      "path": "/entities",
+      "request": null,
+      "status": 200,
+      "body_raw": "[{\"id\":\"a_p5\",\"type\":\"agent\",\"total_memories\":1,\"created_at\":\"2026-12-08T10:32:53.476517Z\",\"updated_at\":\"2026-12-08T10:32:53.476517Z\"},{\"id\":\"r_p5\",\"type\":\"run\",\"total_memories\":1,\"created_at\":\"2026-12-08T10:32:53.484344Z\",\"updated_at\":\"2026-12-08T10:32:53.484344Z\"}]",
+      "body_template": [
+        {
+          "id": "a_p5",
+          "type": "agent",
+          "total_memories": 1,
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601"
+        },
+        {
+          "id": "r_p5",
+          "type": "run",
+          "total_memories": 1,
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601"
+        }
+      ]
+    },
+    {
+      "id": "delete-entity-again",
+      "method": "DELETE",
+      "path": "/entities/user/u_p5",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"Entity deleted\"}",
+      "body_template": {
+        "message": "Entity deleted"
+      }
+    },
+    {
+      "id": "delete-entity-bad-type",
+      "method": "DELETE",
+      "path": "/entities/widget/w_1",
+      "request": null,
+      "status": 422,
+      "body_raw": "{\"detail\":[{\"type\":\"literal_error\",\"loc\":[\"path\",\"entity_type\"],\"msg\":\"Input should be 'user', 'agent' or 'run'\",\"input\":\"widget\",\"ctx\":{\"expected\":\"'user', 'agent' or 'run'\"}}]}",
+      "body_template": {
+        "detail": [
+          {
+            "type": "literal_error",
+            "loc": [
+              "path",
+              "entity_type"
+            ],
+            "msg": "Input should be 'user', 'agent' or 'run'",
+            "input": "widget",
+            "ctx": {
+              "expected": "'user', 'agent' or 'run'"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "generate-instructions",
+      "method": "POST",
+      "path": "/generate-instructions",
+      "request": {
+        "use_case": "记录用户在编程助手里的偏好与项目约定"
+      },
+      "status": 200,
+      "body_raw": "{\"custom_instructions\":\"{\\\"result\\\":\\\"DONE\\\"}\",\"test_message\":\"I like to hike on weekends.\"}",
+      "body_template": {
+        "custom_instructions": "{\"result\":\"DONE\"}",
+        "test_message": "I like to hike on weekends."
+      }
+    },
+    {
+      "id": "generate-instructions-no-field",
+      "method": "POST",
+      "path": "/generate-instructions",
+      "request": {},
+      "status": 422,
+      "body_raw": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"use_case\"],\"msg\":\"Field required\",\"input\":{}}]}",
+      "body_template": {
+        "detail": [
+          {
+            "type": "missing",
+            "loc": [
+              "body",
+              "use_case"
+            ],
+            "msg": "Field required",
+            "input": {}
+          }
+        ]
+      }
+    },
+    {
+      "id": "post-reset-final",
       "method": "POST",
       "path": "/reset",
       "request": null,

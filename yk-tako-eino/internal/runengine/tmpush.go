@@ -227,8 +227,9 @@ func (p *TmPusher) reconcileLoop() {
 }
 
 // tmReconcileSnapshot 从真源表读全量快照：组织（tenants）、用户（memberships）、
-// 用户三格（model_slot_settings）、组织两格（tenant_settings 的 runtime-config JSON，
-// 与 TmPushOrgSlotsFromRuntime 同口径只含 memory.extract/embedding——agent 组织格不进 tm）。
+// 用户三格（model_slot_settings）、组织两格（org_model_slot_settings——doc/109 §5.4
+// 落独立表后就是一条 SELECT，与 TmPushOrgSlotsFromTruth 同口径只含
+// memory.extract/embedding——agent 组织格不进 tm）。
 //
 // **完整性铁律**：tm 的 Reconcile 把「快照里没有的活行」当「真源已删」软删——快照缺一类的
 // 代价是 tm 把那类副本清空（2026-12-08 活体盘查发现：旧版快照写死 orgSlots 为空数组，
@@ -303,33 +304,25 @@ func tmReconcileSnapshot(store *Store) (map[string]interface{}, error) {
 			"apiKey": plain, "version": 1,
 		})
 	}
-	// 组织两格（真源 tenant_settings 的 runtime-config JSON；密钥解封）。与即时推同口径：
+	// 组织两格（真源 org_model_slot_settings，一条 SELECT；密钥解封）。与即时推同口径：
 	// 只含 memory.extract/embedding——agent 组织格的密钥在 Secrets 池里形状不同，不进 tm。
-	for _, o := range orgRows {
-		cfg, err := store.GetRuntimeConfig(context.Background(), o.ID)
+	// 表级查询失败 = 不知道真源 = 放弃整轮（完整性铁律，绝不推半份）。
+	var orgSlotRows []slotRow
+	if err := store.db.Raw(`SELECT tenant_id, '' AS user_id, slot, ref, base_url, protocol, api_key_sealed
+	  FROM org_model_slot_settings ORDER BY tenant_id, slot`).Scan(&orgSlotRows).Error; err != nil {
+		return nil, err
+	}
+	for _, s := range orgSlotRows {
+		plain, err := unsealSecret(s.APIKeySealed)
 		if err != nil {
-			// 这个租户的真源读不出来 = 整份快照不可信：放弃整轮，绝不推半份
-			//（推半份 = tm 把缺的组织格软删，副本被清空）。
-			return nil, err
+			log.Printf("tm push: 对账跳过组织格（解封失败，不推密钥坏行；该格会在 tm 侧被软删落实例默认）：%v", err)
+			continue
 		}
-		for slotName, slot := range map[string]*runtimeSlot{
-			"memory.extract": cfg.MemoryExtract,
-			"embedding":      cfg.Embedding,
-		} {
-			if slot == nil || slot.Ref == "" {
-				continue
-			}
-			plain, err := unsealSecret(slot.APIKeySealed)
-			if err != nil {
-				log.Printf("tm push: 对账跳过组织格（解封失败，不推密钥坏行；该格会在 tm 侧被软删落实例默认）：%v", err)
-				continue
-			}
-			orgSlots = append(orgSlots, map[string]interface{}{
-				"orgId": o.ID, "slot": slotName,
-				"ref": slot.Ref, "baseUrl": slot.BaseURL, "protocol": slot.Protocol,
-				"apiKey": plain, "version": 1,
-			})
-		}
+		orgSlots = append(orgSlots, map[string]interface{}{
+			"orgId": s.TenantID, "slot": s.Slot,
+			"ref": s.Ref, "baseUrl": s.BaseURL, "protocol": s.Protocol,
+			"apiKey": plain, "version": 1,
+		})
 	}
 	return map[string]interface{}{
 		"orgs": orgs, "users": users, "userSlots": userSlots, "orgSlots": orgSlots,
@@ -385,6 +378,19 @@ func TmPushOrgSlot(orgID, slot, ref, baseURL, protocol, apiKey string) {
 	})
 }
 
+// TmPushOrgSlotDeleted 在组织格被清空（PUT 给 null）后推软删——tm 侧 tm_org_slots
+// 有 deleted 列，与用户格 TmPushUserSlotDeleted 同款。不推的话副本要留着旧格
+// 直到每小时对账才软删（清空也是「改」，也该立刻生效）。
+func TmPushOrgSlotDeleted(orgID, slot string) {
+	p := TmPusherOf()
+	if p == nil {
+		return
+	}
+	p.push("org_slot", "/platform/orgs/"+orgID+"/slots/"+slot, map[string]interface{}{
+		"ref": "", "baseUrl": "", "protocol": "openai", "apiKey": "", "deleted": true, "version": time.Now().UnixNano(),
+	})
+}
+
 // ===== 真源重读推送（钩子用；保存成功后从真源表重读，密钥解封）=====
 
 // TmPushUserSlotFromTruth 从真源表重读一格并推送（保存成功后调用）。
@@ -413,29 +419,38 @@ func TmPushUserSlotFromTruth(store *Store, orgID, userID, slot string) {
 	TmPushUserSlot(orgID, userID, slot, row.Ref, row.BaseURL, row.Protocol, plain)
 }
 
-// TmPushOrgSlotsFromRuntime 从租户 runtime-config 重读组织三格并推送
-//（putRuntimeConfig 保存成功后调用；agent 格 = ModelRef + Secrets["DEEPSEEK_API_KEY"] 同源的实例默认语义，
+// 推送挂点（施工包 M9／D4）：putRuntimeConfig 保存成功后经这两个变量推 tm。
+// 包级变量是为了测试能 stub 观察「改一格 → 推送被调用」（变异验证：撤掉挂点 → 红）。
+// 生产就是这两个函数；推送器没装配（TAKO_TM_* 空）时它们是 no-op。
+var (
+	tmPushOrgSlotsFromTruthHook = TmPushOrgSlotsFromTruth
+	tmPushOrgSlotDeletedHook    = TmPushOrgSlotDeleted
+)
+
+// TmPushOrgSlotsFromTruth 从组织格真源表重读两格并推送（putRuntimeConfig 保存成功后
+// 调用，D4 的即时推挂点；agent 格 = ModelRef + Secrets 同源的实例默认语义，
 // 这里只推 memoryExtract 与 embedding 两格——agent 组织格的密钥在 Secrets 池里，形状不同，不推）。
-func TmPushOrgSlotsFromRuntime(store *Store, orgID string) {
+//
+// 真源是 org_model_slot_settings（doc/109 §5.4）：一条 SELECT，不再「解析 JSON + 解封」两步。
+// 清空的格不在这里推（行没了不知道它存在过）——putRuntimeConfig 对给 null 的格
+// 单独推 TmPushOrgSlotDeleted。
+func TmPushOrgSlotsFromTruth(store *Store, orgID string) {
 	p := TmPusherOf()
 	if p == nil || store == nil {
 		return
 	}
-	cfg, err := store.GetRuntimeConfig(context.Background(), orgID)
+	rows, err := store.ListOrgModelSlots(context.Background(), orgID)
 	if err != nil {
 		return
 	}
-	for slotName, slot := range map[string]*runtimeSlot{
-		"memory.extract": cfg.MemoryExtract,
-		"embedding":      cfg.Embedding,
-	} {
-		if slot == nil || slot.Ref == "" {
+	for _, row := range rows {
+		if row.Ref == "" {
 			continue
 		}
-		plain, err := unsealSecret(slot.APIKeySealed)
+		plain, err := unsealSecret(row.APIKeySealed)
 		if err != nil {
 			continue
 		}
-		TmPushOrgSlot(orgID, slotName, slot.Ref, slot.BaseURL, slot.Protocol, plain)
+		TmPushOrgSlot(orgID, row.Slot, row.Ref, row.BaseURL, row.Protocol, plain)
 	}
 }

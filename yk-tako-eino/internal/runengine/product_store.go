@@ -1016,25 +1016,7 @@ func (s *Store) GetRuntimeConfig(ctx context.Context, tenantID string) (runtimeC
 }
 
 func (s *Store) PutRuntimeConfig(ctx context.Context, tenantID, userID string, cfg runtimeConfig) error {
-	old, err := s.GetRuntimeConfig(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	sealed, err := sealSecrets(cfg.Secrets, old.Secrets)
-	if err != nil {
-		return err
-	}
-	cfg.Secrets = sealed
-	cfg = normalizeRuntime(cfg)
-	b, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	row := TenantSetting{TenantID: tenantID, Config: string(b), UpdatedBy: userID, UpdatedAt: time.Now()}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"config", "updated_by", "updated_at"}),
-	}).Create(&row).Error
+	return s.PutRuntimeConfigWithOrgSlots(ctx, tenantID, userID, cfg, nil)
 }
 
 // RuntimeConfigRecord 返回解开前的配置和库里的原文。配置版本用原文做哈希，改密文就会换缓存键。

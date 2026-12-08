@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -62,36 +63,36 @@ func (b hostBus) Subscribe(ctx context.Context, channel string, handle func(msg 
 
 // hostOrgSource 读组织级的配置。
 //
-// 组织级不是一张新表：它是 tenant_settings 里的 JSON 列（runtimeConfig）。
-// version 是那份原文的哈希——和今天 TenantModels 算缓存键用的是同一个口径。
+// 组织级两格（memory.extract / embedding）的真源是 org_model_slot_settings
+// （doc/109 §5.4，2026-12-08 拍板落独立表）；agent 那一格沿用 tenant_settings 的
+// ModelRef + Secrets（它同时是 run 的默认模型，不进记忆的格表）。
+// version 是表行的 version 列（D5）——不再用 runtime-config 原文哈希：
+// 哈希口径在换表后没有对应物，而且缓存键不该跟着 JSON 里任何无关改动一起失效。
 type hostOrgSource struct{ store *Store }
 
 func (s hostOrgSource) LookupOrgSlot(ctx context.Context, tenantID string, slot modelconfig.SlotName) (modelconfig.Slot, bool, string, error) {
-	cfg, raw, err := s.store.RuntimeConfigRecord(ctx, tenantID)
+	if slot != modelconfig.SlotMemoryExtract && slot != modelconfig.SlotEmbedding {
+		return modelconfig.Slot{}, false, "", nil
+	}
+	row, found, err := s.store.OrgModelSlot(ctx, tenantID, string(slot))
 	if err != nil {
 		return modelconfig.Slot{}, false, "", err
 	}
-	version := configVersion(raw)
-	var stored *runtimeSlot
-	switch slot {
-	case modelconfig.SlotMemoryExtract:
-		stored = cfg.MemoryExtract
-	case modelconfig.SlotEmbedding:
-		stored = cfg.Embedding
-	default:
+	version := ""
+	if found {
+		version = strconv.FormatInt(row.Version, 10)
+	}
+	if !found || strings.TrimSpace(row.Ref) == "" {
 		return modelconfig.Slot{}, false, version, nil
 	}
-	if stored == nil || strings.TrimSpace(stored.Ref) == "" {
-		return modelconfig.Slot{}, false, version, nil
-	}
-	key, err := unsealSecret(stored.APIKeySealed)
+	key, err := unsealSecret(row.APIKeySealed)
 	if err != nil {
 		return modelconfig.Slot{}, false, version, err
 	}
 	return modelconfig.Slot{
-		Ref:      stored.Ref,
-		BaseURL:  stored.BaseURL,
-		Protocol: stored.Protocol,
+		Ref:      row.Ref,
+		BaseURL:  row.BaseURL,
+		Protocol: row.Protocol,
 		APIKey:   key,
 	}, true, version, nil
 }

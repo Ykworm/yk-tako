@@ -155,9 +155,9 @@ func TenantEmbeddingSpaces(ctx context.Context, store *Store, tenantID, actorUse
 		eff.Level != modelconfig.LevelNone {
 		add(eff.Record.Ref, eff.Record.BaseURL)
 	}
-	// ② 组织级 embedding 的空间（组织里有人自己填了别的模型时，这一格也要跟着补）。
-	if cfg, _, err := store.RuntimeConfigRecord(ctx, tenantID); err == nil && cfg.Embedding != nil {
-		add(cfg.Embedding.Ref, cfg.Embedding.BaseURL)
+	// ② 组织级 embedding 的空间（真源：org_model_slot_settings，doc/109 §5.4）。
+	if row, found, err := store.OrgModelSlot(ctx, tenantID, string(modelconfig.SlotEmbedding)); err == nil && found {
+		add(row.Ref, row.BaseURL)
 	}
 	// ③ 本租户里每一位自己填了 embedding 的成员的空间。
 	users, err := store.ListTenantEmbeddingUsers(ctx, tenantID)
