@@ -140,6 +140,8 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.POST("/api/auth/refresh", s.auth.Refresh)
 	r.POST("/api/auth/logout", s.auth.RequireAuth(), s.auth.Logout)
 	r.GET("/api/auth/me", s.auth.RequireAuth(), s.auth.Me)
+	// 换票端点（tm 第二包 M6）：给 tm 控制台免登录用（doc/109 §7.2）。
+	r.POST("/api/auth/memory-token", s.auth.RequireAuth(), s.auth.MemoryToken)
 	if !sqlite {
 		r.POST("/api/auth/switch-tenant", s.auth.RequireAuth(), s.auth.SwitchTenant)
 	}

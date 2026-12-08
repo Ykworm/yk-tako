@@ -416,6 +416,8 @@ func (a *Auth) Signup(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
+	// tm 推送（tm 第二包 M6）：C 端一人组织从这里进 tm（§7.3：组织与用户随注册推）。
+	TmPushSignup(user.ID, tenant.ID, tenant.Name, member.Role)
 	writeEnvelope(c, http.StatusCreated, codeOK, "", signupData{
 		User:         userBody{ID: user.ID, Email: user.Email},
 		Tenant:       tenantBody{ID: tenant.ID, Kind: tenant.Kind, Name: tenant.Name},
@@ -961,6 +963,13 @@ func toItems(rows []MemberListing) []membershipItem {
 }
 
 func (t *tokenIssuer) issueAccessToken(userID, tenantID string, ver int) (string, int, error) {
+	return t.issueAccessTokenWithTTL(userID, tenantID, ver, t.ttl)
+}
+
+// issueAccessTokenWithTTL 签一张指定 TTL 的 access token。
+// 换票端点（POST /api/auth/memory-token）用它签 15 分钟短期票给 tm 控制台
+//（tm 第二包 M6；doc/109 §7.2：浏览器手里只有 cookie，换票是免登录的唯一通道）。
+func (t *tokenIssuer) issueAccessTokenWithTTL(userID, tenantID string, ver int, ttl time.Duration) (string, int, error) {
 	now := time.Now().UTC()
 	id, err := ulid.New(ulid.Now(), rand.Reader)
 	if err != nil {
@@ -972,7 +981,7 @@ func (t *tokenIssuer) issueAccessToken(userID, tenantID string, ver int) (string
 		"jti": id.String(),
 		"ver": ver,
 		"iat": now.Unix(),
-		"exp": now.Add(t.ttl).Unix(),
+		"exp": now.Add(ttl).Unix(),
 		"iss": "tako",
 		"aud": "tako-api",
 	}
@@ -980,7 +989,39 @@ func (t *tokenIssuer) issueAccessToken(userID, tenantID string, ver int) (string
 	if err != nil {
 		return "", 0, err
 	}
-	return signed, int(t.ttl.Seconds()), nil
+	return signed, int(ttl.Seconds()), nil
+}
+
+// memoryTokenData 是换票端点的响应体（契约用例 117）。
+type memoryTokenData struct {
+	AccessToken string `json:"accessToken"`
+	TokenType   string `json:"tokenType"`
+	ExpiresIn   int    `json:"expiresIn"`
+}
+
+// MemoryToken 是 POST /api/auth/memory-token：用当前会话换一张 15 分钟的短期
+// access token，给 tm 控制台免登录用（doc/109 §7.2；tm 第二包 M6）。
+func (a *Auth) MemoryToken(c *gin.Context) {
+	p, ok := principalFrom(c)
+	if !ok {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	user, err := a.store.GetUserByID(c.Request.Context(), p.UserID)
+	if err != nil || user.Disabled {
+		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		return
+	}
+	tok, exp, err := a.issuer.issueAccessTokenWithTTL(user.ID, p.TenantID, user.TokenVersion, 15*time.Minute)
+	if err != nil {
+		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return
+	}
+	writeEnvelope(c, http.StatusOK, codeOK, "", memoryTokenData{
+		AccessToken: tok,
+		TokenType:   "Bearer",
+		ExpiresIn:   exp,
+	})
 }
 
 func (t *tokenIssuer) parseAccessToken(raw string) (sub, tid string, ver int, err error) {

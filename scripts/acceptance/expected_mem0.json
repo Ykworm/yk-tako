@@ -1,0 +1,551 @@
+{
+  "provenance": {
+    "captured_from": "mem0ai 2.2.1 self-hosted (ref-agent/mem0 server/, uvicorn)",
+    "captured_at": "2026-12-08",
+    "auth": "AUTH_DISABLED=true（采集模式；tm 用平台 token，见施工包 §6.2 权限矩阵）",
+    "llm_embedder": "flow_v2_fake_model.py（64 维确定性向量；infer=true 的 content 依赖假 LLM 输出，形状为准）",
+    "placeholder_rules": {
+      "$uuid": "UUID4",
+      "$iso8601": "ISO 时间戳",
+      "$hash": "32 位十六进制",
+      "$float": "浮点分"
+    }
+  },
+  "deviations_registered": [
+    {
+      "id": 7,
+      "name": "PUT 之后的 id 语义",
+      "mem0": "原地改：同 id 内容变新",
+      "tm": "插新行（新 id）+ 旧行 superseded：旧 id 保留旧内容、新 id 是新内容；PUT 响应两边都是 {\"message\":\"Memory updated successfully!\"}（mem0 响应本就不含 id，字节可逐字一致）"
+    }
+  ],
+  "cases": [
+    {
+      "id": "get-configure",
+      "method": "GET",
+      "path": "/configure",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"version\":\"v1.1\",\"vector_store\":{\"provider\":\"pgvector\",\"config\":{\"host\":\"127.0.0.1\",\"port\":5433,\"dbname\":\"mem0_cap_vec\",\"user\":\"yuweikang\",\"password\":\"[redacted]\",\"collection_name\":\"memories\",\"embedding_model_dims\":64}},\"llm\":{\"provider\":\"openai\",\"config\":{\"api_key\":\"[redacted]\",\"temperature\":0.2,\"model\":\"gpt-5-mini\"}},\"embedder\":{\"provider\":\"openai\",\"config\":{\"api_key\":\"[redacted]\",\"model\":\"text-embedding-3-small\"}},\"history_db_path\":\"/Users/yuweikang/dev/ykcode/learn/yk-tako-tm2/tmp/mem0cap/history/history.db\"}",
+      "body_template": {
+        "version": "v1.1",
+        "vector_store": {
+          "provider": "pgvector",
+          "config": {
+            "host": "127.0.0.1",
+            "port": 5433,
+            "dbname": "mem0_cap_vec",
+            "user": "yuweikang",
+            "password": "[redacted]",
+            "collection_name": "memories",
+            "embedding_model_dims": 64
+          }
+        },
+        "llm": {
+          "provider": "openai",
+          "config": {
+            "api_key": "[redacted]",
+            "temperature": "$float",
+            "model": "gpt-5-mini"
+          }
+        },
+        "embedder": {
+          "provider": "openai",
+          "config": {
+            "api_key": "[redacted]",
+            "model": "text-embedding-3-small"
+          }
+        },
+        "history_db_path": "/Users/yuweikang/dev/ykcode/learn/yk-tako-tm2/tmp/mem0cap/history/history.db"
+      }
+    },
+    {
+      "id": "get-configure-providers",
+      "method": "GET",
+      "path": "/configure/providers",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"llm\":[\"openai\",\"anthropic\",\"gemini\"],\"embedder\":[\"openai\",\"gemini\"]}",
+      "body_template": {
+        "llm": [
+          "openai",
+          "anthropic",
+          "gemini"
+        ],
+        "embedder": [
+          "openai",
+          "gemini"
+        ]
+      }
+    },
+    {
+      "id": "post-memories-infer-false",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "I like hiking on weekends."
+          },
+          {
+            "role": "assistant",
+            "content": "Got it — noted."
+          }
+        ],
+        "user_id": "u_cap",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I like hiking on weekends.\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"},{\"id\":\"2bba4447-a12a-4fda-9372-ffd23773cd06\",\"memory\":\"Got it — noted.\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"assistant\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "I like hiking on weekends.",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          },
+          {
+            "id": "$uuid",
+            "memory": "Got it — noted.",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "assistant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "post-memories-infer-true",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "I play tennis on Sundays."
+          }
+        ],
+        "user_id": "u_cap",
+        "infer": true
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[]}",
+      "body_template": {
+        "results": []
+      }
+    },
+    {
+      "id": "post-memories-no-identifier",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "x"
+          }
+        ]
+      },
+      "status": 400,
+      "body_raw": "{\"detail\":\"At least one identifier (user_id, agent_id, run_id) is required.\"}",
+      "body_template": {
+        "detail": "At least one identifier (user_id, agent_id, run_id) is required."
+      }
+    },
+    {
+      "id": "post-memories-no-messages",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "user_id": "u_cap"
+      },
+      "status": 422,
+      "body_raw": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"messages\"],\"msg\":\"Field required\",\"input\":{\"user_id\":\"u_cap\"}}]}",
+      "body_template": {
+        "detail": [
+          {
+            "type": "missing",
+            "loc": [
+              "body",
+              "messages"
+            ],
+            "msg": "Field required",
+            "input": {
+              "user_id": "u_cap"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-memories-by-user",
+      "method": "GET",
+      "path": "/memories?user_id=u_cap",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I like hiking on weekends.\",\"hash\":\"39462fc330bc872fbc1724f9d3c56174\",\"metadata\":null,\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.061386+00:00\",\"user_id\":\"u_cap\",\"role\":\"user\"},{\"id\":\"2bba4447-a12a-4fda-9372-ffd23773cd06\",\"memory\":\"Got it — noted.\",\"hash\":\"53e73b0d3be79757d809449b5e873549\",\"metadata\":null,\"created_at\":\"2026-12-08T03:41:29.084497+00:00\",\"updated_at\":\"2026-12-08T03:41:29.084497+00:00\",\"user_id\":\"u_cap\",\"role\":\"assistant\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "I like hiking on weekends.",
+            "hash": "$hash",
+            "metadata": null,
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601",
+            "user_id": "u_cap",
+            "role": "user"
+          },
+          {
+            "id": "$uuid",
+            "memory": "Got it — noted.",
+            "hash": "$hash",
+            "metadata": null,
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601",
+            "user_id": "u_cap",
+            "role": "assistant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-memories-all",
+      "method": "GET",
+      "path": "/memories",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I like hiking on weekends.\",\"user_id\":\"u_cap\",\"agent_id\":null,\"run_id\":null,\"hash\":\"39462fc330bc872fbc1724f9d3c56174\",\"expiration_date\":null,\"metadata\":{\"role\":\"user\",\"text_lemmatized\":\"I like hiking on weekends.\"},\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.061386+00:00\"},{\"id\":\"2bba4447-a12a-4fda-9372-ffd23773cd06\",\"memory\":\"Got it — noted.\",\"user_id\":\"u_cap\",\"agent_id\":null,\"run_id\":null,\"hash\":\"53e73b0d3be79757d809449b5e873549\",\"expiration_date\":null,\"metadata\":{\"role\":\"assistant\",\"text_lemmatized\":\"Got it — noted.\"},\"created_at\":\"2026-12-08T03:41:29.084497+00:00\",\"updated_at\":\"2026-12-08T03:41:29.084497+00:00\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "I like hiking on weekends.",
+            "user_id": "u_cap",
+            "agent_id": null,
+            "run_id": null,
+            "hash": "$hash",
+            "expiration_date": null,
+            "metadata": {
+              "role": "user",
+              "text_lemmatized": "I like hiking on weekends."
+            },
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601"
+          },
+          {
+            "id": "$uuid",
+            "memory": "Got it — noted.",
+            "user_id": "u_cap",
+            "agent_id": null,
+            "run_id": null,
+            "hash": "$hash",
+            "expiration_date": null,
+            "metadata": {
+              "role": "assistant",
+              "text_lemmatized": "Got it — noted."
+            },
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-memories-topk",
+      "method": "GET",
+      "path": "/memories?user_id=u_cap&top_k=1",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I like hiking on weekends.\",\"hash\":\"39462fc330bc872fbc1724f9d3c56174\",\"metadata\":null,\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.061386+00:00\",\"user_id\":\"u_cap\",\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "I like hiking on weekends.",
+            "hash": "$hash",
+            "metadata": null,
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601",
+            "user_id": "u_cap",
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-memory-by-id",
+      "method": "GET",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I like hiking on weekends.\",\"hash\":\"39462fc330bc872fbc1724f9d3c56174\",\"metadata\":null,\"score\":null,\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.061386+00:00\",\"user_id\":\"u_cap\",\"role\":\"user\"}",
+      "body_template": {
+        "id": "$uuid",
+        "memory": "I like hiking on weekends.",
+        "hash": "$hash",
+        "metadata": null,
+        "score": null,
+        "created_at": "$iso8601",
+        "updated_at": "$iso8601",
+        "user_id": "u_cap",
+        "role": "user"
+      }
+    },
+    {
+      "id": "get-memory-404",
+      "method": "GET",
+      "path": "/memories/00000000-0000-0000-0000-000000000000",
+      "request": null,
+      "status": 200,
+      "body_raw": "null",
+      "body_template": "null"
+    },
+    {
+      "id": "post-search-filters",
+      "method": "POST",
+      "path": "/search",
+      "request": {
+        "query": "hiking",
+        "filters": {
+          "user_id": "u_cap"
+        }
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"2bba4447-a12a-4fda-9372-ffd23773cd06\",\"memory\":\"Got it — noted.\",\"hash\":\"53e73b0d3be79757d809449b5e873549\",\"metadata\":null,\"score\":0.5,\"created_at\":\"2026-12-08T03:41:29.084497+00:00\",\"updated_at\":\"2026-12-08T03:41:29.084497+00:00\",\"user_id\":\"u_cap\",\"role\":\"assistant\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "Got it — noted.",
+            "hash": "$hash",
+            "metadata": null,
+            "score": "$float",
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601",
+            "user_id": "u_cap",
+            "role": "assistant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "post-search-toplevel-userid",
+      "method": "POST",
+      "path": "/search",
+      "request": {
+        "query": "hiking",
+        "user_id": "u_cap"
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"2bba4447-a12a-4fda-9372-ffd23773cd06\",\"memory\":\"Got it — noted.\",\"hash\":\"53e73b0d3be79757d809449b5e873549\",\"metadata\":null,\"score\":0.5,\"created_at\":\"2026-12-08T03:41:29.084497+00:00\",\"updated_at\":\"2026-12-08T03:41:29.084497+00:00\",\"user_id\":\"u_cap\",\"role\":\"assistant\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "Got it — noted.",
+            "hash": "$hash",
+            "metadata": null,
+            "score": "$float",
+            "created_at": "$iso8601",
+            "updated_at": "$iso8601",
+            "user_id": "u_cap",
+            "role": "assistant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "post-search-no-filters",
+      "method": "POST",
+      "path": "/search",
+      "request": {
+        "query": "hiking"
+      },
+      "status": 400,
+      "body_raw": "{\"detail\":\"filters must contain at least one of: user_id, agent_id, run_id. Example: filters={'user_id': 'u1'}\"}",
+      "body_template": {
+        "detail": "filters must contain at least one of: user_id, agent_id, run_id. Example: filters={'user_id': 'u1'}"
+      }
+    },
+    {
+      "id": "put-memory",
+      "method": "PUT",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": {
+        "text": "I love hiking on Saturday mornings."
+      },
+      "status": 200,
+      "body_raw": "{\"message\":\"Memory updated successfully!\"}",
+      "body_template": {
+        "message": "Memory updated successfully!"
+      }
+    },
+    {
+      "id": "get-memory-after-put-same-id",
+      "method": "GET",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"memory\":\"I love hiking on Saturday mornings.\",\"hash\":\"bbf2e0ce0fbfeeef5ed7310f81fb0650\",\"metadata\":null,\"score\":null,\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.157906+00:00\",\"user_id\":\"u_cap\",\"role\":\"user\"}",
+      "body_template": {
+        "id": "$uuid",
+        "memory": "I love hiking on Saturday mornings.",
+        "hash": "$hash",
+        "metadata": null,
+        "score": null,
+        "created_at": "$iso8601",
+        "updated_at": "$iso8601",
+        "user_id": "u_cap",
+        "role": "user"
+      }
+    },
+    {
+      "id": "get-memory-history",
+      "method": "GET",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105/history",
+      "request": null,
+      "status": 200,
+      "body_raw": "[{\"id\":\"29e54f64-1916-4388-b106-d56e20133e0d\",\"memory_id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"old_memory\":null,\"new_memory\":\"I like hiking on weekends.\",\"event\":\"ADD\",\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.061386+00:00\",\"is_deleted\":false,\"actor_id\":null,\"role\":\"user\"},{\"id\":\"55c2a0f1-eb34-43ff-88c8-c38f1d11b09f\",\"memory_id\":\"4e27bf47-ef06-4655-b2d0-3ced32c3e105\",\"old_memory\":\"I like hiking on weekends.\",\"new_memory\":\"I love hiking on Saturday mornings.\",\"event\":\"UPDATE\",\"created_at\":\"2026-12-08T03:41:29.061386+00:00\",\"updated_at\":\"2026-12-08T03:41:29.157906+00:00\",\"is_deleted\":false,\"actor_id\":null,\"role\":\"user\"}]",
+      "body_template": [
+        {
+          "id": "$uuid",
+          "memory_id": "$uuid",
+          "old_memory": null,
+          "new_memory": "I like hiking on weekends.",
+          "event": "ADD",
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601",
+          "is_deleted": false,
+          "actor_id": null,
+          "role": "user"
+        },
+        {
+          "id": "$uuid",
+          "memory_id": "$uuid",
+          "old_memory": "I like hiking on weekends.",
+          "new_memory": "I love hiking on Saturday mornings.",
+          "event": "UPDATE",
+          "created_at": "$iso8601",
+          "updated_at": "$iso8601",
+          "is_deleted": false,
+          "actor_id": null,
+          "role": "user"
+        }
+      ]
+    },
+    {
+      "id": "delete-memory",
+      "method": "DELETE",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"Memory deleted successfully\"}",
+      "body_template": {
+        "message": "Memory deleted successfully"
+      }
+    },
+    {
+      "id": "get-memory-after-delete",
+      "method": "GET",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": null,
+      "status": 200,
+      "body_raw": "null",
+      "body_template": "null"
+    },
+    {
+      "id": "delete-memory-again",
+      "method": "DELETE",
+      "path": "/memories/4e27bf47-ef06-4655-b2d0-3ced32c3e105",
+      "request": null,
+      "status": 404,
+      "body_raw": "{\"detail\":\"Memory with id 4e27bf47-ef06-4655-b2d0-3ced32c3e105 not found\"}",
+      "body_template": {
+        "detail": "Memory with id 4e27bf47-ef06-4655-b2d0-3ced32c3e105 not found"
+      }
+    },
+    {
+      "id": "post-memories-seed-u2",
+      "method": "POST",
+      "path": "/memories",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Temp memory one."
+          }
+        ],
+        "user_id": "u_cap2",
+        "infer": false
+      },
+      "status": 200,
+      "body_raw": "{\"results\":[{\"id\":\"431962c8-0d10-4611-98a2-b609a3c657c1\",\"memory\":\"Temp memory one.\",\"event\":\"ADD\",\"actor_id\":null,\"role\":\"user\"}]}",
+      "body_template": {
+        "results": [
+          {
+            "id": "$uuid",
+            "memory": "Temp memory one.",
+            "event": "ADD",
+            "actor_id": null,
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "id": "delete-memories-by-user",
+      "method": "DELETE",
+      "path": "/memories?user_id=u_cap2",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"All relevant memories deleted\"}",
+      "body_template": {
+        "message": "All relevant memories deleted"
+      }
+    },
+    {
+      "id": "delete-memories-no-filter",
+      "method": "DELETE",
+      "path": "/memories",
+      "request": null,
+      "status": 400,
+      "body_raw": "{\"detail\":\"At least one identifier is required.\"}",
+      "body_template": {
+        "detail": "At least one identifier is required."
+      }
+    },
+    {
+      "id": "post-configure",
+      "method": "POST",
+      "path": "/configure",
+      "request": {
+        "llm": {
+          "provider": "openai",
+          "config": {
+            "model": "gpt-5-mini"
+          }
+        }
+      },
+      "status": 200,
+      "body_raw": "{\"message\":\"Configuration set successfully\"}",
+      "body_template": {
+        "message": "Configuration set successfully"
+      }
+    },
+    {
+      "id": "post-reset",
+      "method": "POST",
+      "path": "/reset",
+      "request": null,
+      "status": 200,
+      "body_raw": "{\"message\":\"All memories reset\"}",
+      "body_template": {
+        "message": "All memories reset"
+      }
+    }
+  ]
+}
