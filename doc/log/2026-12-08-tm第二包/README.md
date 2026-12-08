@@ -23,6 +23,7 @@
 - 子仓 `third_party/yk-tako-mem`：`tm/`（mem0 协议、/platform、双 token、console API、APMPlus 热换）、`cmd/tm/`（独立进程）、`console/`（Vue 五页）、memory/（表搬 tm schema、SearchMemories、写后同步向量化）、calllog/（取消保护）
 - 宿主 `yk-tako-eino`：`tmpush.go`（推送＋对账）、auth.go 换票端点与钩点、117 三件套、main.go（删 TAKO_MEMORY_MODEL）、验收脚本与实采真源
 - commit 映射与验收总账见 [doc/109 §12.4](../../109-记忆独立产品与模型配置.md)；业务码 122001–122009 见 [doc/40 §4.2j](../../40-响应信封统一.md)
+- **提交说明有一处写少了（不改历史，在此记档）**：子仓第一条 commit `90cd587` 的说明只提了「推送日志主键」这一个修复，代码里还包含下面第 2、3 条（mem0 三端视图拆分、tm 信封键序）——代码本身是全的，只是说明漏了这两项。
 
 ## 验收
 
