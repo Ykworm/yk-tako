@@ -44,3 +44,4 @@
 - [2026-11-28-98-Flow收尾超时与结果可见性](2026-11-28-98-Flow收尾超时与结果可见性/README.md)：cleanupCtx／getMedia／Replay／spill 五件施工留档。
 - [2026-11-28-Flow父会话可见性与spill诚实](2026-11-28-Flow父会话可见性与spill诚实/README.md)：read_flow 挂载放宽、通知入口对齐、spill 回执诚实三件施工留档。
 - [2026-11-28-施工环境清理](2026-11-28-施工环境清理/README.md)：测试残留进程／任务库／tmp 死件清理执行台账（含删库全量清单 evidence）。
+- [2026-12-08-tm第二包](2026-12-08-tm第二包/README.md)：doc/109 第二包（tm 独立服务＋/platform 推送＋控制台）施工留档——build＋施工期 handoff＋交付报告；当日验收通过并合并 main（`9f04b3f`），含修复的四个真产品 bug 与四项拍板。
