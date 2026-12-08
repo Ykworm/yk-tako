@@ -426,6 +426,9 @@ func main() {
 			log.Fatalf("agent defaults: %v", err)
 		}
 		log.Printf("redis %s + pg %s (runlive ttl %s, lease %s renew %s)", *redisAddr, *pgDSN, runliveTTL, *leaseTTL, *leaseRenew)
+		// tm 配置推送（tm 第二包 M6）：TAKO_TM_BASE_URL / TAKO_TM_SERVICE_SECRET
+		// 都非空才启用；未配置 = nil，全包无操作（行为与今天逐字节一致）。
+		runengine.InitTmPusher(store)
 	}
 	// 模型调用日志（doc/109 M7）：落库口指给引擎（run 的每一次模型调用、记忆抽取），
 	// 记忆内核那一路（向量化）在 app/memory.go 里转接同一个口。
@@ -632,16 +635,13 @@ func main() {
 	// Extract=off 不要求 broker（没有登记方，任务侧本来就没有流量）。
 	// markdown 模式两者都不碰（上面 ConfigureMemory 已把开关按关处理）。
 	if memCfg.Mode == runengine.MemoryModePipeline && memCfg.Extract {
-		memoryModelRef := strings.TrimSpace(os.Getenv("TAKO_MEMORY_MODEL"))
+		// 抽取模型回退 = 实例主模型（opened.Chat）。带租户的任务走租户装配：组织格为空时
+		// 也落到实例主模型加组织密钥——PG 模式下每条任务都带租户，正常路径到不了本闭包。
+		// TAKO_MEMORY_MODEL 已删（2026-12-08 用户拍板；doc/109 §5.1）：它名义上是实例级
+		// 抽取模型默认，实际上只在这条回退里被读，而回退只在任务不带租户、或没装配租户
+		// 模型时才用到——留着是一个基本走不到的配置项。
 		getModel := func(ctx context.Context) (model.BaseChatModel, error) {
-			if memoryModelRef == "" {
-				return opened.Chat, nil
-			}
-			inst, err := modelRegistryResolver{modelRegistry}.Get(ctx, memoryModelRef)
-			if err != nil {
-				return nil, err
-			}
-			return inst.Chat, nil
+			return opened.Chat, nil
 		}
 		stop, err := memRT.StartConsumer(ctx, getModel, counter, queueGroupSuffix)
 		if err != nil {
