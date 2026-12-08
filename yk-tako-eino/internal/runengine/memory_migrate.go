@@ -45,6 +45,35 @@ import (
 // memoryMigrateLockKey 是迁移锁的逻辑键（哈希后进 PG advisory lock）。
 const memoryMigrateLockKey = "tako-memory-migrate"
 
+// 文件名和容量与内核 markdown 工具同一套。改一边要改另一边。
+const (
+	memoryUserCap           = 1375
+	memoryWorkspaceCap      = 2200
+	memoryUserFileName      = "USER.md"
+	memoryWorkspaceFileName = "MEMORY.md"
+	memoryEntrySep          = "\n§\n"
+)
+
+// migResident 是迁移工具读当前形态 resident 行用的扫描结构。
+type migResident struct {
+	ID           string
+	TenantID     string
+	UserID       string
+	Workspace    string
+	Layer        string
+	Scope        string
+	Content      string
+	Quote        string
+	State        string
+	Source       string
+	SourceRunID  string
+	SourceSeq    int64
+	SupersededBy *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	LeftActiveAt *time.Time
+}
+
 // MigrateMemorySchema 是记忆层的存量迁移入口（启动装配期调一次）。
 //
 // 它**不是**「run 里隐式搬家」（doc/65 §6.2）——只在启动装配期跑，跑的是数据搬运，
@@ -283,7 +312,7 @@ func (s *Store) migrateLegacyNotes(ctx context.Context) error {
 			continue
 		}
 		// 个人/项目记忆 → resident 层。
-		item := MemoryItem{
+		item := migResident{
 			ID:          n.ID,
 			TenantID:    n.TenantID,
 			UserID:      n.UserID,
@@ -294,7 +323,7 @@ func (s *Store) migrateLegacyNotes(ctx context.Context) error {
 			Quote:       n.Quote,
 			State:       MemoryStateActive,
 			Source:      MemorySourceUser,
-			SourceRunID: RunID(n.SourceRunID),
+			SourceRunID: n.SourceRunID,
 			SourceSeq:   n.SourceSeq,
 			CreatedAt:   time.Now(),
 			UpdatedAt:   time.Now(),
@@ -428,7 +457,10 @@ func (s *Store) dropLegacyMemorySchema(ctx context.Context) error {
 	}
 	// 视图刚被删掉（删列的前置），**当场建回来**——迁移跑完这一轮启动就要能读视图，
 	// 不能等下一次启动的 EnsureMemoryIndexes。
-	if err := ensureMemoryViews(s.db.WithContext(ctx)); err != nil {
+	if memoryMigrateEnsureViews == nil {
+		return fmt.Errorf("记忆视图端口未装配")
+	}
+	if err := memoryMigrateEnsureViews(s.db.WithContext(ctx)); err != nil {
 		return fmt.Errorf("重建记忆视图：%w", err)
 	}
 	return nil
@@ -492,7 +524,6 @@ func RunMemoryModeMigration(ctx context.Context, target, pgDSN, root string, hoo
 		return fmt.Errorf("pg migrate：%w", err)
 	}
 	s := &Store{db: db}
-	s.ConfigureMemory(MemoryConfig{Workspace: root})
 	if err := s.MigrateMemorySchema(ctx); err != nil {
 		return fmt.Errorf("存量迁移：%w", err)
 	}
@@ -604,7 +635,7 @@ func migrationFilesHash(files []memoryMigrationFile) string {
 // 导出口径与常驻读契约一致：state='active' 且未过期（过期行不是当前态，
 // 搬进文件等于让它复活）。recall、历史链、removed 留痕不搬。
 func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) error {
-	var rows []MemoryItem
+	var rows []migResident
 	if err := s.db.WithContext(ctx).Raw(
 		`SELECT id, tenant_id, user_id, workspace, scope, content
 		   FROM memory_items
@@ -619,7 +650,7 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 	}
 	// 按 user/workspace 分组。同内容精确重复只留第一条（与 markdown add 的 no-op 同口径）。
 	type groupKey struct{ tenant, scope, subject string }
-	groups := map[groupKey][]MemoryItem{}
+	groups := map[groupKey][]migResident{}
 	var keys []groupKey
 	for _, r := range rows {
 		var subject string
@@ -679,13 +710,19 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 	// 全部文件预检（格式 + 预算）：任一不过 → 一个文件也不改。
 	var problems []string
 	for _, f := range files {
-		back, err := parseMemoryEntries(f.content)
+		if memoryMigrateParse == nil {
+			return fmt.Errorf("记忆迁移端口未装配")
+		}
+		back, err := memoryMigrateParse(f.content)
 		// 逐条比对而不是比 join 后的字符串：条目含分隔符时 join 结果相同但条目数不同。
 		if err != nil || !slices.Equal(back, f.entries) {
 			problems = append(problems, fmt.Sprintf("  %s：条目内容过不了规范形态往返（含分隔符或首尾空白）", f.relPath))
 			continue
 		}
-		if used := memoryEntriesRunes(f.entries); used > f.cap {
+		if memoryMigrateRunes == nil {
+			return fmt.Errorf("记忆迁移端口未装配")
+		}
+		if used := memoryMigrateRunes(f.entries); used > f.cap {
 			problems = append(problems, fmt.Sprintf("  %s：%d/%d rune 超预算", f.relPath, used, f.cap))
 		}
 	}
@@ -722,8 +759,8 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 	}
 	hash := migrationFilesHash(files)
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&MemoryItem{}).
-			Where("id IN ? AND state = 'active'", ids).
+		res := tx.Table("memory_items").
+			Where("id IN ? AND state = ?", ids, MemoryStateActive).
 			Updates(map[string]any{
 				"state":          MemoryStateArchived,
 				"left_active_at": gorm.Expr("COALESCE(left_active_at, now())"),
@@ -794,7 +831,10 @@ func (s *Store) importMarkdownToResidents(ctx context.Context, root string) erro
 			return fmt.Errorf("读 %s：%w", rel, err)
 		}
 		f.content = raw
-		f.entries, err = parseMemoryEntries(raw)
+		if memoryMigrateParse == nil {
+			return fmt.Errorf("记忆迁移端口未装配")
+		}
+		f.entries, err = memoryMigrateParse(raw)
 		if err != nil {
 			return fmt.Errorf("解析 %s（一个字节没动，库也没动）：%w", rel, err)
 		}

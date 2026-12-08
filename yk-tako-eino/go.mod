@@ -3,6 +3,7 @@ module yk-tako-eino
 go 1.27.0
 
 require (
+	github.com/Ykworm/yk-tako-mem v0.0.0-00010101000000-000000000000
 	github.com/cloudwego/eino v0.9.21
 	github.com/cloudwego/eino-ext/components/model/claude v0.1.26
 	github.com/cloudwego/eino-ext/components/model/openai v0.1.13
@@ -158,3 +159,5 @@ require (
 	modernc.org/memory v1.5.0 // indirect
 	modernc.org/sqlite v1.23.1 // indirect
 )
+
+replace github.com/Ykworm/yk-tako-mem => ./third_party/yk-tako-mem

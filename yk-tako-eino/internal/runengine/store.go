@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ykworm/yk-tako-mem/modelconfig"
 	"github.com/cloudwego/eino/schema"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
@@ -58,11 +59,17 @@ type Store struct {
 	rdb      *redis.Client
 	ttl      time.Duration
 	leaseTTL time.Duration
-	// memoryCfg 是长期记忆两线的运行配置（doc/29 §8）：启动装配期由 ConfigureMemory 写入一次，
-	// 之后只读。EndRun 用它决定是否登记抽取 job；Worker/Server 用它决定召回与预览的开关。
-	memoryCfg MemoryConfig
+	// memPorts 是记忆内核的口。app 装配；没装时记忆写路径跳过。
+	memPorts MemoryPorts
+	// memoryRecall 是每回合 BM25 召回开关（TAKO_MEMORY_RECALL）。和 rag 一样钉在 Store 上。
+	memoryRecall bool
+	memoryQuery  memoryBlockQuery
+	// rag 管对话检索（TAKO_RAG），不是记忆开关。记忆代码不读它。
+	rag bool
 	// tenantModels 是记忆抽取用的租户模型口。空的时候抽取仍走启动时的 getModel。
 	tenantModels *TenantModels
+	// modelCfg 是模型配置真源（doc/109 M4）。空的时候六个模型格端点回 121008。
+	modelCfg *modelconfig.Resolver
 	// workspaceRoot 是 -workspace 作业根（NewServer 装配时注入，与 Server.mediaRoot 同值）。
 	// 隔离组的工作区摘要要现读组目录 state.json 与验证证据（doc/74 §4.3）；
 	// 空 = 没有文件面（单测直接构造 Store），摘要退化为 pending/未运行。
@@ -96,6 +103,8 @@ type MigrationHooks struct {
 	DialogueModels      func(*gorm.DB) error
 	DialogueConstraints func(*gorm.DB) error
 	DialogueScopeIndex  func(*gorm.DB) error
+	MemoryModels        func(*gorm.DB) error
+	MemoryViews         func(*gorm.DB) error
 }
 
 // WorkspaceDeletionPort 是项目删除时对话侧的清理回调（同笔事务）。
@@ -135,6 +144,21 @@ func (s *Store) SetTenantModels(m *TenantModels) {
 	}
 }
 
+// SetModelConfig 注入模型配置真源（doc/109 M4）。没装时模型格端点回 121008。
+func (s *Store) SetModelConfig(r *modelconfig.Resolver) {
+	if s != nil {
+		s.modelCfg = r
+	}
+}
+
+// ModelConfig 返回模型配置真源。没装返回 nil。
+func (s *Store) ModelConfig() *modelconfig.Resolver {
+	if s == nil {
+		return nil
+	}
+	return s.modelCfg
+}
+
 func (s *Store) SetWorkspaceDeletionPort(p WorkspaceDeletionPort) {
 	if s != nil {
 		s.workspaceDeletionPort = p
@@ -166,6 +190,14 @@ func (s *Store) DialogueRecallPort() DialogueRecallPort {
 // Postgres 返回底层 PG 连接（仅组合根 app 使用，不得把 *Store 传给 dialogue）。
 func (s *Store) Postgres() *gorm.DB {
 	return s.db
+}
+
+// Redis 返回底层 Redis 连接（组合根装配模型配置真源的广播口时用）。
+func (s *Store) Redis() *redis.Client {
+	if s == nil {
+		return nil
+	}
+	return s.rdb
 }
 
 // OpenStore 建起两半并各自探活（main 的 fail fast：任一半不可达 = 引擎起不来，
@@ -893,7 +925,7 @@ ON CONFLICT (tenant_id, day) DO UPDATE SET tokens = tenant_usage_daily.tokens + 
 			// 幂等靠 dedup_key（postrun:<run_id>）：重复定稿（续跑再定稿）复用同一行，
 			// 不产生第二条任务。run_id 因此**不再全局唯一**（一个 run 可有 inrun/postrun/tidy 多条）。
 			// Postrun 开关（默认开）：Extract=on 仍可只跑 inrun，关掉定稿兜底。
-			if s.memoryCfg.Extract && s.memoryCfg.PostrunEnabled() && s.memoryCfg.Workspace != "" {
+			if s.memPorts.PostrunActive && s.memPorts.RegisterPostrun != nil {
 				var owner struct {
 					TenantID    string
 					UserID      string
@@ -902,20 +934,13 @@ ON CONFLICT (tenant_id, day) DO UPDATE SET tokens = tenant_usage_daily.tokens + 
 				if err := tx.Raw(`SELECT tenant_id, user_id, workspace_id FROM sessions WHERE id = ?`, sessionID).Scan(&owner).Error; err != nil {
 					return err
 				}
-				tid := owner.TenantID
-				if tid == "" {
-					tid = s.memoryCfg.TenantID
-				}
-				dedup := "postrun:" + string(runID)
-				if _, err := s.registerMemoryJob(ctx, tx, MemoryJobSpec{
-					RunID:       runID,
-					SessionID:   sessionID,
-					TenantID:    tid,
-					UserID:      owner.UserID,
-					Workspace:   owner.WorkspaceID,
-					Kind:        MemoryJobKindPostrun,
-					TargetLayer: MemoryLayerRecall,
-					DedupKey:    &dedup,
+				if err := s.memPorts.RegisterPostrun(ctx, tx, PostrunJob{
+					RunID:         runID,
+					SessionID:     sessionID,
+					TenantID:      owner.TenantID,
+					DefaultTenant: "default",
+					UserID:        owner.UserID,
+					Workspace:     owner.WorkspaceID,
 				}); err != nil {
 					return err
 				}
@@ -1162,7 +1187,15 @@ func (s *Store) Reset(ctx context.Context) (deleted int, err error) {
 				existing = append(existing, table)
 			}
 		}
-		base := `tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs`
+		if s.memPorts.TruncateAll != nil {
+			if err := s.memPorts.TruncateAll(ctx, tx); err != nil {
+				return err
+			}
+		}
+		base := `tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs`
+		if s.memPorts.TruncateAll == nil {
+			base = `tenant_invitations, tenant_agents, tenant_settings, tenant_usage_daily, audit_log, refresh_tokens, tenant_members, tenants, users, sessions, runs, run_model_messages, runlog_entries, memory_items, memory_jobs, run_journal, agent_orchestrations, agent_tasks, agent_task_links, agent_notifications, agent_notification_attempts, background_jobs`
+		}
 		if len(existing) > 0 {
 			base += ", " + strings.Join(existing, ", ")
 		}

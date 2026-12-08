@@ -74,6 +74,7 @@ func TestScanNoteInvisible(t *testing.T) {
 // 毒行打占位不进系统提示（doc/17 §7 四件之 3 的两端策略）。
 func TestRenderResidentMemorySnapshot(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	ws, err := s.CreateWorkspace(context.Background(), testOwner.TenantID, testOwner.UserID, "快照项目")
 	if err != nil {
 		t.Fatal(err)
@@ -244,6 +245,7 @@ func TestMigrateMemorySchemaIsIdempotent(t *testing.T) {
 func TestDeleteWorkspaceCascadeClearsScopedMemories(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
+	s.ConfigureMemory(MemoryConfig{TenantID: testOwner.TenantID, Workspace: t.TempDir(), Extract: true, Recall: true, Mode: MemoryModePipeline})
 	ws, err := s.CreateWorkspace(ctx, testOwner.TenantID, testOwner.UserID, "删除项目")
 	if err != nil {
 		t.Fatal(err)

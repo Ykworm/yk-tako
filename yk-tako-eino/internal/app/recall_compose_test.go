@@ -22,7 +22,7 @@ import (
 	"yk-tako-eino/internal/runengine"
 )
 
-func composeApp(t *testing.T, mem runengine.MemoryConfig) (*runengine.Store, *dialogue.DialogueStore, *runengine.Server) {
+func composeApp(t *testing.T, mem app.MemorySetup) (*runengine.Store, *dialogue.DialogueStore, *runengine.Server) {
 	t.Helper()
 	st, _ := openAppStore(t)
 	if err := st.Postgres().Exec(`CREATE EXTENSION IF NOT EXISTS pg_search CASCADE`).Error; err != nil {
@@ -34,8 +34,12 @@ func composeApp(t *testing.T, mem runengine.MemoryConfig) (*runengine.Store, *di
 	if mem.Workspace == "" {
 		mem.Workspace = "/tmp/ws-test"
 	}
-	st.ConfigureMemory(mem)
-	ds, err := app.ComposeDialogue(context.Background(), st.Postgres(), st, mem, nil)
+	mem.RAG = true
+	rt, err := app.ComposeMemory(st, mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := app.ComposeDialogue(context.Background(), st.Postgres(), st, mem.TenantID, mem.Workspace, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +47,7 @@ func composeApp(t *testing.T, mem runengine.MemoryConfig) (*runengine.Store, *di
 		t.Fatalf("EnsureDialogueIndex: %v", err)
 	}
 	if mem.Recall {
-		if err := st.EnsureMemoryIndexes(context.Background()); err != nil {
+		if err := rt.EnsureIndexes(context.Background()); err != nil {
 			t.Fatalf("EnsureMemoryIndexes: %v", err)
 		}
 	}
@@ -105,12 +109,13 @@ func addAppDialogueChunk(t *testing.T, st *runengine.Store, rid, sid, workspace,
 	}
 }
 
-// TestRecallMergedBlock：ComposeDialogue 注入的组合器把 memory 块放在前、dialogue 块放在后。
+// TestRecallMergedBlock：每轮召回只注入记忆块。对话检索改由 search_dialogue 工具触发，
+// 组合器不再挂 dialogue 半边（doc/108，2026-12-04）。
 func TestRecallMergedBlock(t *testing.T) {
 	ctx := context.Background()
-	mem := runengine.MemoryConfig{
+	mem := app.MemorySetup{
 		TenantID: "default", Workspace: "/tmp/ws-test",
-		Extract: true, Recall: true, RAG: true, Mode: runengine.MemoryModePipeline,
+		Extract: true, Recall: true, ModeRaw: "pipeline", Postrun: true,
 	}
 	st, _, _ := composeApp(t, mem)
 	seedAppMemory(t, st.Postgres(), "dev 库是 PostgreSQL 5433 端口", time.Now())
@@ -121,26 +126,18 @@ func TestRecallMergedBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.MemoryHits < 1 || res.DialogueHits < 1 {
-		t.Fatalf("两线都应命中: %+v\n%s", res, res.Block)
+	if res.MemoryHits < 1 || res.DialogueHits != 0 {
+		t.Fatalf("只应命中记忆: %+v\n%s", res, res.Block)
 	}
-	if !strings.Contains(res.Block, "<memory-context>") || !strings.Contains(res.Block, "<dialogue-context>") {
-		t.Fatalf("合并块缺标签:\n%s", res.Block)
-	}
-	memIdx := strings.Index(res.Block, "<memory-context>")
-	dlgIdx := strings.Index(res.Block, "<dialogue-context>")
-	if memIdx < 0 || dlgIdx < 0 || memIdx > dlgIdx {
-		t.Fatalf("memory 块应在 dialogue 块前面:\n%s", res.Block)
-	}
-	if !strings.Contains(res.Block, "\n\n") {
-		t.Fatalf("两块之间应有空行:\n%s", res.Block)
+	if !strings.Contains(res.Block, "<memory-context>") || strings.Contains(res.Block, "<dialogue-context>") {
+		t.Fatalf("召回块应只有记忆:\n%s", res.Block)
 	}
 }
 
 // TestWireDialogueHTTPQueryOff：组合根注入后，未挂 hybrid 运行时的 query 经 Router 回 409 119005。
 func TestWireDialogueHTTPQueryOff(t *testing.T) {
-	_, _, srv := composeApp(t, runengine.MemoryConfig{
-		TenantID: "default", Workspace: "/tmp/ws-test", RAG: true, Mode: runengine.MemoryModePipeline,
+	_, _, srv := composeApp(t, app.MemorySetup{
+		TenantID: "default", Workspace: "/tmp/ws-test", ModeRaw: "pipeline",
 	})
 	r := srv.RouterFor()
 	tok := signupToken(t, r)
@@ -156,8 +153,8 @@ func TestWireDialogueHTTPQueryOff(t *testing.T) {
 
 // TestWireDialogueHTTPStatusPGSearch：未挂 hybrid 运行时 status 只回 mode 与 coverage。
 func TestWireDialogueHTTPStatusPGSearch(t *testing.T) {
-	_, _, srv := composeApp(t, runengine.MemoryConfig{
-		TenantID: "default", Workspace: "/tmp/ws-test", RAG: true, Mode: runengine.MemoryModePipeline,
+	_, _, srv := composeApp(t, app.MemorySetup{
+		TenantID: "default", Workspace: "/tmp/ws-test", ModeRaw: "pipeline",
 	})
 	r := srv.RouterFor()
 	tok := signupToken(t, r)

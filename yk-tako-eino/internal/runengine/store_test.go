@@ -89,6 +89,7 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	// 让结果提交链能装配组工作区（doc/76 第 4 节后 shared 也走 Provider）。
 	store.SetWorkspaceRoot(t.TempDir())
 	attachFakeDialoguePorts(t, store)
+	installDefaultMemory(store)
 	t.Cleanup(func() { store.Close() })
 	store.resetRedisKeys(t)
 	return store, dsn

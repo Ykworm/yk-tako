@@ -697,7 +697,9 @@ func (h *agentSpecHandler) resolveSpecModel(ctx context.Context, spec AgentSpec)
 	if err != nil {
 		return nil, agentModelEntry{}, fmt.Errorf("model %q: %v", ref, err)
 	}
-	return wrapChatModel(inst.Chat, inst.Ref), agentModelEntry{ref: inst.Ref, translate: TranslatorFor(inst.Protocol)}, nil
+	// 子代理这一份模型：多数情况它已经被租户模型口包过（traced 标记在，包不过去）；
+	// 这里只是兜底包一次——级别与指纹由包住它的那一层给。
+	return wrapChatModel(inst.Chat, inst.Ref, agentCallMeta()), agentModelEntry{ref: inst.Ref, translate: TranslatorFor(inst.Protocol)}, nil
 }
 
 // subagentHandlers 是一条规格的 middleware。wire 紧挨折叠之前：折叠会换短 state.Messages，
@@ -814,4 +816,22 @@ func excludeFromPool(ctx context.Context, base []tool.BaseTool, drop []string) (
 		pool = append(pool, t)
 	}
 	return pool, nil
+}
+
+// dropMemoryAndSearchTools 从子代理入口快照里剔掉 memory 与 search_memory。
+// 工具名是记忆包的公开形状；过滤留在主循环，不 import 记忆包。
+func dropMemoryAndSearchTools(ctx context.Context, tools []tool.BaseTool) []tool.BaseTool {
+	out := make([]tool.BaseTool, 0, len(tools))
+	for _, t := range tools {
+		info, err := t.Info(ctx)
+		if err != nil {
+			out = append(out, t)
+			continue
+		}
+		if info.Name == "memory" || info.Name == "search_memory" {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }

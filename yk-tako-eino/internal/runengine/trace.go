@@ -10,6 +10,7 @@ import (
 
 	"yk-tako-eino/internal/observability"
 
+	"github.com/Ykworm/yk-tako-mem/calllog"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"go.opentelemetry.io/otel/attribute"
@@ -107,7 +108,10 @@ func splitModelRef(ref string) (string, string) {
 
 // wrapChatModel traces every model call. Already-traced models pass through so a
 // model resolved by more than one layer does not produce nested chat spans.
-func wrapChatModel(m model.BaseChatModel, ref string) model.BaseChatModel {
+//
+// meta 是「包的时候」交给包装器的身份（用途、来源、级别、密钥指纹——见 modelcall.go）。
+// 级别与指纹只有建客户端的那一刻知道，所以在这里一并交进来。
+func wrapChatModel(m model.BaseChatModel, ref string, meta modelCallMeta) model.BaseChatModel {
 	if m == nil {
 		return nil
 	}
@@ -115,7 +119,7 @@ func wrapChatModel(m model.BaseChatModel, ref string) model.BaseChatModel {
 		return m
 	}
 	provider, name := splitModelRef(ref)
-	return &tracedChatModel{inner: m, provider: provider, model: name, ref: ref}
+	return &tracedChatModel{inner: m, provider: provider, model: name, ref: ref, meta: meta}
 }
 
 type tracedChatModel struct {
@@ -123,6 +127,7 @@ type tracedChatModel struct {
 	provider string
 	model    string
 	ref      string
+	meta     modelCallMeta
 }
 
 func (m *tracedChatModel) traced() {}
@@ -155,14 +160,19 @@ func (m *tracedChatModel) Generate(ctx context.Context, input []*schema.Message,
 	span.SetAttributes(attribute.Bool(attrIsStreaming, false))
 	observability.SetMessages(span, "gen_ai.input.messages", stripSystem(input))
 	observability.SetSystemInstructions(span, joinSystem(input))
+	reqStart := time.Now()
 	out, err := m.inner.Generate(ctx, input, opts...)
+	elapsed := time.Since(reqStart)
 	if err != nil {
 		finishSpan(span, err)
+		m.recordModelCall(ctx, 0, 0, elapsed, err)
 		return nil, err
 	}
+	in, outTok, _ := outputTokens(out, usageOf(out))
 	m.recordOutput(span, out, 0, 0)
 	span.SetStatus(codes.Ok, "")
 	span.End()
+	m.recordModelCall(ctx, in, outTok, elapsed, nil)
 	return out, nil
 }
 
@@ -175,6 +185,7 @@ func (m *tracedChatModel) Stream(ctx context.Context, input []*schema.Message, o
 	stream, err := m.inner.Stream(ctx, input, opts...)
 	if err != nil {
 		finishSpan(span, err)
+		m.recordModelCall(ctx, 0, 0, time.Since(reqStart), err)
 		return nil, err
 	}
 	copies := stream.Copy(2)
@@ -192,6 +203,7 @@ func (m *tracedChatModel) Stream(ctx context.Context, input []*schema.Message, o
 			}
 			if rerr != nil {
 				finishSpan(span, rerr)
+				m.recordModelCall(ctx, 0, 0, time.Since(reqStart), rerr)
 				return
 			}
 			if firstAt.IsZero() {
@@ -210,6 +222,7 @@ func (m *tracedChatModel) Stream(ctx context.Context, input []*schema.Message, o
 		merged, merr := schema.ConcatMessages(chunks)
 		if merr != nil {
 			finishSpan(span, merr)
+			m.recordModelCall(ctx, 0, 0, time.Since(reqStart), merr)
 			return
 		}
 		var ttft time.Duration
@@ -217,10 +230,51 @@ func (m *tracedChatModel) Stream(ctx context.Context, input []*schema.Message, o
 			ttft = firstAt.Sub(reqStart)
 			span.SetAttributes(attribute.Float64(attrTTFT, ttft.Seconds()))
 		}
-		m.recordOutputWithFinish(span, merged, usage, finish, time.Since(reqStart), ttft)
+		elapsed := time.Since(reqStart)
+		m.recordOutputWithFinish(span, merged, usage, finish, elapsed, ttft)
 		span.SetStatus(codes.Ok, "")
+		in, outTok, _ := outputTokens(merged, usage)
+		m.recordModelCall(ctx, in, outTok, elapsed, nil)
 	}()
 	return copies[0], nil
+}
+
+// recordModelCall 把这一次模型调用交给落库口（doc/109 M7）。
+//
+// 落库口是尽力而为的：写失败只打一条日志，**绝不影响调用方**。
+func (m *tracedChatModel) recordModelCall(ctx context.Context, inTok, outTok int, elapsed time.Duration, callErr error) {
+	sink := ModelCallSink
+	if sink == nil {
+		return
+	}
+	tenantID, userID := m.meta.TenantID, m.meta.UserID
+	if p, ok := ctx.Value(principalKey).(principal); ok {
+		// ctx 里的 principal 是「此刻是谁在调」——比包里那一份更近。
+		tenantID, userID = p.TenantID, p.UserID
+	}
+	runID := ""
+	if box := noteBoxFrom(ctx); box != nil {
+		runID = string(box.run)
+	}
+	rec := calllog.Record{
+		TenantID:         tenantID,
+		UserID:           userID,
+		Purpose:          m.meta.Purpose,
+		Origin:           m.meta.Origin,
+		Ref:              m.ref,
+		KeyFP:            m.meta.KeyFP,
+		Level:            m.meta.Level,
+		RunID:            runID,
+		PromptTokens:     inTok,
+		CompletionTokens: outTok,
+		TotalTokens:      inTok + outTok,
+		DurationMS:       int(elapsed.Milliseconds()),
+		OK:               callErr == nil,
+		ErrCode:          modelErrText(callErr, m.meta.maskKeys),
+	}
+	if err := sink(ctx, rec); err != nil {
+		logModelCallFailure(err)
+	}
 }
 
 func (m *tracedChatModel) recordOutput(span trace.Span, out *schema.Message, ttft, elapsed time.Duration) {
@@ -234,12 +288,7 @@ func (m *tracedChatModel) recordOutputWithFinish(span trace.Span, out *schema.Me
 		span.SetAttributes(attribute.String(attrFinishOne, finish))
 	}
 	span.SetAttributes(attribute.String(attrResponseMdl, m.model))
-	in, outTok := usageTokens(usage)
-	estimated := false
-	if in == 0 && outTok == 0 && out != nil {
-		outTok = estimateTokens(out.Content + out.ReasoningContent)
-		estimated = outTok > 0
-	}
+	in, outTok, estimated := outputTokens(out, usage)
 	span.SetAttributes(
 		attribute.Int(attrInputTok, in),
 		attribute.Int(attrOutputTok, outTok),
@@ -254,6 +303,19 @@ func (m *tracedChatModel) recordOutputWithFinish(span trace.Span, out *schema.Me
 	if ttft > 0 && outTok > 1 && elapsed > ttft {
 		span.SetAttributes(attribute.Float64(attrTPOT, (elapsed-ttft).Seconds()/float64(outTok-1)))
 	}
+}
+
+// outputTokens 算这一次的输入输出 token。
+//
+// 厂商没回用量时按输出估算（estimated=true）。**span 属性与模型调用日志共用它**——
+// 两处口径必须一样，否则日志里的 token 与 trace 里的对不上。
+func outputTokens(out *schema.Message, usage *schema.TokenUsage) (in int, outTok int, estimated bool) {
+	in, outTok = usageTokens(usage)
+	if in == 0 && outTok == 0 && out != nil {
+		outTok = estimateTokens(out.Content + out.ReasoningContent)
+		estimated = outTok > 0
+	}
+	return in, outTok, estimated
 }
 
 func usageOf(m *schema.Message) *schema.TokenUsage {
@@ -314,5 +376,5 @@ func joinSystem(msgs []*schema.Message) string {
 
 // WrapChatModel exposes the tracing wrapper to the entry point (memory extractor).
 func WrapChatModel(m model.BaseChatModel, ref string) model.BaseChatModel {
-	return wrapChatModel(m, ref)
+	return wrapChatModel(m, ref, agentCallMeta())
 }

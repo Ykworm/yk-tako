@@ -157,8 +157,9 @@ func TestSearchDialogueRegistrationGate(t *testing.T) {
 	poolNames := func(t *testing.T, rag, withPort bool) map[string]bool {
 		t.Helper()
 		store := newTestStore(t, testLease, testTTL)
+		store.SetRAG(rag)
 		store.ConfigureMemory(MemoryConfig{
-			TenantID: "default", Workspace: root, RAG: rag, Mode: MemoryModePipeline,
+			TenantID: "default", Workspace: root, Mode: MemoryModePipeline,
 		})
 		if withPort {
 			store.SetDialogueRecallPort(&stubDialoguePort{})

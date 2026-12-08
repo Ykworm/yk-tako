@@ -101,7 +101,7 @@ echo "  新会话回答（当前态已删，模型应答不知道或泛答）：
 # search_dialogue 工具。预览端点与 Worker 注入同一个 Composer——dialogue 半边摘除后
 # dialogueHits 恒 0、块不含 dialogue-context；这里断言的就是这个拍定语义（不是故障）。
 DH=$(curl -sS "$B/api/memory/recall?q=喜欢喝茶" -H "Authorization: Bearer $TOK" | jq -r '.data.dialogueHits')
-eq "${DH:-?}" "0" "对话 push 注入退役：recall 预览 dialogueHits=0（doc/108）"
+eq "对话 push 注入退役：recall 预览 dialogueHits=0（doc/108）" "0" "${DH:-?}"
 
 eq "全程没有 failed 记忆任务" "0" "$(ml_sql "SELECT count(*) FROM memory_jobs WHERE tenant_id='$TEN' AND status='failed'")"
 ml_summary

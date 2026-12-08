@@ -51,7 +51,11 @@ func (s *Server) postMemoryClear(c *gin.Context) {
 			return
 		}
 	}
-	items, jobs, err := s.store.ClearMemoryForPrincipal(c.Request.Context(), p.TenantID, p.UserID, workspace)
+	if s.store.memPorts.Clear == nil {
+		internal(c, errors.New("memory ports 未装配"))
+		return
+	}
+	items, jobs, err := s.store.memPorts.Clear(c.Request.Context(), p.TenantID, p.UserID, workspace)
 	if err != nil {
 		if errors.Is(err, ErrMemoryModeUnsupported) {
 			writeEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)

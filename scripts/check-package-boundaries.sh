@@ -19,10 +19,49 @@ module_imports() {
 }
 
 # ── 1. go list 允许列表 ─────────────────────────────────────────────────────
-bad=$(module_imports ./internal/runengine | grep -E '^internal/(dialogue|app)$' || true)
+bad=$(module_imports ./internal/runengine | grep -E '^internal/(dialogue|app|memory)$' || true)
 if [ -n "$bad" ]; then
   echo "FAIL: runengine 生产代码 import 了 $bad"
   fail=1
+fi
+
+# doc/109 M3 之后这条规则要真的被执行：runengine 生产代码不得 import **记忆内核**
+# （子仓 github.com/Ykworm/yk-tako-mem/memory）。内核要能被单独抽出去复用，不能反向依赖引擎。
+#
+# 只禁内核那一个包：同仓的 modelconfig（模型配置真源）与 calllog（模型调用日志）是**宿主侧**
+# 的东西——它们住在 tm 仓里，但不是内核，runengine import 它们是允许的。
+# 上面那条 module_imports 只看 yk-tako-eino/ 前缀的 import，够不着子仓，所以这里单独查。
+mem_kernel=$(go list -f '{{ range .Imports }}{{ println . }}{{ end }}' ./internal/runengine 2>/dev/null \
+  | grep '^github.com/Ykworm/yk-tako-mem/memory' || true)
+if [ -n "$mem_kernel" ]; then
+  echo "FAIL: runengine 生产代码 import 了记忆内核（内核不得反向依赖引擎）:"
+  echo "$mem_kernel"
+  fail=1
+fi
+
+# doc/109 M0：internal/memory（迁出途中）只许标准库／第三方／本树；不得 import runengine/app/dialogue/config。
+# 目录尚不存在时跳过（空集）。M3 之后改成检查 github.com/Ykworm/yk-tako-mem/... 不得 import yk-tako-eino/...。
+if [ -d internal/memory ]; then
+  mem_bad=$(go list -f '{{ range .Imports }}{{ println . }}{{ end }}' ./internal/memory/... 2>/dev/null \
+    | grep '^yk-tako-eino/' | grep -vE '^yk-tako-eino/internal/memory(/|$)' || true)
+  if [ -n "$mem_bad" ]; then
+    echo "FAIL: internal/memory 依赖越界（只允许本树／标准库／第三方）:"
+    echo "$mem_bad"
+    fail=1
+  fi
+fi
+
+# 子仓库已就位时：yk-tako-mem 任何包不得 import yk-tako-eino。
+if [ -d third_party/yk-tako-mem ] && [ -f third_party/yk-tako-mem/go.mod ]; then
+  (
+    cd third_party/yk-tako-mem
+    cross=$(go list -f '{{ range .Imports }}{{ println . }}{{ end }}' ./... 2>/dev/null | grep '^yk-tako-eino/' || true)
+    if [ -n "$cross" ]; then
+      echo "FAIL: yk-tako-mem 不得 import yk-tako-eino:"
+      echo "$cross"
+      exit 1
+    fi
+  ) || fail=1
 fi
 
 # §4.2 要求 retrieval/hybrid/consumer 的 OTel span 随函数迁入 dialogue（attribute 不变），
@@ -42,7 +81,9 @@ if [ -n "$bad" ]; then
   fail=1
 fi
 
-bad=$(module_imports ./internal/app | grep -vE '^internal/(runengine|dialogue|httpapi|config|observability)$' || true)
+# app 允许 memory／modelconfig／calllog（doc/109：装配根注入内核）。迁出途中是 internal/memory；
+# M3 之后走 github.com/Ykworm/yk-tako-mem/...，不再出现在 module_imports 的 yk-tako-eino/ 列表里。
+bad=$(module_imports ./internal/app | grep -vE '^internal/(runengine|dialogue|httpapi|config|observability|memory)$' || true)
 if [ -n "$bad" ]; then
   echo "FAIL: app 依赖越界:"
   echo "$bad"

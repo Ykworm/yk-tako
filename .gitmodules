@@ -1,0 +1,3 @@
+[submodule "yk-tako-eino/third_party/yk-tako-mem"]
+	path = yk-tako-eino/third_party/yk-tako-mem
+	url = https://github.com/Ykworm/yk-tako-mem.git

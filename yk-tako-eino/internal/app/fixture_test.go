@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ykworm/yk-tako-mem/memory"
 	"github.com/oklog/ulid/v2"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -98,7 +99,7 @@ func seedAppMemory(t *testing.T, db *gorm.DB, content string, at time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	it := runengine.MemoryItem{
+	it := memory.MemoryItem{
 		ID: "mem_test_" + strings.ToLower(id.String()), TenantID: "default", UserID: "u1",
 		Workspace: "/tmp/ws-test", Layer: runengine.MemoryLayerRecall, Scope: runengine.MemoryScopeUser,
 		State: runengine.MemoryStateActive, Source: runengine.MemorySourceExtracted, Content: content,

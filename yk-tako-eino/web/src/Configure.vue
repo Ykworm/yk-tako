@@ -1,9 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, type AgentRow, type McpItem, type McpServer, type RuntimeConfig, type ToolPolicy } from './configureApi'
-import { authState, loginWithPassword, readTenant } from './auth'
+import {
+  api,
+  deleteMyModelSlot,
+  getMyEffectiveModelSlots,
+  getMyModelSlots,
+  putMyModelSlot,
+  type AgentRow,
+  type McpItem,
+  type McpServer,
+  type ModelSlotEffective,
+  type ModelSlotName,
+  type ModelSlotView,
+  type ModelSlotWrite,
+  type RuntimeConfig,
+  type ToolPolicy,
+} from './configureApi'
+import { authState, loginWithPassword, readTenant, tenantState } from './auth'
 import ConfirmDialog from './ConfirmDialog.vue'
 import MembersView from './MembersView.vue'
+import ModelSlotCard from './ModelSlotCard.vue'
+import { SLOT_META, SLOT_ORDER, slotErrorText } from './modelSlot'
 
 const props = defineProps<{ page: 'agents' | 'team' }>()
 
@@ -34,6 +51,12 @@ function show(_status: number, message: string, code: number) {
   banner.value = code === 0 ? '' : message || '请求失败'
 }
 
+// 模型配置面的失败提示：message 是服务端给的中文提示，直接弹给用户；
+// 只在 121005 上补一句「密钥要重新填一次」（见 modelSlot.ts 的说明）。
+function showSlotError(code: number, message: string) {
+  banner.value = slotErrorText(code, message)
+}
+
 async function login() {
   banner.value = ''
   busy.value = true
@@ -52,9 +75,12 @@ async function login() {
 }
 
 const tab = ref<'root' | 'subagent'>('root')
-const teamSub = ref<'settings' | 'members'>(
-  sessionStorage.getItem('tako.team.sub.' + readTenant().id) === 'members' ? 'members' : 'settings',
-)
+// 团队设置页下面三个标签：设置（组织级配置）、我的模型（用户自己的三格）、成员。
+// 「我的模型」对全体成员开放——它只改自己那一份，跟是不是管理员无关。
+const teamSub = ref<'settings' | 'mine' | 'members'>((() => {
+  const saved = sessionStorage.getItem('tako.team.sub.' + readTenant().id)
+  return saved === 'members' || saved === 'mine' ? saved : 'settings'
+})())
 watch(teamSub, (value) => {
   const id = readTenant().id
   if (id) sessionStorage.setItem('tako.team.sub.' + id, value)
@@ -286,7 +312,7 @@ async function loadConfig() {
     return
   }
   const cfg = res.body.data.config
-  savedConfig = cfg
+  savedConfig.value = cfg
   modelRef.value = cfg.modelRef || ''
   network.value = !!cfg.sandbox?.network
   const secrets = cfg.secrets || {}
@@ -337,7 +363,10 @@ function confirmRemoveSecret() {
 // 保存某张卡片时，其它卡片用这份「已保存的值」而不是「当前编辑中的值」——
 // 否则在「模型」卡片点保存，会把「密钥」卡片里还没保存的编辑一起提交，
 // 「每张卡片各有各的保存」就名存实亡了（用户只想存模型，密钥却被改了）。
-let savedConfig: RuntimeConfig | null = null
+//
+// 它是 ref 而不是普通变量：组织级那两张卡片在模板里读它（显示已配置的那一份），
+// 普通变量改了不会触发重渲染，保存完卡片还是旧的。
+const savedConfig = ref<RuntimeConfig | null>(null)
 
 // secretsPayload 把这张表拼成请求体里的 secrets。三条规则（doc/48 C2）：
 //   ① 标记删除的 → ''（服务端 = 删掉这把）
@@ -403,7 +432,7 @@ async function saveConfig(what: 'model' | 'secrets' | 'mcp') {
       banner.value = '密钥名不能为空'
       return
     }
-    const mcpServers = what === 'mcp' ? mcpPayload() : (savedConfig?.mcpServers ?? {})
+    const mcpServers = what === 'mcp' ? mcpPayload() : (savedConfig.value?.mcpServers ?? {})
     if (what === 'mcp' && !mcpServers) {
       banner.value = 'MCP 环境要写成 KEY=VALUE，一行一个'
       return
@@ -411,10 +440,10 @@ async function saveConfig(what: 'model' | 'secrets' | 'mcp') {
     // 只提交**这张卡片**的编辑结果；其它块用服务端已保存的值原样带回
     // （secrets 里是掩码 '••••'，服务端认它 = 保留原值）。
     const body = {
-      modelRef: what === 'model' ? modelRef.value.trim() : (savedConfig?.modelRef ?? ''),
+      modelRef: what === 'model' ? modelRef.value.trim() : (savedConfig.value?.modelRef ?? ''),
       mcpServers: mcpServers ?? {},
-      secrets: what === 'secrets' ? secretsPayload() : (savedConfig?.secrets ?? {}),
-      sandbox: what === 'model' ? { network: network.value } : (savedConfig?.sandbox ?? { network: false }),
+      secrets: what === 'secrets' ? secretsPayload() : (savedConfig.value?.secrets ?? {}),
+      sandbox: what === 'model' ? { network: network.value } : (savedConfig.value?.sandbox ?? { network: false }),
     }
     const res = await api<{ config: RuntimeConfig }>('PUT', `/api/tenants/${tenant.value.id}/runtime-config`, body)
     if (res.body.code !== 0) {
@@ -424,8 +453,8 @@ async function saveConfig(what: 'model' | 'secrets' | 'mcp') {
     // **不要整份 loadConfig()**：那会把用户在**其它卡片**里还没保存的编辑一起冲掉
     // （在「密钥」卡片点保存 → 「模型」卡片里刚填的模型被覆盖回旧值 = 用户白填了）。
     // 这里只更新「已保存值」里刚提交的那一块，编辑框保持原样。
-    savedConfig = {
-      ...((savedConfig ?? {}) as RuntimeConfig),
+    savedConfig.value = {
+      ...((savedConfig.value ?? {}) as RuntimeConfig),
       ...(what === 'model' ? { modelRef: body.modelRef, sandbox: body.sandbox } : {}),
       ...(what === 'secrets' ? { secrets: body.secrets } : {}),
       ...(what === 'mcp' ? { mcpServers: body.mcpServers } : {}),
@@ -438,6 +467,156 @@ async function saveConfig(what: 'model' | 'secrets' | 'mcp') {
     // **不再自动重测连接**：保存这个动作不该顺带拉起 MCP 子进程、也不该变慢。
     // 连接状态是探针结果，用户想看就点「测试已保存的配置」。
     flash(what === 'model' ? '模型已保存' : what === 'secrets' ? '密钥已保存' : 'MCP 已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+// ===== 模型配置面（doc/109 第一包 M4；契约 tmp/109-tako-mem/契约-模型配置面.md）=====
+
+// 组织级那两格只有主人和管理员能改（契约 §9）。成员看得到自己那三格（「我的模型」标签页）。
+// 角色取 tenantState（活的）：成员页那边改了角色（rememberRole）之后，这一页也跟着变。
+const isAdmin = computed(() => {
+  const role = tenantState.value.role || tenant.value.role
+  return role === 'owner' || role === 'admin'
+})
+
+// 「我的模型」：用户自己那三格 + 它们此刻生效的那一份。
+const mySlots = ref<Record<ModelSlotName, ModelSlotView | null>>({
+  agent: null,
+  'memory.extract': null,
+  embedding: null,
+})
+const myEffective = ref<Partial<Record<ModelSlotName, ModelSlotEffective>>>({})
+
+async function loadMySlots() {
+  if (!loggedIn.value) return
+  const [views, eff] = await Promise.all([getMyModelSlots(), getMyEffectiveModelSlots()])
+  if (!views.ok) {
+    showSlotError(views.code, views.message)
+    return
+  }
+  if (views.data) mySlots.value = views.data.slots
+  if (!eff.ok) {
+    showSlotError(eff.code, eff.message)
+    return
+  }
+  if (eff.data) myEffective.value = eff.data.slots
+  banner.value = ''
+}
+
+async function saveMySlot(slot: ModelSlotName, payload: ModelSlotWrite) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await putMyModelSlot(slot, payload)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadMySlots()
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function removeMySlot(slot: ModelSlotName) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await deleteMyModelSlot(slot)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadMySlots()
+    flash('已删除')
+  } finally {
+    busy.value = false
+  }
+}
+
+// 组织级的两格走 runtime-config 的**整份** PUT（契约 §7）。
+// body 里只带被改的那一格：另一格**缺席** = 不动它（契约 §7 的兼容规矩——
+// 「保存模型设置」那张老卡片也不带这两个键，免得顺手把配好的格抹掉）。
+type OrgSlotKey = 'memoryExtract' | 'embedding'
+
+function orgSlotView(key: OrgSlotKey): ModelSlotView | null {
+  return savedConfig.value?.[key] ?? null
+}
+
+// 服务端的 PUT 回的是整份配置（跟 GET 同一个形状），新键在里面。
+// 万一某一版后端没把新键回给前端，就用刚才送出去的内容拼一份出来——
+// 不然保存成功了卡片却显示「未配置」，用户会以为没存上。
+function orgSlotFallback(key: OrgSlotKey, payload: ModelSlotWrite): ModelSlotView {
+  const prev = savedConfig.value?.[key]
+  return {
+    ref: payload.ref,
+    baseUrl: payload.baseUrl ?? '',
+    protocol: payload.protocol ?? '',
+    // 密钥：给了空串 = 清掉了，指纹就没了；没给新值就沿用旧的指纹。
+    keyFP: payload.apiKey === '' ? '' : prev?.keyFP ?? '',
+  }
+}
+
+async function saveOrgSlot(key: OrgSlotKey, payload: ModelSlotWrite) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await api<{ config: RuntimeConfig }>('PUT', `/api/tenants/${tenant.value.id}/runtime-config`, {
+      modelRef: savedConfig.value?.modelRef ?? '',
+      mcpServers: savedConfig.value?.mcpServers ?? {},
+      secrets: savedConfig.value?.secrets ?? {},
+      sandbox: savedConfig.value?.sandbox ?? { network: false },
+      [key]: payload,
+    })
+    if (res.body.code !== 0) {
+      showSlotError(res.body.code, res.body.message)
+      return
+    }
+    const cur: RuntimeConfig = savedConfig.value ?? {
+      modelRef: '',
+      mcpServers: {},
+      secrets: {},
+      sandbox: { network: false },
+    }
+    const next = res.body.data?.config?.[key] ?? orgSlotFallback(key, payload)
+    savedConfig.value = key === 'memoryExtract' ? { ...cur, memoryExtract: next } : { ...cur, embedding: next }
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+// 清掉组织级的一格：body 里给 null = 清空这一格（契约 §7）。
+async function removeOrgSlot(key: OrgSlotKey) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await api<{ config: RuntimeConfig }>('PUT', `/api/tenants/${tenant.value.id}/runtime-config`, {
+      modelRef: savedConfig.value?.modelRef ?? '',
+      mcpServers: savedConfig.value?.mcpServers ?? {},
+      secrets: savedConfig.value?.secrets ?? {},
+      sandbox: savedConfig.value?.sandbox ?? { network: false },
+      [key]: null,
+    })
+    if (res.body.code !== 0) {
+      showSlotError(res.body.code, res.body.message)
+      return
+    }
+    const cur: RuntimeConfig = savedConfig.value ?? {
+      modelRef: '',
+      mcpServers: {},
+      secrets: {},
+      sandbox: { network: false },
+    }
+    savedConfig.value = key === 'memoryExtract' ? { ...cur, memoryExtract: null } : { ...cur, embedding: null }
+    flash('已删除')
   } finally {
     busy.value = false
   }
@@ -474,6 +653,8 @@ async function reload() {
   else if (teamSub.value === 'settings') {
     await loadConfig()
     await testMcp()
+  } else if (teamSub.value === 'mine') {
+    await loadMySlots()
   }
 }
 
@@ -492,6 +673,17 @@ watch(() => props.page, () => {
 watch(teamSub, () => {
   banner.value = ''
   if (props.page === 'team' && loggedIn.value && teamSub.value === 'settings') void reload()
+  else if (props.page === 'team' && loggedIn.value && teamSub.value === 'mine') void loadMySlots()
+})
+
+// 登录态是**探测**出来的（cookie 会话，JS 读不到票）：这一页挂载的时候往往还没探测完，
+// 那一刻 loggedIn 还是 false，onMounted 里那次 reload() 就落空了——
+// 直接打开「团队」这一页（刷新、或者上次就停在团队页）会看到一片空白，什么都不加载。
+// 探测完（false → true 那一拍）补一次装载。
+watch(loggedIn, (on) => {
+  if (!on) return
+  banner.value = ''
+  void reload()
 })
 
 onMounted(() => {
@@ -518,12 +710,13 @@ onMounted(() => {
       <header class="page-head">
         <div>
           <p class="kicker">{{ page === 'agents' ? '助手' : '团队' }}</p>
-          <h2>{{ page === 'agents' ? '这个工作区能调用的助手' : (teamSub === 'members' ? '成员和邀请' : '模型、密钥和 MCP') }}</h2>
+          <h2>{{ page === 'agents' ? '这个工作区能调用的助手' : (teamSub === 'members' ? '成员和邀请' : (teamSub === 'mine' ? '我的模型' : '模型、密钥和 MCP')) }}</h2>
         </div>
         <p v-if="note" class="toast" role="status">{{ note }}</p>
       </header>
       <div v-if="page === 'team'" class="tabs subnav" role="tablist">
         <button type="button" role="tab" :class="{ on: teamSub === 'settings' }" :aria-selected="teamSub === 'settings'" @click="teamSub = 'settings'">设置</button>
+        <button type="button" role="tab" :class="{ on: teamSub === 'mine' }" :aria-selected="teamSub === 'mine'" @click="teamSub = 'mine'">我的模型</button>
         <button type="button" role="tab" :class="{ on: teamSub === 'members' }" :aria-selected="teamSub === 'members'" @click="teamSub = 'members'">成员</button>
       </div>
       <p v-if="banner" class="banner" role="alert">{{ banner }}</p>
@@ -604,6 +797,25 @@ onMounted(() => {
 
       <MembersView v-else-if="teamSub === 'members'" />
 
+      <!-- 「我的模型」：全体成员可见。它只改用户自己那一份，不动组织配置。 -->
+      <div v-else-if="teamSub === 'mine'" class="stack">
+        <p class="muted">
+          只影响你自己在「{{ tenant.name || '这个工作区' }}」里的会话与记忆。组织配置的模型对所有成员有效——
+          你填的会盖在上面。
+        </p>
+        <ModelSlotCard
+          v-for="slotName in SLOT_ORDER"
+          :key="slotName"
+          :slot-name="slotName"
+          :title="SLOT_META[slotName].title"
+          :view="mySlots[slotName]"
+          :effective="myEffective[slotName] ?? null"
+          :busy="busy"
+          @save="saveMySlot(slotName, $event)"
+          @remove="removeMySlot(slotName)"
+        />
+      </div>
+
       <template v-else>
         <!-- 三张卡片各有自己的保存（doc/48 C3）。原来整页只有一个「保存」按钮，
              藏在最后一张卡片（MCP）底部——改个默认模型要点到页面最底才找得到。 -->
@@ -617,6 +829,31 @@ onMounted(() => {
             </div>
           </section>
         </form>
+
+        <!-- 组织级的两格（契约 §7）：主人和管理员可见，对所有成员生效。
+             「主模型」这一格沿用上面那张老卡片（runtime-config 的 modelRef），这里不重复一份。 -->
+        <div v-if="isAdmin" class="stack">
+          <p class="muted">
+            组织级的两格对所有成员生效；成员自己填的那一份会盖在上面。改地址不用重填密钥——
+            密钥框留空就是不改那把钥匙。
+          </p>
+          <ModelSlotCard
+            slot-name="memory.extract"
+            :title="SLOT_META['memory.extract'].title"
+            :view="orgSlotView('memoryExtract')"
+            :busy="busy"
+            @save="saveOrgSlot('memoryExtract', $event)"
+            @remove="removeOrgSlot('memoryExtract')"
+          />
+          <ModelSlotCard
+            slot-name="embedding"
+            :title="SLOT_META.embedding.title"
+            :view="orgSlotView('embedding')"
+            :busy="busy"
+            @save="saveOrgSlot('embedding', $event)"
+            @remove="removeOrgSlot('embedding')"
+          />
+        </div>
 
         <form class="stack" @submit.prevent="saveConfig('secrets')">
           <section class="card">

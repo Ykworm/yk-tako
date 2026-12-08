@@ -53,7 +53,13 @@ const noteFailAdviseAfter = 3
 // 实现放在 memory_text_guard.go：pipeline 的写入口与 markdown 的文件条目共用同一份
 // 隐形字符扫描与 PII 校验——两份实现漂移就会让两条线的拒写口径不一样。
 func scanNoteInvisible(text string) string {
-	return scanMemoryInvisible(text)
+	const invisible = "\u200b\u200c\u200d\u2060\u2062\u2063\u2064\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+	for _, r := range text {
+		if strings.ContainsRune(invisible, r) {
+			return fmt.Sprintf("invisible_unicode_U+%04X", r)
+		}
+	}
+	return ""
 }
 
 // noteBlockPlaceholder 是快照里毒行的占位行（doc/17 §7 四件之 3 的字面：不展示、写明用 remove 删）。
@@ -78,13 +84,11 @@ func memoryStopAdvice(n int) string {
 //
 // 两条路径共用同一层「每场读一次、场内冻结」的缝——冻结语义（doc/65 §3.2）与存储无关。
 func renderRunNotes(ctx context.Context, store *Store, workspace string) (string, error) {
-	if store == nil {
+	if store == nil || store.memPorts.Snapshot == nil {
 		return "", nil
 	}
-	if store.markdownMode() {
-		return renderMarkdownMemorySnapshot(ctx, store)
-	}
-	return renderResidentMemorySnapshot(ctx, store)
+	_ = workspace
+	return store.memPorts.Snapshot(ctx)
 }
 
 // renderResidentMemorySnapshot 渲染 pipeline 模式的常驻记忆段（doc/65 §4.1 的 resident 读契约）：
@@ -97,30 +101,10 @@ func renderRunNotes(ctx context.Context, store *Store, workspace string) (string
 // （旧的 notes 快照是「团队记忆：/ 个人记忆：」两段，notes 表退役后不再存在），
 // 按 doc/65 §4.1 的读契约定稿。
 func renderResidentMemorySnapshot(ctx context.Context, store *Store) (string, error) {
-	items, err := store.ListVisibleMemoryItems(ctx, MemoryLayerResident, 0)
-	if err != nil {
-		return "", err
+	if store == nil || store.memPorts.Snapshot == nil {
+		return "", nil
 	}
-	if len(items) == 0 {
-		return "常驻记忆：（空）", nil
-	}
-	var b strings.Builder
-	b.WriteString("常驻记忆（每场 run 都要遵守的规矩；本场中途的写入要到下一场才进入这里）：")
-	for _, it := range items {
-		b.WriteString("\n")
-		if it.Scope == MemoryScopeWorkspace {
-			b.WriteString("[项目] ")
-		} else {
-			b.WriteString("[个人] ")
-		}
-		if scanNoteInvisible(it.Content) != "" {
-			// 毒行不进系统提示：打占位，写明怎么删（doc/17 §7 四件之 3 的两端策略）。
-			b.WriteString(noteBlockPlaceholder(it.ID))
-			continue
-		}
-		b.WriteString(it.Content)
-	}
-	return b.String(), nil
+	return store.memPorts.Snapshot(ctx)
 }
 
 // noteBox 是 run 级的记忆容器（ctx 携带，比照 foldBox / agentModelTable 先例）：

@@ -15,9 +15,9 @@ import (
 )
 
 // ComposeDialogue 装配 DialogueStore、召回组合器与事务端口（不含 HTTP 路由）。
-func ComposeDialogue(ctx context.Context, db *gorm.DB, store *runengine.Store, memCfg runengine.MemoryConfig, counter runengine.TokenCounter) (*dialogue.DialogueStore, error) {
+func ComposeDialogue(ctx context.Context, db *gorm.DB, store *runengine.Store, tenantID, workspace string, counter runengine.TokenCounter) (*dialogue.DialogueStore, error) {
 	rtCfg := dialogue.RuntimeConfig{
-		RAG: memCfg.RAG, TenantID: memCfg.TenantID, WorkspaceRoot: memCfg.Workspace,
+		RAG: store.RAG(), TenantID: tenantID, WorkspaceRoot: workspace,
 	}
 	ds := dialogue.NewDialogueStore(db, rtCfg, dialogue.DialogueRetrievalCfg{}, counter)
 	ds.SetScopeReader(runengine.NewDialogueScope)
@@ -26,23 +26,15 @@ func ComposeDialogue(ctx context.Context, db *gorm.DB, store *runengine.Store, m
 	store.SetSessionMovedPort(ds)
 
 	comp := runengine.NewRecallComposer()
-	comp.SetMemoryQuery(func(ctx context.Context, query string) (string, int, error) {
-		if !memCfg.Recall {
-			return "", 0, nil
-		}
-		items, err := store.RecallMemoryItems(ctx, query)
-		if err != nil {
-			return "", 0, err
-		}
-		block, n := runengine.RenderMemoryBlock(items)
-		return block, n, nil
-	})
+	if q := store.MemoryBlockQuery(); q != nil {
+		comp.SetMemoryQuery(q)
+	}
 	// 线二对话召回的 push 注入已退役（doc/108，2026-12-04 用户拍板）：Composer 不再挂
 	// dialogue 半边，每轮 run 起跑不发 ES/Milvus 查询。同一份 ds.RecallDialogue 改注入
 	// search_dialogue 工具的检索口——检索链（hybrid/pg_search 分发、可见性口径、脱敏）
 	// 原样复用，只是触发方从 Worker 起跑变成模型主动的工具调用。RAG=on 才注入；off 时
 	// 工具不进工具面（与今天 SetDialogueQuery 的门控一致）。
-	if memCfg.RAG {
+	if store.RAG() {
 		store.SetDialogueRecallPort(ds)
 	}
 	store.SetRecallComposer(comp)

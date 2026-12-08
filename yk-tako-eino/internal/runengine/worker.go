@@ -194,7 +194,7 @@ type runCancel struct {
 //
 // mediaSend 是 TAKO_MEDIA_SEND（默认开，字面 off 才关）。关时不挂媒体包壳，模型输入与占位逐字节相同。
 func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, system, workspace, agentsDir string, leaseRenew time.Duration,
-	compactWindow int, modelRef string, maxOutput int, subagentConcurrency, subagentReturnCap int, resolver ModelResolver, counter TokenCounter, mediaSend bool, archiveTTL time.Duration, wake ...MemoryWakeFunc) (*Worker, error) {
+	compactWindow int, modelRef string, maxOutput int, subagentConcurrency, subagentReturnCap int, resolver ModelResolver, counter TokenCounter, mediaSend bool, archiveTTL time.Duration) (*Worker, error) {
 	// file_effect 启动 lint（C5-A4，fileops.go）：F1 起注册表非空（write_file 首条），
 	// lint 从空转变成真检查——此后任何文件工具漏声明 = 启动失败。
 	if err := lintFileEffects(firstPartyFileEffects); err != nil {
@@ -243,31 +243,13 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	//     比对后才写）；wake 是登记提交后的叫醒（没起消费者就不传——对账器兜底）；
 	//   - pipeline + Extract=off：**不挂** memory（没有消费者，登记的任务只会永远 pending）。
 	// 都只给 master：普通 subagent 不得继承（agents.go 的 dropMemoryAndSearchTools 剔掉）。
-	if store != nil {
-		if store.markdownMode() {
-			mem, err := newMemoryMarkdownTool(store)
-			if err != nil {
-				return nil, err
-			}
+	if store != nil && store.memPorts.Tools != nil {
+		tools, err := store.memPorts.Tools()
+		if err != nil {
+			return nil, err
+		}
+		for _, mem := range tools {
 			pool = append(pool, wrapToolErrors(mem))
-		} else {
-			cfg := store.MemoryConfig()
-			if cfg.Extract {
-				mem, err := newMemoryDispatchTool(store, wake...)
-				if err != nil {
-					return nil, err
-				}
-				pool = append(pool, wrapToolErrors(mem))
-			}
-			// search_memory（doc/65 §4.4）：只在 pipeline+Recall=on 的 master 池出现——
-			// master 主动查历史记忆；每回合的被动召回走 recallIntoCurrentInput（下面）。
-			if cfg.Recall {
-				sm, err := newSearchMemoryTool(store)
-				if err != nil {
-					return nil, err
-				}
-				pool = append(pool, wrapToolErrors(sm))
-			}
 		}
 	}
 	// 对话检索工具入池（doc/108，2026-12-04 拍板）：线二召回从每轮 push 改 pull——
@@ -275,7 +257,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	// 口径不变。注册门控：RAG=on 且组合根注入了检索口；RAG=off 时工具不进工具面
 	// （模型不可见）。RAG 与记忆模式无关（线二自己的开关，markdown 模式下也照常装配）。
 	if store != nil {
-		if cfg := store.MemoryConfig(); cfg.RAG {
+		if store.RAG() {
 			if port := store.DialogueRecallPort(); port != nil {
 				sdt, err := newSearchDialogueTool(port)
 				if err != nil {
@@ -437,7 +419,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	// 与 taskBoardPrompt（待办步骤）分工不同，篇幅固定不随 run 变化。
 	system = system + "\n\n" + taskBoardPrompt + "\n\n" + askUserPrompt + "\n\n" + planPrompt +
 		"\n\n" + executionModePrompt
-	w := &Worker{store: store, sum: sum, chat: wrapChatModel(chat, modelRef), tools: pool, handlers: handlers, translate: translate, system: system,
+	w := &Worker{store: store, sum: sum, chat: wrapChatModel(chat, modelRef, agentCallMeta()), tools: pool, handlers: handlers, translate: translate, system: system,
 		rootRef: modelRef, leaseRenew: leaseRenew, workspace: workspace, compactWindow: compactWindow, compactLimit: compactLimit, archiveTTL: archiveTTL, counter: counter}
 	// 启动时先建一次，配置坏了立刻退出。每场 run 再新建，避免多个租户共用一个 agent 实例时取消互相踩掉。
 	agent, err := w.newRunAgent(context.Background())
@@ -1420,8 +1402,7 @@ func (w *Worker) AdmitText(text string) (limit, tokens int, ok bool) {
 // 召回的词源 = query（调用方给：本轮输入的原文）。与预览端点同一个 Store.Recall，开关同一份。
 // 失败只记一行日志、返回空串——记忆不是主流程的硬依赖。
 func (w *Worker) recallBlock(ctx context.Context, sessionID SessionID, runID RunID, query string) string {
-	cfg := w.store.MemoryConfig()
-	if !cfg.Recall && !cfg.RAG {
+	if !w.store.MemoryRecall() && !w.store.RAG() {
 		return ""
 	}
 	if strings.TrimSpace(query) == "" {
