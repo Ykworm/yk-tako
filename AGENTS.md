@@ -308,9 +308,10 @@ npm run build                     # vue-tsc -b && vite build
 
 ## 参考实现
 
-`/Users/yuweikang/dev/ykcode/ref-agent/` 下是**可供参考的项目**（pi / WeKnora / Octop / deepseek-harness /
-codex / hermes-agent / eino-examples / claude-agent-sdk-python）；Octop 的 agent 核心 **harness-agent**
-的源码快照在 `/Users/yuweikang/dev/ykcode/harness-pkg/`（不在 ref-agent 里）。
+`/Users/yuweikang/dev/ykcode/ref-agent/` 下是**可供参考的项目**：一批只读第三方仓库，覆盖个人 agent、
+编程 agent、框架/SDK、记忆/知识等赛道；**数量与完整清单（来源 / 语言 / 记录时间点 / 体量 / 参考价值）
+以 `ref-agent/README.md` 为准**，本文件不逐个点名——点名式清单一加新仓库就过期（2026-12-07 补过一次）。
+Octop 的 agent 核心 **harness-agent** 的源码快照在 `/Users/yuweikang/dev/ykcode/harness-pkg/`（不在 ref-agent 里）。
 讨论「参考谁 / 抄什么 / 惯例出处」先查这两处；借鉴纪律见 doc/16 §1——区分「当前态 vs 演进方向」，
 抄「问题本质」不抄「历史包袱」。
 
