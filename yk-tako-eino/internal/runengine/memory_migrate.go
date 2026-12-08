@@ -447,8 +447,10 @@ func (s *Store) dropLegacyMemorySchema(ctx context.Context) error {
 		`DROP INDEX IF EXISTS idx_memory_jobs_run_id`,
 		`DROP INDEX IF EXISTS memory_items_recall`,
 		`DROP INDEX IF EXISTS memory_items_topic`,
-		`ALTER TABLE memory_items DROP COLUMN IF EXISTS kind`,
-		`ALTER TABLE memory_items DROP COLUMN IF EXISTS topic`,
+		// tm 第二包（M2）后记忆表建在 tm schema：全新库上 public.memory_items 本来就不存在
+		//——带 TABLE IF EXISTS，老库的清理语义不变，新库不再炸。
+		`ALTER TABLE IF EXISTS memory_items DROP COLUMN IF EXISTS kind`,
+		`ALTER TABLE IF EXISTS memory_items DROP COLUMN IF EXISTS topic`,
 		`DROP TABLE IF EXISTS notes`,
 	} {
 		if err := s.db.WithContext(ctx).Exec(ddl).Error; err != nil {

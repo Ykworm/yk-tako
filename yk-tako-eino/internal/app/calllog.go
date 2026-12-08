@@ -23,8 +23,10 @@ import (
 	"yk-tako-eino/internal/runengine"
 )
 
-// callLogSchema 是 PG 形态的 schema 前缀。durable（SQLite）用空串 = 裸表名。
-const callLogSchema = "public"
+// callLogSchema 是 PG 形态的 schema 前缀（tm 第二包 M2：模型调用日志随记忆产品搬进 tm schema，
+// doc/109 §9.5；搬迁由 ApplyMemorySchema 里的 MigrateTablesToSchema 一并做）。
+// durable（SQLite）用空串 = 裸表名。
+const callLogSchema = memorySchema
 
 // CallLogRuntime 是装好的模型调用日志。
 type CallLogRuntime struct {

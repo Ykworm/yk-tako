@@ -187,6 +187,8 @@ func (s *Server) putMyModelSlot(c *gin.Context) {
 		writeSlotError(c, err)
 		return
 	}
+	// tm 推送（tm 第二包 M6）：真源变了就异步推 tm 副本；未配置 = 无操作。
+	TmPushUserSlotFromTruth(s.store, p.TenantID, p.UserID, string(slot))
 	writeEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
@@ -210,6 +212,8 @@ func (s *Server) deleteMyModelSlot(c *gin.Context) {
 		internal(c, err)
 		return
 	}
+	// tm 推送：清空一格 = 推软删。
+	TmPushUserSlotDeleted(p.TenantID, p.UserID, string(slot))
 	writeEnvelope(c, http.StatusOK, codeOK, "", nil)
 }
 
@@ -283,6 +287,8 @@ func (s *Server) putMemberModelSlot(c *gin.Context) {
 		writeSlotError(c, err)
 		return
 	}
+	// tm 推送：管理员代配同样推 tm 副本（§7.3：B 端代配与 C 端同一条路）。
+	TmPushUserSlotFromTruth(s.store, p.TenantID, target, string(slot))
 	writeEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 

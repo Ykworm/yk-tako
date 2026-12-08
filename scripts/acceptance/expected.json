@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-07",
-  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）",
+  "version": "2026-12-08",
+  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）；tm 第二包（施工包 tm第二包）用例 117 同批（2026-12-08）",
   "note": [
     "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
     "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -11398,6 +11398,40 @@
           }
         }
       ]
+    },
+    {
+      "id": "117-memory-token",
+      "case": "用例 117",
+      "tier": "core",
+      "desc": "换票端点（doc/109 §7.2；tm 第二包 M6）：POST /api/auth/memory-token 用当前会话换一张 15 分钟的短期 access token，给 tm 控制台免登录用；信封 {code,message,data:{accessToken,tokenType,expiresIn}}；未登录 401 111102",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/memory-token",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "accessToken": "$any",
+              "tokenType": "Bearer",
+              "expiresIn": 900
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/memory-token",
+          "expect": {
+            "http": 404
+          }
+        }
+      ],
+      "notes": "expiresIn=900（15 分钟，写死不是配置）。短期票与普通 access token 同形状（sub/tid/ver/iss/aud），tm 验签后按副本核对 ver。GET → 404 为活体实跑（tm_pack2_live run 7，2026-12-08）：Gin 默认不开 HandleMethodNotAllowed，未注册方法走 404 而不是 405——曾手写 405 期望，实跑证伪。"
     }
   ],
   "declared_not_asserted": {

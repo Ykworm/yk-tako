@@ -15,17 +15,29 @@ import (
 	"yk-tako-eino/internal/runengine"
 )
 
+// memorySchema 是记忆产品的表所在的 schema（doc/109 §9.5；tm 第二包 M2）：
+// 记忆库只有一份、宿主是 tako 时 tm 连同一个 database，两套表按 schema 分开——
+// 记忆产品的表（内核两张、空间登记表、调用日志、空间表）在 tm，
+// 宿主自己的表（含 modelconfig 的真源表）留在原处。durable（SQLite）不用 schema。
+const memorySchema = "tm"
+
 func init() {
-	runengine.ApplyMemorySchema = func(db *gorm.DB) error { return memory.MigrateModels(db, "public") }
-	runengine.ApplyMemoryViews = func(db *gorm.DB) error { return memory.EnsureMemoryViews(db, "public") }
+	// 先搬后建：老库的表还在 public 时一次性搬进 tm（幂等，advisory lock 串行），再补迁移。
+	runengine.ApplyMemorySchema = func(db *gorm.DB) error {
+		if err := memory.MigrateTablesToSchema(db, memorySchema); err != nil {
+			return err
+		}
+		return memory.MigrateModels(db, memorySchema)
+	}
+	runengine.ApplyMemoryViews = func(db *gorm.DB) error { return memory.EnsureMemoryViews(db, memorySchema) }
 	runengine.ApplyDurableMemorySchema = func(db *gorm.DB) error { return memory.MigrateModels(db, "") }
 	runengine.ApplyDurableMemoryViews = func(db *gorm.DB) error { return memory.EnsureMemoryViews(db, "") }
 	// 索引空间登记表（doc/109 M6）。只在 PG 形态建——向量臂和 Redpanda 一样不在 durable 形态里。
-	runengine.ApplyMemoryVectorSchema = func(db *gorm.DB) error { return memory.MigrateVectorSpaces(db, "public") }
+	runengine.ApplyMemoryVectorSchema = func(db *gorm.DB) error { return memory.MigrateVectorSpaces(db, memorySchema) }
 	// 索引空间的建表 + 建索引 + 写登记（一步做完、幂等）。
 	// 空间号由 modelconfig.SpaceID 决定——宿主与内核算出的是同一个值。
 	runengine.ApplyMemoryEnsureSpace = func(ctx context.Context, db *gorm.DB, in modelconfig.EnsureSpaceInput) (string, error) {
-		info, err := memory.EnsureSpace(ctx, db, "public", memory.SpaceSpec{
+		info, err := memory.EnsureSpace(ctx, db, memorySchema, memory.SpaceSpec{
 			SpaceID: modelconfig.SpaceID(in.Ref, in.BaseURL),
 			Ref:     in.Ref,
 			BaseURL: in.BaseURL,
@@ -37,7 +49,7 @@ func init() {
 		return info.SpaceID, nil
 	}
 	runengine.SetMemoryMigrationKit(
-		func(db *gorm.DB) error { return memory.EnsureMemoryViews(db, "public") },
+		func(db *gorm.DB) error { return memory.EnsureMemoryViews(db, memorySchema) },
 		memory.ParseMarkdownEntries,
 		memory.MarkdownEntryRunes,
 	)
@@ -151,6 +163,10 @@ func ComposeMemory(store *runengine.Store, setup MemorySetup) (*MemoryRuntime, e
 	if cfg.TenantID == "" {
 		cfg.TenantID = "default"
 	}
+	// 记忆产品的表在 tm schema（doc/109 §9.5；durable/SQLite 由 schemaOf 收成空前缀）。
+	if !setup.Durable {
+		cfg.Schema = memorySchema
+	}
 	if cfg.Mode == memory.MemoryModeMarkdown || setup.Durable {
 		cfg.Extract = false
 		cfg.Recall = false
@@ -244,7 +260,7 @@ func memoryDeps(store *runengine.Store) memory.Deps {
 			return runengine.ListUserWorkspaces(ctx, store, tenantID, userID)
 		},
 		// Index 是向量索引的存放处：第一包只有 PG 一份实现。
-		Index: memory.NewPGVectorIndex(store.Postgres(), "public"),
+		Index: memory.NewPGVectorIndex(store.Postgres(), memorySchema),
 		// ── M7：模型调用日志 ──
 		//
 		// 内核自己发出去的调用（向量化）从这一个口交出来；

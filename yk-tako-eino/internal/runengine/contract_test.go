@@ -1680,3 +1680,20 @@ func TestContractRuntimeConfigOrgSlotsBytes(t *testing.T) {
 		t.Fatalf("runtime-config 字节序漂移：\n得到 %s\n期望 %s", got, want)
 	}
 }
+
+// ===== 用例 117：换票端点（tm 第二包 M6）=====
+
+// TestContractMemoryTokenBytes 钉住换票端点响应体的键序：
+// accessToken → tokenType → expiresIn（tako 信封；expiresIn=900 写死）。
+// 值由端点测试与活体兜底，这里只钉形状（与 111–115 同口径，不依赖 PG/Redis）。
+func TestContractMemoryTokenBytes(t *testing.T) {
+	got := mustJSON(t, memoryTokenData{
+		AccessToken: "jwt-short-lived",
+		TokenType:   "Bearer",
+		ExpiresIn:   900,
+	})
+	const want = `{"accessToken":"jwt-short-lived","tokenType":"Bearer","expiresIn":900}`
+	if got != want {
+		t.Fatalf("换票端点响应字节漂移：\n得到 %s\n期望 %s", got, want)
+	}
+}
