@@ -139,6 +139,10 @@ func migrateDurable(db *gorm.DB) error {
 			return fmt.Errorf("durable model config schema: %w", err)
 		}
 	}
+	// 组织两格的存量搬家（doc/109 §5.4，施工包 M9）：durable 形态同样搬（幂等）。
+	if err := migrateOrgModelSlotsFromRuntimeConfig(db); err != nil {
+		return fmt.Errorf("durable org model slots migration: %w", err)
+	}
 	// 模型调用日志那张表（doc/109 M7）：durable 形态也要建（向量臂不在，调用日志在）。
 	if ApplyDurableCallLogSchema != nil {
 		if err := ApplyDurableCallLogSchema(db); err != nil {
