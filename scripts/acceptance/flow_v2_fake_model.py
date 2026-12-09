@@ -448,14 +448,35 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid request headers/bodies (which may contain credentials) in logs.
         print("fake-model request " + str(self.path), file=sys.stderr, flush=True)
 
-    def authorized(self) -> bool:
-        expected = os.environ.get("TAKO_FLOW_FAKE_KEY", "")
+    def _supplied_key(self) -> str:
         supplied = self.headers.get("Authorization", "")
         if supplied.lower().startswith("bearer "):
             supplied = supplied[7:]
         if not supplied:
             supplied = self.headers.get("x-api-key", "")
-        return bool(expected) and hmac.compare_digest(expected, supplied)
+        return supplied
+
+    def _fake_keys(self) -> list:
+        # TAKO_FLOW_FAKE_KEYS（doc/112 R7）：逗号表——首 key 通、其余恒 402（P4 预算错误形状）。
+        # 不设时行为与今天逐字节一致（只认 TAKO_FLOW_FAKE_KEY）。
+        return [k.strip() for k in os.environ.get("TAKO_FLOW_FAKE_KEYS", "").split(",") if k.strip()]
+
+    def authorized(self) -> bool:
+        supplied = self._supplied_key()
+        expected = os.environ.get("TAKO_FLOW_FAKE_KEY", "")
+        if expected and hmac.compare_digest(expected, supplied):
+            return True
+        return any(hmac.compare_digest(k, supplied) for k in self._fake_keys())
+
+    def budget_exceeded(self) -> bool:
+        # 多 key 表里除首 key 外的 key：恒预算超限（模拟网关 402，供无 Bifrost 环境的回归）。
+        keys = self._fake_keys()
+        if len(keys) < 2:
+            return False
+        supplied = self._supplied_key()
+        if hmac.compare_digest(keys[0], supplied):
+            return False
+        return any(hmac.compare_digest(k, supplied) for k in keys[1:])
 
     def do_POST(self) -> None:  # noqa: N802 (stdlib API)
         if self.path.rstrip("/") in {"/v1/embeddings", "/embeddings"}:
@@ -467,6 +488,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.authorized():
             self.reply(401, {"error": {"message": "unauthorized"}})
+            return
+        if self.budget_exceeded():
+            # P4 实测形状（Bifrost 预算超限）：HTTP 402 + budget_exceeded。
+            self.reply(402, {"type": "budget_exceeded", "is_bifrost_error": False, "status_code": 402,
+                             "error": {"message": "Budget exceeded: vk_model_config * budget exceeded: 0.0000 >= 0.0000 dollars"},
+                             "extra_fields": {"error_type": "policy_budget_exceeded"}})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -500,6 +527,11 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not self.authorized():
             self.reply(401, {"error": {"message": "unauthorized"}})
+            return
+        if self.budget_exceeded():
+            self.reply(402, {"type": "budget_exceeded", "is_bifrost_error": False, "status_code": 402,
+                             "error": {"message": "Budget exceeded: vk_model_config * budget exceeded: 0.0000 >= 0.0000 dollars"},
+                             "extra_fields": {"error_type": "policy_budget_exceeded"}})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -631,8 +663,8 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     args = parser.parse_args()
-    if not os.environ.get("TAKO_FLOW_FAKE_KEY"):
-        parser.error("TAKO_FLOW_FAKE_KEY is required (environment only)")
+    if not os.environ.get("TAKO_FLOW_FAKE_KEY") and not os.environ.get("TAKO_FLOW_FAKE_KEYS"):
+        parser.error("TAKO_FLOW_FAKE_KEY or TAKO_FLOW_FAKE_KEYS is required (environment only)")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"fake model listening on {args.host}:{args.port}", flush=True)
     try:

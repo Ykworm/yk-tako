@@ -122,6 +122,9 @@ func migrateDurable(db *gorm.DB) error {
 		// 租户供应商配置与网络工具（doc/111 M2/M5）：durable 形态同样建（幂等）。
 		&TenantProvider{},
 		&TenantWebTool{},
+		// 租户网关连接与代配 VK 映射（doc/112 M1/M3）。
+		&TenantGateway{},
+		&TenantGatewayKey{},
 	); err != nil {
 		return fmt.Errorf("durable migrate: %w", err)
 	}

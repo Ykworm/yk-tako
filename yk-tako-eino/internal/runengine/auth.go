@@ -276,6 +276,11 @@ const (
 	codeProviderUnknown   = 121010 // 400 供应商不在目录里，或与 ref 的厂商前缀不一致
 	codeReasoningBadLevel = 121011 // 400 档位不在该模型的档位表里
 	codeWebToolsBad       = 121012 // 400 网络工具配置不合法（厂商词表／地址／密钥）
+	// 121013–121016：LLM 网关（doc/112；登记在 doc/40 §4.2h）。
+	codeGatewayNotConfigured   = 121013 // 400 网关未配置或未启用
+	codeGatewayUnavailable     = 121014 // 502 网关连接失败或凭证无效
+	codeGatewayConflict        = 121015 // 400 代配冲突（VK 状态不允许／预算参数非法）
+	codeGatewayModelUnregistered = 121016 // 400 网关侧模型未登记（provider 不存在）
 	codeInternal = 111901
 )
 

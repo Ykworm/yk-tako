@@ -203,6 +203,7 @@ func (s *Store) planSlotModel(ctx context.Context, tenantID, userID string, eff 
 		Env:            append(append([]string{}, base...), pairs...),
 		CacheKey:       eff.Origin + "\x00" + ref + "\x00" + eff.Version,
 		ReasoningLevel: eff.Record.ReasoningLevel,
+		CatalogRef:     eff.Record.Ref,
 		Call:           meta,
 	}, nil
 }

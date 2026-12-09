@@ -68,7 +68,7 @@ func (r *ModelRegistry) Get(ctx context.Context, ref string) (*ChatModel, error)
 // 解析失败不入缓存。日志只留 provider、model、ref 和密钥指纹。
 // reasoningLevel 是这次调用要的思考档位（doc/111）：非空时按目录 patch 烘焙进客户端；
 // 档位不同的同一 ref 必须给不同的缓存键（调用方经 recordVersion 保证）。
-func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env Env, reasoningLevel string) (BuiltModel, error) {
+func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env Env, reasoningLevel, catalogRef string) (BuiltModel, error) {
 	ref = strings.TrimSpace(ref)
 	if cacheKey == "" {
 		cacheKey = ref
@@ -87,6 +87,20 @@ func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env En
 		return BuiltModel{}, err
 	}
 	resolved.ReasoningLevel = strings.TrimSpace(reasoningLevel)
+	// 网关格（doc/112 D4）：ref 目录正典 + baseUrl 网关 → 解析走自定义 token（u<hash>），
+	// 目录元数据按 catalogRef（格子的正典 ref）补——不然档位/视觉经网关丢失（活体场 1 实踩）。
+	if resolved.Reasoning == nil && strings.TrimSpace(catalogRef) != "" {
+		if m, ok := ModelPresetByID(SlotProviderOf(catalogRef), SlotModelIDOf(catalogRef)); ok {
+			resolved.Reasoning = m.Reasoning
+			if !resolved.Vision {
+				resolved.Vision = m.Vision
+			}
+			if resolved.ContextWindow == 0 {
+				resolved.ContextWindow = m.ContextWindow
+				resolved.MaxOutputTokens = m.MaxOutputTokens
+			}
+		}
+	}
 	chat, err := build(ctx, resolved)
 	if err != nil {
 		return BuiltModel{}, err

@@ -59,6 +59,47 @@ func ComposeCallLog(store *runengine.Store, durable bool) *CallLogRuntime {
 	rt := &CallLogRuntime{store: calllog.New(db, schema), schema: schema}
 	// 引擎那一侧（run 的每一次模型调用、记忆抽取）都走这个口。
 	runengine.ModelCallSink = rt.Sink
+	// 对账右表（doc/112 M4）：本地 model_call_logs 按 key_fp 聚合。SQL 直查——
+	// 表在 tm schema（durable 裸表名），schema 知识只在这一层。
+	runengine.ModelCallUsageByKeyFP = func(ctx context.Context, tenantID string, keyFPs []string, from, to string) (map[string]runengine.GatewayLocalUsage, error) {
+		out := map[string]runengine.GatewayLocalUsage{}
+		if len(keyFPs) == 0 {
+			return out, nil
+		}
+		table := "model_call_logs"
+		if schema != "" {
+			table = schema + ".model_call_logs"
+		}
+		query := `SELECT key_fp,
+			COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0),
+			COALESCE(SUM(total_tokens),0), COUNT(*)
+		  FROM ` + table + `
+		  WHERE tenant_id = ? AND key_fp IN ?`
+		args := []any{tenantID, keyFPs}
+		if from != "" {
+			query += ` AND created_at >= ?`
+			args = append(args, from)
+		}
+		if to != "" {
+			query += ` AND created_at < ?`
+			args = append(args, to)
+		}
+		query += ` GROUP BY key_fp`
+		rows, err := db.WithContext(ctx).Raw(query, args...).Rows()
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var fp string
+			var u runengine.GatewayLocalUsage
+			if err := rows.Scan(&fp, &u.Prompt, &u.Completion, &u.Total, &u.Calls); err != nil {
+				return nil, err
+			}
+			out[fp] = u
+		}
+		return out, rows.Err()
+	}
 	return rt
 }
 

@@ -3,7 +3,9 @@ import { computed, onMounted, ref } from 'vue'
 import {
   api,
   deleteMemberModelSlot,
+  getGateway,
   getMemberModelSlot,
+  postMemberGatewaySlot,
   putMemberModelSlot,
   type ModelSlotName,
   type ModelSlotView,
@@ -324,6 +326,8 @@ const proxyViews = ref<Record<ModelSlotName, ModelSlotView | null>>({
 })
 const proxyBusy = ref(false)
 const proxyError = ref('')
+// 网关是否已配置且启用（doc/112）：决定代配对话框显不显示「经网关代配」模式。
+const proxyGatewayEnabled = ref(false)
 
 async function openProxy(row: Member) {
   proxyTarget.value = row
@@ -331,6 +335,10 @@ async function openProxy(row: Member) {
   proxyBusy.value = true
   // 级联要目录（doc/111）：共享装载，拉过就是无操作。
   void loadProviderCatalog(tenantId)
+  // 网关模式（doc/112）：已配置且启用才显示「经网关代配」。
+  void getGateway(tenantId).then((res) => {
+    proxyGatewayEnabled.value = res.ok && !!res.data?.enabled
+  })
   // 先清空：对话框是「打开就显示」的，不清的话上一位成员的那三格会闪一下。
   proxyViews.value = { agent: null, 'memory.extract': null, embedding: null }
   try {
@@ -373,6 +381,26 @@ async function saveProxy(slot: ModelSlotName, payload: ModelSlotWrite) {
     }
     const next = { ...proxyViews.value }
     next[slot] = res.data ?? null
+    proxyViews.value = next
+  } finally {
+    proxyBusy.value = false
+  }
+}
+
+// 经网关代配（doc/112 M3）：后端开/复用 VK 写格，成功后重读三格。
+async function saveProxyGateway(payload: { slot: ModelSlotName; ref: string; reasoningLevel?: string; budget?: { maxLimit: number; resetDuration: string } }) {
+  const row = proxyTarget.value
+  if (!row) return
+  proxyBusy.value = true
+  proxyError.value = ''
+  try {
+    const res = await postMemberGatewaySlot(tenantId, row.userId, payload)
+    if (!res.ok) {
+      proxyError.value = slotErrorText(res.code, res.message)
+      return
+    }
+    const next = { ...proxyViews.value }
+    next[payload.slot] = res.data ?? null
     proxyViews.value = next
   } finally {
     proxyBusy.value = false
@@ -531,8 +559,10 @@ async function removeProxy(slot: ModelSlotName) {
       :busy="proxyBusy"
       :error="proxyError"
       :catalog="catalogRef?.providers ?? null"
+      :gateway-enabled="proxyGatewayEnabled"
       @save="saveProxy"
       @remove="removeProxy"
+      @gateway-save="saveProxyGateway"
       @cancel="closeProxy"
     />
   </div>

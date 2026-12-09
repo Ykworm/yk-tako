@@ -319,3 +319,94 @@ export async function getWebTools(tenantId: string): Promise<SlotResult<WebTools
 export async function putWebTools(tenantId: string, body: WebToolsWrite): Promise<SlotResult<WebToolsView>> {
   return slotCall<WebToolsView>('PUT', `/api/tenants/${tenantId}/web-tools`, body)
 }
+
+// ===== LLM 网关（doc/112 M1/M3/M4）=====
+
+/** 网关连接视图（admin；凭证永不回显，只回 tokenFP）。 */
+export type GatewayView = {
+  baseUrl: string
+  enabled: boolean
+  tokenFP: string
+  updatedAt: string
+}
+
+/** 写网关连接的请求体：adminToken 三态（缺席=保留、空串=清掉、有值=新封）。 */
+export type GatewayWrite = {
+  baseUrl?: string
+  adminToken?: string
+  enabled?: boolean
+}
+
+export async function getGateway(tenantId: string): Promise<SlotResult<GatewayView>> {
+  return slotCall<GatewayView>('GET', `/api/tenants/${tenantId}/gateway`)
+}
+
+export async function putGateway(tenantId: string, body: GatewayWrite): Promise<SlotResult<GatewayView>> {
+  return slotCall<GatewayView>('PUT', `/api/tenants/${tenantId}/gateway`, body)
+}
+
+/** 代配 VK 的视图（永不回 VK 明文）。 */
+export type GatewayKeyView = {
+  userId: string
+  keyFP: string
+  budgetMax: number
+  resetDuration: string
+  status: string
+  usageCost: number
+}
+
+export async function listGatewayKeys(tenantId: string): Promise<SlotResult<{ keys: GatewayKeyView[] }>> {
+  return slotCall<{ keys: GatewayKeyView[] }>('GET', `/api/tenants/${tenantId}/gateway/keys`)
+}
+
+/** 改额度 / 禁用 / 启用。 */
+export async function putGatewayKey(
+  tenantId: string,
+  userId: string,
+  body: { budget?: { maxLimit: number; resetDuration: string }; disable?: boolean },
+): Promise<SlotResult<GatewayKeyView>> {
+  return slotCall<GatewayKeyView>(
+    'PUT',
+    `/api/tenants/${tenantId}/gateway/keys/${encodeURIComponent(userId)}`,
+    body,
+  )
+}
+
+/** 对账并排的一行（网关 per-VK vs 本地 per-keyFP）。 */
+export type GatewayUsageRow = {
+  userId: string
+  keyFP: string
+  gateway: { prompt: number; completion: number; total: number; cost: number; calls: number }
+  local: { prompt: number; completion: number; total: number; calls: number }
+  delta: { total: number; calls: number }
+}
+
+export async function getGatewayUsage(
+  tenantId: string,
+  from?: string,
+  to?: string,
+): Promise<SlotResult<{ rows: GatewayUsageRow[] }>> {
+  const q = new URLSearchParams()
+  if (from) q.set('from', from)
+  if (to) q.set('to', to)
+  const suffix = q.size ? `?${q.toString()}` : ''
+  return slotCall<{ rows: GatewayUsageRow[] }>('GET', `/api/tenants/${tenantId}/gateway/usage${suffix}`)
+}
+
+/** 经网关代配一格（doc/112 M3）：开/复用 VK → 写格（网关地址＋VK）→ 推 tm。 */
+export async function postMemberGatewaySlot(
+  tenantId: string,
+  userId: string,
+  body: {
+    slot: ModelSlotName
+    ref: string
+    reasoningLevel?: string
+    budget?: { maxLimit: number; resetDuration: string }
+  },
+): Promise<SlotResult<ModelSlotView>> {
+  return slotCall<ModelSlotView>(
+    'POST',
+    `/api/tenants/${tenantId}/members/${encodeURIComponent(userId)}/gateway-slot`,
+    body,
+  )
+}

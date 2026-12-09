@@ -58,8 +58,8 @@ func (a modelRegistryResolver) Get(ctx context.Context, ref string) (runengine.M
 	return runengine.ModelInstance{Chat: m.Chat, Ref: m.Ref, Protocol: string(m.Protocol)}, nil
 }
 
-func (a modelRegistryResolver) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (runengine.TenantBuilt, error) {
-	got, err := a.r.GetFor(ctx, cacheKey, ref, config.PairsToEnv(env), reasoningLevel)
+func (a modelRegistryResolver) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel, catalogRef string) (runengine.TenantBuilt, error) {
+	got, err := a.r.GetFor(ctx, cacheKey, ref, config.PairsToEnv(env), reasoningLevel, catalogRef)
 	if err != nil {
 		return runengine.TenantBuilt{}, err
 	}

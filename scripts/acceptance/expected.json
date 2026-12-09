@@ -1,6 +1,6 @@
 {
   "version": "2026-12-09",
-  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）；tm 第二包（施工包 tm第二包）用例 117 同批（2026-12-08）；模型供应商页（doc/111）用例 118–121 同批、111/115 级联扩展（2026-12-09）",
+  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）；tm 第二包（施工包 tm第二包）用例 117 同批（2026-12-08）；模型供应商页（doc/111）用例 118–121 同批、111/115 级联扩展（2026-12-09）；LLM 网关（doc/112）用例 122 同批（2026-12-09）",
   "note": [
     "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
     "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -11987,6 +11987,161 @@
           }
         }
       ]
+    },
+    {
+      "id": "122-tenant-gateway",
+      "case": "用例 122",
+      "tier": "core",
+      "desc": "LLM 网关·连接与代配前置校验（doc/112 M1/M3）：GET 未配是 null；地址不合法 121003；127.0.0.1 在 -dev 默认开的引擎上过出站校验、Ping 错 token 121014（121003 内网拒要 -dev=false，快闸覆盖）；预算参数非法 121015（在网关配置检查之前）；未配网关时代配/改 key 121013；keys/usage 空列表 200；有效体未配网关 121013",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/gateway",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/gateway",
+          "body": {
+            "baseUrl": "ftp://x",
+            "adminToken": "tok",
+            "enabled": true
+          },
+          "expect": {
+            "http": 400,
+            "code": 121003,
+            "message": "地址不合法：地址要以 http:// 或 https:// 开头",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/gateway",
+          "body": {
+            "baseUrl": "http://127.0.0.1:8080",
+            "adminToken": "tok",
+            "enabled": true
+          },
+          "expect": {
+            "http": 502,
+            "code": 121014,
+            "data": null
+          }
+        },
+        {
+          "sql": "INSERT INTO tenant_members (tenant_id, user_id, role, status, invited_by, joined_at) VALUES ('{ten}', 'u_member1', 'member', 'active', 'admin', now()) ON CONFLICT DO NOTHING"
+        },
+        {
+          "method": "POST",
+          "path": "/api/tenants/{ten}/members/u_member1/gateway-slot",
+          "body": {
+            "slot": "agent",
+            "ref": "deepseek/deepseek-flash",
+            "budget": {
+              "maxLimit": -1,
+              "resetDuration": "1d"
+            }
+          },
+          "expect": {
+            "http": 400,
+            "code": 121015,
+            "message": "预算上限要大于 0（美元）",
+            "data": null
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tenants/{ten}/members/u_member1/gateway-slot",
+          "body": {
+            "slot": "agent",
+            "ref": "deepseek/deepseek-flash",
+            "budget": {
+              "maxLimit": 5,
+              "resetDuration": "1y"
+            }
+          },
+          "expect": {
+            "http": 400,
+            "code": 121015,
+            "message": "resetDuration 只认 30s / 5m / 1h / 1d / 1w / 1M / 1Q",
+            "data": null
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tenants/{ten}/members/u_x/gateway-slot",
+          "body": {
+            "slot": "agent",
+            "ref": "deepseek/deepseek-flash"
+          },
+          "expect": {
+            "http": 404,
+            "code": 121007,
+            "message": "这位用户不是本组织成员",
+            "data": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/gateway/keys",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "keys": []
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/gateway/usage",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "rows": []
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/gateway/keys/u_x",
+          "body": {
+            "disable": true
+          },
+          "expect": {
+            "http": 404,
+            "code": 121013,
+            "message": "这位成员还没有代配 VK",
+            "data": null
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tenants/{ten}/members/u_member1/gateway-slot",
+          "body": {
+            "slot": "agent",
+            "ref": "deepseek/deepseek-flash"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121013,
+            "message": "网关未配置或未启用",
+            "data": null
+          }
+        }
+      ]
     }
   ],
   "declared_not_asserted": {
@@ -12019,6 +12174,7 @@
     "用例 93": "executionMode 合法值 agent/flow 的 202 需要可执行模型与真实规划 run；core tier 本条只断言非法值 400 111002。合法值落列与 202 三键字节由 Flow/run 活体覆盖，不以静态 SQL 冒充执行。",
     "用例 95": "Flow Driver 的 OS 进程组清扫、Linux cgroup 硬限与 macOS RSS 软杀属于运行环境边界；本条隔离实例不重启、不杀进程，不能仅凭静态 waiting_user/succeeded 行证明。旧版 QuickJS/Node 预检已随 v1 执行链删除。运行环境由 Flow sandbox/crash 活体套件验证，静态 API 只证明终态读面不要求执行记录存在。",
     "用例 96": "start_flow 幂等与回执恢复依赖真实模型行为与 kill 窗口：由 flow_crash_live.sh 活体判红（创建事务已提交/未提交两窗口、PG 按 source_run_id 计数=1、模型输入含原 toolCallId 回执），快闸只钉纯函数层。",
-    "用例 97": "思考帧 reasoning（19v6-01 §2）——断言器（assert_contract.py）用 TAKO_MODEL 默认的 deepseek/deepseek-flash，不是 reasoning 模型，跑不出这条帧；帧 kind 词表由快闸 TestContractFrameKindVocabulary 钉住（10 种，含 reasoning），单帧字节由快闸 TestContractReasoningFrameBytes 钉住（期望字节取自 2026-11-23 deepseek/deepseek-reasoner 隔离引擎 8943 实跑），reasoning 只进 runlive、不落库、不计入 box.addFrames 计数；实跑实录（会出思考的模型出帧、非 reasoning 模型零帧）见 19v6-04 用例 97"
+    "用例 97": "思考帧 reasoning（19v6-01 §2）——断言器（assert_contract.py）用 TAKO_MODEL 默认的 deepseek/deepseek-flash，不是 reasoning 模型，跑不出这条帧；帧 kind 词表由快闸 TestContractFrameKindVocabulary 钉住（10 种，含 reasoning），单帧字节由快闸 TestContractReasoningFrameBytes 钉住（期望字节取自 2026-11-23 deepseek/deepseek-reasoner 隔离引擎 8943 实跑），reasoning 只进 runlive、不落库、不计入 box.addFrames 计数；实跑实录（会出思考的模型出帧、非 reasoning 模型零帧）见 19v6-04 用例 97",
+    "用例 123": "网关代配闭环/预算拒绝/对账（121014/121015 网关侧/121016）要真 Bifrost——由 scripts/acceptance/gateway_live.sh 场 0–3 覆盖（2026-12-09 实跑全绿）；121014 连通校验失败由快闸 TestGatewayClientErrorMapping 与 putGateway 的 Ping 覆盖"
   }
 }

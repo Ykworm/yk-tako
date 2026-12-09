@@ -6,10 +6,15 @@ import {
   deleteTenantProvider,
   getMyEffectiveModelSlots,
   getMyModelSlots,
+  getGateway,
+  getGatewayUsage,
   getWebTools,
+  listGatewayKeys,
   listTenantProviders,
   putMyModelSlot,
   putTenantProvider,
+  putGateway,
+  putGatewayKey,
   putWebTools,
   type AgentRow,
   type McpItem,
@@ -21,6 +26,9 @@ import {
   type RuntimeConfig,
   type TenantProviderView,
   type ToolPolicy,
+  type GatewayKeyView,
+  type GatewayUsageRow,
+  type GatewayView,
   type WebToolsView,
 } from './configureApi'
 import { authState, loginWithPassword, readTenant, tenantState } from './auth'
@@ -735,6 +743,7 @@ async function loadProvidersPage() {
   webTools.value = wt.data ?? null
   webToolsEdit.value = { apiKey: '', baseUrl: wt.data?.baseUrl ?? '', clearKey: false }
   banner.value = ''
+  await loadGateway()
 }
 
 async function saveProvider(id: string) {
@@ -796,6 +805,132 @@ async function saveWebTools() {
     }
     await loadProvidersPage()
     flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+// ===== LLM 网关（doc/112 M6）=====
+
+const gateway = ref<GatewayView | null>(null)
+const gatewayEdit = ref({ baseUrl: '', adminToken: '', enabled: true, clearToken: false })
+const gatewayKeys = ref<GatewayKeyView[]>([])
+const gatewayUsage = ref<GatewayUsageRow[]>([])
+const gatewayUsageLoaded = ref(false)
+
+// 网关块与供应商块同页装载（admin 才拉得到；成员看不到这个 tab）。
+async function loadGateway() {
+  if (!loggedIn.value || !isAdmin.value) return
+  const [gw, keys] = await Promise.all([getGateway(tenant.value.id), listGatewayKeys(tenant.value.id)])
+  if (!gw.ok) {
+    showSlotError(gw.code, gw.message)
+    return
+  }
+  gateway.value = gw.data ?? null
+  gatewayEdit.value = {
+    baseUrl: gw.data?.baseUrl ?? '',
+    adminToken: '',
+    enabled: gw.data?.enabled ?? true,
+    clearToken: false,
+  }
+  if (!keys.ok) {
+    showSlotError(keys.code, keys.message)
+    return
+  }
+  gatewayKeys.value = keys.data?.keys ?? []
+  gatewayUsageLoaded.value = false
+}
+
+async function saveGateway() {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const body: { baseUrl?: string; adminToken?: string; enabled?: boolean } = {
+      baseUrl: gatewayEdit.value.baseUrl.trim(),
+      enabled: gatewayEdit.value.enabled,
+    }
+    if (gatewayEdit.value.clearToken) body.adminToken = ''
+    else if (gatewayEdit.value.adminToken.trim()) body.adminToken = gatewayEdit.value.adminToken.trim()
+    const res = await putGateway(tenant.value.id, body)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadGateway()
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+// 改额度：行内编辑（budgetEdit[userId]），保存走 PUT keys/:userId。
+const gatewayBudgetEdit = ref<Record<string, { maxLimit: string; resetDuration: string }>>({})
+
+function budgetEditFor(row: GatewayKeyView): { maxLimit: string; resetDuration: string } {
+  if (!gatewayBudgetEdit.value[row.userId]) {
+    gatewayBudgetEdit.value[row.userId] = {
+      maxLimit: row.budgetMax > 0 ? String(row.budgetMax) : '',
+      resetDuration: row.resetDuration || '1d',
+    }
+  }
+  return gatewayBudgetEdit.value[row.userId]
+}
+
+async function saveGatewayKeyBudget(row: GatewayKeyView) {
+  if (busy.value) return
+  const edit = budgetEditFor(row)
+  const maxLimit = Number(edit.maxLimit)
+  if (!maxLimit || maxLimit <= 0) {
+    banner.value = '预算上限要是大于 0 的数字（美元）'
+    return
+  }
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await putGatewayKey(tenant.value.id, row.userId, {
+      budget: { maxLimit, resetDuration: edit.resetDuration },
+    })
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadGateway()
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function toggleGatewayKey(row: GatewayKeyView) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await putGatewayKey(tenant.value.id, row.userId, { disable: row.status !== 'disabled' })
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadGateway()
+    flash(row.status !== 'disabled' ? '已禁用（格子保留，调用会被网关拒）' : '已启用')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function loadGatewayUsage() {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await getGatewayUsage(tenant.value.id)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    gatewayUsage.value = res.data?.rows ?? []
+    gatewayUsageLoaded.value = true
   } finally {
     busy.value = false
   }
@@ -1012,6 +1147,97 @@ onMounted(() => {
           <div class="row">
             <button type="button" class="primary" :disabled="busy" @click="saveWebTools">{{ busy ? '正在保存…' : '保存网络工具' }}</button>
           </div>
+        </section>
+
+        <section class="card provider-card">
+          <div class="row spread">
+            <h3><span class="logo">🛡️</span> LLM 网关（虚拟 key 分发）</h3>
+            <span v-if="gateway" class="badge">{{ gateway.enabled ? '已启用' : '已停用' }}</span>
+          </div>
+          <p class="muted">
+            组织把真实 key 放进网关（Bifrost 自带 UI 登记），这里配网关地址与管理凭证；
+            给成员代配时后端调网关开虚拟 key 写进成员三格——成员什么都不用填，用量按 key 对账。
+          </p>
+          <div class="fields">
+            <label>网关地址
+              <input v-model="gatewayEdit.baseUrl" placeholder="http://127.0.0.1:8080" />
+            </label>
+            <label>管理凭证（setup token）
+              <input
+                v-model="gatewayEdit.adminToken"
+                type="password"
+                :placeholder="gateway?.tokenFP ? `已保存（${gateway.tokenFP}，留空则不改动）` : 'Bifrost 的 setup token'"
+                :disabled="gatewayEdit.clearToken"
+                autocomplete="off"
+              />
+            </label>
+          </div>
+          <div class="row">
+            <label class="check"><input v-model="gatewayEdit.enabled" type="checkbox" />启用网关代配与对账</label>
+            <label v-if="gateway?.tokenFP" class="check">
+              <input v-model="gatewayEdit.clearToken" type="checkbox" @change="gatewayEdit.clearToken && (gatewayEdit.adminToken = '')" />清掉已保存的凭证
+            </label>
+            <span class="spacer" />
+            <button type="button" class="primary" :disabled="busy" @click="saveGateway">{{ busy ? '正在保存…' : '保存网关连接' }}</button>
+          </div>
+          <p v-if="gateway" class="muted small">保存时会真调一次网关 /health 与管理面只读接口做连通校验，不通不落库（121014）。</p>
+
+          <template v-if="gatewayKeys.length">
+            <h4 class="gw-sub">代配的虚拟 key</h4>
+            <table class="gw-table">
+              <thead>
+                <tr><th>成员</th><th>keyFP</th><th>额度（美元/周期）</th><th>状态</th><th>网关已用（美元）</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in gatewayKeys" :key="row.userId">
+                  <td class="mono">{{ row.userId }}</td>
+                  <td class="mono">{{ row.keyFP }}</td>
+                  <td>
+                    <span class="budget-edit">
+                      <input v-model="budgetEditFor(row).maxLimit" class="budget-input" placeholder="5" />
+                      <select v-model="budgetEditFor(row).resetDuration" class="budget-select">
+                        <option value="30s">30s</option><option value="5m">5m</option><option value="1h">1h</option>
+                        <option value="1d">1d</option><option value="1w">1w</option><option value="1M">1M</option><option value="1Q">1Q</option>
+                      </select>
+                      <button type="button" :disabled="busy" @click="saveGatewayKeyBudget(row)">存</button>
+                    </span>
+                  </td>
+                  <td><span :class="row.status === 'disabled' ? 'st-bad' : 'st-ok'">{{ row.status }}</span></td>
+                  <td class="mono">{{ row.usageCost.toFixed(6) }}</td>
+                  <td>
+                    <button type="button" :disabled="busy" @click="toggleGatewayKey(row)">
+                      {{ row.status === 'disabled' ? '启用' : '禁用' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+
+          <div class="row" style="margin-top: 0.5rem">
+            <h4 class="gw-sub" style="margin: 0">用量对账（网关 vs 本地）</h4>
+            <span class="spacer" />
+            <button type="button" :disabled="busy" @click="loadGatewayUsage">{{ gatewayUsageLoaded ? '刷新对账' : '拉取对账' }}</button>
+          </div>
+          <p v-if="gatewayUsageLoaded && !gatewayUsage.length" class="muted">还没有代配的 VK，没有对账行。</p>
+          <table v-if="gatewayUsage.length" class="gw-table">
+            <thead>
+              <tr><th>成员</th><th>keyFP</th><th>网关 tokens</th><th>网关花费（美元）</th><th>本地 tokens</th><th>差值</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in gatewayUsage" :key="row.userId">
+                <td class="mono">{{ row.userId }}</td>
+                <td class="mono">{{ row.keyFP }}</td>
+                <td class="mono">{{ row.gateway.total }}（{{ row.gateway.calls }} 次）</td>
+                <td class="mono">{{ row.gateway.cost.toFixed(6) }}</td>
+                <td class="mono">{{ row.local.total }}（{{ row.local.calls }} 次）</td>
+                <td class="mono" :class="{ 'st-warn': row.delta.total !== 0 }">{{ row.delta.total }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="gatewayUsage.length" class="muted small">
+            差值 = 网关 − 本地。缓存命中、重试与网关侧非 chat 调用（如 embeddings 经网关）都会让两边不等——差值稳定不为零时要查原因，不是「一定谁错了」。
+          </p>
         </section>
 
         <section v-for="p in providerCards" :key="p.id" class="card provider-card">
@@ -1446,4 +1672,20 @@ button:hover:not(:disabled), .file:hover { background: var(--hover); }
 @media (max-width: 980px) {
   .provider-card .fields { grid-template-columns: 1fr; }
 }
+</style>
+
+<style scoped>
+/* LLM 网关块（doc/112 M6） */
+.gw-sub { margin: 0.75rem 0 0.25rem; font-size: var(--text-sm); font-weight: 600; }
+.gw-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.gw-table th, .gw-table td { text-align: left; padding: 0.3rem 0.45rem; border-bottom: 1px solid var(--line); }
+.gw-table th { color: var(--muted); font-weight: 500; }
+.gw-table .mono { font-family: ui-monospace, monospace; font-size: 0.78rem; }
+.gw-table .st-ok { color: var(--accent-ink); }
+.gw-table .st-bad { color: var(--danger); }
+.gw-table .st-warn { color: var(--warn, #b45309); }
+.budget-edit { display: inline-flex; gap: 0.3rem; align-items: center; }
+.budget-input { width: 4.5rem; height: 28px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: 0 0.4rem; background: var(--bg-raised); font-size: var(--text-sm); }
+.budget-select { height: 28px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--bg-raised); font-size: var(--text-sm); }
+.budget-edit button { height: 28px; padding: 0 0.5rem; }
 </style>

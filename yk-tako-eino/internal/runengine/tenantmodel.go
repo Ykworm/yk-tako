@@ -27,8 +27,9 @@ type TenantBuilt struct {
 
 // TenantModelSource 按调用方给的环境和缓存键建客户端。实现在 config.ModelRegistry，main 做适配。
 // reasoningLevel 是思考档位（doc/111）：非空时按目录 patch 烘焙进客户端。
+// catalogRef 是格子的正典 ref（doc/112 D4）：解析走自定义 token 时按它补目录元数据；空 = 不需要。
 type TenantModelSource interface {
-	Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (TenantBuilt, error)
+	Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel, catalogRef string) (TenantBuilt, error)
 }
 
 // TenantModels 是一场租户 run、子代理、记忆抽取、摘要共用的解析口。
@@ -92,6 +93,8 @@ type modelPlan struct {
 	CacheKey string
 	// ReasoningLevel 是思考档位（doc/111）：随生效记录带下来，烘焙进客户端。
 	ReasoningLevel string
+	// CatalogRef 是格子的正典 ref（doc/112 D4）：自定义 token 解析时按它补目录元数据。
+	CatalogRef string
 	// Call 是模型调用日志的身份。
 	Call modelCallMeta
 }
@@ -117,7 +120,7 @@ func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, level, config
 
 // buildPlan 按一份解析计划建客户端。返回的第二个值是缓存键的摘要（与今天同形）。
 func (m *TenantModels) buildPlan(ctx context.Context, plan modelPlan) (TenantBuilt, string, error) {
-	built, err := m.source.Build(ctx, plan.CacheKey, plan.Ref, plan.Env, plan.ReasoningLevel)
+	built, err := m.source.Build(ctx, plan.CacheKey, plan.Ref, plan.Env, plan.ReasoningLevel, plan.CatalogRef)
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}
@@ -205,7 +208,7 @@ func (m *TenantModels) resolveEffective(ctx context.Context, tenantID, userID st
 	meta.Level = string(eff.Level)
 	meta.TenantID = tenantID
 	meta.UserID = userID
-	built, err := m.source.Build(ctx, cacheKey, ref, env, eff.Record.ReasoningLevel)
+	built, err := m.source.Build(ctx, cacheKey, ref, env, eff.Record.ReasoningLevel, eff.Record.Ref)
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}

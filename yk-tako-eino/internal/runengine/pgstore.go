@@ -1076,7 +1076,9 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 		&AgentOrchestration{}, &AgentTask{}, &AgentTaskLink{}, &AgentNotification{}, &AgentPlanRevision{},
 		&AgentNotificationAttempt{}, &ProjectCleanup{}, &BackgroundJob{},
 		// 租户供应商配置与网络工具（doc/111 M2/M5）：宿主侧 key 仓。
-		&TenantProvider{}, &TenantWebTool{}); err != nil {
+		&TenantProvider{}, &TenantWebTool{},
+		// 租户网关连接与代配 VK 映射（doc/112 M1/M3）。
+		&TenantGateway{}, &TenantGatewayKey{}); err != nil {
 		return err
 	}
 	// 组织两格的存量搬家（doc/109 §5.4，施工包 M9）：org_model_slot_settings 由上面的

@@ -329,6 +329,9 @@ func (s *Server) deleteMemberModelSlot(c *gin.Context) {
 		internal(c, err)
 		return
 	}
+	// tm 推送：管理员代配清空同样推软删（R8——此前只 deleteMyModelSlot 推，
+	// 代配清空不同步 tm 是既有缺口；与 deleteMyModelSlot 同一条 TmPushUserSlotDeleted）。
+	TmPushUserSlotDeleted(p.TenantID, target, string(slot))
 	writeEnvelope(c, http.StatusOK, codeOK, "", nil)
 }
 
