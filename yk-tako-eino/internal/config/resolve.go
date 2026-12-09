@@ -30,6 +30,14 @@ type ResolvedModel struct {
 	Provider ResolvedProvider
 	// Vision 来自目录里同 id 的那条。目录没有这条，或那条没标 vision，就是 false。
 	Vision bool
+	// Reasoning 是目录里这条模型的档位表（doc/111）。没有档位表的模型是 nil。
+	Reasoning *ReasoningSpec
+	// ReasoningLevel 是这次调用要的思考档位（doc/111）。空串 = 不调（厂商默认行为）。
+	// 由调用方在建客户端前设置（槽位解析结果带下来）；目录解析本身不定它。
+	ReasoningLevel string
+	// ContextWindow / MaxOutputTokens 是目录元数据（0 = 未知）：超窗预警文案用，不改折叠链口径。
+	ContextWindow   int
+	MaxOutputTokens int
 }
 
 // customKey 认出 TAKO_PROVIDER_<名字>_API_KEY 这类自定义厂商密钥变量。
@@ -216,13 +224,23 @@ func withOllama(providers []ResolvedProvider, env Env, spec string) []ResolvedPr
 
 // pack 把厂商和模型 id 打包成解析结果。
 // Vision 只认目录里同 id 的那一条；裸名放行或写了一个目录里没有的 id 时是 false。
+// 档位表与窗口元数据同口径：目录有就带，没有就是 nil/0。
 func pack(provider ResolvedProvider, modelID string) ResolvedModel {
-	return ResolvedModel{
+	out := ResolvedModel{
 		Provider: provider,
 		ModelID:  modelID,
 		Ref:      provider.ID + "/" + modelID,
 		Vision:   presetVision(provider.Models, modelID),
 	}
+	for _, model := range provider.Models {
+		if model.ID == modelID {
+			out.Reasoning = model.Reasoning
+			out.ContextWindow = model.ContextWindow
+			out.MaxOutputTokens = model.MaxOutputTokens
+			break
+		}
+	}
+	return out
 }
 
 func presetVision(models []ModelPreset, modelID string) bool {

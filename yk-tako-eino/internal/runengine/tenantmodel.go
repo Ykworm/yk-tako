@@ -21,11 +21,14 @@ type TenantBuilt struct {
 	ModelID  string
 	KeyFP    string
 	Vision   bool
+	// ReasoningLevel 是这次建客户端烘焙进去的思考档位（doc/111）。空串 = 没调。
+	ReasoningLevel string
 }
 
 // TenantModelSource 按调用方给的环境和缓存键建客户端。实现在 config.ModelRegistry，main 做适配。
+// reasoningLevel 是思考档位（doc/111）：非空时按目录 patch 烘焙进客户端。
 type TenantModelSource interface {
-	Build(ctx context.Context, cacheKey, ref string, env []string) (TenantBuilt, error)
+	Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (TenantBuilt, error)
 }
 
 // TenantModels 是一场租户 run、子代理、记忆抽取、摘要共用的解析口。
@@ -87,6 +90,8 @@ type modelPlan struct {
 	Env []string
 	// CacheKey 是客户端缓存键。
 	CacheKey string
+	// ReasoningLevel 是思考档位（doc/111）：随生效记录带下来，烘焙进客户端。
+	ReasoningLevel string
 	// Call 是模型调用日志的身份。
 	Call modelCallMeta
 }
@@ -112,7 +117,7 @@ func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, level, config
 
 // buildPlan 按一份解析计划建客户端。返回的第二个值是缓存键的摘要（与今天同形）。
 func (m *TenantModels) buildPlan(ctx context.Context, plan modelPlan) (TenantBuilt, string, error) {
-	built, err := m.source.Build(ctx, plan.CacheKey, plan.Ref, plan.Env)
+	built, err := m.source.Build(ctx, plan.CacheKey, plan.Ref, plan.Env, plan.ReasoningLevel)
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}
@@ -121,6 +126,8 @@ func (m *TenantModels) buildPlan(ctx context.Context, plan modelPlan) (TenantBui
 		meta := plan.Call
 		// 这一把密钥的指纹：建客户端时才知道（拿到的是解析后的那把）。
 		meta.KeyFP = built.KeyFP
+		// 档位随客户端烘焙（doc/111）：调用日志记的是真正发出去的那一份。
+		meta.ReasoningLevel = built.ReasoningLevel
 		// 密钥明文只为清洗失败原因（不进任何日志）。
 		meta.maskKeys = apiKeyValues(plan.Env)
 		built.Chat = wrapChatModel(built.Chat, built.Ref, meta)
@@ -182,6 +189,7 @@ func (m *TenantModels) userEffective(ctx context.Context, tenantID, userID strin
 //
 // 缓存键 = Origin + "\x00" + 引用 + "\x00" + Version。Origin 带用户（用户级）或租户（组织级），
 // 所以同租户两个填了同一把模型但密钥不同的人各拿各的客户端。
+// 档位（doc/111）随生效记录进 Build——recordVersion 含档位列，换档即换缓存键。
 func (m *TenantModels) resolveEffective(ctx context.Context, tenantID, userID string, eff modelconfig.Effective) (TenantBuilt, string, error) {
 	pairs, ref, err := m.slots.SlotEnvFor(ctx, tenantID, userID, eff)
 	if err != nil {
@@ -197,13 +205,14 @@ func (m *TenantModels) resolveEffective(ctx context.Context, tenantID, userID st
 	meta.Level = string(eff.Level)
 	meta.TenantID = tenantID
 	meta.UserID = userID
-	built, err := m.source.Build(ctx, cacheKey, ref, env)
+	built, err := m.source.Build(ctx, cacheKey, ref, env, eff.Record.ReasoningLevel)
 	if err != nil {
 		return TenantBuilt{}, "", err
 	}
 	sum := sha256.Sum256([]byte(cacheKey))
 	if built.Chat != nil {
 		meta.KeyFP = built.KeyFP
+		meta.ReasoningLevel = built.ReasoningLevel
 		meta.maskKeys = apiKeyValues(env)
 		built.Chat = wrapChatModel(built.Chat, built.Ref, meta)
 	}

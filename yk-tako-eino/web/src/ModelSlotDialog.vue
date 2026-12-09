@@ -6,7 +6,7 @@
 // 保存走 PUT /api/tenants/:id/members/:user_id/model-slots/:slot，删除走同一个路径的 DELETE。
 import { onBeforeUnmount, onMounted } from 'vue'
 import ModelSlotCard from './ModelSlotCard.vue'
-import type { ModelSlotName, ModelSlotView, ModelSlotWrite } from './configureApi'
+import type { CatalogProvider, ModelSlotName, ModelSlotView, ModelSlotWrite } from './configureApi'
 import { SLOT_META, SLOT_ORDER } from './modelSlot'
 
 const props = withDefaults(
@@ -17,8 +17,10 @@ const props = withDefaults(
     views: Record<ModelSlotName, ModelSlotView | null>
     busy?: boolean
     error?: string
+    /** 供应商目录（doc/111 级联）。null = 还没拉到——退回手填引用。 */
+    catalog?: CatalogProvider[] | null
   }>(),
-  { busy: false, error: '' },
+  { busy: false, error: '', catalog: null },
 )
 
 const emit = defineEmits<{
@@ -67,6 +69,7 @@ function onOverlay() {
             :view="views[slotName]"
             :placeholder="SLOT_META[slotName].placeholder"
             :busy="busy"
+            :catalog="catalog"
             @save="emit('save', slotName, $event)"
             @remove="emit('remove', slotName)"
           />

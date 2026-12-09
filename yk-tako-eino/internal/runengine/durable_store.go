@@ -119,6 +119,9 @@ func migrateDurable(db *gorm.DB) error {
 		&RunQuestion{},
 		&durableLiveFrame{},
 		&durableEpoch{},
+		// 租户供应商配置与网络工具（doc/111 M2/M5）：durable 形态同样建（幂等）。
+		&TenantProvider{},
+		&TenantWebTool{},
 	); err != nil {
 		return fmt.Errorf("durable migrate: %w", err)
 	}

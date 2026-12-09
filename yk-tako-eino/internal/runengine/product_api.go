@@ -1490,11 +1490,14 @@ func (p *runtimeSlotPatch) UnmarshalJSON(data []byte) error {
 // runtimeSlotInput 是组织级一格在 PUT 里的对象形状。
 //
 // APIKey 是指针：缺席 = 保留旧密钥，空串 = 清掉密钥，「••••」= 保留旧密钥。
+// ProviderID/ReasoningLevel 是 doc/111 的可选键。
 type runtimeSlotInput struct {
-	Ref      string  `json:"ref"`
-	BaseURL  string  `json:"baseUrl"`
-	Protocol string  `json:"protocol"`
-	APIKey   *string `json:"apiKey"`
+	Ref            string  `json:"ref"`
+	BaseURL        string  `json:"baseUrl"`
+	Protocol       string  `json:"protocol"`
+	APIKey         *string `json:"apiKey"`
+	ProviderID     string  `json:"providerId"`
+	ReasoningLevel string  `json:"reasoningLevel"`
 }
 
 func (s *Server) putRuntimeConfig(c *gin.Context) {
@@ -1592,16 +1595,18 @@ func (s *Server) orgSlotFromPatch(ctx context.Context, tenantID string, old *run
 			return nil, err
 		}
 		oldKey = plain
-		oldRec = modelconfig.Slot{Ref: old.Ref, BaseURL: old.BaseURL, Protocol: old.Protocol}
+		oldRec = modelconfig.Slot{Ref: old.Ref, BaseURL: old.BaseURL, Protocol: old.Protocol, ProviderID: old.ProviderID}
 	}
 	baseURL, err := modelconfig.NormalizeBaseURL(in.BaseURL)
 	if err != nil {
 		return nil, err
 	}
 	rec := modelconfig.Slot{
-		Ref:      strings.TrimSpace(in.Ref),
-		BaseURL:  baseURL,
-		Protocol: strings.TrimSpace(in.Protocol),
+		Ref:            strings.TrimSpace(in.Ref),
+		BaseURL:        baseURL,
+		Protocol:       strings.TrimSpace(in.Protocol),
+		ProviderID:     strings.TrimSpace(in.ProviderID),
+		ReasoningLevel: strings.TrimSpace(in.ReasoningLevel),
 	}
 	if in.APIKey == nil || *in.APIKey == maskedSecretValue {
 		// 保留旧密钥：厂商或地址变了就不能沿用（121005）。
@@ -1615,7 +1620,13 @@ func (s *Server) orgSlotFromPatch(ctx context.Context, tenantID string, old *run
 	if err := slots.ValidateSlot(ctx, tenantID, "", slot, rec, modelconfig.LevelOrg); err != nil {
 		return nil, err
 	}
-	out := &runtimeSlot{Ref: rec.Ref, BaseURL: rec.BaseURL, Protocol: rec.Protocol}
+	out := &runtimeSlot{
+		Ref:            rec.Ref,
+		BaseURL:        rec.BaseURL,
+		Protocol:       rec.Protocol,
+		ProviderID:     rec.ProviderID,
+		ReasoningLevel: rec.ReasoningLevel,
+	}
 	if rec.APIKey != "" {
 		sealed, err := sealSecret(rec.APIKey)
 		if err != nil {

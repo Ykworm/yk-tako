@@ -10,7 +10,7 @@
 //   ③ 生效级别与错误码的人话口径。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SLOT_META, buildSlotWrite, effectiveLine, maskKeyFP, slotErrorText } from '../src/modelSlot.ts'
+import { SLOT_META, buildSlotWrite, cascadeFromView, effectiveLine, maskKeyFP, modelsForSlot, slotErrorText } from '../src/modelSlot.ts'
 import type { ModelSlotEffective } from '../src/configureApi.ts'
 
 const form = (over: Partial<Parameters<typeof buildSlotWrite>[0]> = {}) => ({
@@ -19,6 +19,10 @@ const form = (over: Partial<Parameters<typeof buildSlotWrite>[0]> = {}) => ({
   protocol: 'openai',
   apiKey: '',
   clearKey: false,
+  providerId: '',
+  modelId: '',
+  reasoningLevel: '',
+  hadKey: true,
   ...over,
 })
 
@@ -98,4 +102,108 @@ test('其它码原样透传服务端的话', () => {
 test('三格的未配置文案是三句不同的话', () => {
   assert.match(SLOT_META['memory.extract'].placeholder, /记忆抽取默认用主模型/)
   assert.notEqual(SLOT_META.agent.placeholder, SLOT_META.embedding.placeholder)
+})
+
+// ===== doc/111 级联 =====
+
+const catalog = [
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    verified: true,
+    protocol: 'openai',
+    baseURL: 'https://api.deepseek.com/v1',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    models: [
+      { id: 'deepseek-flash', name: 'DeepSeek Flash', kind: 'chat', vision: true, reasoningValues: ['low', 'high', 'max'] },
+      { id: 'text-embedding-x', name: 'Embed X', kind: 'embedding', vision: false },
+    ],
+  },
+  {
+    id: 'mimo',
+    name: 'Xiaomi MiMo',
+    verified: false,
+    protocol: 'openai',
+    baseURL: 'https://api.xiaomimimo.com/v1',
+    apiKeyEnv: 'MIMO_API_KEY',
+    models: [{ id: 'mimo-v2.5', name: 'MiMo V2.5', kind: 'chat', vision: false }],
+  },
+]
+
+const cascadeForm = (over: Partial<Parameters<typeof buildSlotWrite>[0]> = {}) => ({
+  modelRef: '',
+  baseUrl: '',
+  protocol: '',
+  apiKey: '',
+  clearKey: false,
+  providerId: 'deepseek',
+  modelId: 'deepseek-flash',
+  reasoningLevel: 'low',
+  hadKey: true,
+  ...over,
+})
+
+test('级联选供应商：ref 拼成 供应商/模型，带 providerId 与档位', () => {
+  const body = buildSlotWrite(cascadeForm())
+  assert.equal(body.ref, 'deepseek/deepseek-flash')
+  assert.equal(body.providerId, 'deepseek')
+  assert.equal(body.reasoningLevel, 'low')
+})
+
+test('不调档位时 reasoningLevel 键整个缺席', () => {
+  const body = buildSlotWrite(cascadeForm({ reasoningLevel: '' }))
+  assert.equal('reasoningLevel' in body, false)
+})
+
+test('自定义（手填引用）不带 providerId', () => {
+  const body = buildSlotWrite(cascadeForm({ providerId: '', modelId: '', modelRef: 'openai/gpt-4o' }))
+  assert.equal(body.ref, 'openai/gpt-4o')
+  assert.equal('providerId' in body, false)
+})
+
+test('级联模式下密钥三态不变：留空不带 apiKey', () => {
+  const body = buildSlotWrite(cascadeForm())
+  assert.equal('apiKey' in body, false)
+})
+
+test('modelsForSlot 按格名过滤 kind：embedding 格只列 embedding 模型', () => {
+  const chat = modelsForSlot(catalog[0], 'agent')
+  assert.deepEqual(chat.map((m) => m.id), ['deepseek-flash'])
+  const emb = modelsForSlot(catalog[0], 'embedding')
+  assert.deepEqual(emb.map((m) => m.id), ['text-embedding-x'])
+  assert.deepEqual(modelsForSlot(null, 'agent'), [])
+})
+
+test('cascadeFromView：存着 providerId 直接用它', () => {
+  const got = cascadeFromView(
+    { ref: 'deepseek/deepseek-flash', baseUrl: '', protocol: '', keyFP: '', providerId: 'deepseek', reasoningLevel: 'max' },
+    catalog,
+  )
+  assert.deepEqual(got, { providerId: 'deepseek', modelId: 'deepseek-flash', reasoningLevel: 'max', custom: false })
+})
+
+test('cascadeFromView：没 providerId 但 ref 厂商在目录里 → 进级联', () => {
+  const got = cascadeFromView({ ref: 'mimo/mimo-v2.5', baseUrl: '', protocol: '', keyFP: '' }, catalog)
+  assert.deepEqual(got, { providerId: 'mimo', modelId: 'mimo-v2.5', reasoningLevel: '', custom: false })
+})
+
+test('cascadeFromView：厂商不在目录（自定义地址场景）→ 自定义', () => {
+  const got = cascadeFromView({ ref: 'u1a2b3c4d5e6f/my-model', baseUrl: 'https://x/v1', protocol: 'openai', keyFP: '' }, catalog)
+  assert.equal(got.custom, true)
+  assert.equal(got.providerId, '')
+})
+
+test('cascadeFromView：空视图 → 自定义', () => {
+  assert.equal(cascadeFromView(null, catalog).custom, true)
+})
+
+test('服务端没有 key（hadKey=false）且没填新值：显式送空串——换供应商不撞 121005 误伤', () => {
+  const body = buildSlotWrite(cascadeForm({ hadKey: false, providerId: 'mimo', modelId: 'mimo-v2.5' }))
+  assert.equal(body.apiKey, '')
+  assert.equal(body.providerId, 'mimo')
+})
+
+test('服务端有 key（hadKey=true）且没填新值：apiKey 键缺席（保留旧密钥，121005 保护不变）', () => {
+  const body = buildSlotWrite(cascadeForm({ hadKey: true }))
+  assert.equal('apiKey' in body, false)
 })

@@ -12,6 +12,7 @@ import {
 import { authFetch, clearAuth, rememberRole, switchTenant, tenantState } from './auth'
 import ModelSlotDialog from './ModelSlotDialog.vue'
 import { SLOT_ORDER, slotErrorText } from './modelSlot'
+import { loadProviderCatalog, providerCatalog } from './providerCatalog'
 
 type Member = { userId: string; email: string; role: string; status: string }
 type Invite = { id: string; email: string; role: string; status: string; expiresAt: string }
@@ -311,6 +312,9 @@ function archive() {
 
 // ===== 代配模型（doc/109 第一包 M4；契约 §6）=====
 
+// 级联目录（doc/111）：共享装载的 ref，模板里直接用（自动解包）。
+const catalogRef = providerCatalog()
+
 // 打开某位成员的「代配模型」对话框：先把他那三格读出来（没配的是 null）。
 const proxyTarget = ref<Member | null>(null)
 const proxyViews = ref<Record<ModelSlotName, ModelSlotView | null>>({
@@ -325,6 +329,8 @@ async function openProxy(row: Member) {
   proxyTarget.value = row
   proxyError.value = ''
   proxyBusy.value = true
+  // 级联要目录（doc/111）：共享装载，拉过就是无操作。
+  void loadProviderCatalog(tenantId)
   // 先清空：对话框是「打开就显示」的，不清的话上一位成员的那三格会闪一下。
   proxyViews.value = { agent: null, 'memory.extract': null, embedding: null }
   try {
@@ -524,6 +530,7 @@ async function removeProxy(slot: ModelSlotName) {
       :views="proxyViews"
       :busy="proxyBusy"
       :error="proxyError"
+      :catalog="catalogRef?.providers ?? null"
       @save="saveProxy"
       @remove="removeProxy"
       @cancel="closeProxy"

@@ -272,6 +272,10 @@ const (
 	codeSlotNotMember    = 121007 // 404 这位用户不是本组织成员
 	codeSlotNotAssembled = 121008 // 503 模型配置模块没有装配
 	codeSlotEmbedRejected = 121009 // 400 embedding 格存不了（实测不通过／维度超上限／空间数到上限）
+	// 121010–121012：模型供应商页（doc/111；登记在 doc/40 §4.2h）。
+	codeProviderUnknown   = 121010 // 400 供应商不在目录里，或与 ref 的厂商前缀不一致
+	codeReasoningBadLevel = 121011 // 400 档位不在该模型的档位表里
+	codeWebToolsBad       = 121012 // 400 网络工具配置不合法（厂商词表／地址／密钥）
 	codeInternal = 111901
 )
 

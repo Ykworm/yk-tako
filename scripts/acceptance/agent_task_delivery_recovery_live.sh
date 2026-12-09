@@ -204,7 +204,7 @@ create_one(){
 set_tenant_key(){
   local resp
   resp=$(curl -sS -X PUT "$B/api/tenants/$TEN/runtime-config" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
-    -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"DEEPSEEK_API_KEY":"'"$1"'"},"sandbox":{"network":false}}')
+    -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"'"$(ml_key_env)"'":"'"$1"'"},"sandbox":{"network":false}}')
   [ "$(echo "$resp" | jq -r .code 2>/dev/null)" = "0" ]
 }
 

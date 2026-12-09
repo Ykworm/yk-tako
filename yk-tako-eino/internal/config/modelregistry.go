@@ -66,7 +66,9 @@ func (r *ModelRegistry) Get(ctx context.Context, ref string) (*ChatModel, error)
 // GetFor 用调用方给的环境建客户端，缓存键由调用方决定。
 // 租户 run 的键必须带 tenant 和配置版本；这里不读进程里的 API Key。
 // 解析失败不入缓存。日志只留 provider、model、ref 和密钥指纹。
-func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env Env) (BuiltModel, error) {
+// reasoningLevel 是这次调用要的思考档位（doc/111）：非空时按目录 patch 烘焙进客户端；
+// 档位不同的同一 ref 必须给不同的缓存键（调用方经 recordVersion 保证）。
+func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env Env, reasoningLevel string) (BuiltModel, error) {
 	ref = strings.TrimSpace(ref)
 	if cacheKey == "" {
 		cacheKey = ref
@@ -84,6 +86,7 @@ func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env En
 	if err != nil {
 		return BuiltModel{}, err
 	}
+	resolved.ReasoningLevel = strings.TrimSpace(reasoningLevel)
 	chat, err := build(ctx, resolved)
 	if err != nil {
 		return BuiltModel{}, err
@@ -96,7 +99,7 @@ func (r *ModelRegistry) GetFor(ctx context.Context, cacheKey, ref string, env En
 		Vision:   resolved.Vision,
 	}
 	r.forCache[cacheKey] = built
-	log.Printf("modelregistry: tenant new ref=%s provider=%s model=%s keyfp=%s", built.Model.Ref, built.Provider, built.ModelID, built.KeyFP)
+	log.Printf("modelregistry: tenant new ref=%s provider=%s model=%s keyfp=%s reasoning=%s", built.Model.Ref, built.Provider, built.ModelID, built.KeyFP, resolved.ReasoningLevel)
 	return built, nil
 }
 

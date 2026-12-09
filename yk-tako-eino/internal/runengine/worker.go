@@ -279,7 +279,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	// 后面」）；选择器在 websearch.go，按调用方 ctx 标记取生效 ref 的厂商 id。workspace 是
 	// 结果落盘作业根（.tako/search/，沿 search_history 的 spill 机制），counter 与折叠链同一份
 	// （描述段 token 数同口径，nil = -compact-window 0 时不报 token）。
-	ws, err := newWebSearchTool(workspace, counter)
+	ws, err := newWebSearchTool(workspace, counter, storeWebKeyResolver(store))
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	// 网页抓取工具入池（doc/57）：web_search 之后 append——搜索找到链接、抓取读原文是同一件活的
 	// 两步。选择器与 web_search 同源（调用方标记 + 生效 ref 的厂商 id），本篇只有 deepseek 一行；
 	// 结果落盘根是 .tako/fetch/（与搜索文件分开）。
-	wf, err := newWebFetchTool(workspace, counter)
+	wf, err := newWebFetchTool(workspace, counter, storeWebKeyResolver(store))
 	if err != nil {
 		return nil, err
 	}

@@ -3,9 +3,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   api,
   deleteMyModelSlot,
+  deleteTenantProvider,
   getMyEffectiveModelSlots,
   getMyModelSlots,
+  getWebTools,
+  listTenantProviders,
   putMyModelSlot,
+  putTenantProvider,
+  putWebTools,
   type AgentRow,
   type McpItem,
   type McpServer,
@@ -14,13 +19,16 @@ import {
   type ModelSlotView,
   type ModelSlotWrite,
   type RuntimeConfig,
+  type TenantProviderView,
   type ToolPolicy,
+  type WebToolsView,
 } from './configureApi'
 import { authState, loginWithPassword, readTenant, tenantState } from './auth'
 import ConfirmDialog from './ConfirmDialog.vue'
 import MembersView from './MembersView.vue'
 import ModelSlotCard from './ModelSlotCard.vue'
 import { SLOT_META, SLOT_ORDER, slotErrorText } from './modelSlot'
+import { loadProviderCatalog, providerCatalog } from './providerCatalog'
 
 const props = defineProps<{ page: 'agents' | 'team' }>()
 
@@ -75,11 +83,12 @@ async function login() {
 }
 
 const tab = ref<'root' | 'subagent'>('root')
-// 团队设置页下面三个标签：设置（组织级配置）、我的模型（用户自己的三格）、成员。
+// 团队设置页下面四个标签：设置（组织级配置）、我的模型（用户自己的三格）、模型供应商
+// （目录卡片 + 网络工具，admin）、成员。
 // 「我的模型」对全体成员开放——它只改自己那一份，跟是不是管理员无关。
-const teamSub = ref<'settings' | 'mine' | 'members'>((() => {
+const teamSub = ref<'settings' | 'mine' | 'providers' | 'members'>((() => {
   const saved = sessionStorage.getItem('tako.team.sub.' + readTenant().id)
-  return saved === 'members' || saved === 'mine' ? saved : 'settings'
+  return saved === 'members' || saved === 'mine' || saved === 'providers' ? saved : 'settings'
 })())
 watch(teamSub, (value) => {
   const id = readTenant().id
@@ -648,13 +657,161 @@ function stateClass(state: string, custom: boolean): string {
   return 'st-muted'
 }
 
+// ===== 模型供应商页（doc/111 M7）=====
+
+// 级联与卡片共用的目录（共享装载）。
+const catalogRef = providerCatalog()
+
+// 租户已配置的供应商（admin 才拉得到；成员走 catalog 的 enabled 列表）。
+const tenantProviders = ref<Record<string, TenantProviderView>>({})
+// 每家的编辑态：key 输入框（空 = 保留）、地址、启用、清 key 勾选。
+type ProviderEdit = { apiKey: string; baseUrl: string; enabled: boolean; clearKey: boolean }
+const providerEdits = ref<Record<string, ProviderEdit>>({})
+
+// 网络工具块。
+const webTools = ref<WebToolsView | null>(null)
+const webToolsEdit = ref({ apiKey: '', baseUrl: '', clearKey: false })
+
+// 卡片排序：已配置的在前（按 providerId），其余按目录顺序。
+const providerCards = computed(() => {
+  const list = catalogRef.value?.providers ?? []
+  const configured = list.filter((p) => tenantProviders.value[p.id])
+  const rest = list.filter((p) => !tenantProviders.value[p.id])
+  return [...configured, ...rest]
+})
+
+function providerEdit(id: string): ProviderEdit {
+  if (!providerEdits.value[id]) {
+    const saved = tenantProviders.value[id]
+    providerEdits.value[id] = {
+      apiKey: '',
+      baseUrl: saved?.baseUrl ?? '',
+      enabled: saved?.enabled ?? true,
+      clearKey: false,
+    }
+  }
+  return providerEdits.value[id]
+}
+
+// logo 是目录给的内联名（doc/111 M1）；第一版用 emoji 兜底映射，不引图标库。
+function providerLogo(logo?: string): string {
+  switch (logo) {
+    case 'deepseek': return '🐋'
+    case 'volcengine': return '🌋'
+    case 'mimo': return '📱'
+    case 'zhipu': return '🧠'
+    case 'opencode': return '🔀'
+    default: return '🔌'
+  }
+}
+
+function entryLabel(entry?: string): string {
+  switch (entry) {
+    case 'coding-plan': return 'Coding Plan'
+    case 'agent-plan': return 'Agent Plan'
+    case 'relay': return '转发'
+    default: return ''
+  }
+}
+
+async function loadProvidersPage() {
+  if (!loggedIn.value) return
+  await loadProviderCatalog(tenant.value.id, true)
+  if (!isAdmin.value) return
+  const [list, wt] = await Promise.all([listTenantProviders(tenant.value.id), getWebTools(tenant.value.id)])
+  if (!list.ok) {
+    showSlotError(list.code, list.message)
+    return
+  }
+  const map: Record<string, TenantProviderView> = {}
+  for (const row of list.data?.providers ?? []) map[row.providerId] = row
+  tenantProviders.value = map
+  // 编辑态跟着真源重建（保存后回显新值；没保存的输入丢掉——与槽位卡同口径）。
+  providerEdits.value = {}
+  if (!wt.ok) {
+    showSlotError(wt.code, wt.message)
+    return
+  }
+  webTools.value = wt.data ?? null
+  webToolsEdit.value = { apiKey: '', baseUrl: wt.data?.baseUrl ?? '', clearKey: false }
+  banner.value = ''
+}
+
+async function saveProvider(id: string) {
+  if (busy.value) return
+  const edit = providerEdit(id)
+  busy.value = true
+  banner.value = ''
+  try {
+    const body: { apiKey?: string; baseUrl?: string; enabled?: boolean } = {
+      baseUrl: edit.baseUrl.trim(),
+      enabled: edit.enabled,
+    }
+    if (edit.clearKey) body.apiKey = ''
+    else if (edit.apiKey.trim()) body.apiKey = edit.apiKey.trim()
+    const res = await putTenantProvider(tenant.value.id, id, body)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadProvidersPage()
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function removeProvider(id: string) {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const res = await deleteTenantProvider(tenant.value.id, id)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadProvidersPage()
+    flash('已删除')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function saveWebTools() {
+  if (busy.value) return
+  busy.value = true
+  banner.value = ''
+  try {
+    const body: { vendor: string; baseUrl: string; apiKey?: string } = {
+      vendor: 'deepseek',
+      baseUrl: webToolsEdit.value.baseUrl.trim(),
+    }
+    if (webToolsEdit.value.clearKey) body.apiKey = ''
+    else if (webToolsEdit.value.apiKey.trim()) body.apiKey = webToolsEdit.value.apiKey.trim()
+    const res = await putWebTools(tenant.value.id, body)
+    if (!res.ok) {
+      showSlotError(res.code, res.message)
+      return
+    }
+    await loadProvidersPage()
+    flash('已保存')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function reload() {
   if (props.page === 'agents') await loadAgents()
   else if (teamSub.value === 'settings') {
     await loadConfig()
     await testMcp()
+    await loadProviderCatalog(tenant.value.id)
   } else if (teamSub.value === 'mine') {
+    await loadProviderCatalog(tenant.value.id)
     await loadMySlots()
+  } else if (teamSub.value === 'providers') {
+    await loadProvidersPage()
   }
 }
 
@@ -673,7 +830,8 @@ watch(() => props.page, () => {
 watch(teamSub, () => {
   banner.value = ''
   if (props.page === 'team' && loggedIn.value && teamSub.value === 'settings') void reload()
-  else if (props.page === 'team' && loggedIn.value && teamSub.value === 'mine') void loadMySlots()
+  else if (props.page === 'team' && loggedIn.value && teamSub.value === 'mine') void reload()
+  else if (props.page === 'team' && loggedIn.value && teamSub.value === 'providers') void loadProvidersPage()
 })
 
 // 登录态是**探测**出来的（cookie 会话，JS 读不到票）：这一页挂载的时候往往还没探测完，
@@ -710,13 +868,14 @@ onMounted(() => {
       <header class="page-head">
         <div>
           <p class="kicker">{{ page === 'agents' ? '助手' : '团队' }}</p>
-          <h2>{{ page === 'agents' ? '这个工作区能调用的助手' : (teamSub === 'members' ? '成员和邀请' : (teamSub === 'mine' ? '我的模型' : '模型、密钥和 MCP')) }}</h2>
+          <h2>{{ page === 'agents' ? '这个工作区能调用的助手' : (teamSub === 'members' ? '成员和邀请' : (teamSub === 'mine' ? '我的模型' : (teamSub === 'providers' ? '模型供应商' : '模型、密钥和 MCP'))) }}</h2>
         </div>
         <p v-if="note" class="toast" role="status">{{ note }}</p>
       </header>
       <div v-if="page === 'team'" class="tabs subnav" role="tablist">
         <button type="button" role="tab" :class="{ on: teamSub === 'settings' }" :aria-selected="teamSub === 'settings'" @click="teamSub = 'settings'">设置</button>
         <button type="button" role="tab" :class="{ on: teamSub === 'mine' }" :aria-selected="teamSub === 'mine'" @click="teamSub = 'mine'">我的模型</button>
+        <button v-if="isAdmin" type="button" role="tab" :class="{ on: teamSub === 'providers' }" :aria-selected="teamSub === 'providers'" @click="teamSub = 'providers'">模型供应商</button>
         <button type="button" role="tab" :class="{ on: teamSub === 'members' }" :aria-selected="teamSub === 'members'" @click="teamSub = 'members'">成员</button>
       </div>
       <p v-if="banner" class="banner" role="alert">{{ banner }}</p>
@@ -811,9 +970,85 @@ onMounted(() => {
           :view="mySlots[slotName]"
           :effective="myEffective[slotName] ?? null"
           :busy="busy"
+          :catalog="catalogRef?.providers ?? null"
           @save="saveMySlot(slotName, $event)"
           @remove="removeMySlot(slotName)"
         />
+      </div>
+
+      <!-- 「模型供应商」（doc/111 M7）：admin-only。目录卡片流 + 网络工具块。 -->
+      <div v-else-if="teamSub === 'providers'" class="stack">
+        <p class="muted">
+          按目录模板给这个工作区配模型供应商：填 key 启用后，成员在「我的模型」里按
+          「供应商 → 模型 → 档位」级联选择，key 由这里统一出。密钥只回指纹，永不回显明文。
+        </p>
+
+        <section class="card">
+          <h3>网络工具（web_search / web_fetch）</h3>
+          <p class="muted">
+            搜索与抓取固定走 DeepSeek，与 LLM 用哪家套餐无关——换 LLM 供应商不影响这里。
+            解析顺序：这里配的 key ＞ 引擎环境变量 DEEPSEEK_WEB_API_KEY ＞ 引擎的 DEEPSEEK_API_KEY。
+          </p>
+          <div class="fields">
+            <label>厂商
+              <input value="deepseek" disabled />
+            </label>
+            <label>自定义地址
+              <input v-model="webToolsEdit.baseUrl" placeholder="留空用 DeepSeek 默认地址" />
+            </label>
+            <label>密钥
+              <input
+                v-model="webToolsEdit.apiKey"
+                type="password"
+                :placeholder="webTools?.keyFP ? `已保存（${webTools.keyFP}，留空则不改动）` : '填入 DeepSeek Search/Fetch 的 key'"
+                :disabled="webToolsEdit.clearKey"
+                autocomplete="off"
+              />
+            </label>
+          </div>
+          <label v-if="webTools?.keyFP" class="check">
+            <input v-model="webToolsEdit.clearKey" type="checkbox" @change="webToolsEdit.clearKey && (webToolsEdit.apiKey = '')" />清掉已保存的密钥
+          </label>
+          <div class="row">
+            <button type="button" class="primary" :disabled="busy" @click="saveWebTools">{{ busy ? '正在保存…' : '保存网络工具' }}</button>
+          </div>
+        </section>
+
+        <section v-for="p in providerCards" :key="p.id" class="card provider-card">
+          <div class="row spread">
+            <h3>
+              <span class="logo">{{ providerLogo(p.logo) }}</span>
+              {{ p.name }}
+              <span v-if="entryLabel(p.entry)" class="badge">{{ entryLabel(p.entry) }}</span>
+              <span v-if="!p.verified" class="badge muted-badge">未实测</span>
+            </h3>
+            <a v-if="p.keyManagementUrl" class="keylink" :href="p.keyManagementUrl" target="_blank" rel="noreferrer">去拿 key ↗</a>
+          </div>
+          <p class="muted small">{{ p.id }} · {{ p.protocol }} · {{ p.baseURL }}</p>
+          <div class="fields">
+            <label>密钥
+              <input
+                v-model="providerEdit(p.id).apiKey"
+                type="password"
+                :placeholder="tenantProviders[p.id]?.keyFP ? `已保存（${tenantProviders[p.id].keyFP}，留空则不改动）` : '填入这家供应商的 key'"
+                :disabled="providerEdit(p.id).clearKey"
+                autocomplete="off"
+              />
+            </label>
+            <label>自定义地址
+              <input v-model="providerEdit(p.id).baseUrl" :placeholder="`留空用默认地址`" />
+            </label>
+          </div>
+          <div class="row">
+            <label class="check"><input v-model="providerEdit(p.id).enabled" type="checkbox" />启用这家供应商</label>
+            <label v-if="tenantProviders[p.id]?.keyFP" class="check">
+              <input v-model="providerEdit(p.id).clearKey" type="checkbox" @change="providerEdit(p.id).clearKey && (providerEdit(p.id).apiKey = '')" />清掉 key
+            </label>
+            <span class="spacer" />
+            <button v-if="tenantProviders[p.id]" type="button" class="danger" :disabled="busy" @click="removeProvider(p.id)">删除配置</button>
+            <button type="button" class="primary" :disabled="busy" @click="saveProvider(p.id)">{{ busy ? '正在保存…' : '保存' }}</button>
+          </div>
+        </section>
       </div>
 
       <template v-else>
@@ -842,6 +1077,7 @@ onMounted(() => {
             :title="SLOT_META['memory.extract'].title"
             :view="orgSlotView('memoryExtract')"
             :busy="busy"
+            :catalog="catalogRef?.providers ?? null"
             @save="saveOrgSlot('memoryExtract', $event)"
             @remove="removeOrgSlot('memoryExtract')"
           />
@@ -850,6 +1086,7 @@ onMounted(() => {
             :title="SLOT_META.embedding.title"
             :view="orgSlotView('embedding')"
             :busy="busy"
+            :catalog="catalogRef?.providers ?? null"
             @save="saveOrgSlot('embedding', $event)"
             @remove="removeOrgSlot('embedding')"
           />
@@ -1174,5 +1411,39 @@ button:hover:not(:disabled), .file:hover { background: var(--hover); }
   .pair input { width: 100%; }
   .pair button { align-self: flex-start; }
   .cfg { padding: 1rem 0.8rem 2rem; }
+}
+</style>
+
+<style scoped>
+/* 模型供应商页（doc/111 M7） */
+.provider-card h3 { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.provider-card .logo { font-size: 1.15rem; }
+.provider-card .muted-badge { background: var(--bg); color: var(--muted); }
+.provider-card .keylink { font-size: var(--text-sm); color: var(--accent-ink); text-decoration: none; }
+.provider-card .keylink:hover { text-decoration: underline; }
+.provider-card .small { font-size: 0.75rem; }
+.provider-card .spacer { flex: 1; }
+.provider-card .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+.provider-card label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.78rem; color: var(--ink-soft); }
+.provider-card .check { flex-direction: row; align-items: center; font-size: var(--text-sm); }
+.provider-card .check input { width: auto; height: auto; }
+.provider-card input {
+  width: 100%; height: 36px; border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); padding: 0 0.7rem;
+  background: var(--bg-raised); font-size: var(--text-sm);
+}
+.provider-card input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.provider-card button {
+  height: 32px; border: 1px solid var(--line-strong); background: var(--bg-raised);
+  border-radius: var(--radius-control); padding: 0 0.8rem; font-size: var(--text-sm); font-weight: 500;
+}
+.provider-card button:hover:not(:disabled) { background: var(--hover); }
+.provider-card .primary { border: 0; background: var(--accent); color: #fff; }
+.provider-card .primary:hover:not(:disabled) { background: var(--accent-ink); }
+.provider-card .danger { border-color: var(--danger); background: var(--bg-raised); color: var(--danger); }
+.provider-card .danger:hover:not(:disabled) { background: var(--danger-soft); }
+.provider-card button:disabled { opacity: 0.55; }
+@media (max-width: 980px) {
+  .provider-card .fields { grid-template-columns: 1fr; }
 }
 </style>

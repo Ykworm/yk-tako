@@ -42,6 +42,8 @@ type modelCallMeta struct {
 	Level string
 	// KeyFP 是密钥指纹。**指纹，不是密钥**。
 	KeyFP string
+	// ReasoningLevel 是这次调用烘焙进客户端的思考档位（doc/111）。空串 = 没调。
+	ReasoningLevel string
 	// TenantID / UserID 是这一份配置替谁解析出来的。
 	// 空 = 调用时从 ctx 的 principal 取（run 那一路的主模型）。
 	TenantID string

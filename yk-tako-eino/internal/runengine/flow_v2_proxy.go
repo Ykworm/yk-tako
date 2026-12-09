@@ -124,7 +124,11 @@ type FlowModelRouteConfig struct {
 	// NetAPIKey 是通用出站（web_search／web_fetch）用的厂商钥。Driver 出生 env
 	// 故意不带 *_API_KEY，出站不能靠 os.Getenv；由 Resolve 从租户密封 secrets 解封写入。
 	// 不进子代理 env、不进日志、不进错误文案。
+	// doc/111 M5 起它与 LLM 厂商解耦：租户网络工具配置 > DEEPSEEK_WEB_API_KEY >
+	// 旧层（vendor == deepseek 的槽位钥）——同一条解析链（ResolveWebToolKey）。
 	NetAPIKey        string
+	// NetBaseURL 是租户网络工具配置给的自定义地址（只随租户层命中而来）。空 = 既有默认。
+	NetBaseURL       string
 	ReceiptSigner    FlowReceiptSigner
 	ReceiptIngester  FlowReceiptIngester
 	ExecutionRoot    string
@@ -615,7 +619,8 @@ func (p *FlowHTTPModelProxy) serveNetSearch(w http.ResponseWriter, r *http.Reque
 		p.writeNetJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid net request"})
 		return
 	}
-	source, note, hits, err := searchExecute(r.Context(), query, p.route.config.Vendor, p.route.config.NetAPIKey)
+	source, note, hits, err := searchExecute(r.Context(), query, p.route.config.Vendor,
+		webToolKey{Key: p.route.config.NetAPIKey, BaseURL: p.route.config.NetBaseURL})
 	if err != nil {
 		p.report(fmt.Errorf("net search call=%s vendor=%s: %v", identity.CallID, p.route.config.Vendor, err))
 		p.writeNetJSON(w, http.StatusBadGateway, map[string]any{"error": "net_upstream_failed", "message": err.Error()})
@@ -639,7 +644,8 @@ func (p *FlowHTTPModelProxy) serveNetFetch(w http.ResponseWriter, r *http.Reques
 		p.writeNetJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid net request"})
 		return
 	}
-	page, err := fetchExecute(r.Context(), target, p.route.config.Vendor, p.route.config.NetAPIKey)
+	page, err := fetchExecute(r.Context(), target, p.route.config.Vendor,
+		webToolKey{Key: p.route.config.NetAPIKey, BaseURL: p.route.config.NetBaseURL})
 	if err != nil {
 		p.report(fmt.Errorf("net fetch call=%s vendor=%s: %v", identity.CallID, p.route.config.Vendor, err))
 		p.writeNetJSON(w, http.StatusBadGateway, map[string]any{"error": "net_upstream_failed", "message": err.Error()})

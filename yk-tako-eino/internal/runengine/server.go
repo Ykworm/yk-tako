@@ -262,6 +262,8 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.GET("/api/me/model-slots/effective", authn, s.getMyEffectiveModelSlots)
 	r.PUT("/api/me/model-slots/:slot", authn, s.putMyModelSlot)
 	r.DELETE("/api/me/model-slots/:slot", authn, s.deleteMyModelSlot)
+	// 模型供应商页（doc/111）：目录登录即可（只读无密钥）；配置是 admin。
+	r.GET("/api/providers/catalog", authn, s.getProviderCatalog)
 	r.GET("/api/invitations/:token", s.lookupInvitation)
 	r.POST("/api/auth/register-by-invite", s.registerByInvite)
 	ten := r.Group("/api/tenants/:id", authn, s.auth.PathTenantMatch())
@@ -287,6 +289,12 @@ func (s *Server) RouterFor() *gin.Engine {
 	ten.GET("/usage", s.auth.RequireTenantRole("admin"), s.tenantUsage)
 	ten.GET("/runtime-config", s.auth.RequireTenantRole("viewer"), s.getRuntimeConfig)
 	ten.PUT("/runtime-config", s.auth.RequireTenantRole("admin"), s.putRuntimeConfig)
+	// 租户供应商配置与网络工具（doc/111 M2/M5）：admin-only，密钥三态同槽位契约。
+	ten.GET("/providers", s.auth.RequireTenantRole("admin"), s.listTenantProviders)
+	ten.PUT("/providers/:providerId", s.auth.RequireTenantRole("admin"), s.putTenantProvider)
+	ten.DELETE("/providers/:providerId", s.auth.RequireTenantRole("admin"), s.deleteTenantProvider)
+	ten.GET("/web-tools", s.auth.RequireTenantRole("admin"), s.getWebTools)
+	ten.PUT("/web-tools", s.auth.RequireTenantRole("admin"), s.putWebTools)
 	ten.GET("/model-resolve", s.auth.RequireTenantRole("viewer"), s.getModelResolve)
 	ten.GET("/mcp-status", s.auth.RequireTenantRole("admin"), s.getMcpStatus)
 	ten.POST("/invitations", s.auth.RequireTenantRole("owner"), s.createInvitation)

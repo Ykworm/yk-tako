@@ -61,8 +61,17 @@ command -v jq >/dev/null 2>&1 || fail_fast "缺 jq"
   || fail_fast "psql 连不上 $PG_HOST:$PG_PORT"
 dh_es_conf "$ENV_FILE"
 [ -n "$DH_ES_URL" ] || fail_fast ".env 缺 TAKO_ES_URL"
-DEEPSEEK_KEY="$(grep -E '^DEEPSEEK_API_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
-[ -n "$DEEPSEEK_KEY" ] || fail_fast ".env 缺 DEEPSEEK_API_KEY（真 run 需要模型密钥）"
+# key 变量名按 TAKO_MODEL 厂商前缀取（doc/111 M6；缺省与参数化之前一致）。
+MODEL="${TAKO_MODEL:-deepseek/deepseek-flash}"
+case "${MODEL%%/*}" in
+  zhipu-*) KEY_ENV=ZHIPU_API_KEY;;
+  opencode-*) KEY_ENV=OPENCODE_API_KEY;;
+  mimo*) KEY_ENV=MIMO_API_KEY;;
+  volcengine-*) KEY_ENV=VOLCES_API_KEY;;
+  *) KEY_ENV=DEEPSEEK_API_KEY;;
+esac
+MODEL_KEY="$(grep -E "^${KEY_ENV}=" "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+[ -n "$MODEL_KEY" ] || fail_fast ".env 缺 ${KEY_ENV}（TAKO_MODEL=${MODEL}；真 run 需要模型密钥）"
 echo "✓ PG/ES/.env/jq 就绪"
 
 echo ""
@@ -80,8 +89,8 @@ bash "$UP" start "$ENV_MAIN" --tag a --port "$PORT" --redis-db "$RDB" --mode hyb
 # （密钥值只从 .env 读、不进日志）。
 dh_signup "$BASE_R" r1
 TOK="$DH_TOK"; TEN="$DH_TEN"
-CFG_BODY="$(jq -cn --arg k "$DEEPSEEK_KEY" \
-  '{modelRef:"deepseek/deepseek-flash",mcpServers:{},secrets:{DEEPSEEK_API_KEY:$k},sandbox:{network:false}}')"
+CFG_BODY="$(jq -cn --arg k "$MODEL_KEY" --arg m "$MODEL" --arg e "$KEY_ENV" \
+  '{modelRef:$m,mcpServers:{},secrets:{($e):$k},sandbox:{network:false}}')"
 RC="$(dh_api_at "$BASE_R" "$TOK" PUT "/api/tenants/$TEN/runtime-config" "$CFG_BODY")"
 eq "$(printf '%s' "$RC" | jq -r '.code // "x"')" "0" "租户模型密钥配置成功"
 WS1="$(dh_mk_ws "$BASE_R" "$TOK" dh-ws-realrun)"

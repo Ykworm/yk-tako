@@ -30,12 +30,15 @@ const maskedSecretValue = "••••"
 // modelSlotViewBody 是用户级一格读出来的形状（契约 §1）。
 //
 // 没填的一格整个是 null（不是 {}，不是空串）。
+// providerId/reasoningLevel 是 doc/111 的可选键：空值时键整个缺席（旧行的字节不变）。
 type modelSlotViewBody struct {
-	Ref       string `json:"ref"`
-	BaseURL   string `json:"baseUrl"`
-	Protocol  string `json:"protocol"`
-	KeyFP     string `json:"keyFP"`
-	UpdatedAt string `json:"updatedAt"`
+	Ref            string `json:"ref"`
+	BaseURL        string `json:"baseUrl"`
+	Protocol       string `json:"protocol"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ReasoningLevel string `json:"reasoningLevel,omitempty"`
+	KeyFP          string `json:"keyFP"`
+	UpdatedAt      string `json:"updatedAt"`
 }
 
 // modelSlotViewsBody 是三格的视图（契约 §2）。
@@ -61,14 +64,17 @@ func (b *modelSlotViewsBody) set(slot modelconfig.SlotName, view *modelSlotViewB
 }
 
 // modelSlotEffectiveBody 是一格此刻生效的那一份（契约 §3）。
+// providerId/reasoningLevel 同 view：空值时键缺席。
 type modelSlotEffectiveBody struct {
-	Slot     string `json:"slot"`
-	Level    string `json:"level"`
-	Ref      string `json:"ref"`
-	BaseURL  string `json:"baseUrl"`
-	Protocol string `json:"protocol"`
-	KeyFP    string `json:"keyFP"`
-	Origin   string `json:"origin"`
+	Slot           string `json:"slot"`
+	Level          string `json:"level"`
+	Ref            string `json:"ref"`
+	BaseURL        string `json:"baseUrl"`
+	Protocol       string `json:"protocol"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ReasoningLevel string `json:"reasoningLevel,omitempty"`
+	KeyFP          string `json:"keyFP"`
+	Origin         string `json:"origin"`
 }
 
 // modelSlotEffectivesBody 是三格的生效视图（契约 §3）。三个键永远都在，顺序同上。
@@ -92,11 +98,14 @@ func (b *modelSlotEffectivesBody) set(slot modelconfig.SlotName, view modelSlotE
 // modelSlotWriteBody 是一格的写入体（契约 §4）。
 //
 // APIKey 是指针：缺席（nil）与空串是两件事——缺席 = 保留旧密钥，空串 = 清掉密钥。
+// ProviderID/ReasoningLevel 是 doc/111 的可选键：缺席 = 不挂供应商/不调档位（旧客户端行为不变）。
 type modelSlotWriteBody struct {
-	Ref      string  `json:"ref"`
-	BaseURL  string  `json:"baseUrl"`
-	Protocol string  `json:"protocol"`
-	APIKey   *string `json:"apiKey"`
+	Ref            string  `json:"ref"`
+	BaseURL        string  `json:"baseUrl"`
+	Protocol       string  `json:"protocol"`
+	APIKey         *string `json:"apiKey"`
+	ProviderID     string  `json:"providerId"`
+	ReasoningLevel string  `json:"reasoningLevel"`
 }
 
 // ===== 自己的三格 =====
@@ -124,11 +133,13 @@ func (s *Server) getMyModelSlots(c *gin.Context) {
 			continue
 		}
 		body.set(slot, &modelSlotViewBody{
-			Ref:       view.Ref,
-			BaseURL:   view.BaseURL,
-			Protocol:  view.Protocol,
-			KeyFP:     view.KeyFP,
-			UpdatedAt: view.UpdatedAt.UTC().Format(time.RFC3339),
+			Ref:            view.Ref,
+			BaseURL:        view.BaseURL,
+			Protocol:       view.Protocol,
+			ProviderID:     view.ProviderID,
+			ReasoningLevel: view.ReasoningLevel,
+			KeyFP:          view.KeyFP,
+			UpdatedAt:      view.UpdatedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
@@ -249,11 +260,13 @@ func (s *Server) getMemberModelSlot(c *gin.Context) {
 		return
 	}
 	writeEnvelope(c, http.StatusOK, codeOK, "", &modelSlotViewBody{
-		Ref:       view.Ref,
-		BaseURL:   view.BaseURL,
-		Protocol:  view.Protocol,
-		KeyFP:     view.KeyFP,
-		UpdatedAt: view.UpdatedAt.UTC().Format(time.RFC3339),
+		Ref:            view.Ref,
+		BaseURL:        view.BaseURL,
+		Protocol:       view.Protocol,
+		ProviderID:     view.ProviderID,
+		ReasoningLevel: view.ReasoningLevel,
+		KeyFP:          view.KeyFP,
+		UpdatedAt:      view.UpdatedAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -350,13 +363,15 @@ func (s *Server) memberSlotTarget(c *gin.Context, p principal) (string, bool) {
 func (s *Server) saveUserSlot(ctx context.Context, tenantID, targetUser, updatedBy string, slot modelconfig.SlotName, body modelSlotWriteBody) (*modelSlotViewBody, error) {
 	slots := s.store.ModelConfig()
 	in := modelconfig.WriteInput{
-		TenantID:  tenantID,
-		UserID:    targetUser,
-		Slot:      slot,
-		Ref:       strings.TrimSpace(body.Ref),
-		BaseURL:   strings.TrimSpace(body.BaseURL),
-		Protocol:  strings.TrimSpace(body.Protocol),
-		UpdatedBy: updatedBy,
+		TenantID:       tenantID,
+		UserID:         targetUser,
+		Slot:           slot,
+		Ref:            strings.TrimSpace(body.Ref),
+		BaseURL:        strings.TrimSpace(body.BaseURL),
+		Protocol:       strings.TrimSpace(body.Protocol),
+		ProviderID:     strings.TrimSpace(body.ProviderID),
+		ReasoningLevel: strings.TrimSpace(body.ReasoningLevel),
+		UpdatedBy:      updatedBy,
 	}
 	// 密钥三态：缺席 = 保留旧密钥；「••••」= 保留旧密钥；空串 = 清掉密钥。
 	if body.APIKey == nil {
@@ -371,29 +386,35 @@ func (s *Server) saveUserSlot(ctx context.Context, tenantID, targetUser, updated
 		return nil, err
 	}
 	return &modelSlotViewBody{
-		Ref:       view.Ref,
-		BaseURL:   view.BaseURL,
-		Protocol:  view.Protocol,
-		KeyFP:     view.KeyFP,
-		UpdatedAt: view.UpdatedAt.UTC().Format(time.RFC3339),
+		Ref:            view.Ref,
+		BaseURL:        view.BaseURL,
+		Protocol:       view.Protocol,
+		ProviderID:     view.ProviderID,
+		ReasoningLevel: view.ReasoningLevel,
+		KeyFP:          view.KeyFP,
+		UpdatedAt:      view.UpdatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
 // effectiveBody 把一次生效结果转成回给前端的那一格。
 func effectiveBody(slot modelconfig.SlotName, eff modelconfig.Effective, tenantID string) modelSlotEffectiveBody {
 	out := modelSlotEffectiveBody{
-		Slot:  string(slot),
-		Level: string(eff.Level),
-		Ref:   eff.Record.Ref,
-		BaseURL: eff.Record.BaseURL,
-		Protocol: eff.Record.Protocol,
-		KeyFP:  eff.Fingerprint,
-		Origin: modelconfig.OriginTag(eff.Level, tenantID),
+		Slot:           string(slot),
+		Level:          string(eff.Level),
+		Ref:            eff.Record.Ref,
+		BaseURL:        eff.Record.BaseURL,
+		Protocol:       eff.Record.Protocol,
+		ProviderID:     eff.Record.ProviderID,
+		ReasoningLevel: eff.Record.ReasoningLevel,
+		KeyFP:          eff.Fingerprint,
+		Origin:         modelconfig.OriginTag(eff.Level, tenantID),
 	}
 	if eff.Level == modelconfig.LevelNone {
 		out.Ref = ""
 		out.BaseURL = ""
 		out.Protocol = ""
+		out.ProviderID = ""
+		out.ReasoningLevel = ""
 		out.KeyFP = ""
 		out.Origin = ""
 	}
@@ -427,6 +448,10 @@ func writeSlotError(c *gin.Context, err error) {
 		errors.Is(err, modelconfig.ErrProviderUnknown),
 		errors.Is(err, modelconfig.ErrInvalidProtocol):
 		writeEnvelope(c, http.StatusBadRequest, codeSlotBadRef, err.Error(), nil)
+	case errors.Is(err, modelconfig.ErrProviderInvalid):
+		writeEnvelope(c, http.StatusBadRequest, codeProviderUnknown, err.Error(), nil)
+	case errors.Is(err, modelconfig.ErrReasoningLevel):
+		writeEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, err.Error(), nil)
 	default:
 		internal(c, err)
 	}

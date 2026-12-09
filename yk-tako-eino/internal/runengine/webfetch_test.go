@@ -21,7 +21,7 @@ import (
 
 func invokeWebFetchWS(t *testing.T, ctx context.Context, workspace string, counter TokenCounter, args string) (string, error) {
 	t.Helper()
-	raw, err := newWebFetchTool(workspace, counter)
+	raw, err := newWebFetchTool(workspace, counter, nil)
 	if err != nil {
 		t.Fatalf("newWebFetchTool: %v", err)
 	}
