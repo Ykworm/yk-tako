@@ -41,6 +41,8 @@
 | `check-expected.sh` | 守「19v6-04 散文」与「`expected.json`」的用例号集合一致 | — |
 | `harness.py` | 三个脚本共用的底座：HTTP 调用、.env 取密钥、psql 补丁、断言计数 | — |
 | `mcp_fetch_server.py` | doc/52 B3 的活体验收夹具：最小的 stdio MCP server（JSON-RPC 2.0，工具 `fetch_probe(url)`），在租户 MCP 的围栏里 `curl` 一个 URL 并回报 HTTP 码——用来打「租户 MCP 与 bash 同一条 profile、出站开、入站关」。配进租户 `mcp.json` 后由模型经 `tool_search` 激活再调用 | 要 |
+| `provider_page_live.sh` | doc/111 §11.2 模型供应商页活体：页面配置闭环（目录→启用供应商→级联保存→生效视图与 tm 副本行带档位）＋ LLM 与搜索抓取分家实证（LLM 走套餐、web_search/web_fetch 仍走 DeepSeek）。预起引擎＋tm（头注有参数） | 要 |
+| `gateway_live.sh` | doc/112 §11 网关活体：代配闭环（成员零操作真 run 走网关+VK）＋预算拒绝（402→`http_402` 错误行）＋用量对账（网关 per-VK vs 本地 per-key_fp 并排）。预起引擎＋tm＋**Bifrost**（`./scripts/dev.sh` 默认连 Bifrost 一起起，setup token 在 `tmp/dev/bifrost-setup-token`；或手动 `BIFROST_SETUP_TOKEN=<串> npx -y @maximhq/bifrost`，头注有参数） | 要 |
 
 ## 怎么起一个隔离引擎（靶子）
 

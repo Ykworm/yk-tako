@@ -10,6 +10,8 @@
 #   PG_PORT=5434 PG_BIN_DIR=/path/to/pg/bin ./scripts/dev.sh
 #   REDPANDA_PORT=9093 REDPANDA_IMAGE=redpandadata/redpanda:vX.Y.Z ./scripts/dev.sh
 #   TAKO_MEMORY_MODE=markdown ./scripts/dev.sh   # 不起 Redpanda
+#   TAKO_DEV_BIFROST=0 ./scripts/dev.sh          # 不起 Bifrost（默认起，doc/112）
+#   BIFROST_PORT=8081 ./scripts/dev.sh           # Bifrost 换端口（默认 8080）
 #
 # 没有 start：后台化会把「前台混排日志」和「Ctrl-C 一起停」这两条脚本的价值都赔掉。
 # restart 不是后台化——它就是 stop 之后在当前终端接着前台跑一次，两条都留着。
@@ -54,11 +56,17 @@ redpanda_image="${REDPANDA_IMAGE:-redpandadata/redpanda:v25.3.18}"
 container_bin=""       # docker 或 podman，按需解析
 redpanda_container=""  # 本脚本起的容器的唯一名称
 redpanda_started=""    # 只对「本脚本起的」容器置位：收尾 stop/rm 只认它
+bifrost_enabled="${TAKO_DEV_BIFROST:-1}"   # 默认起 Bifrost（doc/112 R10）；=0 关
+bifrost_port="${BIFROST_PORT:-8080}"
+bifrost_started=""     # 只对「本脚本起的」Bifrost 置位：收尾按端口收只认它
 
 # 前台跑着的这个脚本把自己登记成 pidfile，另一个终端里的 stop/status 才找得到它。
 # 按引擎端口命名，同机多实例（8901 / 8914 …）互不覆盖。
 dev_run_dir="${DEV_RUN_DIR:-$repo_root/tmp/dev}"
 pid_file="$dev_run_dir/dev-$engine_port.pid"
+bifrost_log="$dev_run_dir/bifrost.log"
+bifrost_token_file="$dev_run_dir/bifrost-setup-token"  # 0600：gateway_live.sh 的 TAKO_BIFROST_SETUP_TOKEN 从这取
+bifrost_data_dir="$dev_run_dir/bifrost-data"   # -app-dir：与 ~/.config/bifrost（用户自己的实例）隔离
 
 # 活的 dev.sh 主进程：一行一个 `<pid> <引擎端口>`；死掉的或名不副实的 pidfile 顺手清掉。
 alive_dev_pids() {
@@ -82,11 +90,21 @@ cmd_status() {
   report="$(alive_dev_pids || true)"
   if [ -z "$report" ]; then
     echo "没在跑（$dev_run_dir 下没有活的 dev.sh pidfile）。"
-    return 0
+  else
+    while read -r pid port; do
+      if [ -n "$pid" ]; then echo "在跑：dev.sh PID ${pid}，引擎 http://127.0.0.1:${port}"; fi
+    done <<<"$report"
   fi
-  while read -r pid port; do
-    if [ -n "$pid" ]; then echo "在跑：dev.sh PID ${pid}，引擎 http://127.0.0.1:${port}"; fi
-  done <<<"$report"
+  # Bifrost 状态与 dev.sh 主进程无关（复用的实例也要报），不随上面的早退跳过。
+  if [ "$bifrost_enabled" != "0" ]; then
+    bifrost_pid="$(lsof -tiTCP:"$bifrost_port" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
+    if [ -n "$bifrost_pid" ]; then
+      bifrost_health="$(curl -sS -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${bifrost_port}/health" 2>/dev/null || true)"
+      echo "Bifrost http://127.0.0.1:${bifrost_port}（PID ${bifrost_pid}，/health ${bifrost_health:-连不上}）"
+    else
+      echo "Bifrost 没在跑（端口 ${bifrost_port} 空闲）。"
+    fi
+  fi
 }
 
 # stop 只发 TERM 给登记过的那个主进程，收尾仍由它的 trap 负责——不在这里数端口、挑进程杀。
@@ -213,6 +231,12 @@ shutdown() {
   if [ -n "$redpanda_started" ]; then
     "$container_bin" stop "$redpanda_container" >/dev/null 2>&1 || true
     "$container_bin" rm "$redpanda_container" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$bifrost_started" ]; then
+    # npx 壳由 pkill -P 收，bifrost-http 孙进程按端口收（只认自己起的这份；复用的绝不碰）。
+    for pid in $(lsof -tiTCP:"$bifrost_port" -sTCP:LISTEN 2>/dev/null || true); do
+      kill "$pid" 2>/dev/null || true
+    done
   fi
 }
 trap shutdown INT TERM EXIT
@@ -371,6 +395,49 @@ run 引擎 '\033[36m' "$repo_root/yk-tako-eino" \
 run 前端 '\033[35m' "$repo_root/yk-tako-eino/web" \
   npm run dev -- --host 127.0.0.1 --port "$web_port" --strictPort
 
-echo "前端 http://127.0.0.1:$web_port  →  引擎 http://127.0.0.1:$engine_port  (redis $redis_addr, pg $pg_addr/tako, memory=$memory_mode)"
+# Bifrost（doc/112 R10/M9）：LLM 网关，默认起、TAKO_DEV_BIFROST=0 关。
+# 与 Redis/PG 同一条纪律：端口上已有监听者只复用（可能是你自己留着的实例，脚本不碰）；
+# 空闲才自己起。网关连接是租户级页面配置，引擎不需要为 Bifrost 加环境变量
+# （dev 模式 -dev 默认放行 127.0.0.1 出站，doc/112 部署节）。
+bifrost_note="关（TAKO_DEV_BIFROST=0）"
+if [ "$bifrost_enabled" != "0" ]; then
+  if ! command -v npx >/dev/null 2>&1; then
+    bifrost_note="跳过（找不到 npx）"
+    echo "Bifrost 跳过：找不到 npx——装 node>=20 后重跑，或 TAKO_DEV_BIFROST=0 关掉（不阻塞其余组件）。"
+  else
+    bifrost_listener="$(lsof -tiTCP:"$bifrost_port" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
+    if [ -n "$bifrost_listener" ]; then
+      bifrost_note="复用 127.0.0.1:${bifrost_port}（PID ${bifrost_listener}）"
+      echo "Bifrost 127.0.0.1:${bifrost_port} 已有监听者（PID ${bifrost_listener}），直接复用——它的 setup token 不归本脚本管（gateway_live.sh 要 TAKO_BIFROST_SETUP_TOKEN 自己给）。"
+    else
+      # setup token：Bifrost 数据目录不落 token 文件（P1 探明）——由本脚本生成并经
+      # BIFROST_SETUP_TOKEN 传给它；tmp/ 这份 0600 是唯一可读副本，重启不变（租户网关
+      # 配置里封存的凭证才不会失效），gateway_live.sh 从这取。
+      # -app-dir 用仓内 tmp/（与 ~/.config/bifrost 里用户自己的实例隔离，两个 Bifrost 不抢一个数据目录）。
+      if [ ! -f "$bifrost_token_file" ]; then
+        (umask 077; printf 'bf-setup-%s' "$(openssl rand -hex 16)" > "$bifrost_token_file")
+      fi
+      BIFROST_SETUP_TOKEN="$(cat "$bifrost_token_file")"
+      export BIFROST_SETUP_TOKEN
+      bifrost_started=1
+      run Bifrost '\033[32m' "$repo_root" bash -c 'npx -y @maximhq/bifrost -port "$1" -app-dir "$2" 2>&1 | tee -a "$3"' _ "$bifrost_port" "$bifrost_data_dir" "$bifrost_log"
+      bifrost_note="127.0.0.1:${bifrost_port}（bootstrap 中）"
+      # 健康等待与引擎/前端启动并行（bootstrap 要 40–90s 同步模型目录）；超时不阻塞。
+      (
+        for _ in $(seq 60); do
+          code="$(curl -sS -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${bifrost_port}/health" 2>/dev/null || true)"
+          if [ "$code" = "200" ]; then
+            printf '\033[32m[Bifrost]\033[0m 就绪：http://127.0.0.1:%s（setup token 在 %s，0600）\n' "${bifrost_port}" "${bifrost_token_file}"
+            exit 0
+          fi
+          sleep 2
+        done
+        printf '\033[32m[Bifrost]\033[0m 120s 内没就绪（还在 bootstrap？）——稍后 curl http://127.0.0.1:%s/health 看，日志 %s\n' "${bifrost_port}" "${bifrost_log}" >&2
+      ) &
+    fi
+  fi
+fi
+
+echo "前端 http://127.0.0.1:$web_port  →  引擎 http://127.0.0.1:$engine_port  (redis $redis_addr, pg $pg_addr/tako, memory=$memory_mode, bifrost $bifrost_note)"
 
 wait
