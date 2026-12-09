@@ -42,8 +42,17 @@ for v in DSN PIDS RESTART; do
   eval "val=\$$v"
   if [ -z "$val" ]; then echo "必填参数缺了：TAKO_${v^^}（见本文件头）" >&2; exit 2; fi
 done
-KEY=$(grep '^DEEPSEEK_API_KEY=' "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
-if [ -z "$KEY" ]; then echo "读不到模型密钥：${ENV}（用 TAKO_ENV 指定）" >&2; exit 2; fi
+# key 变量名按 TAKO_MODEL 厂商前缀取（doc/111 M6；缺省与参数化之前一致）。
+MODEL="${TAKO_MODEL:-deepseek/deepseek-flash}"
+case "${MODEL%%/*}" in
+  zhipu-*) KEY_ENV=ZHIPU_API_KEY;;
+  opencode-*) KEY_ENV=OPENCODE_API_KEY;;
+  mimo*) KEY_ENV=MIMO_API_KEY;;
+  volcengine-*) KEY_ENV=VOLCES_API_KEY;;
+  *) KEY_ENV=DEEPSEEK_API_KEY;;
+esac
+KEY=$(grep "^${KEY_ENV}=" "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
+if [ -z "$KEY" ]; then echo "读不到模型密钥：${ENV} 里没有 ${KEY_ENV}（TAKO_MODEL=${MODEL}；用 TAKO_ENV 指定）" >&2; exit 2; fi
 
 sql(){ "$PSQL" "$DSN" -tAc "$1" 2>/dev/null | tr -d ' '; }
 
@@ -75,7 +84,7 @@ if [ -z "$TOK" ] || [ "$TOK" = "null" ] || [ -z "$TEN" ] || [ "$TEN" = "null" ];
   echo "注册失败：$SIGNUP" >&2; exit 2
 fi
 curl -sS -o /dev/null -X PUT "$B/api/tenants/$TEN/runtime-config" -H "Authorization: Bearer $TOK" -H "$J" \
-  -d '{"modelRef":"deepseek/deepseek-flash","mcpServers":{},"secrets":{"DEEPSEEK_API_KEY":"'"$KEY"'"},"sandbox":{"network":false}}'
+  -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"'"$KEY_ENV"'":"'"$KEY"'"},"sandbox":{"network":false}}'
 ok "注册账号并配好租户模型"
 
 # ── 2. 投一场 8 步的 run（步数多才有时间窗 kill -9）──────────────────────────

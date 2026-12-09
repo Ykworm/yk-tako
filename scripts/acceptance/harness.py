@@ -33,16 +33,35 @@ PSQL = os.environ.get("TAKO_PSQL", "psql")
 WS_ROOT = Path(os.environ.get("TAKO_WS_ROOT", REPO_ROOT / "tmp" / "workspace-acc"))
 
 
+def key_env_name(model=None):
+    """TAKO_MODEL 厂商前缀 → key 变量名（doc/111 M6；与目录 apiKeyEnv 同步）。
+
+    缺省 deepseek/deepseek-flash → DEEPSEEK_API_KEY（与参数化之前逐字节一致）。
+    """
+    vendor = (model or MODEL).split("/", 1)[0].strip().lower()
+    if vendor == "deepseek":
+        return "DEEPSEEK_API_KEY"
+    if vendor.startswith("mimo"):
+        return "MIMO_API_KEY"
+    for prefix, name in (("zhipu-", "ZHIPU_API_KEY"),
+                         ("opencode-", "OPENCODE_API_KEY"),
+                         ("volcengine-", "VOLCES_API_KEY")):
+        if vendor.startswith(prefix):
+            return name
+    return "DEEPSEEK_API_KEY"
+
+
 def api_key():
-    """从 .env 取模型密钥。取不到就早点退出——跑一半才炸最浪费时间。"""
+    """从 .env 取模型密钥（按 TAKO_MODEL 厂商前缀取对应变量）。取不到就早点退出——跑一半才炸最浪费时间。"""
     try:
         text = ENV_PATH.read_text()
     except OSError:
         print(f"读不到 .env：{ENV_PATH}（用 TAKO_ENV 指定）", file=sys.stderr)
         sys.exit(2)
-    m = re.search(r'^DEEPSEEK_API_KEY="?([^"\n]+)"?', text, re.M)
+    name = key_env_name()
+    m = re.search(rf'^{re.escape(name)}="?([^"\n]+)"?', text, re.M)
     if not m or not m.group(1).strip():
-        print(f"{ENV_PATH} 里没有 DEEPSEEK_API_KEY", file=sys.stderr)
+        print(f"{ENV_PATH} 里没有 {name}（TAKO_MODEL={MODEL} 需要它）", file=sys.stderr)
         sys.exit(2)
     return m.group(1).strip()
 

@@ -40,7 +40,20 @@ ml_sql(){ "$PSQL" "$DSN" -tAc "$1" 2>/dev/null | tr -d ' \n'; }
 ml_sql_raw(){ "$PSQL" "$DSN" -tAc "$1" 2>/dev/null; }
 ml_need_dsn(){ if [ -z "$DSN" ]; then echo "必填参数缺了：TAKO_PG_DSN（见各脚本头注）" >&2; exit 2; fi; }
 
-ml_key(){ grep '^DEEPSEEK_API_KEY=' "$ENV" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
+ml_key(){ grep "^$(ml_key_env)=" "$ENV" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
+
+# ml_key_env 按 TAKO_MODEL 厂商前缀给 key 变量名（doc/111 M6；与目录 apiKeyEnv 同步）。
+# 缺省 deepseek/deepseek-flash → DEEPSEEK_API_KEY（与参数化之前一致）。
+ml_key_env(){
+  case "${MODEL%%/*}" in
+    deepseek) echo DEEPSEEK_API_KEY;;
+    zhipu-*) echo ZHIPU_API_KEY;;
+    opencode-*) echo OPENCODE_API_KEY;;
+    mimo*) echo MIMO_API_KEY;;
+    volcengine-*) echo VOLCES_API_KEY;;
+    *) echo DEEPSEEK_API_KEY;;
+  esac
+}
 
 # 注册账号 + 配租户模型。 sets TOK/TEN/ML_UID/ML_EMAIL/ML_PASSWORD。
 # 第二参 no_model 时只注册（迁移/锁类脚本不打模型）。
@@ -61,11 +74,11 @@ ml_signup(){
     echo "注册失败：$resp" >&2; exit 2
   fi
   if [ "${2:-}" != "no_model" ]; then
-    local key; key=$(ml_key)
-    if [ -z "$key" ]; then echo "读不到模型密钥：${ENV}（用 TAKO_ENV 指定）" >&2; exit 2; fi
+    local key key_env; key=$(ml_key); key_env=$(ml_key_env)
+    if [ -z "$key" ]; then echo "读不到模型密钥：${ENV} 里没有 ${key_env}（TAKO_MODEL=${MODEL}；用 TAKO_ENV 指定）" >&2; exit 2; fi
     local prc
     prc=$(curl -sS -X PUT "$B/api/tenants/$TEN/runtime-config" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
-      -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"DEEPSEEK_API_KEY":"'"$key"'"},"sandbox":{"network":false}}')
+      -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"'"$key_env"'":"'"$key"'"},"sandbox":{"network":false}}')
     if [ "$(echo "$prc" | jq -r .code 2>/dev/null)" != "0" ]; then
       echo "租户模型配置失败：$prc" >&2; exit 2
     fi

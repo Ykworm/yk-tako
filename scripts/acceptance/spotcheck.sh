@@ -15,9 +15,17 @@ set -uo pipefail
 B="${TAKO_BASE:-http://127.0.0.1:8943}"
 ENV="${TAKO_ENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/yk-tako-eino/.env}"
 MODEL="${TAKO_MODEL:-deepseek/deepseek-flash}"
-KEY=$(grep '^DEEPSEEK_API_KEY=' "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
+# key 变量名按 TAKO_MODEL 厂商前缀取（doc/111 M6；缺省与参数化之前一致）。
+case "${MODEL%%/*}" in
+  zhipu-*) KEY_ENV=ZHIPU_API_KEY;;
+  opencode-*) KEY_ENV=OPENCODE_API_KEY;;
+  mimo*) KEY_ENV=MIMO_API_KEY;;
+  volcengine-*) KEY_ENV=VOLCES_API_KEY;;
+  *) KEY_ENV=DEEPSEEK_API_KEY;;
+esac
+KEY=$(grep "^${KEY_ENV}=" "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
 if [ -z "$KEY" ]; then
-  echo "读不到模型密钥：$ENV（用 TAKO_ENV 指定）" >&2
+  echo "读不到模型密钥：$ENV 里没有 ${KEY_ENV}（TAKO_MODEL=${MODEL}；用 TAKO_ENV 指定）" >&2
   exit 2
 fi
 P=0; F=0
@@ -41,7 +49,7 @@ reg(){
   ROLE=$(curl -sS $B/api/auth/me -H "Authorization: Bearer $TOK" | jq -r .data.role)
   # 配租户模型密钥，否则 POST /api/runs 回 111408「模型还不可用」
   curl -sS -o /dev/null -X PUT $B/api/tenants/$TEN/runtime-config -H "Authorization: Bearer $TOK" -H "$J" \
-    -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"DEEPSEEK_API_KEY":"'"$KEY"'"},"sandbox":{"network":false}}'
+    -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"'"$KEY_ENV"'":"'"$KEY"'"},"sandbox":{"network":false}}'
 }
 # switch_to <tenant> —— 切租户会**换发一枚新 accessToken**，必须换手
 switch_to(){
@@ -69,7 +77,7 @@ eq "alice 切到团队后 activeTenant" "$TTEN" "$ATEN"
 eq "alice 在团队里 role" "owner" "$AROLE"
 # 团队租户也得配模型密钥，否则 POST /api/runs 回 111408
 curl -sS -o /dev/null -X PUT $B/api/tenants/$TTEN/runtime-config -H "Authorization: Bearer $ATOK" -H "$J" \
-  -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"DEEPSEEK_API_KEY":"'"$KEY"'"},"sandbox":{"network":false}}'
+  -d '{"modelRef":"'"$MODEL"'","mcpServers":{},"secrets":{"'"$KEY_ENV"'":"'"$KEY"'"},"sandbox":{"network":false}}'
 INV=$(curl -sS -X POST $B/api/tenants/$TTEN/invitations -H "Authorization: Bearer $ATOK" -H "$J" -d '{"email":"bob_'"$STAMP"'@tako.test","role":"member"}')
 ITOK=$(echo "$INV" | jq -r .data.inviteToken)
 eq "alice 邀 bob → code" "0" "$(echo "$INV" | jq -r .code)"

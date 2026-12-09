@@ -28,16 +28,27 @@ MANIFEST = HERE / "expected.json"
 
 
 def subst(value, vars):
-    """把 {var} 换成运行时变量。"""
+    """把 {var} 换成运行时变量。dict 的**键**也换（expected.json 的密钥键名
+    按 TAKO_MODEL 厂商前缀参数化——doc/111 M6 的 "{keyEnv}": "{key}"）。"""
     if isinstance(value, str):
         if value.startswith("{") and value.endswith("}") and value[1:-1] in vars:
             return vars[value[1:-1]]
         return value
     if isinstance(value, dict):
-        return {k: subst(v, vars) for k, v in value.items()}
+        return {subst_key(k, vars): subst(v, vars) for k, v in value.items()}
     if isinstance(value, list):
         return [subst(v, vars) for v in value]
     return value
+
+
+def subst_key(key, vars):
+    """替换 dict 键里的 {var}（整键占位或键内嵌都算）。"""
+    if not isinstance(key, str):
+        return key
+    out = key
+    for k, v in vars.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out
 
 
 def resolve_path(path, vars):
@@ -146,7 +157,7 @@ def signup(vars, key, with_model):
         hcode, hbody = harness.call(
             "PUT", f"/api/tenants/{d['tenant']['id']}/runtime-config",
             {"modelRef": harness.MODEL, "mcpServers": {},
-             "secrets": {"DEEPSEEK_API_KEY": key}, "sandbox": {"network": False}},
+             "secrets": {harness.key_env_name(): key}, "sandbox": {"network": False}},
             d["accessToken"])
         if hcode != 200:
             raise RuntimeError(f"配租户模型失败：HTTP {hcode} {hbody!r}")
@@ -558,6 +569,8 @@ def main():
         print(f"引导失败（注册 + 配租户模型）：{e}", file=sys.stderr)
         return 2
     base_vars["key"] = key  # 清单里写 "{key}" 的地方（配密钥的请求体）替换成真密钥
+    base_vars["keyEnv"] = harness.key_env_name()  # 清单里写 "{keyEnv}" 的密钥**键名**按厂商前缀参数化（doc/111 M6）
+    base_vars["modelRef"] = harness.MODEL  # 清单里写 "{modelRef}" 的地方跟随 TAKO_MODEL（doc/111 M6：用例 112 清密钥那档要组织侧有同名厂商密钥）
 
     for case in manifest["cases"]:
         if args.only and args.only not in case["id"]:
@@ -565,7 +578,7 @@ def main():
         if args.tier and case.get("tier") != args.tier:
             continue
         if case.get("tier") == "model" and not have_model:
-            tally.skip(case["id"], "没有模型密钥（.env 里没有 DEEPSEEK_API_KEY）")
+            tally.skip(case["id"], f"没有模型密钥（.env 里没有 {harness.key_env_name()}）")
             continue
         if case.get("needs") == "pg" and not harness.PG_DSN:
             tally.skip(case["id"], "没给 TAKO_PG_DSN（这条要直连 PG 造「忙」闸）")

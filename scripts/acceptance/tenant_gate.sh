@@ -37,8 +37,17 @@ J="Content-Type: application/json"
 
 if [ -z "$DSN" ]; then echo "必填参数缺了：TAKO_PG_DSN（见本文件头）" >&2; exit 2; fi
 if [ "$BURST" -le "$LIMIT" ]; then echo "并发次数（${BURST}）要大于上限（${LIMIT}）才看得出闸在拒" >&2; exit 2; fi
-KEY=$(grep '^DEEPSEEK_API_KEY=' "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
-if [ -z "$KEY" ]; then echo "读不到模型密钥：${ENV}（用 TAKO_ENV 指定）" >&2; exit 2; fi
+# key 变量名按 TAKO_MODEL 厂商前缀取（doc/111 M6；缺省与参数化之前一致）。
+MODEL="${TAKO_MODEL:-deepseek/deepseek-flash}"
+case "${MODEL%%/*}" in
+  zhipu-*) KEY_ENV=ZHIPU_API_KEY;;
+  opencode-*) KEY_ENV=OPENCODE_API_KEY;;
+  mimo*) KEY_ENV=MIMO_API_KEY;;
+  volcengine-*) KEY_ENV=VOLCES_API_KEY;;
+  *) KEY_ENV=DEEPSEEK_API_KEY;;
+esac
+KEY=$(grep "^${KEY_ENV}=" "$ENV" | head -1 | cut -d= -f2- | tr -d '"')
+if [ -z "$KEY" ]; then echo "读不到模型密钥：${ENV} 里没有 ${KEY_ENV}（TAKO_MODEL=${MODEL}；用 TAKO_ENV 指定）" >&2; exit 2; fi
 
 sql(){ "$PSQL" "$DSN" -tAc "$1" 2>/dev/null | tr -d ' '; }
 
@@ -52,7 +61,7 @@ TID=$(printf '%s' "$SIGNUP" | python3 -c "import sys,json; print(json.load(sys.s
 # 2) 租户装模型密钥（没装 → POST 先回 409 111408，测不到闸）
 CFG=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$B/api/tenants/$TID/runtime-config" \
   -H "Authorization: Bearer $TOKEN" -H "$J" \
-  -d "{\"modelRef\":\"deepseek/deepseek-flash\",\"mcpServers\":{},\"secrets\":{\"DEEPSEEK_API_KEY\":\"$KEY\"},\"sandbox\":{\"network\":false}}")
+  -d "{\"modelRef\":\"'"$MODEL"'\",\"mcpServers\":{},\"secrets\":{\"'"$KEY_ENV"'\":\"'"$KEY"'\"},\"sandbox\":{\"network\":false}}")
 eq "租户装模型密钥" "200" "$CFG"
 
 # 3) 上限调成 LIMIT

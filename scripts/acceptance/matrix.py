@@ -28,17 +28,33 @@ STAMP = f"{int(time.time())}{os.getpid()}"
 
 
 def read_key():
-    """从 .env 里取模型密钥。取不到就早点退出——跑一半才炸最浪费时间。"""
+    """从 .env 里取模型密钥（按 TAKO_MODEL 厂商前缀取对应变量，doc/111 M6）。取不到就早点退出。"""
     try:
         text = ENV.read_text()
     except OSError:
         print(f"读不到 .env：{ENV}（用 TAKO_ENV 指定）", file=sys.stderr)
         sys.exit(2)
-    m = re.search(r'^DEEPSEEK_API_KEY="?([^"\n]+)"?', text, re.M)
+    name = key_env_name()
+    m = re.search(rf'^{re.escape(name)}="?([^"\n]+)"?', text, re.M)
     if not m or not m.group(1).strip():
-        print(f"{ENV} 里没有 DEEPSEEK_API_KEY", file=sys.stderr)
+        print(f"{ENV} 里没有 {name}（TAKO_MODEL={MODEL} 需要它）", file=sys.stderr)
         sys.exit(2)
     return m.group(1).strip()
+
+
+def key_env_name():
+    """TAKO_MODEL 厂商前缀 → key 变量名（与 harness.key_env_name 同一张表）。"""
+    vendor = MODEL.split("/", 1)[0].strip().lower()
+    if vendor == "deepseek":
+        return "DEEPSEEK_API_KEY"
+    if vendor.startswith("mimo"):
+        return "MIMO_API_KEY"
+    for prefix, name in (("zhipu-", "ZHIPU_API_KEY"),
+                         ("opencode-", "OPENCODE_API_KEY"),
+                         ("volcengine-", "VOLCES_API_KEY")):
+        if vendor.startswith(prefix):
+            return name
+    return "DEEPSEEK_API_KEY"
 
 
 def call(method, path, body=None, token=None, raw=False):
@@ -79,7 +95,7 @@ TOK = sign["data"]["accessToken"]
 TEN = sign["data"]["tenant"]["id"]
 c, _ = call("PUT", f"/api/tenants/{TEN}/runtime-config",
             {"modelRef": MODEL, "mcpServers": {},
-             "secrets": {"DEEPSEEK_API_KEY": KEY}, "sandbox": {"network": False}}, TOK)
+             "secrets": {key_env_name(): KEY}, "sandbox": {"network": False}}, TOK)
 print(f"租户模型配置 PUT HTTP {c}")
 
 print()

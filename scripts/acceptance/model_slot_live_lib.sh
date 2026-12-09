@@ -200,8 +200,9 @@ msl_start_engine(){
     tail -20 "$MSL_SCRATCH/build.log" >&2 2>/dev/null
     exit 2
   }
-  local dsk dbase tmodel brokers ruser rpass rmech
-  dsk=$(msl_env_value DEEPSEEK_API_KEY)
+  local dsk dbase tmodel brokers ruser rpass rmech key_env
+  key_env=$(ml_key_env)
+  dsk=$(msl_env_value "$key_env")
   dbase=$(msl_env_value DEEPSEEK_BASE_URL)
   tmodel=$(msl_env_value TAKO_MODEL)
   brokers=$(msl_env_value TAKO_REDPANDA_BROKERS)
@@ -217,9 +218,12 @@ msl_start_engine(){
     export TAKO_REDPANDA_MECH="$rmech"
     export TAKO_MODEL_URL_ALLOW_PRIVATE=on
     export TAKO_DIALOGUE_RETRIEVAL=pg_search
-    export DEEPSEEK_API_KEY="$dsk"
+    # 模型密钥按 TAKO_MODEL 厂商前缀给（doc/111 M6）；DEEPSEEK_API_KEY 保留给网络工具旧行为层。
+    export "${key_env}=${dsk}"
+    export DEEPSEEK_API_KEY="$(msl_env_value DEEPSEEK_API_KEY)"
     export DEEPSEEK_BASE_URL="$dbase"
-    export TAKO_MODEL="$tmodel"
+    # 脚本环境的 TAKO_MODEL 优先（与 ml_signup 的 modelRef 同源）；没给才用 .env 的。
+    export TAKO_MODEL="${TAKO_MODEL:-$tmodel}"
     export TAKO_JWT_SECRET="${TAKO_JWT_SECRET:-dev-only-jwt-secret-change-me-32bytes}"
     export TAKO_DATA_KEY="${TAKO_DATA_KEY:-data-key-aaaaaaaaaaaaaaaaaaaaaaaa32}"
     exec "$MSL_BIN" -engine "127.0.0.1:$port" -pg "$DSN" -redis "$MSL_REDIS_URL" \

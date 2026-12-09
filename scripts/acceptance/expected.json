@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-08",
-  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）；tm 第二包（施工包 tm第二包）用例 117 同批（2026-12-08）",
+  "version": "2026-12-09",
+  "source": "doc/19-v6/19v6-04-验收-curl.md；持久 Task 与编排（doc/70）用例 44–50 同批；多 Agent 编排下一阶段（doc/72）用例 51–54 同批；并行任务工作区隔离（doc/74）用例 57–60 同批；对话页右侧工作区与改动文件（doc/78）用例 65 同批；历史对话混合检索（doc/84）用例 84–86 同批；Flow v2（doc/92）用例 87–98 同批；Flow 联网 HITL（doc/95）用例 99 同批；侧栏右键菜单图标（doc/50）用例 101–102 同批；身份层 Cookie 会话与轮换软化（施工包 auth-cookie-session）用例 106–109 同批；项目诊断页补强与记忆多选软删（doc/102 §4.4、doc/103）用例 110 同批（2026-12-03）；对话召回改工具（doc/108）用例 38 描述与 declared_not_asserted 同批（2026-12-04）；证据时间落地（施工包「证据时间落地」）用例 116 同批（2026-12-07）；tm 第二包（施工包 tm第二包）用例 117 同批（2026-12-08）；模型供应商页（doc/111）用例 118–121 同批、111/115 级联扩展（2026-12-09）",
   "note": [
     "本文件是契约字节的**机器真源**；doc/19-v6/19v6-04-验收-curl.md 是同一份内容的人读版。",
     "两份**同批改**。check-expected.sh 守两边的用例号集合一致。",
@@ -57,7 +57,7 @@
             "modelRef": "deepseek/deepseek-flash",
             "mcpServers": {},
             "secrets": {
-              "DEEPSEEK_API_KEY": "{key}"
+              "{keyEnv}": "{key}"
             },
             "sandbox": {
               "network": false
@@ -10880,7 +10880,7 @@
       "id": "111-model-slots-own",
       "case": "用例 111",
       "tier": "core",
-      "desc": "模型配置面·用户自己的三格（doc/109 第一包 M4；契约 tmp/109-tako-mem/契约-模型配置面.md §1–§5）：GET 的三个键永远都在、没填的格是 null；PUT 回写后的**那一格视图**（data 不包 slots，密钥永不回显，只回 12 位指纹）；生效视图给的是级别与来源；DELETE 清掉这一格",
+      "desc": "模型配置面·用户自己的三格（doc/109 第一包 M4；契约 tmp/109-tako-mem/契约-模型配置面.md §1–§5）：GET 的三个键永远都在、没填的格是 null；PUT 回写后的**那一格视图**（data 不包 slots，密钥永不回显，只回 12 位指纹）；生效视图给的是级别与来源；DELETE 清掉这一格；doc/111 扩展：写入/读取带可选 providerId/reasoningLevel（级联落点）",
       "steps": [
         {
           "op": "signup",
@@ -10985,6 +10985,52 @@
           }
         },
         {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-flash",
+            "providerId": "deepseek",
+            "reasoningLevel": "low",
+            "apiKey": "sk-member-7f3a"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-flash",
+              "baseUrl": "",
+              "protocol": "",
+              "providerId": "deepseek",
+              "reasoningLevel": "low",
+              "keyFP": "889811770cb3",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots/effective",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": {
+                  "slot": "agent",
+                  "level": "user",
+                  "ref": "deepseek/deepseek-flash",
+                  "providerId": "deepseek",
+                  "reasoningLevel": "low",
+                  "keyFP": "889811770cb3",
+                  "origin": "$any"
+                }
+              }
+            }
+          }
+        },
+        {
           "method": "DELETE",
           "path": "/api/me/model-slots/agent",
           "expect": {
@@ -11016,7 +11062,7 @@
       "id": "112-model-slots-key-states",
       "case": "用例 112",
       "tier": "core",
-      "desc": "模型配置面·密钥三态（契约 §4）：apiKey 缺席 = 保留旧密钥；apiKey 给「••••」= 保留旧密钥；apiKey 给空串 = 清掉密钥（指纹随之清空；这一档要求组织侧有同名厂商的密钥，否则这一格没有可用密钥，保存被 121002 拒）；保留旧密钥但厂商变了 → 409 121005",
+      "desc": "模型配置面·密钥三态（契约 §4）：apiKey 缺席 = 保留旧密钥；apiKey 给「••••」= 保留旧密钥；apiKey 给空串 = 清掉密钥（指纹随之清空；这一档要求组织侧有同名厂商的密钥，否则这一格没有可用密钥，保存被 121002 拒）；保留旧密钥但厂商变了 → 409 121005；清密钥那档的 ref 跟随 TAKO_MODEL（doc/111 M6：组织侧要有同名厂商密钥，缺省 deepseek 时字节与参数化前一致）",
       "steps": [
         {
           "op": "signup"
@@ -11087,7 +11133,7 @@
           "method": "PUT",
           "path": "/api/me/model-slots/agent",
           "body": {
-            "ref": "deepseek/deepseek-chat",
+            "ref": "{modelRef}",
             "apiKey": ""
           },
           "expect": {
@@ -11243,7 +11289,7 @@
       "id": "115-runtime-config-org-slots",
       "case": "用例 115",
       "tier": "core",
-      "desc": "模型配置面·组织级两格（契约 §7）：runtime-config 的 data.config 下多 memoryExtract／embedding 两个键（没配是 null，配了是 {ref,baseUrl,protocol,keyFP}，**没有密钥**）；PUT 里这两个键**缺席 = 不动这一格**（老前端整份回存不抹掉），给 null = 清空这一格",
+      "desc": "模型配置面·组织级两格（契约 §7）：runtime-config 的 data.config 下多 memoryExtract／embedding 两个键（没配是 null，配了是 {ref,baseUrl,protocol,keyFP}，**没有密钥**）；PUT 里这两个键**缺席 = 不动这一格**（老前端整份回存不抹掉），给 null = 清空这一格；doc/111 扩展：组织格同样带可选 providerId/reasoningLevel（键序在 keyFP 前）",
       "steps": [
         {
           "op": "signup"
@@ -11270,7 +11316,7 @@
             "modelRef": "deepseek/deepseek-flash",
             "mcpServers": {},
             "secrets": {
-              "DEEPSEEK_API_KEY": "{key}"
+              "{keyEnv}": "{key}"
             },
             "sandbox": {
               "network": false
@@ -11304,7 +11350,7 @@
             "modelRef": "deepseek/deepseek-flash",
             "mcpServers": {},
             "secrets": {
-              "DEEPSEEK_API_KEY": "{key}"
+              "{keyEnv}": "{key}"
             },
             "sandbox": {
               "network": false
@@ -11331,7 +11377,7 @@
             "modelRef": "deepseek/deepseek-flash",
             "mcpServers": {},
             "secrets": {
-              "DEEPSEEK_API_KEY": "{key}"
+              "{keyEnv}": "{key}"
             },
             "sandbox": {
               "network": false
@@ -11346,6 +11392,43 @@
               "config": {
                 "memoryExtract": null,
                 "embedding": null
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "body": {
+            "modelRef": "deepseek/deepseek-flash",
+            "mcpServers": {},
+            "secrets": {
+              "{keyEnv}": "{key}"
+            },
+            "sandbox": {
+              "network": false
+            },
+            "memoryExtract": {
+              "ref": "deepseek/deepseek-flash",
+              "providerId": "deepseek",
+              "reasoningLevel": "high",
+              "apiKey": "sk-org-key"
+            }
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": {
+                  "ref": "deepseek/deepseek-flash",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "providerId": "deepseek",
+                  "reasoningLevel": "high",
+                  "keyFP": "6021ffa5485c"
+                }
               }
             }
           }
@@ -11434,6 +11517,476 @@
         }
       ],
       "notes": "expiresIn=900（15 分钟，写死不是配置）。短期票与普通 access token 同形状（sub/tid/ver/iss/aud），tm 验签后按副本核对 ver。GET → 404 为活体实跑（tm_pack2_live run 7，2026-12-08）：Gin 默认不开 HandleMethodNotAllowed，未注册方法走 404 而不是 405——曾手写 405 期望，实跑证伪。"
+    },
+    {
+      "id": "118-provider-catalog",
+      "case": "用例 118",
+      "tier": "core",
+      "desc": "模型供应商页·目录端点（doc/111 M2）：GET /api/providers/catalog 登录即可——目录 v2 去密钥版（模板 + 模型元数据 + 档位 values；**不含 patches**），enabled 是本租户已启用的供应商 id 列表",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/providers/catalog",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "enabled": []
+            },
+            "data_items_some": {
+              "path": "providers",
+              "match": {
+                "id": "deepseek",
+                "name": "DeepSeek",
+                "group": "deepseek",
+                "entry": "standard",
+                "verified": true,
+                "protocol": "openai",
+                "baseURL": "https://api.deepseek.com/v1",
+                "apiKeyEnv": "DEEPSEEK_API_KEY",
+                "models": [
+                  {
+                    "id": "deepseek-flash",
+                    "kind": "chat",
+                    "vision": true,
+                    "contextWindow": 1048576,
+                    "maxOutputTokens": 393216,
+                    "capabilities": {
+                      "image": true,
+                      "toolCall": true
+                    },
+                    "reasoningValues": [
+                      "low",
+                      "high",
+                      "max"
+                    ]
+                  },
+                  {
+                    "id": "deepseek-v4-pro",
+                    "kind": "chat",
+                    "reasoningValues": [
+                      "low",
+                      "high",
+                      "max"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "119-tenant-providers",
+      "case": "用例 119",
+      "tier": "core",
+      "desc": "模型供应商页·租户供应商配置（doc/111 M2）：GET/PUT/DELETE /api/tenants/{ten}/providers(/:providerId)——密钥三态同槽位契约（缺席=保留、空串=清空、有值=新封），只回 keyFP 不回明文；供应商不在目录里 → 121010",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/providers",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providers": []
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/providers/deepseek",
+          "body": {
+            "apiKey": "sk-tenant-ds-001",
+            "enabled": true
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providerId": "deepseek",
+              "baseUrl": "",
+              "enabled": true,
+              "keyFP": "b4895c7aa453",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/providers/deepseek",
+          "body": {
+            "baseUrl": "https://proxy.example/v3"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providerId": "deepseek",
+              "baseUrl": "https://proxy.example/v3",
+              "enabled": true,
+              "keyFP": "b4895c7aa453",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/providers/acme",
+          "body": {
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121010,
+            "message": "这家供应商不在目录里",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/providers/mimo",
+          "body": {
+            "apiKey": "sk-tenant-mimo-1",
+            "enabled": false
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providerId": "mimo",
+              "baseUrl": "",
+              "enabled": false,
+              "keyFP": "41a04fff2338",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/providers",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providers": [
+                {
+                  "providerId": "deepseek",
+                  "baseUrl": "https://proxy.example/v3",
+                  "enabled": true,
+                  "keyFP": "b4895c7aa453",
+                  "updatedAt": "$any"
+                },
+                {
+                  "providerId": "mimo",
+                  "baseUrl": "",
+                  "enabled": false,
+                  "keyFP": "41a04fff2338",
+                  "updatedAt": "$any"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/providers/catalog",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "enabled": [
+                "deepseek"
+              ]
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/tenants/{ten}/providers/mimo",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/providers",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "providers": [
+                {
+                  "providerId": "deepseek",
+                  "enabled": true,
+                  "keyFP": "b4895c7aa453"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "120-web-tools",
+      "case": "用例 120",
+      "tier": "core",
+      "desc": "模型供应商页·网络工具配置（doc/111 M5）：GET/PUT /api/tenants/{ten}/web-tools——{vendor:\"deepseek\", baseUrl?, apiKey 三态, keyFP}；没配过 data 是 null；厂商词表第一版只有 deepseek → 121012",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/web-tools",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/web-tools",
+          "body": {
+            "vendor": "deepseek",
+            "apiKey": "sk-web-tools-01"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "vendor": "deepseek",
+              "baseUrl": "",
+              "keyFP": "0e1e65ee9d67",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/web-tools",
+          "body": {
+            "baseUrl": "https://ds-proxy.example"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "vendor": "deepseek",
+              "baseUrl": "https://ds-proxy.example",
+              "keyFP": "0e1e65ee9d67",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/web-tools",
+          "body": {
+            "vendor": "bing",
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121012,
+            "message": "网络工具的厂商词表第一版只有 deepseek",
+            "data": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tenants/{ten}/web-tools",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "vendor": "deepseek",
+              "baseUrl": "https://ds-proxy.example",
+              "keyFP": "0e1e65ee9d67",
+              "updatedAt": "$any"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "121-slot-cascade",
+      "case": "用例 121",
+      "tier": "core",
+      "desc": "模型供应商页·三格级联与档位（doc/111 M3）：槽位带 providerId/reasoningLevel——不带 apiKey 时密钥解析落租户供应商层（生效视图 keyFP 是供应商 key 的指纹）；档位越界 → 121011；providerId 与 ref 厂商不一致 → 121010；组织格同构",
+      "steps": [
+        {
+          "op": "signup",
+          "no_model": true
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/providers/deepseek",
+          "body": {
+            "apiKey": "sk-tenant-ds-001",
+            "enabled": true
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "keyFP": "b4895c7aa453"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-flash",
+            "providerId": "deepseek",
+            "reasoningLevel": "low"
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "ref": "deepseek/deepseek-flash",
+              "baseUrl": "",
+              "protocol": "",
+              "providerId": "deepseek",
+              "reasoningLevel": "low",
+              "keyFP": "",
+              "updatedAt": "$any"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/me/model-slots/effective",
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "slots": {
+                "agent": {
+                  "slot": "agent",
+                  "level": "user",
+                  "ref": "deepseek/deepseek-flash",
+                  "providerId": "deepseek",
+                  "reasoningLevel": "low",
+                  "keyFP": "b4895c7aa453",
+                  "origin": "$any"
+                }
+              }
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-flash",
+            "reasoningLevel": "ultra",
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121011,
+            "message": "这个模型没有这一档：deepseek/deepseek-flash 的档位是 low / high / max 之一",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "deepseek/deepseek-flash",
+            "providerId": "mimo",
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121010,
+            "message": "供应商不合法：providerId mimo 与引用的厂商 deepseek 不一致",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/me/model-slots/agent",
+          "body": {
+            "ref": "mimo/mimo-v2.5",
+            "reasoningLevel": "low",
+            "apiKey": "sk-x"
+          },
+          "expect": {
+            "http": 400,
+            "code": 121011,
+            "message": "这个模型没有这一档：mimo/mimo-v2.5 没有档位表",
+            "data": null
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/tenants/{ten}/runtime-config",
+          "body": {
+            "modelRef": "deepseek/deepseek-flash",
+            "mcpServers": {},
+            "secrets": {},
+            "sandbox": {
+              "network": false
+            },
+            "memoryExtract": {
+              "ref": "deepseek/deepseek-flash",
+              "providerId": "deepseek",
+              "reasoningLevel": "high"
+            }
+          },
+          "expect": {
+            "http": 200,
+            "code": 0,
+            "message": "",
+            "data": {
+              "config": {
+                "memoryExtract": {
+                  "ref": "deepseek/deepseek-flash",
+                  "baseUrl": "",
+                  "protocol": "",
+                  "providerId": "deepseek",
+                  "reasoningLevel": "high",
+                  "keyFP": ""
+                },
+                "embedding": null
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "declared_not_asserted": {
