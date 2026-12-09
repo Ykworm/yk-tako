@@ -55,6 +55,7 @@ tako **不是知识库产品**：记忆与检索只支撑 Agent 工作。它也*
 - 引擎：`127.0.0.1:8901`
 - Redis：`127.0.0.1:6390`
 - PostgreSQL：`127.0.0.1:5433/tako`
+- Bifrost（LLM 网关，doc/112）：<http://127.0.0.1:8080>——默认随 dev.sh 起（`TAKO_DEV_BIFROST=0` 关；`BIFROST_PORT` 换端口），setup token 在 `tmp/dev/bifrost-setup-token`（0600）
 
 `dev.sh` 会自动生成开发用的 `TAKO_JWT_SECRET` 和 `TAKO_DATA_KEY`。手动启动引擎时，需要自行提供至少 32 字节的这两个值。
 
