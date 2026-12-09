@@ -43,7 +43,7 @@ type modelSourceCall struct {
 	ReasoningLevel string
 }
 
-func (f *fakeModelSource) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (TenantBuilt, error) {
+func (f *fakeModelSource) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel, catalogRef string) (TenantBuilt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, modelSourceCall{CacheKey: cacheKey, Ref: ref, Env: append([]string{}, env...), ReasoningLevel: reasoningLevel})

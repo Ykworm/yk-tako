@@ -167,10 +167,10 @@ func TestReasoningLevelThreadedThroughRegistry(t *testing.T) {
 	reg := NewModelRegistry(Env{})
 	env := Env{"DEEPSEEK_API_KEY": "k", "DEEPSEEK_BASE_URL": srv.URL + "/v1"}
 
-	if _, err := reg.GetFor(context.Background(), "k1", "deepseek/deepseek-flash", env, "low"); err != nil {
+	if _, err := reg.GetFor(context.Background(), "k1", "deepseek/deepseek-flash", env, "low", ""); err != nil {
 		t.Fatalf("GetFor low: %v", err)
 	}
-	chat, err := reg.GetFor(context.Background(), "k2", "deepseek/deepseek-flash", env, "max")
+	chat, err := reg.GetFor(context.Background(), "k2", "deepseek/deepseek-flash", env, "max", "")
 	if err != nil {
 		t.Fatalf("GetFor max: %v", err)
 	}

@@ -295,6 +295,13 @@ func (s *Server) RouterFor() *gin.Engine {
 	ten.DELETE("/providers/:providerId", s.auth.RequireTenantRole("admin"), s.deleteTenantProvider)
 	ten.GET("/web-tools", s.auth.RequireTenantRole("admin"), s.getWebTools)
 	ten.PUT("/web-tools", s.auth.RequireTenantRole("admin"), s.putWebTools)
+	// LLM 网关（doc/112）：连接配置、代配开 VK、keys 列表与用量对账，全 admin。
+	ten.GET("/gateway", s.auth.RequireTenantRole("admin"), s.getGateway)
+	ten.PUT("/gateway", s.auth.RequireTenantRole("admin"), s.putGateway)
+	ten.POST("/members/:user_id/gateway-slot", s.auth.RequireTenantRole("admin"), s.postMemberGatewaySlot)
+	ten.GET("/gateway/keys", s.auth.RequireTenantRole("admin"), s.listGatewayKeys)
+	ten.PUT("/gateway/keys/:userId", s.auth.RequireTenantRole("admin"), s.putGatewayKey)
+	ten.GET("/gateway/usage", s.auth.RequireTenantRole("admin"), s.getGatewayUsage)
 	ten.GET("/model-resolve", s.auth.RequireTenantRole("viewer"), s.getModelResolve)
 	ten.GET("/mcp-status", s.auth.RequireTenantRole("admin"), s.getMcpStatus)
 	ten.POST("/invitations", s.auth.RequireTenantRole("owner"), s.createInvitation)

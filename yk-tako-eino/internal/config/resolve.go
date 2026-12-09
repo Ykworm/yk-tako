@@ -364,3 +364,20 @@ func Environ() Env {
 	}
 	return env
 }
+
+// SlotProviderOf 取 ref 第一个斜杠前的厂商部分（与 modelconfig.SlotProvider 同口径；
+// config 包不引子仓，自己留一份小的）。
+func SlotProviderOf(ref string) string {
+	if i := strings.Index(ref, "/"); i > 0 {
+		return ref[:i]
+	}
+	return ""
+}
+
+// SlotModelIDOf 取 ref 第一个斜杠后的模型部分。
+func SlotModelIDOf(ref string) string {
+	if i := strings.Index(ref, "/"); i > 0 {
+		return ref[i+1:]
+	}
+	return ""
+}

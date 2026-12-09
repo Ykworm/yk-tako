@@ -239,7 +239,7 @@ type extractSource struct {
 	keyFP string
 }
 
-func (s *extractSource) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (TenantBuilt, error) {
+func (s *extractSource) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel, catalogRef string) (TenantBuilt, error) {
 	return TenantBuilt{Chat: s.chat, Ref: ref, Provider: "deepseek", ModelID: "deepseek-chat", KeyFP: s.keyFP, ReasoningLevel: reasoningLevel}, nil
 }
 
