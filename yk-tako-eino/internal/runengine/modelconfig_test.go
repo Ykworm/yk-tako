@@ -37,16 +37,17 @@ type fakeModelSource struct {
 }
 
 type modelSourceCall struct {
-	CacheKey string
-	Ref      string
-	Env      []string
+	CacheKey       string
+	Ref            string
+	Env            []string
+	ReasoningLevel string
 }
 
-func (f *fakeModelSource) Build(ctx context.Context, cacheKey, ref string, env []string) (TenantBuilt, error) {
+func (f *fakeModelSource) Build(ctx context.Context, cacheKey, ref string, env []string, reasoningLevel string) (TenantBuilt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, modelSourceCall{CacheKey: cacheKey, Ref: ref, Env: append([]string{}, env...)})
-	return TenantBuilt{Ref: ref, Provider: "deepseek", ModelID: "deepseek-chat"}, nil
+	f.calls = append(f.calls, modelSourceCall{CacheKey: cacheKey, Ref: ref, Env: append([]string{}, env...), ReasoningLevel: reasoningLevel})
+	return TenantBuilt{Ref: ref, Provider: "deepseek", ModelID: "deepseek-chat", ReasoningLevel: reasoningLevel}, nil
 }
 
 // fixedProber 是 embedding 维度实测的替身：固定维度，不发网络请求。

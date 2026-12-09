@@ -233,6 +233,9 @@ func TestContractBusinessCodes(t *testing.T) {
 		{"联网审批已决定", codeNetApprovalDecided, 120303},
 		{"找不到命令", codeJobMissing, 117117},
 		{"命令不可停止", codeJobNotStoppable, 117118},
+		{"供应商不合法", codeProviderUnknown, 121010},
+		{"档位不在档位表", codeReasoningBadLevel, 121011},
+		{"网络工具配置不合法", codeWebToolsBad, 121012},
 		{"内部错误", codeInternal, 111901},
 	}
 	for _, c := range cases {

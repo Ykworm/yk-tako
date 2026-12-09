@@ -226,13 +226,69 @@
       {
         "id": "deepseek-flash",
         "name": "DeepSeek Flash",
-        "vision": true
+        "vision": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 393216,
+        "capabilities": {
+          "image": true,
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "low",
+            "high",
+            "max"
+          ],
+          "patches": {
+            "openai": {
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              },
+              "max": {
+                "reasoning_effort": "max"
+              }
+            }
+          }
+        }
       },
       {
         "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro"
+        "name": "DeepSeek V4 Pro",
+        "contextWindow": 1048576,
+        "maxOutputTokens": 393216,
+        "capabilities": {
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "low",
+            "high",
+            "max"
+          ],
+          "patches": {
+            "openai": {
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              },
+              "max": {
+                "reasoning_effort": "max"
+              }
+            }
+          }
+        }
       }
-    ]
+    ],
+    "group": "deepseek",
+    "logo": "deepseek",
+    "keyManagementUrl": "https://platform.deepseek.com/api_keys",
+    "entry": "standard",
+    "verified": true
   },
   {
     "id": "mimo",
@@ -243,21 +299,145 @@
     "models": [
       {
         "id": "mimo-v2.5",
-        "name": "MiMo V2.5"
+        "name": "MiMo V2.5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "mimo-v2.5-pro",
-        "name": "MiMo V2.5 Pro"
+        "name": "MiMo V2.5 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "mimo-v2-flash",
-        "name": "MiMo V2 Flash"
+        "name": "MiMo V2 Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "mimo-v2-pro",
-        "name": "MiMo V2 Pro"
+        "name": "MiMo V2 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "mimo",
+    "logo": "mimo",
+    "keyManagementUrl": "https://platform.xiaomimimo.com/",
+    "entry": "standard",
+    "verified": false
+  },
+  {
+    "id": "mimo-tokenplan",
+    "name": "Xiaomi MiMo Token Plan",
+    "protocol": "openai",
+    "baseURL": "https://token-plan-cn.xiaomimimo.com/v1",
+    "apiKeyEnv": "MIMO_API_KEY",
+    "models": [
+      {
+        "id": "mimo-v2.6-flash",
+        "name": "MiMo V2.6 Flash",
+        "capabilities": {
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ],
+          "patches": {
+            "openai": {
+              "none": {
+                "reasoning_effort": "none"
+              },
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "medium": {
+                "reasoning_effort": "medium"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "mimo-v2.6-pro",
+        "name": "MiMo V2.6 Pro",
+        "capabilities": {
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ],
+          "patches": {
+            "openai": {
+              "none": {
+                "reasoning_effort": "none"
+              },
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "medium": {
+                "reasoning_effort": "medium"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "mimo-v2.6-pro-ultraspeed",
+        "name": "MiMo V2.6 Pro Ultraspeed",
+        "capabilities": {
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ],
+          "patches": {
+            "openai": {
+              "none": {
+                "reasoning_effort": "none"
+              },
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "medium": {
+                "reasoning_effort": "medium"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "group": "mimo",
+    "logo": "mimo",
+    "keyManagementUrl": "https://platform.xiaomimimo.com/",
+    "entry": "coding-plan",
+    "verified": true
   },
   {
     "id": "modelscope",
@@ -326,6 +506,16 @@
       {
         "id": "gpt-4o-mini",
         "name": "GPT-4o Mini"
+      },
+      {
+        "id": "text-embedding-3-small",
+        "name": "text-embedding-3-small",
+        "kind": "embedding"
+      },
+      {
+        "id": "text-embedding-3-large",
+        "name": "text-embedding-3-large",
+        "kind": "embedding"
       }
     ]
   },
@@ -632,29 +822,59 @@
     "models": [
       {
         "id": "glm-4.7-flash",
-        "name": "GLM-4.7-Flash"
+        "name": "GLM-4.7-Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5",
-        "name": "GLM-5"
+        "name": "GLM-5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM-5.1"
+        "name": "GLM-5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM-5.2"
+        "name": "GLM-5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5-turbo",
-        "name": "GLM-5 Turbo"
+        "name": "GLM-5 Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5v-turbo",
-        "name": "GLM-5V Turbo"
+        "name": "GLM-5V Turbo",
+        "capabilities": {
+          "toolCall": true,
+          "image": true
+        },
+        "vision": true
+      },
+      {
+        "id": "embedding-3",
+        "name": "Embedding-3",
+        "kind": "embedding"
       }
-    ]
+    ],
+    "group": "zhipu",
+    "logo": "zhipu",
+    "keyManagementUrl": "https://open.bigmodel.cn/usercenter/apikeys",
+    "entry": "standard",
+    "verified": false
   },
   {
     "id": "zhipu-intl",
@@ -665,29 +885,59 @@
     "models": [
       {
         "id": "glm-4.7-flash",
-        "name": "GLM-4.7-Flash"
+        "name": "GLM-4.7-Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5",
-        "name": "GLM-5"
+        "name": "GLM-5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM-5.1"
+        "name": "GLM-5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM-5.2"
+        "name": "GLM-5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5-turbo",
-        "name": "GLM-5 Turbo"
+        "name": "GLM-5 Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5v-turbo",
-        "name": "GLM-5V Turbo"
+        "name": "GLM-5V Turbo",
+        "capabilities": {
+          "toolCall": true,
+          "image": true
+        },
+        "vision": true
+      },
+      {
+        "id": "embedding-3",
+        "name": "Embedding-3",
+        "kind": "embedding"
       }
-    ]
+    ],
+    "group": "zhipu",
+    "logo": "zhipu",
+    "keyManagementUrl": "https://z.ai/",
+    "entry": "standard",
+    "verified": false
   },
   {
     "id": "zhipu-cn-codingplan",
@@ -698,29 +948,52 @@
     "models": [
       {
         "id": "glm-4.7-flash",
-        "name": "GLM-4.7-Flash"
+        "name": "GLM-4.7-Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5",
-        "name": "GLM-5"
+        "name": "GLM-5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM-5.1"
+        "name": "GLM-5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM-5.2"
+        "name": "GLM-5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5-turbo",
-        "name": "GLM-5 Turbo"
+        "name": "GLM-5 Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5v-turbo",
-        "name": "GLM-5V Turbo"
+        "name": "GLM-5V Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "zhipu",
+    "logo": "zhipu",
+    "keyManagementUrl": "https://open.bigmodel.cn/usercenter/apikeys",
+    "entry": "coding-plan",
+    "verified": false
   },
   {
     "id": "zhipu-intl-codingplan",
@@ -731,29 +1004,52 @@
     "models": [
       {
         "id": "glm-4.7-flash",
-        "name": "GLM-4.7-Flash"
+        "name": "GLM-4.7-Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5",
-        "name": "GLM-5"
+        "name": "GLM-5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM-5.1"
+        "name": "GLM-5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM-5.2"
+        "name": "GLM-5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5-turbo",
-        "name": "GLM-5 Turbo"
+        "name": "GLM-5 Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5v-turbo",
-        "name": "GLM-5V Turbo"
+        "name": "GLM-5V Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "zhipu",
+    "logo": "zhipu",
+    "keyManagementUrl": "https://z.ai/",
+    "entry": "coding-plan",
+    "verified": false
   },
   {
     "id": "dashscope",
@@ -777,6 +1073,11 @@
       {
         "id": "deepseek-v3.2",
         "name": "DeepSeek V3.2"
+      },
+      {
+        "id": "text-embedding-v4",
+        "name": "text-embedding-v4",
+        "kind": "embedding"
       }
     ]
   },
@@ -1089,57 +1390,125 @@
     "models": [
       {
         "id": "ark-code-latest",
-        "name": "Ark Code Latest (Auto)"
+        "name": "Ark Code Latest (Auto)",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "doubao-seed-2.1-turbo",
-        "name": "Doubao Seed 2.1 Turbo"
+        "name": "Doubao Seed 2.1 Turbo",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "doubao-seed-evolving",
-        "name": "Doubao Seed Evolving"
+        "name": "Doubao Seed Evolving",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.3",
-        "name": "GLM 5.3"
+        "name": "GLM 5.3",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.3-flash",
-        "name": "GLM 5.3 Flash"
+        "name": "GLM 5.3 Flash",
+        "capabilities": {
+          "toolCall": true
+        },
+        "reasoning": {
+          "values": [
+            "minimal",
+            "low",
+            "high",
+            "max"
+          ],
+          "patches": {
+            "openai": {
+              "minimal": {
+                "reasoning_effort": "minimal"
+              },
+              "low": {
+                "reasoning_effort": "low"
+              },
+              "high": {
+                "reasoning_effort": "high"
+              },
+              "max": {
+                "reasoning_effort": "max"
+              }
+            }
+          }
+        }
       },
       {
         "id": "glm-latest",
-        "name": "GLM Latest"
+        "name": "GLM Latest",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash"
+        "name": "DeepSeek V4 Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro"
+        "name": "DeepSeek V4 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "doubao-seed-2.0-lite",
-        "name": "Doubao Seed 2.0 Lite"
+        "name": "Doubao Seed 2.0 Lite",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "doubao-seed-2.0-mini",
-        "name": "Doubao Seed 2.0 Mini"
+        "name": "Doubao Seed 2.0 Mini",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "minimax-m3",
-        "name": "MiniMax M3"
+        "name": "MiniMax M3",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code"
+        "name": "Kimi K2.7 Code",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k3",
-        "name": "Kimi K3"
+        "name": "Kimi K3",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "volcengine",
+    "logo": "volcengine",
+    "keyManagementUrl": "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+    "entry": "agent-plan",
+    "verified": true
   },
   {
     "id": "siliconflow-cn",
@@ -1208,53 +1577,94 @@
     "models": [
       {
         "id": "grok-4.5",
-        "name": "Grok 4.5"
+        "name": "Grok 4.5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro"
+        "name": "DeepSeek V4 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash"
+        "name": "DeepSeek V4 Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k3",
-        "name": "Kimi K3"
+        "name": "Kimi K3",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code"
+        "name": "Kimi K2.7 Code",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k2.6",
-        "name": "Kimi K2.6"
+        "name": "Kimi K2.6",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM 5.2"
+        "name": "GLM 5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM 5.1"
+        "name": "GLM 5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "minimax-m3",
-        "name": "MiniMax M3"
+        "name": "MiniMax M3",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "minimax-m2.7",
-        "name": "MiniMax M2.7"
+        "name": "MiniMax M2.7",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "big-pickle",
-        "name": "Big Pickle"
+        "name": "Big Pickle",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-flash-free",
-        "name": "DeepSeek V4 Flash Free"
+        "name": "DeepSeek V4 Flash Free",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "opencode",
+    "logo": "opencode",
+    "keyManagementUrl": "https://opencode.ai/auth",
+    "entry": "relay",
+    "verified": false
   },
   {
     "id": "opencode-zen-anthropic",
@@ -1287,7 +1697,12 @@
         "id": "qwen3.6-plus",
         "name": "Qwen3.6 Plus"
       }
-    ]
+    ],
+    "group": "opencode",
+    "logo": "opencode",
+    "keyManagementUrl": "https://opencode.ai/auth",
+    "entry": "relay",
+    "verified": false
   },
   {
     "id": "opencode-go-openai",
@@ -1298,49 +1713,87 @@
     "models": [
       {
         "id": "grok-4.5",
-        "name": "Grok 4.5"
+        "name": "Grok 4.5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.2",
-        "name": "GLM 5.2"
+        "name": "GLM 5.2",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "glm-5.1",
-        "name": "GLM 5.1"
+        "name": "GLM 5.1",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k3",
-        "name": "Kimi K3"
+        "name": "Kimi K3",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code"
+        "name": "Kimi K2.7 Code",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "kimi-k2.6",
-        "name": "Kimi K2.6"
+        "name": "Kimi K2.6",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro"
+        "name": "DeepSeek V4 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash"
+        "name": "DeepSeek V4 Flash",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "mimo-v2.5",
-        "name": "MiMo V2.5"
+        "name": "MiMo V2.5",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "mimo-v2.5-pro",
-        "name": "MiMo V2.5 Pro"
+        "name": "MiMo V2.5 Pro",
+        "capabilities": {
+          "toolCall": true
+        }
       },
       {
         "id": "hy3",
-        "name": "Hy3"
+        "name": "Hy3",
+        "capabilities": {
+          "toolCall": true
+        }
       }
-    ]
+    ],
+    "group": "opencode",
+    "logo": "opencode",
+    "keyManagementUrl": "https://opencode.ai/auth",
+    "entry": "relay",
+    "verified": false
   },
   {
     "id": "opencode-go-anthropic",
@@ -1373,6 +1826,11 @@
         "id": "qwen3.6-plus",
         "name": "Qwen3.6 Plus"
       }
-    ]
+    ],
+    "group": "opencode",
+    "logo": "opencode",
+    "keyManagementUrl": "https://opencode.ai/auth",
+    "entry": "relay",
+    "verified": false
   }
 ]

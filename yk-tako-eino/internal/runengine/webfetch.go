@@ -31,9 +31,9 @@ type webFetchInput struct {
 // webFetchURLMax 是 url 的字数上限：DeepSeek Fetch 收 ≤8192 字符，超了整次 400。
 const webFetchURLMax = 8192
 
-func newWebFetchTool(workspace string, counter TokenCounter) (tool.BaseTool, error) {
+func newWebFetchTool(workspace string, counter TokenCounter, resolver webKeyResolver) (tool.BaseTool, error) {
 	return utils.InferTool("web_fetch", webFetchDesc, func(ctx context.Context, in webFetchInput) (string, error) {
-		return webFetchFn(ctx, in, workspace, counter)
+		return webFetchFn(ctx, in, workspace, counter, resolver)
 	})
 }
 
@@ -51,7 +51,7 @@ type fetchedPage struct {
 	Content string
 }
 
-func webFetchFn(ctx context.Context, in webFetchInput, workspace string, counter TokenCounter) (string, error) {
+func webFetchFn(ctx context.Context, in webFetchInput, workspace string, counter TokenCounter, resolver webKeyResolver) (string, error) {
 	target, errMsg := validateWebFetchTarget(in)
 	if errMsg != "" {
 		return "", errors.New(errMsg)
@@ -73,7 +73,11 @@ func webFetchFn(ctx context.Context, in webFetchInput, workspace string, counter
 	if i := strings.Index(ref, "/"); i >= 0 {
 		vendor = ref[:i]
 	}
-	page, err := fetchExecute(ctx, target, vendor, "")
+	wk, err := resolveWebKey(ctx, resolver)
+	if err != nil {
+		return "", err
+	}
+	page, err := fetchExecute(ctx, target, vendor, wk)
 	if err != nil {
 		return "", err
 	}
@@ -126,21 +130,22 @@ func validateWebFetchTarget(in webFetchInput) (target, errMsg string) {
 	return target, ""
 }
 
-// fetchExecute 是选择器的 deepseek 行（doc/57 §3）：抓取没有免费兜底，非 deepseek 厂商
-// 直接报错。webFetchFn（普通 run）与代理侧 serveNetFetch（Flow 出站）共用同一份。
-// apiKey 非空时优先用它（Flow Driver 侧解封的租户钥）；空串才回落到进程 DEEPSEEK_API_KEY。
-func fetchExecute(ctx context.Context, target, vendor, apiKey string) (fetchedPage, error) {
+// fetchExecute 是选择器的 deepseek 行（doc/57 §3 + doc/111 M5）：抓取没有免费兜底。
+// 网络工具密钥的新两层（租户配置 / DEEPSEEK_WEB_API_KEY）有 key 时**厂商不再绑当前 LLM**，
+// 直接抓；新两层为空才落旧行为层（非 deepseek 厂商直接报错——本地发 GET 会把 SSRF 面
+// 搬回引擎进程）。webFetchFn（普通 run）与代理侧 serveNetFetch（Flow 出站）共用同一份。
+func fetchExecute(ctx context.Context, target, vendor string, wk webToolKey) (fetchedPage, error) {
+	if wk.Key != "" {
+		return deepseekFetch(ctx, target, wk.Key, wk.BaseURL)
+	}
 	if vendor != "deepseek" {
 		return fetchedPage{}, fmt.Errorf("厂商 %s 没有抓取实现", vendor)
 	}
-	key := strings.TrimSpace(apiKey)
-	if key == "" {
-		key = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
-	}
+	key := strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
 	if key == "" {
 		return fetchedPage{}, errors.New("未配置 DEEPSEEK_API_KEY")
 	}
-	return deepseekFetch(ctx, target, key)
+	return deepseekFetch(ctx, target, key, "")
 }
 
 // finalizeFetchResult 是两条 web_fetch 路径共用的收尾：整页落盘 + 描述段装配（doc/57 §2）。
@@ -155,9 +160,13 @@ func finalizeFetchResult(ctx context.Context, target, workspace string, counter 
 
 // deepseekFetch 是选择器的 deepseek 行（doc/57 §3）：POST /v1/tools/fetch，响应 {title, content}。
 // 正文不设字节上限（2026-11-01 拍），所以不走 postJSON 的 1 MiB 读法，直接解响应流。
-func deepseekFetch(ctx context.Context, target, apiKey string) (fetchedPage, error) {
-	base := strings.TrimRight(envOrDefault("DEEPSEEK_FETCH_BASE_URL",
-		envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com")), "/")
+// baseOverride 是租户网络工具配置给的自定义地址（doc/111 M5）；空 = 既有 env/默认。
+func deepseekFetch(ctx context.Context, target, apiKey, baseOverride string) (fetchedPage, error) {
+	base := strings.TrimRight(baseOverride, "/")
+	if base == "" {
+		base = strings.TrimRight(envOrDefault("DEEPSEEK_FETCH_BASE_URL",
+			envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com")), "/")
+	}
 	headers := map[string]string{"Authorization": "Bearer " + apiKey}
 	var resp struct {
 		Title   string `json:"title"`

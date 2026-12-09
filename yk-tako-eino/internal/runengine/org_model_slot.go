@@ -26,24 +26,27 @@ import (
 // OrgModelSlotRow 是 org_model_slot_settings 的一行（组织级一格的真源）。
 // 不带 created_at/updated_at：读侧（解析、推送、对账）都不用它们，
 // 也避开 SQLite 与 PG 时间列扫描口径的差异。
+// ProviderID/ReasoningLevel 是 doc/111 级联的两列：旧行空值 = 手填 ref、不调档位。
 type OrgModelSlotRow struct {
-	TenantID     string
-	Slot         string
-	Ref          string
-	BaseURL      string
-	Protocol     string
-	APIKeySealed string
-	KeyFP        string
-	UpdatedBy    string
-	Version      int64
+	TenantID       string
+	Slot           string
+	Ref            string
+	BaseURL        string
+	Protocol       string
+	APIKeySealed   string
+	KeyFP          string
+	ProviderID     string
+	ReasoningLevel string
+	UpdatedBy      string
+	Version        int64
 }
 
 // orgModelSlotCols 是 SELECT 的列清单（顺序与 scanOrgModelSlot 一致）。
-const orgModelSlotCols = `tenant_id, slot, ref, base_url, protocol, api_key_sealed, key_fp, updated_by, version`
+const orgModelSlotCols = `tenant_id, slot, ref, base_url, protocol, api_key_sealed, key_fp, provider_id, reasoning_level, updated_by, version`
 
 func scanOrgModelSlot(row *OrgModelSlotRow) []any {
 	return []any{&row.TenantID, &row.Slot, &row.Ref, &row.BaseURL, &row.Protocol,
-		&row.APIKeySealed, &row.KeyFP, &row.UpdatedBy, &row.Version}
+		&row.APIKeySealed, &row.KeyFP, &row.ProviderID, &row.ReasoningLevel, &row.UpdatedBy, &row.Version}
 }
 
 // OrgModelSlot 读组织级的一格。found=false = 没配（行不在）。
@@ -99,15 +102,16 @@ type orgSlotWrite struct {
 func upsertOrgModelSlotTx(tx *gorm.DB, row OrgModelSlotRow) error {
 	now := time.Now().UTC()
 	return tx.Exec(`INSERT INTO org_model_slot_settings
-		(tenant_id, slot, ref, base_url, protocol, api_key_sealed, key_fp, updated_by, version, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+		(tenant_id, slot, ref, base_url, protocol, api_key_sealed, key_fp, provider_id, reasoning_level, updated_by, version, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
 		ON CONFLICT (tenant_id, slot) DO UPDATE SET
 		  ref = EXCLUDED.ref, base_url = EXCLUDED.base_url, protocol = EXCLUDED.protocol,
 		  api_key_sealed = EXCLUDED.api_key_sealed, key_fp = EXCLUDED.key_fp,
+		  provider_id = EXCLUDED.provider_id, reasoning_level = EXCLUDED.reasoning_level,
 		  updated_by = EXCLUDED.updated_by,
 		  version = org_model_slot_settings.version + 1, updated_at = EXCLUDED.updated_at`,
 		row.TenantID, row.Slot, row.Ref, row.BaseURL, row.Protocol,
-		row.APIKeySealed, row.KeyFP, row.UpdatedBy, now, now).Error
+		row.APIKeySealed, row.KeyFP, row.ProviderID, row.ReasoningLevel, row.UpdatedBy, now, now).Error
 }
 
 // migrateOrgModelSlotsFromRuntimeConfig 把存量两格从 tenant_settings 的 JSON 搬进表
@@ -165,11 +169,13 @@ func orgSlotWriteFromPatch(slot modelconfig.SlotName, clear bool, slotRec *runti
 	w := orgSlotWrite{Slot: string(slot), Clear: clear}
 	if !clear && slotRec != nil {
 		w.Row = OrgModelSlotRow{
-			Ref:          slotRec.Ref,
-			BaseURL:      slotRec.BaseURL,
-			Protocol:     slotRec.Protocol,
-			APIKeySealed: slotRec.APIKeySealed,
-			KeyFP:        slotRec.KeyFP,
+			Ref:            slotRec.Ref,
+			BaseURL:        slotRec.BaseURL,
+			Protocol:       slotRec.Protocol,
+			APIKeySealed:   slotRec.APIKeySealed,
+			KeyFP:          slotRec.KeyFP,
+			ProviderID:     slotRec.ProviderID,
+			ReasoningLevel: slotRec.ReasoningLevel,
 		}
 	}
 	return w

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -410,18 +411,26 @@ func (r *flowTenantModelResolver) Resolve(ctx context.Context, call FlowDriverCa
 	if i := strings.Index(resolved.Ref, "/"); i >= 0 {
 		vendor = resolved.Ref[:i]
 	}
-	// deepseek 搜索／抓取与模型共用 DEEPSEEK_API_KEY；ResolveFlowRoute 已从租户 secrets
-	//（盖住平台）解出同一把钥。Driver 出生 env 不带 *_API_KEY，所以必须写进路由供出站代理用。
-	netAPIKey := ""
-	if vendor == "deepseek" {
-		netAPIKey = resolved.APIKey
+	// 通用出站（web_search／web_fetch）的 key 与 LLM 厂商解耦（doc/111 M5）：
+	// 同一条解析链——租户网络工具配置 > 进程 DEEPSEEK_WEB_API_KEY > 旧层
+	// （vendor == deepseek 时从租户 secrets 解出的槽位钥，DeepSeek 搜索/抓取与模型共用
+	// DEEPSEEK_API_KEY 的既有语义）。Driver 出生 env 不带 *_API_KEY，所以必须写进路由供出站代理用。
+	// 解析失败（库抖一下）不拖垮模型路由：记日志、落旧层——与没有这层配置时的行为一致。
+	netKey := webToolKey{}
+	if wk, err := r.store.ResolveWebToolKey(ctx, call.TenantID); err != nil {
+		log.Printf("flow net: 网络工具密钥解析失败（落旧行为层）：%v", err)
+	} else {
+		netKey = wk
+	}
+	if netKey.Key == "" && vendor == "deepseek" {
+		netKey = webToolKey{Key: resolved.APIKey, Source: "slot"}
 	}
 	return FlowModelRouteConfig{
 		TenantID: call.TenantID, CallID: call.ID, ExecutionID: call.ExecutionID,
 		SessionID: runMeta.SourceSessionID, FlowID: call.FlowID, AgentName: call.AgentName,
 		Protocol: resolved.Protocol, Model: resolved.ModelID, Vendor: vendor,
 		NetPolicy: runMeta.NetPolicy, OutputSchema: call.OutputSchema, NetGate: r.netGate,
-		NetAPIKey: netAPIKey, UpstreamBase: base,
+		NetAPIKey: netKey.Key, NetBaseURL: netKey.BaseURL, UpstreamBase: base,
 		Upstream: func(req *http.Request) (*http.Response, error) {
 			req.Header.Del("Authorization")
 			req.Header.Del("x-api-key")

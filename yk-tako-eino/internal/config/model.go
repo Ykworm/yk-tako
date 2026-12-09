@@ -5,10 +5,12 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/anthropics/anthropic-sdk-go"
 	claude "github.com/cloudwego/eino-ext/components/model/claude"
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
@@ -65,6 +67,9 @@ func Open(ctx context.Context) (*ChatModel, error) {
 }
 
 // build 按协议建客户端：anthropic 走 claude，openai 兼容走 openai，只换 baseURL。
+// 档位（doc/111）：resolved.ReasoningLevel 非空时按目录 patch 渲染——
+// openai → reasoning_effort（patch 里其余顶层键进 ExtraFields）；
+// anthropic → thinking（ThinkingConfigParamUnion）。patch 形状由目录加载器校验。
 func build(ctx context.Context, resolved ResolvedModel) (model.ToolCallingChatModel, error) {
 	temp := float32(0)
 	switch resolved.Provider.Protocol {
@@ -79,6 +84,14 @@ func build(ctx context.Context, resolved ResolvedModel) (model.ToolCallingChatMo
 		if base != "" {
 			cfg.BaseURL = &base
 		}
+		if patch := reasoningPatch(resolved, ProtocolAnthropic); patch != nil {
+			thinking, err := anthropicThinkingFromPatch(patch)
+			if err != nil {
+				return nil, fmt.Errorf("厂商 %s 模型 %s 档位 %s 的 anthropic patch 渲染失败: %w",
+					resolved.Provider.ID, resolved.ModelID, resolved.ReasoningLevel, err)
+			}
+			cfg.ThinkingConfig = thinking
+		}
 		return claude.NewChatModel(ctx, cfg)
 	case ProtocolOpenAI:
 		cfg := &openai.ChatModelConfig{
@@ -87,9 +100,96 @@ func build(ctx context.Context, resolved ResolvedModel) (model.ToolCallingChatMo
 			Model:       resolved.ModelID,
 			Temperature: &temp,
 		}
+		if patch := reasoningPatch(resolved, ProtocolOpenAI); patch != nil {
+			if err := applyOpenAIReasoningPatch(cfg, patch); err != nil {
+				return nil, fmt.Errorf("厂商 %s 模型 %s 档位 %s 的 openai patch 渲染失败: %w",
+					resolved.Provider.ID, resolved.ModelID, resolved.ReasoningLevel, err)
+			}
+		}
 		return openai.NewChatModel(ctx, cfg)
 	default:
 		return nil, fmt.Errorf("不支持的协议 %s", resolved.Provider.Protocol)
+	}
+}
+
+// reasoningPatch 取「协议 → 档位」的那一份 patch（doc/111 §7.3）。没调档位、
+// 模型没有档位表、或该协议没有这一档的 patch → nil（请求体不加任何字段）。
+func reasoningPatch(resolved ResolvedModel, protocol ProtocolName) map[string]json.RawMessage {
+	if resolved.ReasoningLevel == "" || resolved.Reasoning == nil {
+		return nil
+	}
+	byLevel, ok := resolved.Reasoning.Patches[string(protocol)]
+	if !ok {
+		return nil
+	}
+	raw, ok := byLevel[resolved.ReasoningLevel]
+	if !ok {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil
+	}
+	return obj
+}
+
+// applyOpenAIReasoningPatch 把 openai 协议的 patch 应用到客户端配置：
+// reasoning_effort 走正规入口（ChatModelConfig.ReasoningEffort，P1 实证 string 透传、
+// 空串被 omitempty 省略）；其余顶层键合入 ExtraFields。
+func applyOpenAIReasoningPatch(cfg *openai.ChatModelConfig, patch map[string]json.RawMessage) error {
+	for key, raw := range patch {
+		if key == "reasoning_effort" {
+			var level string
+			if err := json.Unmarshal(raw, &level); err != nil {
+				return fmt.Errorf("reasoning_effort 应是字符串: %w", err)
+			}
+			cfg.ReasoningEffort = openai.ReasoningEffortLevel(level)
+			continue
+		}
+		var value any
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return fmt.Errorf("patch 键 %s 的值解不开: %w", key, err)
+		}
+		if cfg.ExtraFields == nil {
+			cfg.ExtraFields = map[string]any{}
+		}
+		cfg.ExtraFields[key] = value
+	}
+	return nil
+}
+
+// anthropicThinkingFromPatch 把 anthropic 协议的 patch.thinking 解成 SDK 的 union：
+// type=enabled → OfEnabled{BudgetTokens}；disabled → OfDisabled；adaptive → OfAdaptive。
+func anthropicThinkingFromPatch(patch map[string]json.RawMessage) (*anthropic.ThinkingConfigParamUnion, error) {
+	raw, ok := patch["thinking"]
+	if !ok {
+		return nil, fmt.Errorf("patch 里没有 thinking 键")
+	}
+	var thinking struct {
+		Type         string `json:"type"`
+		BudgetTokens int64  `json:"budget_tokens"`
+	}
+	if err := json.Unmarshal(raw, &thinking); err != nil {
+		return nil, fmt.Errorf("thinking 解不开: %w", err)
+	}
+	switch thinking.Type {
+	case "enabled":
+		if thinking.BudgetTokens <= 0 {
+			return nil, fmt.Errorf("thinking.type=enabled 要 budget_tokens > 0")
+		}
+		return &anthropic.ThinkingConfigParamUnion{
+			OfEnabled: &anthropic.ThinkingConfigEnabledParam{BudgetTokens: thinking.BudgetTokens},
+		}, nil
+	case "disabled":
+		return &anthropic.ThinkingConfigParamUnion{
+			OfDisabled: &anthropic.ThinkingConfigDisabledParam{},
+		}, nil
+	case "adaptive":
+		return &anthropic.ThinkingConfigParamUnion{
+			OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{},
+		}, nil
+	default:
+		return nil, fmt.Errorf("thinking.type %q 不认（enabled/disabled/adaptive）", thinking.Type)
 	}
 }
 

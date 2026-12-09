@@ -264,6 +264,7 @@ func (m *tracedChatModel) recordModelCall(ctx context.Context, inTok, outTok int
 		Ref:              m.ref,
 		KeyFP:            m.meta.KeyFP,
 		Level:            m.meta.Level,
+		ReasoningLevel:   m.meta.ReasoningLevel,
 		RunID:            runID,
 		PromptTokens:     inTok,
 		CompletionTokens: outTok,

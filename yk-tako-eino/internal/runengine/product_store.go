@@ -878,20 +878,27 @@ type runtimeConfig struct {
 // runtimeSlot 是组织级一格的落库形状（存在 tenant_settings 的 JSON 列里）。
 //
 // APIKeySealed 是封存后的密钥（seal2:…）。KeyFP 是密钥指纹，读接口回显它。
+// ProviderID/ReasoningLevel 是 doc/111 级联的两个可选键（omitempty：旧 JSON 没有这两个键，
+// 读出来是空串 = 手填 ref、不调档位）。
 type runtimeSlot struct {
-	Ref         string `json:"ref"`
-	BaseURL     string `json:"baseUrl"`
-	Protocol    string `json:"protocol"`
-	APIKeySealed string `json:"apiKeySealed,omitempty"`
-	KeyFP       string `json:"keyFP"`
+	Ref            string `json:"ref"`
+	BaseURL        string `json:"baseUrl"`
+	Protocol       string `json:"protocol"`
+	APIKeySealed   string `json:"apiKeySealed,omitempty"`
+	KeyFP          string `json:"keyFP"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ReasoningLevel string `json:"reasoningLevel,omitempty"`
 }
 
 // runtimeSlotView 是组织级一格读出来的形状：没有密钥，只回指纹。
+// 键序与用户级视图同构：providerId/reasoningLevel 在 keyFP 前（doc/111 D4）。
 type runtimeSlotView struct {
-	Ref      string `json:"ref"`
-	BaseURL  string `json:"baseUrl"`
-	Protocol string `json:"protocol"`
-	KeyFP    string `json:"keyFP"`
+	Ref            string `json:"ref"`
+	BaseURL        string `json:"baseUrl"`
+	Protocol       string `json:"protocol"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ReasoningLevel string `json:"reasoningLevel,omitempty"`
+	KeyFP          string `json:"keyFP"`
 }
 
 // runtimeConfigView 是 GET /runtime-config 回给前端的形状。
@@ -929,7 +936,14 @@ func runtimeSlotViewOf(slot *runtimeSlot) *runtimeSlotView {
 	if slot == nil {
 		return nil
 	}
-	return &runtimeSlotView{Ref: slot.Ref, BaseURL: slot.BaseURL, Protocol: slot.Protocol, KeyFP: slot.KeyFP}
+	return &runtimeSlotView{
+		Ref:            slot.Ref,
+		BaseURL:        slot.BaseURL,
+		Protocol:       slot.Protocol,
+		KeyFP:          slot.KeyFP,
+		ProviderID:     slot.ProviderID,
+		ReasoningLevel: slot.ReasoningLevel,
+	}
 }
 
 // memoryRuntimeConfig 是租户的记忆相关配置。

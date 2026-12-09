@@ -64,9 +64,11 @@ const webSearchQueryMaxRunes = 128
 // newWebSearchTool 造 web_search 工具（进父池，排在 search_history 后面）。
 // workspace 是落盘作业根（.tako/search/）；counter 与折叠链同一份（描述段 token 数同口径），
 // 为 nil（-compact-window 0）时描述段不报 token。
-func newWebSearchTool(workspace string, counter TokenCounter) (tool.BaseTool, error) {
+// resolver 是网络工具密钥的解析口（doc/111 M5：租户配置 > DEEPSEEK_WEB_API_KEY > 旧行为层）；
+// nil = 没有租户层（单测与老装配），行为与今天逐字节一致。
+func newWebSearchTool(workspace string, counter TokenCounter, resolver webKeyResolver) (tool.BaseTool, error) {
 	return utils.InferTool("web_search", webSearchDesc, func(ctx context.Context, in webSearchInput) (string, error) {
-		return webSearchFn(ctx, in, workspace, counter)
+		return webSearchFn(ctx, in, workspace, counter, resolver)
 	})
 }
 
@@ -80,7 +82,7 @@ func newFlowWebSearchTool(workspace string, counter TokenCounter, gateway *flowN
 
 // webSearchFn 是普通 run 的 web_search 实现（worker 装配；agentModelTable 选厂商）。
 // Flow call 的 web_search 走 flowWebSearchFn（同一落盘与描述装配，出站经 call 代理）。
-func webSearchFn(ctx context.Context, in webSearchInput, workspace string, counter TokenCounter) (string, error) {
+func webSearchFn(ctx context.Context, in webSearchInput, workspace string, counter TokenCounter, resolver webKeyResolver) (string, error) {
 	query := strings.TrimSpace(in.Query)
 	if query == "" {
 		// 在一切 HTTP 之前——单测里裸 ctx 也要先撞这条而不是「不知道当前模型」（doc/22 §3）。
@@ -107,11 +109,23 @@ func webSearchFn(ctx context.Context, in webSearchInput, workspace string, count
 	if i := strings.Index(ref, "/"); i >= 0 {
 		vendor = ref[:i]
 	}
-	source, note, hits, err := searchExecute(ctx, query, vendor, "")
+	wk, err := resolveWebKey(ctx, resolver)
+	if err != nil {
+		return "", err
+	}
+	source, note, hits, err := searchExecute(ctx, query, vendor, wk)
 	if err != nil {
 		return "", err
 	}
 	return finalizeSearchResult(ctx, query, workspace, counter, source, note, hits), nil
+}
+
+// resolveWebKey 调一次密钥解析口。nil resolver = 没有租户层（旧装配与单测）。
+func resolveWebKey(ctx context.Context, resolver webKeyResolver) (webToolKey, error) {
+	if resolver == nil {
+		return webToolKey{}, nil
+	}
+	return resolver(ctx)
 }
 
 // flowWebSearchFn 是 Flow call 的 web_search 实现（95-flow-net-hitl §4.7）：出站请求经
@@ -150,29 +164,38 @@ func finalizeSearchResult(ctx context.Context, query, workspace string, counter 
 	return describeSearchResult(source, note, query, len(hits), rel, counter, full)
 }
 
-// searchExecute 是选择器的主体（doc/22 §5/§6）：按厂商挑实现，厂商行失败回落 searchfree。
+// searchExecute 是选择器的主体（doc/22 §5/§6 + doc/111 M5）：先走网络工具密钥的新两层
+// （租户配置 / DEEPSEEK_WEB_API_KEY——**厂商不再绑当前 LLM**，有 key 就打 deepseek），
+// 新两层为空才落旧行为层（厂商闸 + 进程 DEEPSEEK_API_KEY，与今天逐字节一致）。
 // webSearchFn（普通 run）与代理侧 serveNetSearch（Flow 出站）共用同一份，选择口径不分叉。
-// apiKey 非空时优先用它（Flow Driver 侧解封的租户钥）；空串才回落到进程 DEEPSEEK_API_KEY
-// （普通 run 仍靠引擎进程 env／租户同步进 env 的那份）。
-func searchExecute(ctx context.Context, query, vendor, apiKey string) (source, note string, hits []searchHit, err error) {
-	key := strings.TrimSpace(apiKey)
-	if key == "" {
-		key = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
-	}
+func searchExecute(ctx context.Context, query, vendor string, wk webToolKey) (source, note string, hits []searchHit, err error) {
 	var deepseekErr error
 	source, note = "deepseek", ""
 	switch {
-	case vendor != "deepseek":
-		source, note = "searchfree", fmt.Sprintf("厂商 %s 没有搜索实现", vendor)
-	case key == "":
-		source, note = "searchfree", "未配置 DEEPSEEK_API_KEY"
-	default:
-		h, err := deepseekSearch(ctx, query, key)
+	case wk.Key != "":
+		h, err := deepseekSearch(ctx, query, wk.Key, wk.BaseURL)
 		if err == nil {
 			return "deepseek", "", h, nil
 		}
 		deepseekErr = err
 		source, note = "searchfree", "deepseek 搜索失败："+err.Error()
+	default:
+		// 旧行为层（§8.1 回归钉死）：厂商 != deepseek → searchfree；
+		// 厂商 == deepseek 且进程 DEEPSEEK_API_KEY 非空 → deepseek；否则 searchfree。
+		key := strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
+		switch {
+		case vendor != "deepseek":
+			source, note = "searchfree", fmt.Sprintf("厂商 %s 没有搜索实现", vendor)
+		case key == "":
+			source, note = "searchfree", "未配置 DEEPSEEK_API_KEY"
+		default:
+			h, err := deepseekSearch(ctx, query, key, "")
+			if err == nil {
+				return "deepseek", "", h, nil
+			}
+			deepseekErr = err
+			source, note = "searchfree", "deepseek 搜索失败："+err.Error()
+		}
 	}
 	h, err := searchfreeSearch(ctx, query)
 	if err != nil {
@@ -197,8 +220,12 @@ type searchHit struct {
 // 查询词，响应 results 每条自带 title/url/summary（summary 是页面原文抽取，不是模型转述）。
 // need_content 显式给 false（snippet/summary 不依赖它）；count 不传 = 端点默认 10；
 // 60 秒上限只兜「ctx 没被取消但厂商不回」（ctx 取消经手动停止拍自动生效）。
-func deepseekSearch(ctx context.Context, query, apiKey string) ([]searchHit, error) {
-	base := strings.TrimRight(envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com"), "/")
+// baseOverride 是租户网络工具配置给的自定义地址（doc/111 M5）；空 = 既有 env/默认。
+func deepseekSearch(ctx context.Context, query, apiKey, baseOverride string) ([]searchHit, error) {
+	base := strings.TrimRight(baseOverride, "/")
+	if base == "" {
+		base = strings.TrimRight(envOrDefault("DEEPSEEK_SEARCH_BASE_URL", "https://api.deepseek.com"), "/")
+	}
 	headers := map[string]string{"Authorization": "Bearer " + apiKey}
 	raw, err := postJSON(ctx, base+"/v1/tools/search", headers,
 		map[string]any{"query": query, "need_content": false}, 60*time.Second)

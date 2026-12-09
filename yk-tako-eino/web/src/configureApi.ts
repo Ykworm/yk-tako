@@ -41,6 +41,7 @@ export type ModelSlotName = 'agent' | 'memory.extract' | 'embedding'
 /**
  * 一格的**视图**（契约 §1）：读出来的形状里永远没有密钥明文，只有指纹。
  * 没填的那一格整个是 null（不是 {}，不是空串）。
+ * providerId/reasoningLevel 是 doc/111 的可选键：空值时键整个缺席。
  */
 export type ModelSlotView = {
   ref: string
@@ -49,6 +50,10 @@ export type ModelSlotView = {
   keyFP: string
   /** 组织级那两格没有这个字段（契约 §7）；用户级三格有。 */
   updatedAt?: string
+  /** 级联选的供应商（doc/111）。缺席 = 手填 ref。 */
+  providerId?: string
+  /** 思考档位（doc/111）。缺席 = 不调。 */
+  reasoningLevel?: string
 }
 
 /** 写一格的请求体（契约 §4）。 */
@@ -61,6 +66,10 @@ export type ModelSlotWrite = {
    * 前端永远拿不到明文，所以「用户没动密钥框」时这个键**不出现在请求体里**。
    */
   apiKey?: string
+  /** 级联选的供应商（doc/111）：与 ref 的厂商前缀一致；缺席 = 手填。 */
+  providerId?: string
+  /** 思考档位（doc/111）：∈ 目录里该模型的 reasoningValues；缺席 = 不调。 */
+  reasoningLevel?: string
 }
 
 /** 一格此刻生效的那一份（契约 §3）：级别、引用、地址、协议、指纹、缓存命名空间。 */
@@ -72,6 +81,8 @@ export type ModelSlotEffective = {
   protocol: string
   keyFP: string
   origin: string
+  providerId?: string
+  reasoningLevel?: string
 }
 
 /** 三格的视图；三个键永远都在（契约 §2），没配的那格是 null。 */
@@ -201,4 +212,110 @@ export async function deleteMemberModelSlot(
     'DELETE',
     `/api/tenants/${tenantId}/members/${encodeURIComponent(userId)}/model-slots/${slotPath(slot)}`,
   )
+}
+
+// ===== 模型供应商页（doc/111 M2/M5）=====
+
+/** 目录里的一条模型（去密钥版；reasoningValues 只在该模型有档位表时出现）。 */
+export type CatalogModel = {
+  id: string
+  name: string
+  kind: 'chat' | 'embedding' | string
+  vision: boolean
+  contextWindow?: number
+  maxOutputTokens?: number
+  capabilities?: {
+    image?: boolean
+    video?: boolean
+    pdf?: boolean
+    toolCall?: boolean
+    jsonSchema?: boolean
+    nativeWebSearch?: boolean
+  }
+  reasoningValues?: string[]
+}
+
+/** 目录里的一家供应商（去密钥版；**没有 patches**——patch 是引擎渲染细节，不进浏览器）。 */
+export type CatalogProvider = {
+  id: string
+  name: string
+  group?: string
+  logo?: string
+  keyManagementUrl?: string
+  entry?: 'standard' | 'coding-plan' | 'agent-plan' | 'relay' | string
+  verified: boolean
+  protocol: string
+  baseURL: string
+  apiKeyEnv: string
+  models: CatalogModel[]
+}
+
+/** 目录端点的响应：模板 + 本租户已启用的供应商 id 列表。 */
+export type ProviderCatalog = {
+  providers: CatalogProvider[]
+  enabled: string[]
+}
+
+/** 拉目录（登录即可）。 */
+export async function getProviderCatalog(): Promise<SlotResult<ProviderCatalog>> {
+  return slotCall<ProviderCatalog>('GET', '/api/providers/catalog')
+}
+
+/** 租户级一家供应商的配置视图（admin；密钥永不回显，只回指纹）。 */
+export type TenantProviderView = {
+  providerId: string
+  baseUrl: string
+  enabled: boolean
+  keyFP: string
+  updatedAt: string
+}
+
+/** 写一家的请求体：apiKey 三态（缺席=保留、空串=清掉、有值=新封）；enabled 缺席=保留现状。 */
+export type TenantProviderWrite = {
+  apiKey?: string
+  baseUrl?: string
+  enabled?: boolean
+}
+
+export async function listTenantProviders(tenantId: string): Promise<SlotResult<{ providers: TenantProviderView[] }>> {
+  return slotCall<{ providers: TenantProviderView[] }>('GET', `/api/tenants/${tenantId}/providers`)
+}
+
+export async function putTenantProvider(
+  tenantId: string,
+  providerId: string,
+  body: TenantProviderWrite,
+): Promise<SlotResult<TenantProviderView>> {
+  return slotCall<TenantProviderView>(
+    'PUT',
+    `/api/tenants/${tenantId}/providers/${encodeURIComponent(providerId)}`,
+    body,
+  )
+}
+
+export async function deleteTenantProvider(tenantId: string, providerId: string): Promise<SlotResult<null>> {
+  return slotCall<null>('DELETE', `/api/tenants/${tenantId}/providers/${encodeURIComponent(providerId)}`)
+}
+
+/** 网络工具配置视图（admin）。 */
+export type WebToolsView = {
+  vendor: string
+  baseUrl: string
+  keyFP: string
+  updatedAt: string
+}
+
+/** 写网络工具的请求体：apiKey 三态同上。 */
+export type WebToolsWrite = {
+  vendor?: string
+  baseUrl?: string
+  apiKey?: string
+}
+
+export async function getWebTools(tenantId: string): Promise<SlotResult<WebToolsView>> {
+  return slotCall<WebToolsView>('GET', `/api/tenants/${tenantId}/web-tools`)
+}
+
+export async function putWebTools(tenantId: string, body: WebToolsWrite): Promise<SlotResult<WebToolsView>> {
+  return slotCall<WebToolsView>('PUT', `/api/tenants/${tenantId}/web-tools`, body)
 }

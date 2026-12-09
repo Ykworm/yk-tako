@@ -90,10 +90,12 @@ func (s hostOrgSource) LookupOrgSlot(ctx context.Context, tenantID string, slot 
 		return modelconfig.Slot{}, false, version, err
 	}
 	return modelconfig.Slot{
-		Ref:      row.Ref,
-		BaseURL:  row.BaseURL,
-		Protocol: row.Protocol,
-		APIKey:   key,
+		Ref:            row.Ref,
+		BaseURL:        row.BaseURL,
+		Protocol:       row.Protocol,
+		APIKey:         key,
+		ProviderID:     row.ProviderID,
+		ReasoningLevel: row.ReasoningLevel,
 	}, true, version, nil
 }
 
@@ -182,6 +184,37 @@ func (hostLocalResolver) Provider(ctx context.Context, id string) (modelconfig.P
 	}, true
 }
 
+// ModelReasoning 查目录里「厂商 + 模型」那一条的档位表（doc/111 M3 校验用）。
+func (hostLocalResolver) ModelReasoning(ctx context.Context, providerID, modelID string) ([]string, bool) {
+	m, ok := config.ModelPresetByID(providerID, modelID)
+	if !ok || m.Reasoning == nil {
+		return nil, false
+	}
+	return m.Reasoning.Values, true
+}
+
+// ===== 租户供应商 =====
+
+// hostTenantProviders 把子仓问的「租户供应商 key」接到 tenant_providers 表上（doc/111 M2）。
+// 只回**启用**的行：没启用的行当「这一层没有」处理（Enabled 原样带出，由子仓判）。
+type hostTenantProviders struct{ store *Store }
+
+func (s hostTenantProviders) LookupTenantProvider(ctx context.Context, tenantID, providerID string) (modelconfig.TenantProvider, bool, error) {
+	row, found, err := s.store.GetTenantProvider(ctx, tenantID, providerID)
+	if err != nil || !found {
+		return modelconfig.TenantProvider{}, found, err
+	}
+	key, err := unsealSecret(row.APIKeySealed)
+	if err != nil {
+		return modelconfig.TenantProvider{}, false, err
+	}
+	return modelconfig.TenantProvider{
+		APIKey:          key,
+		BaseURLOverride: row.BaseURLOverride,
+		Enabled:         row.Enabled,
+	}, true, nil
+}
+
 // ===== 索引空间钩子 =====
 //
 // 真实现在 memory_vector_host.go（hostSpaceEnsurer）：建表、建 HNSW 索引、写登记表，
@@ -220,6 +253,8 @@ func NewModelConfig(store *Store, models *TenantModels, opts ModelConfigOptions)
 		Spaces: hostSpaceEnsurer{store: store},
 		Policy: modelconfig.AddressPolicy{AllowPrivate: opts.AllowPrivate},
 		Lookup: modelconfig.HostLookup(netHostLookup),
+		// 租户供应商 key 仓（doc/111 M2）：三格级联的「供应商 → key」解析层。
+		Providers: hostTenantProviders{store: store},
 		// InstanceRef 由宿主按今天的取法给（TAKO_MODEL）。
 		InstanceRef:             instanceRef,
 		InstanceEmbeddingEnabled: opts.InstanceEmbedding,

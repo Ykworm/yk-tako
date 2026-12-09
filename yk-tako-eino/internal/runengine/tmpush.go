@@ -277,18 +277,20 @@ func tmReconcileSnapshot(store *Store) (map[string]interface{}, error) {
 			"orgId": m.TenantID, "userId": m.UserID, "role": m.Role, "version": 1,
 		})
 	}
-	// 用户三格（真源 model_slot_settings；密钥解封）。
+	// 用户三格（真源 model_slot_settings；密钥解封）。reasoning_level 是 doc/111 的可选键：
+	// 空串不进快照条目（与即时推同口径）。
 	type slotRow struct {
-		TenantID     string
-		UserID       string
-		Slot         string
-		Ref          string
-		BaseURL      string
-		Protocol     string
-		APIKeySealed string
+		TenantID       string
+		UserID         string
+		Slot           string
+		Ref            string
+		BaseURL        string
+		Protocol       string
+		APIKeySealed   string
+		ReasoningLevel string
 	}
 	var slotRows []slotRow
-	if err := store.db.Raw(`SELECT tenant_id, user_id, slot, ref, base_url, protocol, api_key_sealed
+	if err := store.db.Raw(`SELECT tenant_id, user_id, slot, ref, base_url, protocol, api_key_sealed, reasoning_level
 	  FROM model_slot_settings ORDER BY tenant_id, user_id, slot`).Scan(&slotRows).Error; err != nil {
 		return nil, err
 	}
@@ -298,17 +300,21 @@ func tmReconcileSnapshot(store *Store) (map[string]interface{}, error) {
 			log.Printf("tm push: 对账跳过一格（解封失败，不推密钥坏行）：%v", err)
 			continue
 		}
-		userSlots = append(userSlots, map[string]interface{}{
+		entry := map[string]interface{}{
 			"orgId": s.TenantID, "userId": s.UserID, "slot": s.Slot,
 			"ref": s.Ref, "baseUrl": s.BaseURL, "protocol": s.Protocol,
 			"apiKey": plain, "version": 1,
-		})
+		}
+		if s.ReasoningLevel != "" {
+			entry["reasoningLevel"] = s.ReasoningLevel
+		}
+		userSlots = append(userSlots, entry)
 	}
 	// 组织两格（真源 org_model_slot_settings，一条 SELECT；密钥解封）。与即时推同口径：
 	// 只含 memory.extract/embedding——agent 组织格的密钥在 Secrets 池里形状不同，不进 tm。
 	// 表级查询失败 = 不知道真源 = 放弃整轮（完整性铁律，绝不推半份）。
 	var orgSlotRows []slotRow
-	if err := store.db.Raw(`SELECT tenant_id, '' AS user_id, slot, ref, base_url, protocol, api_key_sealed
+	if err := store.db.Raw(`SELECT tenant_id, '' AS user_id, slot, ref, base_url, protocol, api_key_sealed, reasoning_level
 	  FROM org_model_slot_settings ORDER BY tenant_id, slot`).Scan(&orgSlotRows).Error; err != nil {
 		return nil, err
 	}
@@ -318,11 +324,15 @@ func tmReconcileSnapshot(store *Store) (map[string]interface{}, error) {
 			log.Printf("tm push: 对账跳过组织格（解封失败，不推密钥坏行；该格会在 tm 侧被软删落实例默认）：%v", err)
 			continue
 		}
-		orgSlots = append(orgSlots, map[string]interface{}{
+		entry := map[string]interface{}{
 			"orgId": s.TenantID, "slot": s.Slot,
 			"ref": s.Ref, "baseUrl": s.BaseURL, "protocol": s.Protocol,
 			"apiKey": plain, "version": 1,
-		})
+		}
+		if s.ReasoningLevel != "" {
+			entry["reasoningLevel"] = s.ReasoningLevel
+		}
+		orgSlots = append(orgSlots, entry)
 	}
 	return map[string]interface{}{
 		"orgs": orgs, "users": users, "userSlots": userSlots, "orgSlots": orgSlots,
@@ -346,14 +356,19 @@ func TmPushSignup(userID, orgID, orgName, role string) {
 }
 
 // TmPushUserSlot 在用户格保存后推一格。ref/baseURL/protocol/apiKey 是**保存后的真源值**。
-func TmPushUserSlot(orgID, userID, slot, ref, baseURL, protocol, apiKey string) {
+// reasoningLevel 是 doc/111 的可选键：空串时键整个不进推送体（旧 tm 收到的字节不变）。
+func TmPushUserSlot(orgID, userID, slot, ref, baseURL, protocol, apiKey, reasoningLevel string) {
 	p := TmPusherOf()
 	if p == nil {
 		return
 	}
-	p.push("user_slot", "/platform/users/"+orgID+"/"+userID+"/slots/"+slot, map[string]interface{}{
+	body := map[string]interface{}{
 		"ref": ref, "baseUrl": baseURL, "protocol": protocol, "apiKey": apiKey, "version": time.Now().UnixNano(),
-	})
+	}
+	if reasoningLevel != "" {
+		body["reasoningLevel"] = reasoningLevel
+	}
+	p.push("user_slot", "/platform/users/"+orgID+"/"+userID+"/slots/"+slot, body)
 }
 
 // TmPushUserSlotDeleted 在用户格清空后推软删。
@@ -368,14 +383,19 @@ func TmPushUserSlotDeleted(orgID, userID, slot string) {
 }
 
 // TmPushOrgSlot 在组织格（runtime-config 的 memoryExtract / embedding / agent）变化后推。
-func TmPushOrgSlot(orgID, slot, ref, baseURL, protocol, apiKey string) {
+// reasoningLevel 同 TmPushUserSlot：空串不进推送体。
+func TmPushOrgSlot(orgID, slot, ref, baseURL, protocol, apiKey, reasoningLevel string) {
 	p := TmPusherOf()
 	if p == nil {
 		return
 	}
-	p.push("org_slot", "/platform/orgs/"+orgID+"/slots/"+slot, map[string]interface{}{
+	body := map[string]interface{}{
 		"ref": ref, "baseUrl": baseURL, "protocol": protocol, "apiKey": apiKey, "version": time.Now().UnixNano(),
-	})
+	}
+	if reasoningLevel != "" {
+		body["reasoningLevel"] = reasoningLevel
+	}
+	p.push("org_slot", "/platform/orgs/"+orgID+"/slots/"+slot, body)
 }
 
 // TmPushOrgSlotDeleted 在组织格被清空（PUT 给 null）后推软删——tm 侧 tm_org_slots
@@ -401,13 +421,14 @@ func TmPushUserSlotFromTruth(store *Store, orgID, userID, slot string) {
 		return
 	}
 	var row struct {
-		Ref          string
-		BaseURL      string
-		Protocol     string
-		APIKeySealed string
+		Ref            string
+		BaseURL        string
+		Protocol       string
+		APIKeySealed   string
+		ReasoningLevel string
 	}
 	if err := store.db.Raw(
-		`SELECT ref, base_url, protocol, api_key_sealed FROM model_slot_settings
+		`SELECT ref, base_url, protocol, api_key_sealed, reasoning_level FROM model_slot_settings
 		  WHERE tenant_id = ? AND user_id = ? AND slot = ?`, orgID, userID, slot,
 	).Scan(&row).Error; err != nil || row.Ref == "" {
 		return // 行没了/读失败：跳过（对账兜底）
@@ -416,7 +437,7 @@ func TmPushUserSlotFromTruth(store *Store, orgID, userID, slot string) {
 	if err != nil {
 		return
 	}
-	TmPushUserSlot(orgID, userID, slot, row.Ref, row.BaseURL, row.Protocol, plain)
+	TmPushUserSlot(orgID, userID, slot, row.Ref, row.BaseURL, row.Protocol, plain, row.ReasoningLevel)
 }
 
 // 推送挂点（施工包 M9／D4）：putRuntimeConfig 保存成功后经这两个变量推 tm。
@@ -451,6 +472,6 @@ func TmPushOrgSlotsFromTruth(store *Store, orgID string) {
 		if err != nil {
 			continue
 		}
-		TmPushOrgSlot(orgID, row.Slot, row.Ref, row.BaseURL, row.Protocol, plain)
+		TmPushOrgSlot(orgID, row.Slot, row.Ref, row.BaseURL, row.Protocol, plain, row.ReasoningLevel)
 	}
 }

@@ -43,7 +43,7 @@ func (runeCounter) Count(s string) int { return utf8.RuneCountInString(s) }
 // invokeWebSearchWS 走真实工具面（InferTool 反射 schema + InvokableTool.Invoke），不直调函数。
 func invokeWebSearchWS(t *testing.T, ctx context.Context, workspace string, counter TokenCounter, args string) (string, error) {
 	t.Helper()
-	raw, err := newWebSearchTool(workspace, counter)
+	raw, err := newWebSearchTool(workspace, counter, nil)
 	if err != nil {
 		t.Fatalf("newWebSearchTool: %v", err)
 	}
