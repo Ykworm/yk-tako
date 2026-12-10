@@ -39,6 +39,15 @@
 - 两个离线入口（`-migrate-project-layout` / `-memory-migrate-to`）不建 flow 族 schema（core 不得 import flow），普通启动路径由 `app.OpenStore` 覆盖——可接受，点名记档。
 - `internal/app` 三个 main 既有红测试已随本线加刀修绿（见上）。
 
+## 将来 k8s 化的设计推演（2026-12-10 讨论，未施工）
+
+把 Flow 执行搬上多 node k8s 时，对账问题会**变简单**，但当前裸机实现直接搬会有缺口：
+
+- **身份该记 pod 不是 node**：Flow 子进程组跑在引擎 pod 容器里，pgid 只在该 pod 的 PID namespace 内有意义；host_id 记 pod 名（代码 `HostID = hostname` 在 k8s 里天然等于 pod 名，指向恰好正确）。
+- **容器边界即清理边界**：pod 死＝整棵进程树必死（kubelet 兜底）。「杀孤儿」整个消失，对账退化为**只补账**（PG 状态收敛），判定＝「账上的 pod 名不在存活 pod 列表 ⇒ 直接补账」，连 PID 核验都可省。
+- **当前实现的缺口**：新 pod 扫到旧 pod 的记录会走「异机跳过」分支，而旧 pod 已不存在、永远没人补账 → Flow 卡 running 鬼影。boot_id 也救不了：容器共享宿主内核，读到的是 node 的 boot_id，同 node 新旧 pod 同值，判不出 pod 换代。
+- **boot_id 在 k8s 基本退役**：pod 名天然唯一且不可复用，身份锚用 pod 名即可。
+
 ## 关联真源
 
 - 方案与拍板：施工前讨论稿（随 tmp/113-拆包/ 清理），结论沉淀在本页与 build.md。
