@@ -232,7 +232,7 @@ func (p *gitProvider) saveParents(g *GroupHandle, taskID string, parents []gitPa
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.gitParentsPath(taskID), b, 0o644)
+	return AtomicWriteFile(g.gitParentsPath(taskID), b, 0o644)
 }
 
 func (p *gitProvider) loadParents(g *GroupHandle, taskID string) ([]gitParentRef, error) {
@@ -261,7 +261,7 @@ func (p *gitProvider) saveConflicts(g *GroupHandle, taskID string, conflicts []g
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.conflictsPath(taskID), b, 0o644)
+	return AtomicWriteFile(g.conflictsPath(taskID), b, 0o644)
 }
 
 func (p *gitProvider) loadConflicts(g *GroupHandle, taskID string) ([]gitConflict, error) {
@@ -346,7 +346,7 @@ func (p *gitProvider) PrepareGroup(ctx context.Context, g *GroupHandle) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.gitStatePath(), b, 0o644)
+	return AtomicWriteFile(g.gitStatePath(), b, 0o644)
 }
 
 // ── PrepareTask / RecoverTaskWork：linked worktree ──────────────────────────
@@ -734,7 +734,7 @@ func writeGitPublication(g *GroupHandle, path string, pub *gitPublication) error
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(path, b, 0o644)
+	return AtomicWriteFile(path, b, 0o644)
 }
 
 func readGitPublication(g *GroupHandle, epoch int64) (*gitPublication, error) {

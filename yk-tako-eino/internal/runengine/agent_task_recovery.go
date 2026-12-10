@@ -132,7 +132,7 @@ func (s *Store) GetAgentNotification(ctx context.Context, p principal, id string
 		BackgroundJobID: bgJobID,
 		FlowID:          flowID,
 	}
-	if n.Kind == notifKindOrchFinished {
+	if n.Kind == NotifKindOrchFinished {
 		result, err := s.finalTaskResultView(ctx, n.OrchestrationID)
 		if err != nil {
 			return agentNotificationView{}, err
@@ -184,7 +184,7 @@ func (s *Store) finalTaskResultView(ctx context.Context, orchID string) (*notifi
 		}
 		return nil, err
 	}
-	r := parseTaskResult(t.Result)
+	r := ParseTaskResult(t.Result)
 	if r == nil || t.ResultRevision == 0 {
 		return nil, nil
 	}
@@ -203,7 +203,7 @@ func (s *Store) finalTaskResultView(ctx context.Context, orchID string) (*notifi
 //
 // 返回 launch 非空 = 这次真的创建了新尝试（调用方提交后启动 worker）；launch 为空 = 幂等命中
 // （已有正在处理的 run / 计划决策已接受而直接补 consumed），只回当前状态。
-func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID, rootBase string) (notificationRetryView, *coordLaunch, error) {
+func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID, rootBase string) (notificationRetryView, *CoordLaunch, error) {
 	var rows []AgentNotification
 	if err := s.db.WithContext(ctx).Raw(notificationOwnerQuery+` AND n.id = ?`,
 		p.TenantID, p.UserID, notifID).Scan(&rows).Error; err != nil {
@@ -215,7 +215,7 @@ func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID
 	pre := rows[0]
 	// 恢复前的产物校验（doc/73 §13.3）：文件型结果的每个声明产物都必须是项目根下真实可读的
 	// 普通文件；路径越界、目录、软链跳根、已删除一律 117110，不把缺失产物交付成成功。
-	if pre.Kind == notifKindOrchFinished {
+	if pre.Kind == NotifKindOrchFinished {
 		var o AgentOrchestration
 		if err := s.db.WithContext(ctx).Where("id = ?", pre.OrchestrationID).Take(&o).Error; err != nil {
 			return notificationRetryView{}, nil, err
@@ -226,7 +226,7 @@ func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID
 		}
 		if result != nil && len(result.Artifacts) > 0 {
 			// 产物路径相对于用户内容根（doc/76 §5：content/），不是项目容器根。
-			root, _, err := ensureProjectLayout(rootBase, o.TenantID, o.WorkspaceID)
+			root, _, err := EnsureProjectLayout(rootBase, o.TenantID, o.WorkspaceID)
 			if err != nil {
 				return notificationRetryView{}, nil, errNotifArtifactInvalid
 			}
@@ -239,24 +239,24 @@ func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID
 	}
 
 	var out notificationRetryView
-	var launch *coordLaunch
+	var launch *CoordLaunch
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var n AgentNotification
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", pre.ID).Take(&n).Error; err != nil {
 			return err
 		}
 		// 按 kind 二选一取事实源（§5 表）：bash 通知没有编排组，锁组行会 `id = ''` 空手而归、
-		// 整笔事务回滚；它的租户/项目/来源会话全从 job 读（`notificationJob` 在 delivery 面）。
+		// 整笔事务回滚；它的租户/项目/来源会话全从 job 读（`NotificationJob` 在 delivery 面）。
 		var o AgentOrchestration
-		if n.Kind != notifKindBashJobFinished {
+		if n.Kind != NotifKindBashJobFinished {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", n.OrchestrationID).Take(&o).Error; err != nil {
 				return err
 			}
 		}
 		// 组租户门按 kind 取（bash 行 o 是零值，用组租户会锁错租户的门）。
 		tenantID := o.TenantID
-		if n.Kind == notifKindBashJobFinished {
-			j, jerr := notificationJob(tx, n)
+		if n.Kind == NotifKindBashJobFinished {
+			j, jerr := NotificationJob(tx, n)
 			if jerr != nil {
 				return jerr
 			}
@@ -274,11 +274,11 @@ func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID
 			return err
 		}
 		switch n.Status {
-		case notifStatusClaimed:
+		case NotifStatusClaimed:
 			// 双击／多标签／双副本：第一次已经翻成 claimed 且 run 还在跑——回现状，不再开 run。
 			if cur.Status == "running" {
 				out = notificationRetryView{NotificationID: n.ID, RunID: RunID(n.ClaimRunID),
-					Status: notifStatusClaimed, Attempt: maxAttempt}
+					Status: NotifStatusClaimed, Attempt: maxAttempt}
 				return nil
 			}
 			return errNotifNotRetryable // claimed 但 run 已终态：等对账收口，不允许从这里跳过
@@ -291,7 +291,7 @@ func (s *Store) RetryAgentNotification(ctx context.Context, p principal, notifID
 		}
 		// 计划复核：决策已经被接受（组不再 active 或已放行）时不得再改图——直接把通知补成
 		// consumed，返回现状；只有职责确实未消费时才创建新 run（doc/73 §4.2 第 5 条）。
-		if n.Kind == notifKindPlanReviewRequired && (o.Status != orchStatusActive || !o.PlanHold) {
+		if n.Kind == NotifKindPlanReviewRequired && (o.Status != orchStatusActive || !o.PlanHold) {
 			if err := tx.Exec(`
 UPDATE agent_notifications
    SET status = ?, consumed_at = now(), failed_at = NULL, consume_error_code = '', updated_at = now()
@@ -330,20 +330,26 @@ UPDATE agent_notifications
 				return err
 			}
 		}
-		rp := coordinationRecovery{
+		rp := CoordinationRecovery{
 			Attempt: maxAttempt + 1, PreviousRunID: RunID(n.ClaimRunID),
 			PreviousTerminalStatus: cur.Status, PreviousRootAssistant: prev,
 		}
-		input, err := s.buildCoordinationInput(ctx, tx, n, o, rp)
+		// flow 未装配（core 不得 import flow，钩子由组合根注入）：不铸新 run，
+		// 事务回滚后通知仍是 failed，等下一次人工重试（fail closed）。形态同 tasktools.go
+		// 里 flowHandoffPrepare 的 nil 检查。
+		if s.flowCoordinationBuild == nil || s.flowCoordinationCreate == nil {
+			return errors.New("flow coordination 未装配")
+		}
+		input, err := s.flowCoordinationBuild(ctx, tx, n, o, rp)
 		if err != nil {
 			return err
 		}
-		launch, err = s.CreateCoordinationAttempt(ctx, tx, &n, &o, rp, input)
+		launch, err = s.flowCoordinationCreate(ctx, tx, &n, &o, rp, input)
 		if err != nil {
 			return err
 		}
 		out = notificationRetryView{NotificationID: n.ID, RunID: launch.RunID,
-			Status: notifStatusClaimed, Attempt: launch.Attempt}
+			Status: NotifStatusClaimed, Attempt: launch.Attempt}
 		return nil
 	})
 	if err != nil {
@@ -354,9 +360,9 @@ UPDATE agent_notifications
 
 // getAgentNotification = GET /api/notifications/:id（施工包 §4.1）。
 func (s *Server) getAgentNotification(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetAgentNotification(c.Request.Context(), p, c.Param("id"))
@@ -364,10 +370,10 @@ func (s *Server) getAgentNotification(c *gin.Context) {
 		if notificationStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // retryAgentNotification = POST /api/notifications/:id/retry（施工包 §4.2）。
@@ -376,13 +382,13 @@ func (s *Server) getAgentNotification(c *gin.Context) {
 //	200 已有一场正在处理的 run（双击／多副本）或计划决策已接受（status=consumed）
 //	404 117003；409 117109 现在不能重新处理；409 117110 产物不可读；409 112101 会话忙；429 113001
 func (s *Server) retryAgentNotification(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	if s.tasks == nil || s.tasks.assemble == nil || s.worker == nil {
-		internal(c, errors.New("task scheduler not attached"))
+		InternalError(c, errors.New("task scheduler not attached"))
 		return
 	}
 	view, launch, err := s.store.RetryAgentNotification(
@@ -391,7 +397,7 @@ func (s *Server) retryAgentNotification(c *gin.Context) {
 		if notificationStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	status := http.StatusOK
@@ -408,22 +414,22 @@ func (s *Server) retryAgentNotification(c *gin.Context) {
 		}
 	}
 	s.store.PublishTaskWake(c.Request.Context(), p.TenantID, "notification_retry", view.NotificationID)
-	writeEnvelope(c, status, codeOK, "", view)
+	WriteEnvelope(c, status, codeOK, "", view)
 }
 
 // notificationStoreErr 把恢复面的业务错误翻成信封。true = 已写响应。
 func notificationStoreErr(c *gin.Context, err error) bool {
 	switch {
 	case errors.Is(err, errNotifNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeNotifMissing, "找不到这条通知", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeNotifMissing, "找不到这条通知", nil)
 	case errors.Is(err, errNotifNotRetryable):
-		writeEnvelope(c, http.StatusConflict, codeNotifNotRetryable, "这条通知现在不能重新处理", nil)
+		WriteEnvelope(c, http.StatusConflict, codeNotifNotRetryable, "这条通知现在不能重新处理", nil)
 	case errors.Is(err, errNotifArtifactInvalid):
-		writeEnvelope(c, http.StatusConflict, codeArtifactInvalid, "结果产物已不可读取", nil)
+		WriteEnvelope(c, http.StatusConflict, codeArtifactInvalid, "结果产物已不可读取", nil)
 	case errors.Is(err, ErrSessionBusy):
-		writeEnvelope(c, http.StatusConflict, codeSessionRunning, "这场会话正在生成，请稍后再试", nil)
+		WriteEnvelope(c, http.StatusConflict, codeSessionRunning, "这场会话正在生成，请稍后再试", nil)
 	case errors.Is(err, errTenantFull):
-		writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "同时在跑的任务已达上限，请稍后再试", nil)
+		WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "同时在跑的任务已达上限，请稍后再试", nil)
 	default:
 		return false
 	}

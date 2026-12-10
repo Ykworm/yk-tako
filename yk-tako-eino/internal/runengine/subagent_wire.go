@@ -143,8 +143,8 @@ func beginDelegationWire(ctx context.Context, agentName, resumedFrom string) (co
 		modelRef = table.entryFor(agentName).ref
 	}
 	runID := ""
-	if target, ok := journalTargetFrom(ctx); ok {
-		runID = string(target.runID)
+	if target, ok := JournalTargetFrom(ctx); ok {
+		runID = string(target.RunID)
 	}
 	w, err := openSubagentWire(dir, saID, agentName, modelRef, runID, resumedFrom)
 	if err != nil {

@@ -63,7 +63,7 @@ func TestTaskToolSurfaces(t *testing.T) {
 	// 白名单档不裁交付口：coder 就是 tools: 白名单，submit_task_result 若留在基座里会被
 	// resolveToolPool 裁掉，执行者永远交不出结果（result_not_submitted）。保留名跳过 + 装配后补。
 	listed := []string{"read_text_file", taskSubmitToolName}
-	pool, err := resolveToolPool(ctx, AgentSpec{Tools: &listed}, w.agentTaskExecutorBase(ctx, nil))
+	pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &listed}, w.agentTaskExecutorBase(ctx, nil))
 	if err != nil {
 		t.Fatalf("白名单写了保留名 submit_task_result 不该报未知名: %v", err)
 	}

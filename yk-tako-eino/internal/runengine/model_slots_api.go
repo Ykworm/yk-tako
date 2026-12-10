@@ -118,12 +118,12 @@ func (s *Server) getMyModelSlots(c *gin.Context) {
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	views, err := slots.ListUserSlots(c.Request.Context(), p.TenantID, p.UserID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	body := modelSlotViewsBody{}
@@ -142,7 +142,7 @@ func (s *Server) getMyModelSlots(c *gin.Context) {
 			UpdatedAt:      view.UpdatedAt.UTC().Format(time.RFC3339),
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Slots modelSlotViewsBody `json:"slots"`
 	}{Slots: body})
 }
@@ -155,19 +155,19 @@ func (s *Server) getMyEffectiveModelSlots(c *gin.Context) {
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	body := modelSlotEffectivesBody{}
 	for _, slot := range modelconfig.AllSlots {
 		eff, err := slots.Effective(c.Request.Context(), p.TenantID, p.UserID, slot)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		body.set(slot, effectiveBody(slot, eff, p.TenantID))
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Slots modelSlotEffectivesBody `json:"slots"`
 	}{Slots: body})
 }
@@ -180,17 +180,17 @@ func (s *Server) putMyModelSlot(c *gin.Context) {
 	}
 	slot, ok := modelconfig.ParseSlotName(c.Param("slot"))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	var body modelSlotWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	view, err := s.saveUserSlot(c.Request.Context(), p.TenantID, p.UserID, p.UserID, slot, body)
@@ -200,7 +200,7 @@ func (s *Server) putMyModelSlot(c *gin.Context) {
 	}
 	// tm 推送（tm 第二包 M6）：真源变了就异步推 tm 副本；未配置 = 无操作。
 	TmPushUserSlotFromTruth(s.store, p.TenantID, p.UserID, string(slot))
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // deleteMyModelSlot 清自己的一格。
@@ -211,21 +211,21 @@ func (s *Server) deleteMyModelSlot(c *gin.Context) {
 	}
 	slot, ok := modelconfig.ParseSlotName(c.Param("slot"))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	if _, err := slots.Delete(c.Request.Context(), p.TenantID, p.UserID, slot); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// tm 推送：清空一格 = 推软删。
 	TmPushUserSlotDeleted(p.TenantID, p.UserID, string(slot))
-	writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 }
 
 // ===== 管理员代配 =====
@@ -242,24 +242,24 @@ func (s *Server) getMemberModelSlot(c *gin.Context) {
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	slot, ok := modelconfig.ParseSlotName(c.Param("slot"))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	view, found, err := slots.View(c.Request.Context(), p.TenantID, target, slot)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+		WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", &modelSlotViewBody{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", &modelSlotViewBody{
 		Ref:            view.Ref,
 		BaseURL:        view.BaseURL,
 		Protocol:       view.Protocol,
@@ -282,17 +282,17 @@ func (s *Server) putMemberModelSlot(c *gin.Context) {
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	slot, ok := modelconfig.ParseSlotName(c.Param("slot"))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	var body modelSlotWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	view, err := s.saveUserSlot(c.Request.Context(), p.TenantID, target, p.UserID, slot, body)
@@ -302,7 +302,7 @@ func (s *Server) putMemberModelSlot(c *gin.Context) {
 	}
 	// tm 推送：管理员代配同样推 tm 副本（§7.3：B 端代配与 C 端同一条路）。
 	TmPushUserSlotFromTruth(s.store, p.TenantID, target, string(slot))
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // deleteMemberModelSlot 清被代配那位的那一格。
@@ -317,22 +317,22 @@ func (s *Server) deleteMemberModelSlot(c *gin.Context) {
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	slot, ok := modelconfig.ParseSlotName(c.Param("slot"))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	if _, err := slots.Delete(c.Request.Context(), p.TenantID, target, slot); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// tm 推送：管理员代配清空同样推软删（R8——此前只 deleteMyModelSlot 推，
 	// 代配清空不同步 tm 是既有缺口；与 deleteMyModelSlot 同一条 TmPushUserSlotDeleted）。
 	TmPushUserSlotDeleted(p.TenantID, target, string(slot))
-	writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 }
 
 // memberSlotTarget 定出被代配的是谁，并确认他在这个组织里。
@@ -341,20 +341,20 @@ func (s *Server) deleteMemberModelSlot(c *gin.Context) {
 func (s *Server) memberSlotTarget(c *gin.Context, p principal) (string, bool) {
 	target := strings.TrimSpace(c.Param("user_id"))
 	if target == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "缺少成员 id", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "缺少成员 id", nil)
 		return "", false
 	}
 	_, active, err := s.store.tenantMemberRole(c.Request.Context(), p.TenantID, target)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return "", false
 	}
 	if !active {
-		writeEnvelope(c, http.StatusNotFound, codeSlotNotMember, "这位用户不是本组织成员", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSlotNotMember, "这位用户不是本组织成员", nil)
 		return "", false
 	}
 	if target != p.UserID && roleRank(p.Role) < roleRank("admin") {
-		writeEnvelope(c, http.StatusForbidden, codeSlotForbidden, "只能改自己的模型配置", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeSlotForbidden, "只能改自己的模型配置", nil)
 		return "", false
 	}
 	return target, true
@@ -430,33 +430,33 @@ func effectiveBody(slot modelconfig.SlotName, eff modelconfig.Effective, tenantI
 func writeSlotError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, modelconfig.ErrInvalidSlot):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 	case errors.Is(err, modelconfig.ErrInvalidBaseURL):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrPrivateAddress):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrInvalidAPIKey):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadAPIKey, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadAPIKey, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrKeyChanged):
-		writeEnvelope(c, http.StatusConflict, codeSlotKeyChanged, err.Error(), nil)
+		WriteEnvelope(c, http.StatusConflict, codeSlotKeyChanged, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrEmbedProbe), errors.Is(err, modelconfig.ErrEmbedDimTooLarge):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotEmbedRejected, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotEmbedRejected, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrForbidden):
-		writeEnvelope(c, http.StatusForbidden, codeSlotForbidden, err.Error(), nil)
+		WriteEnvelope(c, http.StatusForbidden, codeSlotForbidden, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrNotMember):
-		writeEnvelope(c, http.StatusNotFound, codeSlotNotMember, err.Error(), nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSlotNotMember, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrNotWired):
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 	case errors.Is(err, modelconfig.ErrInvalidRef),
 		errors.Is(err, modelconfig.ErrProviderUnknown),
 		errors.Is(err, modelconfig.ErrInvalidProtocol):
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadRef, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadRef, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrProviderInvalid):
-		writeEnvelope(c, http.StatusBadRequest, codeProviderUnknown, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeProviderUnknown, err.Error(), nil)
 	case errors.Is(err, modelconfig.ErrReasoningLevel):
-		writeEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, err.Error(), nil)
 	default:
-		internal(c, err)
+		InternalError(c, err)
 	}
 }
 

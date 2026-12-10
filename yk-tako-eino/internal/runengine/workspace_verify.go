@@ -56,7 +56,7 @@ func runVerifyCommand(ctx context.Context, g *GroupHandle, taskID, workRoot, com
 		return fmt.Errorf("验证命令启动失败：%w", err)
 	}
 	defer cleanup()
-	cmd.Env = append(cmd.Env, "PATH="+subprocessPath(workRoot, toolsRootFor(ctx, workRoot)))
+	cmd.Env = append(cmd.Env, "PATH="+SubprocessPath(workRoot, ToolsRootFor(ctx, workRoot)))
 	for _, k := range bashEnvWhitelist {
 		if v, ok := os.LookupEnv(k); ok {
 			cmd.Env = append(cmd.Env, k+"="+v)
@@ -66,28 +66,28 @@ func runVerifyCommand(ctx context.Context, g *GroupHandle, taskID, workRoot, com
 	if tb := agentTaskRunBoxFrom(ctx); tb != nil && tb.WorkspaceProvider == workspaceProviderGit {
 		cmd.Env = append(cmd.Env, gitSandboxEnv()...)
 	}
-	spill := &bashSpill{
-		dirRel: "verification",
-		dirAbs: filepath.Join(g.Dir, "verification"),
+	spill := &BashSpill{
+		DirRel: "verification",
+		DirAbs: filepath.Join(g.Dir, "verification"),
 		name:   taskID,
 	}
 	// 重试同一 Task 时清掉上一轮的输出：spill 用 O_EXCL，残留文件会让本轮落盘被弃掉、
 	// 证据指到旧输出。验证证据每轮覆盖，输出也该每轮重置。
-	outAbs := filepath.Join(spill.dirAbs, taskID+".out")
-	errAbs := filepath.Join(spill.dirAbs, taskID+".err")
+	outAbs := filepath.Join(spill.DirAbs, taskID+".out")
+	errAbs := filepath.Join(spill.DirAbs, taskID+".err")
 	_ = os.Remove(outAbs)
 	_ = os.Remove(errAbs)
-	stdout := &tailCollector{cap: bashOutputCap, spill: spill, ext: "out", force: true}
-	stderr := &tailCollector{cap: bashOutputCap, spill: spill, ext: "err", force: true}
+	stdout := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "out", Force: true}
+	stderr := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "err", Force: true}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 3 * time.Second
 	runErr := cmd.Run()
-	stdout.closeSpill()
-	stderr.closeSpill()
+	stdout.CloseSpill()
+	stderr.CloseSpill()
 	// 静默命令（如 test -f marker）没有任何 stdout，force spill 也不会建文件——
 	// 补一个空的，证据 OutputPath 才总有一个可读文件（发布面板/排查要读它）。
-	if stdout.relPath == "" {
-		if err := os.MkdirAll(spill.dirAbs, 0o755); err == nil {
+	if stdout.RelPath == "" {
+		if err := os.MkdirAll(spill.DirAbs, 0o755); err == nil {
 			if f, err := os.OpenFile(outAbs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
 				_ = f.Close()
 			}
@@ -96,7 +96,7 @@ func runVerifyCommand(ctx context.Context, g *GroupHandle, taskID, workRoot, com
 
 	if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 		finish(verificationStatusFailed, -1)
-		return fmt.Errorf("验证命令超时（%s），死前输出：\n%s", verifyTimeout, outputSections(stdout, stderr))
+		return fmt.Errorf("验证命令超时（%s），死前输出：\n%s", verifyTimeout, OutputSections(stdout, stderr))
 	}
 	if ctx.Err() != nil {
 		finish(verificationStatusFailed, -1)
@@ -113,7 +113,7 @@ func runVerifyCommand(ctx context.Context, g *GroupHandle, taskID, workRoot, com
 	}
 	if code != 0 {
 		finish(verificationStatusFailed, code)
-		return fmt.Errorf("验证命令未通过（退出码 %d）：\n%s", code, outputSections(stdout, stderr))
+		return fmt.Errorf("验证命令未通过（退出码 %d）：\n%s", code, OutputSections(stdout, stderr))
 	}
 	finish(verificationStatusPassed, 0)
 	return nil

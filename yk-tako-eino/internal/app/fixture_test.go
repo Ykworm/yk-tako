@@ -105,7 +105,8 @@ func seedAppMemory(t *testing.T, db *gorm.DB, content string, at time.Time) {
 		State: runengine.MemoryStateActive, Source: runengine.MemorySourceExtracted, Content: content,
 		SourceSessionID: "s_seed", SourceRunID: "r_seed", SourceSeq: 1, CreatedAt: at,
 	}
-	if err := db.Create(&it).Error; err != nil {
+	// doc/109 后 memory_items 在 tm schema；裸会话的 Create 会按默认 Namer 写 public。
+	if err := db.Table("tm.memory_items").Create(&it).Error; err != nil {
 		t.Fatal(err)
 	}
 }

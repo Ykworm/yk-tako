@@ -104,9 +104,9 @@ func (s hostOrgSource) LookupOrgAgent(ctx context.Context, tenantID string) (mod
 	if err != nil {
 		return modelconfig.Slot{}, false, "", err
 	}
-	version := configVersion(raw)
+	version := ConfigVersion(raw)
 	ref := strings.TrimSpace(cfg.ModelRef)
-	if ref == "" || isInheritRef(ref) {
+	if ref == "" || IsInheritRef(ref) {
 		return modelconfig.Slot{}, false, version, nil
 	}
 	return modelconfig.Slot{Ref: ref}, true, version, nil
@@ -128,7 +128,7 @@ func (p hostEnvProvider) BaseEnv(ctx context.Context, tenantID string, level mod
 	if err != nil {
 		return nil, err
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		return nil, err
 	}

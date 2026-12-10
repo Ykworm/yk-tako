@@ -19,7 +19,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"yk-tako-eino/internal/config"
-	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/flow"
 )
 
 // flowRuntimeOptions 对应施工包 §14.1；存储与进程对象由普通引擎的真实装配传入。
@@ -37,7 +37,7 @@ type flowRuntimeOptions struct {
 	WorkspaceRoot         string
 	BinaryPath            string
 	CgroupRoot            string
-	Network               runengine.FlowNetworkProvider
+	Network               flow.FlowNetworkProvider
 	DriverEnv             map[string]string
 }
 
@@ -94,34 +94,29 @@ func currentFlowBuildID() (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-type flowRuntimeAttacher interface {
-	AttachFlowRuntime(runengine.FlowRuntime)
-}
-
-func assembleFlowRuntime(store *runengine.Store, opts flowRuntimeOptions) (*runengine.FlowV2Runtime, error) {
+func assembleFlowRuntime(store *flow.Store, opts flowRuntimeOptions) (*flow.FlowV2Runtime, error) {
 	if store == nil {
 		return nil, errors.New("Flow runtime requires the engine PostgreSQL store")
 	}
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
-	store.SetFlowStopGrace(opts.StopGrace)
-	runtimeStore, ok := any(store).(runengine.FlowRuntimeStore)
+	runtimeStore, ok := any(store).(flow.FlowRuntimeStore)
 	if !ok {
-		return nil, errors.New("runengine.Store does not implement the Flow v2 runtime store contract")
+		return nil, errors.New("flow.Store does not implement the Flow v2 runtime store contract")
 	}
-	sandbox := runengine.NewFlowSandbox()
+	sandbox := flow.NewFlowSandbox()
 	network := opts.Network
 	if network == nil {
 		var err error
-		network, err = runengine.NewFlowNetworkProviderForStore(store, runengine.FlowNetworkOptions{
+		network, err = flow.NewFlowNetworkProviderForStore(store, flow.FlowNetworkOptions{
 			NetNSPrefix: opts.NetNSPrefix,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("assemble Flow network provider: %w", err)
 		}
 	}
-	processes, err := runengine.NewFlowProcessAdapter(store, sandbox, runengine.FlowProcessOptions{
+	processes, err := flow.NewFlowProcessAdapter(store, sandbox, flow.FlowProcessOptions{
 		BinaryPath: opts.BinaryPath,
 		CgroupRoot: opts.CgroupRoot,
 		ClearGrace: opts.StopGrace,
@@ -130,11 +125,11 @@ func assembleFlowRuntime(store *runengine.Store, opts flowRuntimeOptions) (*rune
 	if err != nil {
 		return nil, fmt.Errorf("assemble Flow process adapter: %w", err)
 	}
-	reconciler, ok := any(store).(runengine.FlowRuntimeReconciler)
+	reconciler, ok := any(store).(flow.FlowRuntimeReconciler)
 	if !ok {
-		return nil, errors.New("runengine.Store does not provide the Flow v2 startup reconciler")
+		return nil, errors.New("flow.Store does not provide the Flow v2 startup reconciler")
 	}
-	runtime, err := runengine.NewFlowRuntime(runtimeStore, processes, nil, runengine.FlowRuntimeConfig{
+	runtime, err := flow.NewFlowRuntime(runtimeStore, processes, nil, flow.FlowRuntimeConfig{
 		BinaryBuildID:    opts.BinaryBuildID,
 		Interval:         opts.Interval,
 		LeaseTTL:         opts.Lease,
@@ -152,47 +147,35 @@ func assembleFlowRuntime(store *runengine.Store, opts flowRuntimeOptions) (*rune
 	return runtime, nil
 }
 
-func attachFlowRuntime(server *runengine.Server, runtime runengine.FlowRuntime) error {
-	if server == nil || runtime == nil {
-		return errors.New("Flow runtime and HTTP server are required")
-	}
-	attacher, ok := any(server).(flowRuntimeAttacher)
-	if !ok {
-		return errors.New("runengine.Server does not expose AttachFlowRuntime; HTTP cannot safely enable Flow")
-	}
-	attacher.AttachFlowRuntime(runtime)
-	return nil
-}
-
 // flowDriverDependencies 是 flow-driver 模式的完整生产装配输入。它们必须来自
 // 真实 PG/process/sandbox/model route 实现；任何一个缺失都不能用假对象顶替。
 type flowDriverDependencies struct {
-	Store     runengine.FlowDriverStore
-	Hosts     runengine.FlowHostRunner
-	Processes runengine.FlowProcessStarter
-	Models    runengine.FlowModelResolver
-	Proxies   runengine.FlowCallProxyFactory
+	Store     flow.FlowDriverStore
+	Hosts     flow.FlowHostRunner
+	Processes flow.FlowProcessStarter
+	Models    flow.FlowModelResolver
+	Proxies   flow.FlowCallProxyFactory
 	Close     func() error
 	Heartbeat time.Duration
 	StopGrace time.Duration
 }
 
 type flowDrainRuntime interface {
-	Drain(context.Context) runengine.FlowDrainReport
+	Drain(context.Context) flow.FlowDrainReport
 	Draining() bool
 }
 
 // beginFlowDrain 先异步启动 Drain，并等它同步关闭 Claim 准入。main 只有在
 // admitted 关闭后才停止 HTTP，避免信号后又接一批 queued Flow。
-func beginFlowDrain(runtime flowDrainRuntime, timeout time.Duration) (<-chan runengine.FlowDrainReport, <-chan struct{}) {
-	reports := make(chan runengine.FlowDrainReport, 1)
+func beginFlowDrain(runtime flowDrainRuntime, timeout time.Duration) (<-chan flow.FlowDrainReport, <-chan struct{}) {
+	reports := make(chan flow.FlowDrainReport, 1)
 	admitted := make(chan struct{})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		if runtime == nil {
 			cancel()
 			close(admitted)
-			reports <- runengine.FlowDrainReport{}
+			reports <- flow.FlowDrainReport{}
 			return
 		}
 		go func() {
@@ -210,7 +193,7 @@ func beginFlowDrain(runtime flowDrainRuntime, timeout time.Duration) (<-chan run
 // flowDriverLaunchEnvironment 把普通引擎已经校验过的旗标值写成 Driver 的精确
 // 出生包。平台 API Key 不进入该包；租户密钥只由 Driver 从 PG runtime config 解封。
 func flowDriverLaunchEnvironment(pgDSN, buildID, workspaceRoot string, opts flowRuntimeOptions) map[string]string {
-	out := runengine.FlowDriverBirthEnvironment(internalEnvironmentMap(os.Environ()))
+	out := flow.FlowDriverBirthEnvironment(internalEnvironmentMap(os.Environ()))
 	out["TAKO_PG_DSN"] = pgDSN
 	out["TAKO_BUILD_ID"] = buildID
 	out["TAKO_FLOW_ROLE_ADMIN_DSN"] = os.Getenv("TAKO_FLOW_ROLE_ADMIN_DSN")
@@ -264,9 +247,9 @@ func productionFlowDriverDependencies(ctx context.Context) (flowDriverDependenci
 	if err != nil || executionBytes < callBytes {
 		return flowDriverDependencies{}, errors.New("TAKO_FLOW_EXECUTION_STORAGE_BYTES must cover one call reservation")
 	}
-	assembly, err := runengine.AssembleFlowDriver(ctx, runengine.FlowDriverAssemblyConfig{
+	assembly, err := flow.AssembleFlowDriver(ctx, flow.FlowDriverAssemblyConfig{
 		PGDSN: pgDSN, RoleAdminDSN: adminDSN, WorkspaceRoot: workspaceRoot,
-		PlatformEnv: runengine.FlowDriverBirthEnvironment(internalEnvironmentMap(os.Environ())),
+		PlatformEnv: flow.FlowDriverBirthEnvironment(internalEnvironmentMap(os.Environ())),
 		ModelRoutes: modelRegistryResolver{r: config.NewModelRegistry(nil)},
 		Heartbeat:   heartbeat, StopGrace: stopGrace, CallStorageBytes: callBytes,
 		ExecutionStorageBytes: executionBytes, NetNSPrefix: os.Getenv("TAKO_FLOW_NETNS_PREFIX"),
@@ -305,7 +288,7 @@ func runFlowDriver(ctx context.Context, startup flowDriverStartup, deps flowDriv
 	if execution.FlowID != startup.FlowID || execution.AttemptID != startup.AttemptID || execution.BinaryBuildID != startup.BinaryBuildID {
 		return errors.New("Flow Driver startup identity does not match the PostgreSQL claim")
 	}
-	driver, err := runengine.NewFlowDriver(deps.Store, deps.Hosts, deps.Processes, deps.Models, deps.Proxies, runengine.FlowDriverConfig{
+	driver, err := flow.NewFlowDriver(deps.Store, deps.Hosts, deps.Processes, deps.Models, deps.Proxies, flow.FlowDriverConfig{
 		HeartbeatInterval: deps.Heartbeat,
 		StopGrace:         deps.StopGrace,
 	})
@@ -316,7 +299,7 @@ func runFlowDriver(ctx context.Context, startup flowDriverStartup, deps flowDriv
 }
 
 func runFlowAgent(ctx context.Context) error {
-	return runengine.RunFlowAgent(ctx)
+	return flow.RunFlowAgent(ctx)
 }
 
 func signalContextForInternalMode() (context.Context, context.CancelFunc) {
@@ -325,23 +308,23 @@ func signalContextForInternalMode() (context.Context, context.CancelFunc) {
 
 // runFlowV2Migration 只打开 PG，不加载普通模型配置、不连接 Redis，也不启动
 // HTTP/Worker/消费者。迁移函数自身持有 advisory lock 与事务。
-func runFlowV2Migration(ctx context.Context, pgDSN string, confirmDiscard bool) (runengine.FlowV2DiscardCounts, error) {
+func runFlowV2Migration(ctx context.Context, pgDSN string, confirmDiscard bool) (flow.FlowV2DiscardCounts, error) {
 	if strings.TrimSpace(pgDSN) == "" {
-		return runengine.FlowV2DiscardCounts{}, errors.New("Flow v2 migration requires -pg")
+		return flow.FlowV2DiscardCounts{}, errors.New("Flow v2 migration requires -pg")
 	}
 	db, err := gorm.Open(postgres.Open(pgDSN), &gorm.Config{TranslateError: true})
 	if err != nil {
-		return runengine.FlowV2DiscardCounts{}, fmt.Errorf("open PostgreSQL for Flow v2 migration: %w", err)
+		return flow.FlowV2DiscardCounts{}, fmt.Errorf("open PostgreSQL for Flow v2 migration: %w", err)
 	}
 	sqlDB, err := db.DB()
 	if err != nil {
-		return runengine.FlowV2DiscardCounts{}, fmt.Errorf("get PostgreSQL connection for Flow v2 migration: %w", err)
+		return flow.FlowV2DiscardCounts{}, fmt.Errorf("get PostgreSQL connection for Flow v2 migration: %w", err)
 	}
 	defer sqlDB.Close()
 	if err := sqlDB.PingContext(ctx); err != nil {
-		return runengine.FlowV2DiscardCounts{}, fmt.Errorf("ping PostgreSQL for Flow v2 migration: %w", err)
+		return flow.FlowV2DiscardCounts{}, fmt.Errorf("ping PostgreSQL for Flow v2 migration: %w", err)
 	}
-	counts, err := runengine.MigrateFlowV2Schema(ctx, db, confirmDiscard)
+	counts, err := flow.MigrateFlowV2Schema(ctx, db, confirmDiscard)
 	if err != nil {
 		return counts, fmt.Errorf("migrate Flow v2 schema: %w", err)
 	}

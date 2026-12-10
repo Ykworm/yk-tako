@@ -7,21 +7,21 @@ import (
 	"gorm.io/gorm"
 )
 
-// sqliteDB 只用于把聊天热路径上 Postgres 专有的写法换成 SQLite 能执行的句子。
+// SqliteDB 只用于把聊天热路径上 Postgres 专有的写法换成 SQLite 能执行的句子。
 // Postgres 分支不进这里，发出去的 SQL 与原来逐字相同。
-func sqliteDB(db *gorm.DB) bool {
+func SqliteDB(db *gorm.DB) bool {
 	return db != nil && db.Dialector != nil && db.Dialector.Name() == "sqlite"
 }
 
 func sqlForUpdate(db *gorm.DB) string {
-	if sqliteDB(db) {
+	if SqliteDB(db) {
 		return ""
 	}
 	return " FOR UPDATE"
 }
 
 func sqlForShare(db *gorm.DB) string {
-	if sqliteDB(db) {
+	if SqliteDB(db) {
 		return ""
 	}
 	return " FOR SHARE"
@@ -31,7 +31,7 @@ func sqlForShare(db *gorm.DB) string {
 // Postgres 仍是 now() + make_interval(secs => ?)，参数是秒数的浮点。
 // SQLite 没有 make_interval，改成 datetime('now', '+N seconds')，参数是这段修饰语。
 func sqlLeaseUntil(db *gorm.DB, ttl time.Duration) (string, any) {
-	if sqliteDB(db) {
+	if SqliteDB(db) {
 		secs := int64(ttl / time.Second)
 		if ttl%time.Second != 0 {
 			secs++

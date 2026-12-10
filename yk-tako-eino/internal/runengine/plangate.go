@@ -128,11 +128,11 @@ func newEnterPlanModeTool(store *Store) (tool.BaseTool, error) {
 			"遇到多步、破坏性或不可逆的任务时先调用它。",
 		func(ctx context.Context, in enterPlanModeInput) (string, error) {
 			gate := planGateFrom(ctx)
-			target, ok := journalTargetFrom(ctx)
+			target, ok := JournalTargetFrom(ctx)
 			if gate == nil || !ok {
 				return "", fmt.Errorf("enter_plan_mode 不可用（没有 run 状态）")
 			}
-			if err := store.SetPlanMode(ctx, target.runID, target.epoch, true); err != nil {
+			if err := store.SetPlanMode(ctx, target.RunID, target.Epoch, true); err != nil {
 				return "", fmt.Errorf("计划模式置位失败: %w", err)
 			}
 			gate.on.Store(true)
@@ -176,14 +176,14 @@ func (s *Server) devPlanGateCheck(c *gin.Context) {
 		PlanMode *bool  `json:"planMode"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Tool) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	planMode := true
 	if req.PlanMode != nil {
 		planMode = *req.PlanMode
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		PlanMode bool `json:"planMode"`
 		Deny     bool `json:"deny"`
 	}{PlanMode: planMode, Deny: planGuardDenies(planMode, req.Tool)})

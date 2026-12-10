@@ -22,6 +22,9 @@ import (
 const memorySchema = "tm"
 
 func init() {
+	// 离线互切入口（-memory-migrate-to）的 SQL 也要落在同一 schema（doc/109 遗留补：
+	// 裸表名原本只按 public 找，升级过的库上一跑就炸）。
+	runengine.MemorySchemaName = memorySchema
 	// 先搬后建：老库的表还在 public 时一次性搬进 tm（幂等，advisory lock 串行），再补迁移。
 	runengine.ApplyMemorySchema = func(db *gorm.DB) error {
 		if err := memory.MigrateTablesToSchema(db, memorySchema); err != nil {

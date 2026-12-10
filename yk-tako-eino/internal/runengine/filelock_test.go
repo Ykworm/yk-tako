@@ -103,8 +103,8 @@ func TestPGLockDifferentKeysRunInParallel(t *testing.T) {
 func TestPGLockDifferentTenantsDoNotBlock(t *testing.T) {
 	storeA, dsn := newTestStoreWithDSN(t, testLease, testTTL)
 	storeB := secondStoreOn(t, dsn)
-	ctxA := withWorkspace(context.Background(), WorkspaceRef{TenantID: "tnt_a", Root: "/tmp/a"})
-	ctxB := withWorkspace(context.Background(), WorkspaceRef{TenantID: "tnt_b", Root: "/tmp/b"})
+	ctxA := WithWorkspace(context.Background(), WorkspaceRef{TenantID: "tnt_a", Root: "/tmp/a"})
+	ctxB := WithWorkspace(context.Background(), WorkspaceRef{TenantID: "tnt_b", Root: "/tmp/b"})
 	subject := lockSubject("shared.txt")
 
 	relA, err := newPGFileLocker(storeA.db, 0).Lock(ctxA, []string{subject})
@@ -219,7 +219,7 @@ func TestPGLockReleasedWhenBackendDies(t *testing.T) {
 		   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
 		   AND classid = ((hashtextextended($1, 0)::bigint >> 32) & 4294967295)::oid
 		   AND objid = (hashtextextended($1, 0)::bigint & 4294967295)::oid
-		 LIMIT 1`, pgLockKey(tenantKeyFrom(ctx), subject)).Scan(&pid).Error; err != nil {
+		 LIMIT 1`, PgLockKey(tenantKeyFrom(ctx), subject)).Scan(&pid).Error; err != nil {
 		t.Fatalf("查 advisory 锁持有者: %v", err)
 	}
 	if pid == 0 {
@@ -429,7 +429,7 @@ func TestWriteFileRejectsStaleBaselineUnderMultiReplicaLock(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	ctx = WithFileLocker(ctx, newChainFileLocker(
 		newPGFileLocker(store.db, 0),
 		newFlockFileLocker(root),
@@ -462,7 +462,7 @@ func TestEditFileKeepsForeignChangeUnderMultiReplicaLock(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	ctx = WithFileLocker(ctx, newChainFileLocker(
 		newPGFileLocker(store.db, 0),
 		newFlockFileLocker(root),
@@ -476,7 +476,7 @@ func TestEditFileKeepsForeignChangeUnderMultiReplicaLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rawEdit, err := newEditFileTool(root)
+	rawEdit, err := NewEditFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestEditFileKeepsForeignChangeUnderMultiReplicaLock(t *testing.T) {
 
 // 多路径取锁：去重 + 按字典序（防 AB-BA 死锁）。
 func TestPGLockDeduplicatesAndSortsKeys(t *testing.T) {
-	got := dedupSortedKeys([]string{"/b", "/a", "/b", "", "/c"})
+	got := DedupSortedKeys([]string{"/b", "/a", "/b", "", "/c"})
 	want := []string{"/a", "/b", "/c"}
 	if len(got) != len(want) {
 		t.Fatalf("去重排序后 %v, want %v", got, want)
@@ -510,7 +510,7 @@ func TestPGLockDeduplicatesAndSortsKeys(t *testing.T) {
 			t.Fatalf("去重排序后 %v, want %v", got, want)
 		}
 	}
-	if n := len(dedupSortedKeys(nil)); n != 0 {
+	if n := len(DedupSortedKeys(nil)); n != 0 {
 		t.Fatalf("空列表应返回空, got %d", n)
 	}
 }
@@ -679,7 +679,7 @@ func TestWriteFileAtomicReplaceKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	readToolFor(t, root).InvokableRun(ctx, `{"path":"a.txt"}`)
 	it := writeToolFor(t, root)
 	if _, err := it.InvokableRun(ctx, `{"path":"a.txt","content":"new"}`); err != nil {

@@ -81,7 +81,7 @@ var (
 // InsertQuestion 落一行（id 空则铸 qs_<ULID>）。状态缺省 pending。
 func (s *Store) InsertQuestion(ctx context.Context, q RunQuestion) (RunQuestion, error) {
 	if q.ID == "" {
-		id, err := newRowID("qs_")
+		id, err := NewRowID("qs_")
 		if err != nil {
 			return RunQuestion{}, err
 		}
@@ -223,16 +223,16 @@ func (s *Server) listQuestions(c *gin.Context) {
 	switch status {
 	case "", questionStatusPending, questionStatusAnswered, questionStatusStale:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
 		return
 	}
-	if sqliteDB(s.store.db) {
-		writeEnvelope(c, http.StatusOK, codeOK, "", []questionView{})
+	if SqliteDB(s.store.db) {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", []questionView{})
 		return
 	}
 	rows, err := s.store.ListQuestions(c.Request.Context(), runID, status)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	views := make([]questionView, 0, len(rows))
@@ -244,7 +244,7 @@ func (s *Server) listQuestions(c *gin.Context) {
 		}
 		views = append(views, v)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", views)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", views)
 }
 
 // answerQuestion（doc/47 §5.3）= POST /api/questions/:id/answer，
@@ -264,22 +264,22 @@ func (s *Server) answerQuestion(c *gin.Context) {
 		Decision string `json:"decision"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	switch req.Decision {
 	case "", questionDecisionApprove, questionDecisionRevise, questionDecisionCancel:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "decision 只能是 approve / revise / cancel", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "decision 只能是 approve / revise / cancel", nil)
 		return
 	}
 	row, err := s.store.Question(c.Request.Context(), c.Param("id"))
 	if errors.Is(err, ErrQuestionNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeQuestionMissing, "找不到这个提问", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeQuestionMissing, "找不到这个提问", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	v := s.viewRun(c, row.RunID)
@@ -289,7 +289,7 @@ func (s *Server) answerQuestion(c *gin.Context) {
 			return
 		}
 		if !v.P.SystemAdmin && roleRank(v.P.Role) < roleRank("admin") {
-			writeEnvelope(c, http.StatusForbidden, codeForbidden, "只有管理员能确认技能安装", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeForbidden, "只有管理员能确认技能安装", nil)
 			return
 		}
 	} else if denyRunWrite(c, v) {
@@ -302,7 +302,7 @@ func (s *Server) answerQuestion(c *gin.Context) {
 			decision = questionDecisionApprove
 		}
 		if decision == questionDecisionCancel {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "方案审批不能取消，请用 revise 驳回", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "方案审批不能取消，请用 revise 驳回", nil)
 			return
 		}
 	case questionKindInstall:
@@ -310,12 +310,12 @@ func (s *Server) answerQuestion(c *gin.Context) {
 			decision = questionDecisionApprove
 		}
 		if decision == questionDecisionRevise {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "安装确认只能装或不装（approve / cancel）", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "安装确认只能装或不装（approve / cancel）", nil)
 			return
 		}
 	default:
 		if decision != "" {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "只有方案审批能带 decision", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "只有方案审批能带 decision", nil)
 			return
 		}
 	}
@@ -331,13 +331,13 @@ func (s *Server) answerQuestion(c *gin.Context) {
 	err = s.store.AnswerQuestion(c.Request.Context(), row.ID, answer, decision)
 	switch {
 	case errors.Is(err, ErrQuestionNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeQuestionMissing, "找不到这个提问", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeQuestionMissing, "找不到这个提问", nil)
 	case errors.Is(err, ErrQuestionExpired):
-		writeEnvelope(c, http.StatusConflict, codeQuestionExpired, "这个问题已经过期", nil)
+		WriteEnvelope(c, http.StatusConflict, codeQuestionExpired, "这个问题已经过期", nil)
 	case errors.Is(err, ErrQuestionAnswered):
-		writeEnvelope(c, http.StatusConflict, codeQuestionAnswered, "这个问题已经答过了", nil)
+		WriteEnvelope(c, http.StatusConflict, codeQuestionAnswered, "这个问题已经答过了", nil)
 	case err != nil:
-		internal(c, err)
+		InternalError(c, err)
 	default:
 		// Task 当前执行 run 上的问题：回答成功后发任务事件（doc/72 §7.2）。普通主会话
 		// 没有对应 Task 行，这里自然 no-op，前端流程与字节都不变。
@@ -349,7 +349,7 @@ func (s *Server) answerQuestion(c *gin.Context) {
 			// 不带它，卡片只能把「点过了」演成「装好了」。
 			data["answer"] = s.settleInstallAnswer(c.Request.Context(), row, decision)
 		}
-		writeEnvelope(c, http.StatusOK, codeOK, "", data)
+		WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 	}
 }
 
@@ -386,13 +386,13 @@ func (s *Server) devQuestionCheck(c *gin.Context) {
 		Status string `json:"status"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.RunID) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	switch req.Status {
 	case "", questionStatusPending, questionStatusAnswered, questionStatusStale:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
 		return
 	}
 	if denyRunRead(c, s.viewRun(c, RunID(req.RunID))) {
@@ -400,7 +400,7 @@ func (s *Server) devQuestionCheck(c *gin.Context) {
 	}
 	rows, err := s.store.ListQuestions(c.Request.Context(), RunID(req.RunID), req.Status)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	type rowView struct {
@@ -417,5 +417,5 @@ func (s *Server) devQuestionCheck(c *gin.Context) {
 			Decision: r.Decision, ToolCallID: r.ToolCallID,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"runId": req.RunID, "total": len(views), "rows": views})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"runId": req.RunID, "total": len(views), "rows": views})
 }

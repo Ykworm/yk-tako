@@ -23,7 +23,7 @@ type readPDFTextInput struct {
 // newReadPDFTextTool 造 read_pdf_text：按页抽 PDF 文本层，正文作为工具结果返回。
 // 路径闸与 read_media_file 同一把 resolveReadMediaPath。扫描件返回正常结果；
 // 打不开、加密、损坏返回 Go error，由 wrapToolErrors 收成「错误：…」，run 继续。
-func newReadPDFTextTool(store *Store, root string) (tool.BaseTool, error) {
+func NewReadPDFTextTool(store *Store, root string) (tool.BaseTool, error) {
 	return utils.InferTool("read_pdf_text",
 		"按页读取 PDF 的文本层。path 用占位行里的 path 原文，扩展名必须是 .pdf。"+
 			"page_from 与 page_to 可省略，默认第 1-3 页；单次最多 10 页、16KB。"+
@@ -73,9 +73,9 @@ func newReadPDFTextTool(store *Store, root string) (tool.BaseTool, error) {
 // 没有 noteBox 的旁路调用用问号，避免空指针。
 func logPDFRead(ctx context.Context, from, to, chars int) {
 	session, run := "?", "?"
-	if box := noteBoxFrom(ctx); box != nil {
+	if box := NoteBoxFrom(ctx); box != nil {
 		session = string(box.session)
-		run = string(box.run)
+		run = string(box.Run)
 	}
 	log.Printf("pdf read %s/%s: pages=%d-%d chars=%d", session, run, from, to, chars)
 }

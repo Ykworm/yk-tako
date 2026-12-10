@@ -176,7 +176,7 @@ func imageTokensFromBytes(raw []byte) (int, error) {
 // mediaRefTokens 先走与发送侧同一套校验，再按原图宽高计价。
 // 不是收图的 deepseek 模型时返回 0：别的 vision 模型没有计算器，不算。
 func mediaRefTokens(ctx context.Context, resolve func(context.Context, string) (string, error), ref mediaRef) (int, error) {
-	p := profileFrom(ctx)
+	p := ProfileFrom(ctx)
 	if p == nil || !p.Vision || p.Provider != "deepseek" {
 		return 0, nil
 	}

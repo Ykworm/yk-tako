@@ -89,6 +89,16 @@ type Store struct {
 	// stateLock 是 -durable 那份 SQLite 的文件锁。进程活着就占着，Close 时放开。
 	// Postgres 模式是 nil。
 	stateLock *os.File
+	// flowHandoffPrepare/flowHandoffResolve/flowDropRoles 是 flow 族的事务内钩子
+	// （拆包第 1 拆注入点；app 装配 flow 实现，现实现为 Store 的同名导出方法）。
+	// nil = 未装配 flow：带 sourceFlowId 的 CreateTask 报错，Reset 跳过 flow 角色清理。
+	flowHandoffPrepare func(tx *gorm.DB, tenantID string, runID, sessionID, flowID string) (string, error)
+	flowHandoffResolve func(tx *gorm.DB, flowID, taskID, relatedFlowID string) error
+	flowDropRoles      func(tx *gorm.DB) error
+	// flowCoordinationCreate/flowCoordinationBuild 是 flow 协调通知的事务内装配
+	// （拆包第 1 拆注入点；app 装配 flow 实现，现实现为 Store 的同名导出方法）。
+	flowCoordinationCreate func(ctx context.Context, tx *gorm.DB, n *AgentNotification, o *AgentOrchestration, rp CoordinationRecovery, input string) (*CoordLaunch, error)
+	flowCoordinationBuild  func(ctx context.Context, tx *gorm.DB, n AgentNotification, o AgentOrchestration, rp CoordinationRecovery) (string, error)
 }
 
 // dialogueRetrievalCfg 是混合检索的运行配置（批次 1 后由 DialogueStore 持有）。
@@ -130,6 +140,46 @@ func (s *Store) WorkspaceRoot() string {
 		return ""
 	}
 	return s.workspaceRoot
+}
+
+func (s *Store) RunExecutionMode(ctx context.Context, runID RunID) (string, error) {
+	var mode string
+	if err := s.db.WithContext(ctx).Raw(`SELECT execution_mode FROM runs WHERE id=?`, runID).Scan(&mode).Error; err != nil {
+		return "", err
+	}
+	if mode == "" {
+		return RunModeAgent, nil
+	}
+	return mode, nil
+}
+
+// LeaseTTL 返回闸租约期限（拆包胶水：flow 侧 stale 判定与 core 同一把尺）。
+func (s *Store) LeaseTTL() time.Duration {
+	if s == nil {
+		return 0
+	}
+	return s.leaseTTL
+}
+
+// FlowStopGrace 返回 flow 停止宽限（拆包胶水：flow.Store 从同一来源取值）。
+func (s *Store) FlowStopGrace() time.Duration {
+	if s == nil {
+		return 0
+	}
+	return s.flowStopGrace
+}
+
+// AttachFlowHandoff 注入 flow 接手事务钩子（拆包第 1 拆注入点；组合根装配 flow 实现）。
+func (s *Store) AttachFlowHandoff(prepare func(tx *gorm.DB, tenantID string, runID, sessionID, flowID string) (string, error), resolve func(tx *gorm.DB, flowID, taskID, relatedFlowID string) error, dropRoles func(tx *gorm.DB) error) {
+	s.flowHandoffPrepare = prepare
+	s.flowHandoffResolve = resolve
+	s.flowDropRoles = dropRoles
+}
+
+// AttachFlowCoordination 注入 flow 协调通知装配（拆包第 1 拆注入点；组合根装配 flow 实现）。
+func (s *Store) AttachFlowCoordination(create func(ctx context.Context, tx *gorm.DB, n *AgentNotification, o *AgentOrchestration, rp CoordinationRecovery, input string) (*CoordLaunch, error), build func(ctx context.Context, tx *gorm.DB, n AgentNotification, o AgentOrchestration, rp CoordinationRecovery) (string, error)) {
+	s.flowCoordinationCreate = create
+	s.flowCoordinationBuild = build
 }
 
 func (s *Store) SetFlowStopGrace(grace time.Duration) {
@@ -200,6 +250,15 @@ func (s *Store) Redis() *redis.Client {
 	return s.rdb
 }
 
+// NewBareStore 是 flow driver 进程的轻量 Store（拆包第 1 拆胶水）：只有 db 与
+// workspaceRoot，不连 Redis、不跑迁移——与拆包前 flow 文件内 &Store{db: db} 的
+// 零值形态逐点一致。flow 钩子由 flow 包建 Store 后 Attach 注入。
+func NewBareStore(db *gorm.DB, workspaceRoot string) *Store {
+	s := &Store{db: db}
+	s.SetWorkspaceRoot(workspaceRoot)
+	return s
+}
+
 // OpenStore 建起两半并各自探活（main 的 fail fast：任一半不可达 = 引擎起不来，
 // 与 config.MustOpen 同一处置——不留半个只能回 500 的进程），然后 AutoMigrate 建五表。
 // redisAddr 支持 `host:port` 或 `redis://host:port/N`（后者给测试用独立 DB index）。
@@ -268,17 +327,17 @@ func openRedis(addr string) (*redis.Client, error) {
 // 抢闸 = INSERT runs 本身；出生即带 lease_until（A7-2 的 DB 形态：不存在「先建后补租约」的两步窗口）。
 func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID, user Row, p principal, workspaceID string, executionMode string) (bool, error) {
 	if executionMode == "" {
-		executionMode = runModeAgent
+		executionMode = RunModeAgent
 	}
 	startJSON, err := json.Marshal(Frame{Kind: "start", MessageID: user.MessageID})
 	if err != nil {
 		return false, err
 	}
-	msgID, err := newRowID("msg_")
+	msgID, err := NewRowID("msg_")
 	if err != nil {
 		return false, err
 	}
-	logID, err := newRowID("rl_")
+	logID, err := NewRowID("rl_")
 	if err != nil {
 		return false, err
 	}
@@ -322,7 +381,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 			if err := tx.Exec(
 				`INSERT INTO sessions (id, title, tenant_id, user_id, visibility, workspace_id, created_at)
 				 VALUES (?, ?, ?, ?, 'private', ?, now())`,
-				sessionID, truncateTitle(user.Text), p.TenantID, p.UserID, workspace).Error; err != nil {
+				sessionID, TruncateTitle(user.Text), p.TenantID, p.UserID, workspace).Error; err != nil {
 				return err
 			}
 		} else {
@@ -355,7 +414,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 		// 别的会话上租约已过的活行也占着项目闸。沿用同一条「lease 到了就翻 error」的清扫，
 		// 不另做看门狗。只清这个项目，且只清已经过期的行。
 		if ws, ok := runWorkspace.(string); ok && ws != "" {
-			if sqliteDB(tx) {
+			if SqliteDB(tx) {
 				if err := expireDeadRunsSQLite(tx, "workspace_id", ws); err != nil {
 					return err
 				}
@@ -388,7 +447,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 			`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, workspace_id, execution_mode, created_at)
 			 VALUES (?, ?, 'running', 1, `+leaseExpr+`, ?, ?, now())`,
 			runID, sessionID, leaseArg, runWorkspace, executionMode).Error; err != nil {
-			if !isUniqueViolation(err) {
+			if !IsUniqueViolation(err) {
 				return err
 			}
 			if rb := tx.Exec(`ROLLBACK TO SAVEPOINT project_gate`).Error; rb != nil {
@@ -425,7 +484,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 		if s.rdb == nil {
 			return durableRunliveStartTx(tx, s.leaseTTL, runID, 1, string(startJSON))
 		}
-		return s.runliveStart(ctx, runID, 1, string(startJSON))
+		return s.RunliveStart(ctx, runID, 1, string(startJSON))
 	})
 	if err != nil {
 		if errors.Is(err, errGateBusy) {
@@ -452,7 +511,7 @@ func (s *Store) AcquireRun(ctx context.Context, sessionID SessionID, runID RunID
 // AcquireRun 插新 run 前调用；协调交付的认领/重试也走同一扫尾——忙检查按「租约仍有效」
 // 判，而 one_live_run_per_session 只认 status='running'，不清就会撞索引永久重试。
 func expireDeadSessionRunsTx(tx *gorm.DB, sessionID SessionID) error {
-	if sqliteDB(tx) {
+	if SqliteDB(tx) {
 		// 这份 SQLite 不接受「CTE 里直接 UPDATE」。同一笔事务、同一条连接上先 RETURNING 再删，
 		// 中间没有别的写者能插进来续约。
 		return expireDeadRunsSQLite(tx, "session_id", sessionID)
@@ -509,7 +568,7 @@ func (s *Store) lockTenantGate(tx *gorm.DB, tenantID string) error {
 	}
 	// ① 互斥。hashtextextended 是 64 位哈希：撞了只是两个租户互相多等一下，
 	// 方向是安全的（绝不会放多）。
-	if !sqliteDB(tx) {
+	if !SqliteDB(tx) {
 		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, tenantID).Error; err != nil {
 			return err
 		}
@@ -600,7 +659,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 			if err != nil {
 				return err
 			}
-			logID, err := newRowID("rl_")
+			logID, err := NewRowID("rl_")
 			if err != nil {
 				return err
 			}
@@ -608,16 +667,16 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 				`INSERT INTO runlog_entries (id, session_id, seq, run_id, role, agent, model, message_id, text, payload, created_at)
 				 VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM runlog_entries WHERE session_id = ?),
 				         ?, 'tool_result', ?, ?, NULL, ?, ?, now())`,
-				logID, sessionID, sessionID, runID, nullable(e.Agent), nullable(e.Model), e.Text, string(payload)).Error
+				logID, sessionID, sessionID, runID, Nullable(e.Agent), Nullable(e.Model), e.Text, string(payload)).Error
 		}
 		insertToolCalls := func(e TurnEntry, calls []schema.ToolCall) error {
-			agentSQL, modelSQL := nullable(e.Agent), nullable(e.Model)
+			agentSQL, modelSQL := Nullable(e.Agent), Nullable(e.Model)
 			for _, tc := range calls {
 				payload, err := json.Marshal(toolCallPayload{Name: tc.Function.Name, Args: tc.Function.Arguments, ToolCallID: tc.ID})
 				if err != nil {
 					return err
 				}
-				logID, err := newRowID("rl_")
+				logID, err := NewRowID("rl_")
 				if err != nil {
 					return err
 				}
@@ -655,7 +714,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 				if m.ToolCallID != "" {
 					callIDSQL = m.ToolCallID
 				}
-				msgID, err := newRowID("msg_")
+				msgID, err := NewRowID("msg_")
 				if err != nil {
 					return err
 				}
@@ -702,7 +761,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 					}
 				}
 				if e.Agent != "" && len(e.ToolCalls) == 0 {
-					logID, err := newRowID("rl_")
+					logID, err := NewRowID("rl_")
 					if err != nil {
 						return err
 					}
@@ -720,7 +779,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 						`INSERT INTO runlog_entries (id, session_id, seq, run_id, role, agent, model, message_id, text, payload, created_at)
 						 VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM runlog_entries WHERE session_id = ?),
 						         ?, 'assistant', ?, ?, NULL, ?, ?, now())`,
-						logID, sessionID, sessionID, runID, nullable(e.Agent), nullable(e.Model), pending[e.Agent], usageSQL).Error; err != nil {
+						logID, sessionID, sessionID, runID, Nullable(e.Agent), Nullable(e.Model), pending[e.Agent], usageSQL).Error; err != nil {
 						return err
 					}
 					pending[e.Agent] = ""
@@ -749,7 +808,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 					rootUsage = e.Usage
 				}
 			}
-			logID, err := newRowID("rl_")
+			logID, err := NewRowID("rl_")
 			if err != nil {
 				return err
 			}
@@ -771,7 +830,7 @@ func (s *Store) EndRun(ctx context.Context, sessionID SessionID, runID RunID, ep
 				 VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM runlog_entries WHERE session_id = ?),
 				         ?, 'assistant', NULL, ?, NULL, ?, ?, now())
 				 RETURNING seq`,
-				logID, sessionID, sessionID, runID, nullable(rootModel), pending[""], usageSQL).Scan(&nextSeq).Error; err != nil {
+				logID, sessionID, sessionID, runID, Nullable(rootModel), pending[""], usageSQL).Scan(&nextSeq).Error; err != nil {
 				return err
 			}
 			return nil
@@ -890,7 +949,7 @@ ON CONFLICT (tenant_id, day) DO UPDATE SET tokens = tenant_usage_daily.tokens + 
 			}
 			if len(staged) > 0 {
 				last := staged[len(staged)-1]
-				msgID, err := newRowID("msg_")
+				msgID, err := NewRowID("msg_")
 				if err != nil {
 					return err
 				}
@@ -1148,7 +1207,7 @@ SELECT session_id, status, lease_epoch,
 // 让下一次 claim 立刻可接（epoch 不回退——令牌不能倒流，这次尝试消耗一次 resume 次数）。
 func (s *Store) AbandonClaim(ctx context.Context, runID RunID, epoch int64) error {
 	expr := `now() - interval '1 second'`
-	if sqliteDB(s.db) {
+	if SqliteDB(s.db) {
 		expr = `datetime('now', '-1 seconds')`
 	}
 	return s.db.WithContext(ctx).Exec(
@@ -1167,8 +1226,10 @@ func (s *Store) AbandonClaim(ctx context.Context, runID RunID, epoch int64) erro
 // 表都不在了，还 TRUNCATE 它会直接报错。
 func (s *Store) Reset(ctx context.Context) (deleted int, err error) {
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := dropTrackedFlowRolesTx(tx); err != nil {
-			return err
+		if s.flowDropRoles != nil {
+			if err := s.flowDropRoles(tx); err != nil {
+				return err
+			}
 		}
 		// v2 过程表按依赖顺序清；只 TRUNCATE 当前库真实存在的表，不引用已删除的 flow_steps。
 		// CASCADE 用于旧库升级窗口的残留 v1 依赖，正常 v2 库无额外依赖。
@@ -1225,7 +1286,7 @@ func (s *Store) Reset(ctx context.Context) (deleted int, err error) {
 
 // nullable 把「空串 = 缺省」翻成 SQL NULL（T3-2：runlog 的 agent/model 两列空/非空都可能，
 // 惯例不变——NULL 入、读侧归一成 ""）。
-func nullable(v string) any {
+func Nullable(v string) any {
 	if v == "" {
 		return nil
 	}
@@ -1235,7 +1296,7 @@ func nullable(v string) any {
 // isUniqueViolation 认「唯一约束冲突」：TranslateError 路径翻成 gorm.ErrDuplicatedKey；
 // 兜底按 SQLSTATE 23505 直认（raw Exec 等路径可能不经翻译层）。
 // 它是「插入失败本身就是闸」的唯一判定点——认漏 = 会话忙报成 500。
-func isUniqueViolation(err error) bool {
+func IsUniqueViolation(err error) bool {
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return true
 	}
@@ -1245,7 +1306,7 @@ func isUniqueViolation(err error) bool {
 
 // truncateTitle 截首条用户消息作会话 title 初值（§8.6 待定项③：初值取截断、之后不重写）。
 // 按 rune 截、80 字——只影响展示列，不进四个 API 的契约字节。
-func truncateTitle(text string) string {
+func TruncateTitle(text string) string {
 	const maxRunes = 80
 	r := []rune(text)
 	if len(r) <= maxRunes {

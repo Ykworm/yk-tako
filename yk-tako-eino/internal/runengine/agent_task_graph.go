@@ -313,7 +313,7 @@ func singleTaskCommand(cmd CreateTaskCommand) CreateOrchestrationCommand {
 		WorkspaceID:     cmd.WorkspaceID,
 		SourceSessionID: cmd.SourceSessionID,
 		SourceRunID:     cmd.SourceRunID,
-		Goal:            truncatePlain(cmd.Content, taskGoalMaxRunes),
+		Goal:            TruncatePlain(cmd.Content, taskGoalMaxRunes),
 		Tasks: []planTask{{
 			Key: singleTaskKey, Content: cmd.Content, Agent: cmd.Agent,
 			ModelRef: cmd.ModelRef, PlanCheckpoint: cmd.PlanCheckpoint,
@@ -323,8 +323,8 @@ func singleTaskCommand(cmd CreateTaskCommand) CreateOrchestrationCommand {
 	}
 }
 
-// truncatePlain 按 rune 截断，不加任何标记（区别于 compact.go 的 truncateRunes）。
-func truncatePlain(s string, max int) string {
+// TruncatePlain 按 rune 截断，不加任何标记（区别于 compact.go 的 truncateRunes）。
+func TruncatePlain(s string, max int) string {
 	r := []rune(s)
 	if len(r) <= max {
 		return s
@@ -358,7 +358,7 @@ func buildTaskFirstInput(goal string, t AgentTask, parents []AgentTask) string {
 			b.WriteString("，resultRevision=")
 			b.WriteString(fmt.Sprint(p.ResultRevision))
 			b.WriteString("）\n")
-			if r := parseTaskResult(p.Result); r != nil {
+			if r := ParseTaskResult(p.Result); r != nil {
 				b.WriteString("summary: ")
 				b.WriteString(r.Summary)
 				b.WriteString("\n")

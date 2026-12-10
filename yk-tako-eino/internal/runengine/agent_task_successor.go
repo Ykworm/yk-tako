@@ -152,7 +152,7 @@ func normalizeSuccessorCommand(cmd SuccessorCommand) (GoalAssessment, string, st
 		}
 		if utf8Len(s) > successorNoReplayMaxRunes {
 			return GoalAssessment{}, "", "", nil, nil, &successorError{
-				fmt.Sprintf("不得重放的动作超过 %d 字：%s", successorNoReplayMaxRunes, truncatePlain(s, 40))}
+				fmt.Sprintf("不得重放的动作超过 %d 字：%s", successorNoReplayMaxRunes, TruncatePlain(s, 40))}
 		}
 		if seenNoReplay[s] {
 			continue
@@ -227,7 +227,7 @@ func orchestrationStorageMode(o AgentOrchestration) string {
 // orchestrationTerminal：succeeded／failed／cancelled 是组终态。
 func orchestrationTerminal(status string) bool {
 	switch status {
-	case orchStatusSucceeded, orchStatusFailed, orchStatusCancelled:
+	case OrchStatusSucceeded, orchStatusFailed, orchStatusCancelled:
 		return true
 	}
 	return false
@@ -295,7 +295,7 @@ func (s *Store) resolveSuccessorReuse(ctx context.Context, tenantID string, orig
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	chain, err := s.replanChain(ctx, orig)
+	chain, err := s.ReplanChain(ctx, orig)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +501,7 @@ func (s *Store) ensureSuccessorMark(ctx context.Context, orig AgentOrchestration
 	}
 	return writeSuccessorMark(container, successorMark{
 		OrchestrationID: orig.ID, SuccessorOrchestrationID: succID,
-		CreationKey: creationKey, CreatedAt: nowUTC(),
+		CreationKey: creationKey, CreatedAt: NowUTC(),
 	})
 }
 
@@ -657,7 +657,7 @@ func (s *Store) CreateSuccessorOrchestration(ctx context.Context, p principal, o
 	}
 	for _, t := range plan.Tasks {
 		ref := strings.TrimSpace(t.ModelRef)
-		if ref == "" || isInheritRef(ref) || env.resolveModel == nil {
+		if ref == "" || IsInheritRef(ref) || env.resolveModel == nil {
 			continue
 		}
 		if err := env.resolveModel(ctx, ref); err != nil {
@@ -682,10 +682,10 @@ func (s *Store) CreateSuccessorOrchestration(ctx context.Context, p principal, o
 	}
 
 	// 原项目与目标项目都必须已完成目录迁移；未迁移回 117116，不提供旁路。
-	if _, _, err := ensureProjectLayout(s.workspaceRoot, p.TenantID, orig.WorkspaceID); err != nil {
+	if _, _, err := EnsureProjectLayout(s.workspaceRoot, p.TenantID, orig.WorkspaceID); err != nil {
 		return successorResp{}, err
 	}
-	if _, _, err := ensureProjectLayout(s.workspaceRoot, p.TenantID, targetWS); err != nil {
+	if _, _, err := EnsureProjectLayout(s.workspaceRoot, p.TenantID, targetWS); err != nil {
 		return successorResp{}, err
 	}
 
@@ -728,14 +728,14 @@ func (s *Store) CreateSuccessorOrchestration(ctx context.Context, p principal, o
 		return successorResp{}, err
 	}
 
-	succID, err := newRowID("or_")
+	succID, err := NewRowID("or_")
 	if err != nil {
 		return successorResp{}, err
 	}
 	taskIDs := make(map[string]string, len(plan.Tasks))
 	rows := make([]AgentTask, 0, len(plan.Tasks))
 	for _, t := range plan.Tasks {
-		id, err := newRowID("at_")
+		id, err := NewRowID("at_")
 		if err != nil {
 			return successorResp{}, err
 		}
@@ -806,7 +806,7 @@ SELECT o.* FROM agent_orchestrations o
 			return errSuccessorRefused
 		}
 		if err := tx.Create(&succ).Error; err != nil {
-			if isUniqueViolation(err) {
+			if IsUniqueViolation(err) {
 				row, rerr := successorByKey(tx, p.TenantID, orig.SourceSessionID, normalizedKey)
 				if rerr != nil {
 					return rerr

@@ -119,7 +119,7 @@ func finalizeImmutableResultLocked(g *GroupHandle, taskID string, revision int, 
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return ImmutableResult{}, err
 		}
-		if err := atomicWriteFile(dst, content, 0o644); err != nil {
+		if err := AtomicWriteFile(dst, content, 0o644); err != nil {
 			return ImmutableResult{}, err
 		}
 	}
@@ -135,7 +135,7 @@ func finalizeImmutableResultLocked(g *GroupHandle, taskID string, revision int, 
 	if err != nil {
 		return ImmutableResult{}, err
 	}
-	if err := atomicWriteFile(filepath.Join(staging, "result.json"), b, 0o644); err != nil {
+	if err := AtomicWriteFile(filepath.Join(staging, "result.json"), b, 0o644); err != nil {
 		return ImmutableResult{}, err
 	}
 	if err := os.Rename(staging, g.resultDir(taskID, revision)); err != nil {
@@ -264,5 +264,5 @@ func writeVerificationEvidenceLocked(g *GroupHandle, ev workspaceVerificationEvi
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.verificationPath(ev.TaskID), b, 0o644)
+	return AtomicWriteFile(g.verificationPath(ev.TaskID), b, 0o644)
 }

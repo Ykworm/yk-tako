@@ -6,7 +6,7 @@ import (
 
 // publicFailureMessage 把上游错误收成可给用户看的一句：保留厂商拒因（如 401／
 // Authentication Fails），抹掉 secrets，截断换行。空则返回空串，调用方自行决定退回语。
-func publicFailureMessage(err error, secrets ...string) string {
+func PublicFailureMessage(err error, secrets ...string) string {
 	if err == nil {
 		return ""
 	}

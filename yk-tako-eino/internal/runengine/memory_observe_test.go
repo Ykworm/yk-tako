@@ -115,7 +115,7 @@ func TestMemoryObserveMarkdownMode(t *testing.T) {
 	srv := &Server{store: s}
 	srv.SetDialogueHTTP(DialogueHTTP{
 		GetMemoryDialogue: func(c *gin.Context) {
-			writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"chunks": []any{}})
+			WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"chunks": []any{}})
 		},
 	})
 	p := principal{TenantID: "t1", UserID: "u1", Role: "owner"}

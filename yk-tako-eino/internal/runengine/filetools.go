@@ -112,7 +112,7 @@ type writeFileInput struct {
 // newWriteFileTool 造 write_file：整文件覆盖写、父目录自动建、已存在标注「（覆盖）」。
 // 返回行「已写入 <path>（<n> 字节）」是活体验收的字节锚（纯文本直出，可被 curl 一眼验证，
 // 同 get_time 约定）。错误路径全部返回 Go error，由装配点的 wrapToolErrors 转成回注模型的结果。
-func newWriteFileTool(root string) (tool.BaseTool, error) {
+func NewWriteFileTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("write_file",
 		"在 workspace 内创建或覆盖写入一个文件（整文件覆盖）。path 是相对 workspace 根的路径（如 notes/todo.txt）；"+
 			"父目录不存在会自动创建；文件已存在则覆盖、返回文本会标注「（覆盖）」。返回格式：已写入 <path>（<n> 字节）。"+
@@ -171,7 +171,7 @@ func newWriteFileTool(root string) (tool.BaseTool, error) {
 			// 原子替换：同目录唯一临时文件写完整内容 → rename 覆盖目标（atomicfile.go）。
 			// 不再用 os.WriteFile 直写目标——那会让不参加锁的读者读到空文件或半截。
 			// 原子替换**不防最后写者覆盖**：防那个的是上面的基准校验（写前比对指纹）。
-			if err := atomicWriteFile(full, []byte(in.Content), 0o644); err != nil {
+			if err := AtomicWriteFile(full, []byte(in.Content), 0o644); err != nil {
 				return "", fmt.Errorf("写入失败：%v", err)
 			}
 			// 写后刷新基准：同一 run 内连续改同一个文件不误报。
@@ -198,7 +198,7 @@ type readTextFileInput struct {
 // 两把工具同时在池，同上）而不是给一把工具挂双名参数，声明面看到的始终是模型将调用的名字。
 // 实现：流式读，按行交付（每行最多 2000 字符）；一次调用最多给 2000 行 / 50KB，
 // 末尾附一行页脚（总行数 + 下一个 offset）——大文件靠 offset/limit 分页读（19v6-08 §3）。
-func newReadTextFileTool(root string) (tool.BaseTool, error) {
+func NewReadTextFileTool(root string) (tool.BaseTool, error) {
 	return buildReadTool("read_text_file",
 		"读取 workspace 内的文本文件。path 是相对 workspace 根的路径（如 notes/todo.txt）。"+
 			"offset 从第几行开始读（1-based，默认 1）、limit 本次最多读多少行（默认 2000、上限 2000）——"+
@@ -206,7 +206,7 @@ func newReadTextFileTool(root string) (tool.BaseTool, error) {
 }
 
 // newReadFileTool 造 read_file：惯用名别名，参数与行为等同 read_text_file（19v6-08 §3 名单第 11 名）。
-func newReadFileTool(root string) (tool.BaseTool, error) {
+func NewReadFileTool(root string) (tool.BaseTool, error) {
 	return buildReadTool("read_file",
 		"读取 workspace 内的文本文件（惯用名，等同 read_text_file：同参同行为）。path 是相对 workspace 根的路径。"+
 			"offset 从第几行开始读（1-based，默认 1）、limit 本次最多读多少行（默认 2000、上限 2000）——"+
@@ -310,7 +310,7 @@ type editFileInput struct {
 // newEditFileTool 造 edit_file：精确串替换，全链路无模糊匹配——匹配不上就报错、把「改哪处」
 // 留给模型补上下文，而不是程序猜。默认恰一处命中才动（0 处 = 没有这段；>1 处 = 报错带次数）；
 // replace_all=true 才整文件替换全部命中。返回行「已编辑 <path>（替换 n 处）」是字节锚。
-func newEditFileTool(root string) (tool.BaseTool, error) {
+func NewEditFileTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("edit_file",
 		"在 workspace 内编辑文本文件：把 old_text 精确替换成 new_text。path 是相对 workspace 根的路径；"+
 			"old_text 必须与文件中某段逐字符一致。默认只替换恰好一处命中——0 处或多处命中都会报错；多处时请补足前后文让它唯一，或显式 replace_all:true 全部替换。"+
@@ -362,7 +362,7 @@ func newEditFileTool(root string) (tool.BaseTool, error) {
 			out := strings.ReplaceAll(text, in.OldText, in.NewText)
 			// 原子替换（同 atomicfile.go）：结果基于**最新内容**算出来，写回时不截断目标
 			// → 不参加锁的读者只会看到完整旧版或完整新版。
-			if err := atomicWriteFile(full, []byte(out), fi.Mode().Perm()); err != nil {
+			if err := AtomicWriteFile(full, []byte(out), fi.Mode().Perm()); err != nil {
 				return "", fmt.Errorf("写入失败：%v", err)
 			}
 			// 写后刷新基准（若有这一行）：让表跟磁盘保持一致，否则下一次 write_file 会因为
@@ -463,7 +463,7 @@ type listDirectoryInput struct {
 // newListDirectoryTool 造 list_directory：每行一个条目、目录带 / 后缀、按文件名升序
 // （os.ReadDir 自带排序）、不输出 ./..；空目录直出「（空目录）」。纯名不带大小/时间——
 // 这是给模型看的省 token 形态，元信息另有 get_file_info。
-func newListDirectoryTool(root string) (tool.BaseTool, error) {
+func NewListDirectoryTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("list_directory",
 		"列出 workspace 内一个目录的直接子项，每行一个名字（目录以 / 结尾，按名排序）。path 是相对 workspace 根的路径；空目录返回（空目录）。",
 		func(ctx context.Context, in listDirectoryInput) (string, error) {
@@ -513,7 +513,7 @@ type directoryTreeInput struct {
 // newDirectoryTreeTool 造 directory_tree：两空格一级缩进、目录带 / 后缀；超过 depth 的目录
 // 以「…」标记不再展开（只在真有下一层时出现）。depth 超上限是**收窄**不是错误（减灾档语义，
 // 同 200KB 之于读：方向都是「少给」，给不出错的机会）。
-func newDirectoryTreeTool(root string) (tool.BaseTool, error) {
+func NewDirectoryTreeTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("directory_tree",
 		"以缩进树列出 workspace 内目录结构（两空格一级，目录以 / 结尾）。path 是起始目录（不写 = 根）；"+
 			"depth 默认 3、上限 5。超过 depth 的目录以 … 标记不再展开；条目超 500 会截断。",
@@ -607,7 +607,7 @@ type getFileInfoInput struct {
 // newGetFileInfoTool 造 get_file_info：固定四行元信息（size/modified/mode/type）——
 // 模型改文件前后自查「多大、改过没」的常规动作。size 对目录是目录项本身的字节数（OS 语义，不递归）。
 // mode 是符号权限串（-rw-r--r-- 形，Perm().String() 直接产出）——19v6-08 §3 钉的字形，勿改回八进制。
-func newGetFileInfoTool(root string) (tool.BaseTool, error) {
+func NewGetFileInfoTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("get_file_info",
 		"查看 workspace 内一个文件或目录的元信息，固定四行：size（字节）/ modified（RFC3339）/ mode（权限串如 -rw-r--r--）/ type（文件或目录）。path 相对 workspace 根。",
 		func(ctx context.Context, in getFileInfoInput) (string, error) {
@@ -647,7 +647,7 @@ type searchFilesInput struct {
 
 // newSearchFilesTool 造 search_files：递归固定子串搜索（v1 不做正则——ReDoS 面不自找，19v6-08 §1）。
 // 命中格式 relpath:行号:行内容（relpath 相对 workspace 根）；WalkDir 字典序遍历所以行序稳定。
-func newSearchFilesTool(root string) (tool.BaseTool, error) {
+func NewSearchFilesTool(root string) (tool.BaseTool, error) {
 	return utils.InferTool("search_files",
 		"在 workspace 内递归搜索固定子串（纯文本，不是正则），返回命中的 相对路径:行号:行内容，每行一条。"+
 			"path 是起始目录（相对 workspace 根）；file_glob 可选（如 *.go 只搜 Go 文件）。最多返回 50 条。",
@@ -740,7 +740,7 @@ func resolveToolReadPath(ctx context.Context, fallbackRoot, path string) (string
 // 范围不是这场会话的作业根。sessions/<sid>/... 不再解析。其余相对路径仍落在作业根里。
 func resolveReadMediaPath(ctx context.Context, store *Store, fallbackRoot, rootBase, path string) (string, error) {
 	if wid, rel, ok := parseSessionMediaPath(path); ok {
-		who, hasWho := principalFromCtx(ctx)
+		who, hasWho := PrincipalFromCtx(ctx)
 		ref, hasRef := workspaceFrom(ctx)
 		if store == nil || !hasWho || !hasRef || ref.TenantRoot == "" {
 			return "", fmt.Errorf("文件不存在：%s", path)
@@ -752,7 +752,7 @@ func resolveReadMediaPath(ctx context.Context, store *Store, fallbackRoot, rootB
 		if err != nil || needs {
 			return "", fmt.Errorf("文件不存在：%s", path)
 		}
-		contentDir, runtimeDir, err := ensureProjectLayout(rootBase, who.TenantID, wid)
+		contentDir, runtimeDir, err := EnsureProjectLayout(rootBase, who.TenantID, wid)
 		if err != nil {
 			return "", err
 		}
@@ -792,7 +792,7 @@ var mediaMimeByExt = map[string]string{
 // 句尾措辞是「请勿重复调用」——回执的读者就是刚调完的模型，指回自己 = 死循环（与入口占位
 // mediaPlaceholder 的措辞分工见 media.go）。多模态消费随 translator 升级（19v6-08 §3 挂账）。
 // >5MB 拒读：读进来就是往上下文灌大字节（减灾档），上限与入口图同值（mediaMaxBytes）。
-func newReadMediaFileTool(store *Store, root string) (tool.BaseTool, error) {
+func NewReadMediaFileTool(store *Store, root string) (tool.BaseTool, error) {
 	return utils.InferTool("read_media_file",
 		"读取媒体文件的元信息（path/mime/size/sha 占位行；媒体字节不会写入对话记录）。"+
 			"path 用对话里占位行的 path 原文（workspaces/<id>/.media/<file>），不要改写。文件超过 5MB 会拒绝。",

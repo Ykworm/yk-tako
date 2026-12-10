@@ -112,7 +112,7 @@ SELECT r.status AS run_status, r.lease_epoch, t.id AS task_id, t.tenant_id, t.or
 	default:
 		return nil // running：只有租约过期一种，归中断检测步（不翻状态）
 	}
-	updates := map[string]any{"status": status, "finished_at": nowUTC()}
+	updates := map[string]any{"status": status, "finished_at": NowUTC()}
 	if errCode != "" {
 		updates["error_code"] = errCode
 		updates["error_message"] = errMsg
@@ -125,7 +125,7 @@ SELECT r.status AS run_status, r.lease_epoch, t.id AS task_id, t.tenant_id, t.or
 			// 组已停止或已有发布状态 → 回落普通 succeeded 收口，不留没人管的 publishing。
 			r := tx.Model(&AgentOrchestration{}).
 				Where("id = ? AND status = ? AND publication_status = ''", row.OrchestrationID, orchStatusActive).
-				Updates(map[string]any{"publication_status": publicationStatusPending, "updated_at": nowUTC()})
+				Updates(map[string]any{"publication_status": publicationStatusPending, "updated_at": NowUTC()})
 			if r.Error != nil {
 				return r.Error
 			}
@@ -140,7 +140,7 @@ SELECT r.status AS run_status, r.lease_epoch, t.id AS task_id, t.tenant_id, t.or
 					// 不留没人认领的发布状态（幂等：另一副本先到的情形进不了这里）。
 					return tx.Model(&AgentOrchestration{}).
 						Where("id = ? AND publication_status = ?", row.OrchestrationID, publicationStatusPending).
-						Updates(map[string]any{"publication_status": "", "updated_at": nowUTC()}).Error
+						Updates(map[string]any{"publication_status": "", "updated_at": NowUTC()}).Error
 				}
 				publishingSet = true
 				return nil
@@ -157,8 +157,8 @@ SELECT r.status AS run_status, r.lease_epoch, t.id AS task_id, t.tenant_id, t.or
 		if status == agentTaskStatusFailed {
 			return s.insertNotificationTx(tx, AgentNotification{
 				TenantID: row.TenantID, OrchestrationID: row.OrchestrationID, TaskID: row.TaskID,
-				ReceiverSessionID: SessionID(row.Receiver), Kind: notifKindTaskFailed,
-				DedupKey:  fmt.Sprintf("%s:%s:%s:%d", notifKindTaskFailed, row.TaskID, runID, row.Epoch),
+				ReceiverSessionID: SessionID(row.Receiver), Kind: NotifKindTaskFailed,
+				DedupKey:  fmt.Sprintf("%s:%s:%s:%d", NotifKindTaskFailed, row.TaskID, runID, row.Epoch),
 				ErrorCode: errCode, Status: notifStatusPending,
 			})
 		}
@@ -220,8 +220,8 @@ func (s *Store) applyPlanCheckpointTx(tx *gorm.DB, tenantID, orchID, taskID, rec
 	}
 	if err := s.insertNotificationTx(tx, AgentNotification{
 		TenantID: tenantID, OrchestrationID: orchID, TaskID: taskID,
-		ReceiverSessionID: SessionID(receiver), Kind: notifKindPlanReviewRequired,
-		DedupKey: fmt.Sprintf("%s:%s:%d", notifKindPlanReviewRequired, taskID, resultRevision),
+		ReceiverSessionID: SessionID(receiver), Kind: NotifKindPlanReviewRequired,
+		DedupKey: fmt.Sprintf("%s:%s:%d", NotifKindPlanReviewRequired, taskID, resultRevision),
 		Status:   notifStatusPending,
 	}); err != nil {
 		return false, err
@@ -234,7 +234,7 @@ func (s *Store) applyPlanCheckpointTx(tx *gorm.DB, tenantID, orchID, taskID, rec
 // 无论写多少次只留一行。orchestration_id 与 background_job_id 二选一：编排通知带前者、bash 通知带后者，
 // 另一个为空/NULL（doc/82 §6.4/§6.5）。
 func (s *Store) insertNotificationTx(tx *gorm.DB, n AgentNotification) error {
-	id, err := newRowID("an_")
+	id, err := NewRowID("an_")
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (s *Store) insertNotificationTx(tx *gorm.DB, n AgentNotification) error {
 // run 的 session 不是 agent_task 执行会话（普通聊天续跑）时整条 SELECT 落空，不插；
 // 调度器已经写过的同一代由 dedup_key 挡掉，双写只留一行。
 func (s *Store) insertInterruptedOnClaimTx(tx *gorm.DB, runID RunID, epoch int64) error {
-	if sqliteDB(tx) {
+	if SqliteDB(tx) {
 		return nil
 	}
 	var row struct {
@@ -272,8 +272,8 @@ SELECT t.id AS task_id, t.tenant_id, t.orchestration_id, o.source_session_id
 	}
 	return s.insertNotificationTx(tx, AgentNotification{
 		TenantID: row.TenantID, OrchestrationID: row.OrchestrationID, TaskID: row.TaskID,
-		ReceiverSessionID: SessionID(row.Receiver), Kind: notifKindTaskInterrupted,
-		DedupKey: fmt.Sprintf("%s:%s:%s:%d", notifKindTaskInterrupted, row.TaskID, runID, epoch),
+		ReceiverSessionID: SessionID(row.Receiver), Kind: NotifKindTaskInterrupted,
+		DedupKey: fmt.Sprintf("%s:%s:%s:%d", NotifKindTaskInterrupted, row.TaskID, runID, epoch),
 		Status:   notifStatusPending,
 	})
 }
@@ -323,8 +323,8 @@ SELECT t.id AS task_id, t.tenant_id, t.orchestration_id, o.source_session_id, r.
 		err := ts.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			return ts.store.insertNotificationTx(tx, AgentNotification{
 				TenantID: r.TenantID, OrchestrationID: r.OrchestrationID, TaskID: r.TaskID,
-				ReceiverSessionID: SessionID(r.Receiver), Kind: notifKindTaskInterrupted,
-				DedupKey: fmt.Sprintf("%s:%s:%s:%d", notifKindTaskInterrupted, r.TaskID, r.RunID, r.Epoch),
+				ReceiverSessionID: SessionID(r.Receiver), Kind: NotifKindTaskInterrupted,
+				DedupKey: fmt.Sprintf("%s:%s:%s:%d", NotifKindTaskInterrupted, r.TaskID, r.RunID, r.Epoch),
 				Status:   notifStatusPending,
 			})
 		})
@@ -508,10 +508,10 @@ func (s *Store) advanceOrchestration(ctx context.Context, orchID string) (bool, 
 		if o.Status == orchStatusCancelling {
 			group = orchStatusCancelled
 		} else if final.Status == agentTaskStatusSucceeded {
-			group = orchStatusSucceeded
+			group = OrchStatusSucceeded
 		}
-		updates := map[string]any{"status": group, "finished_at": nowUTC()}
-		if group == orchStatusSucceeded {
+		updates := map[string]any{"status": group, "finished_at": NowUTC()}
+		if group == OrchStatusSucceeded {
 			updates["delivery_status"] = deliveryStatusPending
 		}
 		if err := tx.Model(&AgentOrchestration{}).Where("id = ?", orchID).Updates(updates).Error; err != nil {
@@ -523,8 +523,8 @@ func (s *Store) advanceOrchestration(ctx context.Context, orchID string) (bool, 
 		}
 		return s.insertNotificationTx(tx, AgentNotification{
 			TenantID: o.TenantID, OrchestrationID: o.ID,
-			ReceiverSessionID: o.SourceSessionID, Kind: notifKindOrchFinished,
-			DedupKey: fmt.Sprintf("%s:%s:%d", notifKindOrchFinished, o.ID, final.ResultRevision),
+			ReceiverSessionID: o.SourceSessionID, Kind: NotifKindOrchFinished,
+			DedupKey: fmt.Sprintf("%s:%s:%d", NotifKindOrchFinished, o.ID, final.ResultRevision),
 			Status:   notifStatusPending,
 		})
 	})
@@ -615,7 +615,7 @@ SELECT t.* FROM agent_task_links l JOIN agent_tasks t ON t.id = l.parent_task_id
 			return err
 		}
 		for _, c := range claims {
-			if err := s.runliveStart(ctx, c.RunID, 1, string(start)); err != nil {
+			if err := s.RunliveStart(ctx, c.RunID, 1, string(start)); err != nil {
 				return err
 			}
 		}
@@ -636,15 +636,15 @@ func (s *Store) insertTaskExecutionRun(tx *gorm.DB, o AgentOrchestration, t Agen
 	if err != nil {
 		return "", "", err
 	}
-	runID, err := newRunID()
+	runID, err := NewRunID()
 	if err != nil {
 		return "", "", err
 	}
-	msgID, err := newRowID("msg_")
+	msgID, err := NewRowID("msg_")
 	if err != nil {
 		return "", "", err
 	}
-	logID, err := newRowID("rl_")
+	logID, err := NewRowID("rl_")
 	if err != nil {
 		return "", "", err
 	}
@@ -654,7 +654,7 @@ func (s *Store) insertTaskExecutionRun(tx *gorm.DB, o AgentOrchestration, t Agen
 	if err := tx.Exec(`
 INSERT INTO sessions (id, title, tenant_id, user_id, visibility, workspace_id, kind, created_at)
  VALUES (?, ?, ?, ?, 'private', ?, ?, now())`,
-		sessID, truncateTitle(t.Content), o.TenantID, userID, t.WorkspaceID, sessionKindAgentTask).Error; err != nil {
+		sessID, TruncateTitle(t.Content), o.TenantID, userID, t.WorkspaceID, sessionKindAgentTask).Error; err != nil {
 		_ = tx.Exec(`ROLLBACK TO SAVEPOINT task_claim`).Error
 		return "", "", err
 	}
@@ -684,7 +684,7 @@ INSERT INTO runlog_entries (id, session_id, seq, run_id, role, message_id, text,
 		Where("id = ? AND status = ?", t.ID, agentTaskStatusReady).
 		Updates(map[string]any{
 			"status": agentTaskStatusRunning, "execution_session_id": string(sessID),
-			"current_run_id": string(runID), "started_at": nowUTC(),
+			"current_run_id": string(runID), "started_at": NowUTC(),
 		})
 	if res.Error != nil {
 		_ = tx.Exec(`ROLLBACK TO SAVEPOINT task_claim`).Error
@@ -713,10 +713,18 @@ type TaskScheduler struct {
 	// retryAfter 是装配失败后的进程内重试节流（通知 ID → 最早重试时刻）：只管节奏不管正确性，
 	// 认领与否的真值永远在 PG。
 	retryAfter sync.Map
+	// flowReconcile 是 flow 结果发布对账（拆包第 1 拆注入点；app 装配 flow 实现，
+	// 现实现为 Store.ReconcilePendingResultPublish）。nil = 未装配 flow，跳过。
+	flowReconcile func(ctx context.Context) error
 }
 
 func NewTaskScheduler(store *Store, worker *Worker, interval time.Duration) *TaskScheduler {
 	return &TaskScheduler{store: store, worker: worker, interval: interval}
+}
+
+// AttachFlowReconcile 注入 flow 结果发布对账（拆包第 1 拆；组合根装配）。
+func (ts *TaskScheduler) AttachFlowReconcile(fn func(ctx context.Context) error) {
+	ts.flowReconcile = fn
 }
 
 // AttachTaskScheduler 把 Server 的两条装配口交给调度器（main 装配时用）：普通聊天的
@@ -823,8 +831,10 @@ func (ts *TaskScheduler) RunOnce(ctx context.Context) {
 	}
 	ts.finishCancellingRuns(ctx)
 	ts.reconcilePublications(ctx)
-	if err := ts.store.ReconcilePendingResultPublish(ctx); err != nil {
-		log.Printf("task scheduler flow result publish: %v", err)
+	if ts.flowReconcile != nil {
+		if err := ts.flowReconcile(ctx); err != nil {
+			log.Printf("task scheduler flow result publish: %v", err)
+		}
 	}
 	if _, err := ts.store.AdvanceOrchestrations(ctx); err != nil {
 		log.Printf("task scheduler advance: %v", err)
@@ -985,7 +995,7 @@ func (s *Store) expireTaskInput(ctx context.Context, taskID, orchID string, runI
 		r := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", taskID, agentTaskStatusRunning).
 			Updates(map[string]any{
 				"status": agentTaskStatusFailed, "error_code": taskErrInputTimeout,
-				"error_message": "等待回答已超时", "finished_at": nowUTC(),
+				"error_message": "等待回答已超时", "finished_at": NowUTC(),
 			})
 		if r.Error != nil {
 			return r.Error
@@ -1001,8 +1011,8 @@ func (s *Store) expireTaskInput(ctx context.Context, taskID, orchID string, runI
 		}
 		return s.insertNotificationTx(tx, AgentNotification{
 			TenantID: t.TenantID, OrchestrationID: t.OrchestrationID, TaskID: t.ID,
-			ReceiverSessionID: o.SourceSessionID, Kind: notifKindTaskFailed,
-			DedupKey:  fmt.Sprintf("%s:%s:%s:%d", notifKindTaskFailed, t.ID, runID, epoch),
+			ReceiverSessionID: o.SourceSessionID, Kind: NotifKindTaskFailed,
+			DedupKey:  fmt.Sprintf("%s:%s:%s:%d", NotifKindTaskFailed, t.ID, runID, epoch),
 			ErrorCode: taskErrInputTimeout, Status: notifStatusPending,
 		})
 	})

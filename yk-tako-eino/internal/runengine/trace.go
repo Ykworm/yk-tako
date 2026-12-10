@@ -253,8 +253,8 @@ func (m *tracedChatModel) recordModelCall(ctx context.Context, inTok, outTok int
 		tenantID, userID = p.TenantID, p.UserID
 	}
 	runID := ""
-	if box := noteBoxFrom(ctx); box != nil {
-		runID = string(box.run)
+	if box := NoteBoxFrom(ctx); box != nil {
+		runID = string(box.Run)
 	}
 	rec := calllog.Record{
 		TenantID:         tenantID,

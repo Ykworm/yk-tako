@@ -40,31 +40,31 @@ func (s *Server) postMemoryClear(c *gin.Context) {
 	var req ClearMemoryRequest
 	if c.Request.ContentLength != 0 {
 		if err := c.ShouldBindJSON(&req); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 			return
 		}
 	}
 	workspace := strings.TrimSpace(req.WorkspaceID)
 	if workspace != "" {
 		if _, err := s.store.VisibleWorkspace(c.Request.Context(), workspace, p.TenantID, p.UserID); err != nil {
-			writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 			return
 		}
 	}
 	if s.store.memPorts.Clear == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	items, jobs, err := s.store.memPorts.Clear(c.Request.Context(), p.TenantID, p.UserID, workspace)
 	if err != nil {
 		if errors.Is(err, ErrMemoryModeUnsupported) {
-			writeEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)
+			WriteEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", ClearMemoryResult{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", ClearMemoryResult{
 		ItemsDeleted: items,
 		JobsDeleted:  jobs,
 	})

@@ -304,9 +304,9 @@ SELECT a.* FROM agent_notification_attempts a
 
 // getOrchestrationJourney 读一个编排组的路径账本（施工包 §9）。读面只挂 authn，可见性在 store 层 JOIN。
 func (s *Server) getOrchestrationJourney(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetOrchestrationJourney(c.Request.Context(), p, c.Param("id"))
@@ -314,8 +314,8 @@ func (s *Server) getOrchestrationJourney(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }

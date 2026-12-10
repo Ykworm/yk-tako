@@ -298,7 +298,7 @@ var (
 	usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.\-]{0,31}$`)
 )
 
-func writeEnvelope(c *gin.Context, status, code int, message string, data any) {
+func WriteEnvelope(c *gin.Context, status, code int, message string, data any) {
 	httpapi.WriteEnvelope(c, status, code, message, data)
 }
 
@@ -306,7 +306,7 @@ func (a *Auth) fail(c *gin.Context, status, code int, message string, err error)
 	if err != nil {
 		log.Printf("%s %s: %v", c.Request.Method, c.Request.URL.Path, err)
 	}
-	writeEnvelope(c, status, code, message, nil)
+	WriteEnvelope(c, status, code, message, nil)
 }
 
 // NewAuth 读签发配置。密钥短于 32 字节、TTL 非法，都在这里失败，调用方启动即退。
@@ -398,12 +398,12 @@ func (a *Auth) Signup(c *gin.Context) {
 		Password string `json:"password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	email, ok := normalizeEmail(req.Email)
 	if !ok || len([]rune(req.Password)) < 8 {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -413,7 +413,7 @@ func (a *Auth) Signup(c *gin.Context) {
 	}
 	user, tenant, member, err := a.store.Signup(c.Request.Context(), email, string(hash))
 	if errors.Is(err, ErrEmailTaken) {
-		writeEnvelope(c, http.StatusConflict, codeEmailTaken, "这个邮箱已经注册", nil)
+		WriteEnvelope(c, http.StatusConflict, codeEmailTaken, "这个邮箱已经注册", nil)
 		return
 	}
 	if err != nil {
@@ -427,7 +427,7 @@ func (a *Auth) Signup(c *gin.Context) {
 	}
 	// tm 推送（tm 第二包 M6）：C 端一人组织从这里进 tm（§7.3：组织与用户随注册推）。
 	TmPushSignup(user.ID, tenant.ID, tenant.Name, member.Role)
-	writeEnvelope(c, http.StatusCreated, codeOK, "", signupData{
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", signupData{
 		User:         userBody{ID: user.ID, Email: user.Email},
 		Tenant:       tenantBody{ID: tenant.ID, Kind: tenant.Kind, Name: tenant.Name},
 		Membership:   memberBody{TenantID: member.TenantID, Role: member.Role},
@@ -444,12 +444,12 @@ func (a *Auth) Login(c *gin.Context) {
 		Password   string `json:"password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	identifier, byEmail, ok := normalizeIdentifier(req.Identifier)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
 		return
 	}
 	var user User
@@ -460,7 +460,7 @@ func (a *Auth) Login(c *gin.Context) {
 		user, err = a.store.GetUserByUsername(c.Request.Context(), identifier)
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
 		return
 	}
 	if err != nil {
@@ -468,12 +468,12 @@ func (a *Auth) Login(c *gin.Context) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil || user.Disabled {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadCredentials, "账号或密码不正确", nil)
 		return
 	}
 	data, access, exp, refresh, err := a.sessionFor(c, user)
 	if errors.Is(err, ErrNotMember) {
-		writeEnvelope(c, http.StatusConflict, codeNoTenant, "请先选择工作区", nil)
+		WriteEnvelope(c, http.StatusConflict, codeNoTenant, "请先选择工作区", nil)
 		return
 	}
 	if err != nil {
@@ -491,7 +491,7 @@ func (a *Auth) Login(c *gin.Context) {
 		return
 	}
 	a.setSessionCookie(c, sid)
-	writeEnvelope(c, http.StatusOK, codeOK, "", data)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
 func (a *Auth) Refresh(c *gin.Context) {
@@ -500,15 +500,15 @@ func (a *Auth) Refresh(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.RefreshToken) == "" {
 		if err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 			return
 		}
-		writeEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
 		return
 	}
 	userID, raw, err := a.store.RotateRefreshToken(c.Request.Context(), hashRefresh(req.RefreshToken), a.refreshTTL)
 	if errors.Is(err, ErrRefreshInvalid) {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
 		return
 	}
 	if err != nil {
@@ -517,12 +517,12 @@ func (a *Auth) Refresh(c *gin.Context) {
 	}
 	user, err := a.store.GetUserByID(c.Request.Context(), userID)
 	if err != nil || user.Disabled {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
 		return
 	}
 	tenant, _, _, err := a.store.ActiveTenantFor(c.Request.Context(), user)
 	if err != nil {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
 		return
 	}
 	access, exp, err := a.issuer.issueAccessToken(user.ID, tenant.ID, user.TokenVersion)
@@ -530,15 +530,15 @@ func (a *Auth) Refresh(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", pairData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", pairData{
 		AccessToken: access, TokenType: "Bearer", ExpiresIn: exp, RefreshToken: raw,
 	})
 }
 
 func (a *Auth) Logout(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	if err := a.store.RevokeUserRefreshTokens(c.Request.Context(), p.UserID); err != nil {
@@ -558,9 +558,9 @@ func (a *Auth) Logout(c *gin.Context) {
 }
 
 func (a *Auth) Me(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	rows, err := a.store.ListMemberships(c.Request.Context(), p.UserID)
@@ -568,16 +568,16 @@ func (a *Auth) Me(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", meData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", meData{
 		UserID: p.UserID, Email: p.Email, TenantID: p.TenantID, Role: p.Role,
 		SystemAdmin: p.SystemAdmin, Memberships: toItems(rows),
 	})
 }
 
 func (a *Auth) SwitchTenant(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	// 双轨分叉（施工包 §4）：带 Authorization 头走 Bearer 路径（请求/响应字节不动），
@@ -597,20 +597,20 @@ func (a *Auth) switchTenantBearer(c *gin.Context, p principal) {
 		RefreshToken string `json:"refreshToken"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if strings.TrimSpace(req.TenantID) == "" || strings.TrimSpace(req.RefreshToken) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	err := a.store.SwitchDefaultTenant(c.Request.Context(), p.UserID, req.TenantID, hashRefresh(req.RefreshToken))
 	if errors.Is(err, ErrNotMember) {
-		writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
 		return
 	}
 	if errors.Is(err, ErrRefreshInvalid) {
-		writeEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeBadRefresh, "登录已失效，请重新登录", nil)
 		return
 	}
 	if err != nil {
@@ -633,22 +633,22 @@ func (a *Auth) switchTenantCookie(c *gin.Context, p principal) {
 		TenantID string `json:"tenantId"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.TenantID) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	sid := webSessionFrom(c)
 	if sid == "" {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	newSID, err := a.store.SwitchWebSessionTenant(c.Request.Context(), p.UserID, sid, req.TenantID, a.sessionTTL)
 	if errors.Is(err, ErrNotMember) {
-		writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
 		return
 	}
 	if errors.Is(err, ErrRefreshInvalid) {
 		// 会话行已被并发换掉或本就失效：cookie 路径统一回「请先登录」（施工包 §4）。
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	if err != nil {
@@ -678,7 +678,7 @@ func (a *Auth) replySession(c *gin.Context, user User, sid string) {
 	if sid != "" {
 		a.setSessionCookie(c, sid)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", data)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
 func (a *Auth) CreateDevTenant(c *gin.Context) {
@@ -686,21 +686,21 @@ func (a *Auth) CreateDevTenant(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
 		Name string `json:"name"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
 		return
 	}
 	tenant, member, err := a.store.CreateTeamTenant(c.Request.Context(), p.UserID, name)
@@ -708,7 +708,7 @@ func (a *Auth) CreateDevTenant(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", devTenantData{
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", devTenantData{
 		Tenant:     tenantBody{ID: tenant.ID, Kind: tenant.Kind, Name: tenant.Name},
 		Membership: memberBody{TenantID: member.TenantID, Role: member.Role},
 	})
@@ -740,16 +740,16 @@ func (a *Auth) requireBearer(c *gin.Context, raw string) {
 	sub, tid, ver, err := a.issuer.parseAccessToken(raw)
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
-			writeEnvelope(c, http.StatusUnauthorized, codeTokenExpired, "登录已过期，请重新登录", nil)
+			WriteEnvelope(c, http.StatusUnauthorized, codeTokenExpired, "登录已过期，请重新登录", nil)
 		} else {
-			writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
+			WriteEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
 		}
 		c.Abort()
 		return
 	}
 	user, err := a.store.GetUserByID(c.Request.Context(), sub)
 	if err != nil || user.Disabled || user.TokenVersion != ver || tid == "" {
-		writeEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeInvalidToken, "登录已失效，请重新登录", nil)
 		c.Abort()
 		return
 	}
@@ -760,7 +760,7 @@ func (a *Auth) requireBearer(c *gin.Context, raw string) {
 		return
 	}
 	if !okMember {
-		writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
 		c.Abort()
 		return
 	}
@@ -797,19 +797,19 @@ func (a *Auth) requireBearer(c *gin.Context, raw string) {
 func (a *Auth) requireWebSession(c *gin.Context) {
 	sid := webSessionFrom(c)
 	if sid == "" {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		c.Abort()
 		return
 	}
 	row, err := a.store.GetActiveWebSession(c.Request.Context(), sid)
 	if err != nil {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		c.Abort()
 		return
 	}
 	user, err := a.store.GetUserByID(c.Request.Context(), row.UserID)
 	if err != nil || user.Disabled {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		c.Abort()
 		return
 	}
@@ -820,7 +820,7 @@ func (a *Auth) requireWebSession(c *gin.Context) {
 		return
 	}
 	if !okMember {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		c.Abort()
 		return
 	}
@@ -879,9 +879,9 @@ func (a *Auth) issuePair(c *gin.Context, user User, tenantID string) (string, in
 // 普通成员打到没有归属模型的全局端点时，这里回 403，不把媒体和记忆放给任意登录用户。
 func (a *Auth) RequireSystemAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p, ok := principalFrom(c)
+		p, ok := PrincipalFrom(c)
 		if !ok || !p.SystemAdmin {
-			writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 			c.Abort()
 			return
 		}
@@ -893,9 +893,9 @@ func (a *Auth) RequireSystemAdmin() gin.HandlerFunc {
 func (a *Auth) RequireTenantRole(min string) gin.HandlerFunc {
 	need := roleRank(min)
 	return func(c *gin.Context) {
-		p, ok := principalFrom(c)
+		p, ok := PrincipalFrom(c)
 		if !ok || roleRank(p.Role) < need {
-			writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 			c.Abort()
 			return
 		}
@@ -906,14 +906,14 @@ func (a *Auth) RequireTenantRole(min string) gin.HandlerFunc {
 // PathTenantMatch 要求 URL 上的 tenant 就是 token 里的 active tenant。要管别的工作区，先切过去。
 func (a *Auth) PathTenantMatch() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p, ok := principalFrom(c)
+		p, ok := PrincipalFrom(c)
 		if !ok || c.Param("id") == "" || c.Param("id") != p.TenantID {
-			writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
 			c.Abort()
 			return
 		}
 		if _, err := a.store.GetTenant(c.Request.Context(), p.TenantID); err != nil {
-			writeEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeNotMember, "你不是这个工作区的成员", nil)
 			c.Abort()
 			return
 		}
@@ -921,7 +921,7 @@ func (a *Auth) PathTenantMatch() gin.HandlerFunc {
 	}
 }
 
-func principalFrom(c *gin.Context) (principal, bool) {
+func PrincipalFrom(c *gin.Context) (principal, bool) {
 	v, ok := c.Get("tako.principal")
 	if !ok {
 		return principal{}, false
@@ -1011,14 +1011,14 @@ type memoryTokenData struct {
 // MemoryToken 是 POST /api/auth/memory-token：用当前会话换一张 15 分钟的短期
 // access token，给 tm 控制台免登录用（doc/109 §7.2；tm 第二包 M6）。
 func (a *Auth) MemoryToken(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	user, err := a.store.GetUserByID(c.Request.Context(), p.UserID)
 	if err != nil || user.Disabled {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	tok, exp, err := a.issuer.issueAccessTokenWithTTL(user.ID, p.TenantID, user.TokenVersion, 15*time.Minute)
@@ -1026,7 +1026,7 @@ func (a *Auth) MemoryToken(c *gin.Context) {
 		a.fail(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", memoryTokenData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", memoryTokenData{
 		AccessToken: tok,
 		TokenType:   "Bearer",
 		ExpiresIn:   exp,

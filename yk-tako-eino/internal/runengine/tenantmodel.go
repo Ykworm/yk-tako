@@ -106,7 +106,7 @@ type modelPlan struct {
 // 引用落到实例主模型时记 instance。
 func (m *TenantModels) Resolve(ctx context.Context, tenantID, ref, level, configRaw string, secrets map[string]string) (TenantBuilt, string, error) {
 	ref = strings.TrimSpace(ref)
-	ver := configVersion(configRaw)
+	ver := ConfigVersion(configRaw)
 	meta := agentCallMeta()
 	meta.Level = level
 	meta.TenantID = tenantID
@@ -138,7 +138,7 @@ func (m *TenantModels) buildPlan(ctx context.Context, plan modelPlan) (TenantBui
 	return built, hex.EncodeToString(sum[:]), nil
 }
 
-func configVersion(raw string) string {
+func ConfigVersion(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
@@ -156,7 +156,7 @@ func configVersion(raw string) string {
 func (m *TenantModels) ResolveAgent(ctx context.Context, tenantID, userID, explicitRef, tenantRef, configRaw string, secrets map[string]string) (TenantBuilt, string, error) {
 	ref := strings.TrimSpace(explicitRef)
 	level := calllog.LevelOrg
-	if ref == "" || isInheritRef(ref) {
+	if ref == "" || IsInheritRef(ref) {
 		eff, ok, err := m.userEffective(ctx, tenantID, userID, modelconfig.SlotAgent)
 		if err != nil {
 			return TenantBuilt{}, "", err
@@ -170,7 +170,7 @@ func (m *TenantModels) ResolveAgent(ctx context.Context, tenantID, userID, expli
 			level = calllog.LevelInstance
 		}
 	}
-	return m.Resolve(ctx, tenantID, effectiveModelRef(ref, "", m.rootRef), level, configRaw, secrets)
+	return m.Resolve(ctx, tenantID, EffectiveModelRef(ref, "", m.rootRef), level, configRaw, secrets)
 }
 
 // userEffective 问用户自己填的那一格。没填（或没装模型配置真源）→ found=false。
@@ -262,7 +262,7 @@ func tenantEnvPairs(platform []string, secrets map[string]string, keepPlatformKe
 	return append(out, extras...)
 }
 
-func unsealSecretMap(in map[string]string) (map[string]string, error) {
+func UnsealSecretMap(in map[string]string) (map[string]string, error) {
 	out := map[string]string{}
 	for k, v := range in {
 		plain, err := unsealSecret(v)
@@ -276,11 +276,11 @@ func unsealSecretMap(in map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-func effectiveModelRef(agentRef, tenantRef, rootRef string) string {
-	if s := strings.TrimSpace(agentRef); s != "" && !isInheritRef(s) {
+func EffectiveModelRef(agentRef, tenantRef, rootRef string) string {
+	if s := strings.TrimSpace(agentRef); s != "" && !IsInheritRef(s) {
 		return s
 	}
-	if s := strings.TrimSpace(tenantRef); s != "" && !isInheritRef(s) {
+	if s := strings.TrimSpace(tenantRef); s != "" && !IsInheritRef(s) {
 		return s
 	}
 	return strings.TrimSpace(rootRef)

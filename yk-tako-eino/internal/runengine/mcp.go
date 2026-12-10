@@ -205,20 +205,20 @@ func (s *Server) ensureMcpConn(name string, sc McpServerConfig, root string) (*m
 }
 
 func (s *Server) getMcpStatus(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	cfg, _, err := s.store.RuntimeConfigRecord(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		log.Printf("mcp-status unseal tenant=%s: %v", p.TenantID, err)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	sys, lerr := loadMcpConfig(s.mcpConfPath)
@@ -228,7 +228,7 @@ func (s *Server) getMcpStatus(c *gin.Context) {
 	}
 	tenantServers, merr := materializeServers(cfg.McpServers, secrets)
 	if merr != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeMcpIllegal, merr.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeMcpIllegal, merr.Error(), nil)
 		return
 	}
 	connect := s.mcpConnect
@@ -245,7 +245,7 @@ func (s *Server) getMcpStatus(c *gin.Context) {
 		System []item `json:"system"`
 		Custom []item `json:"custom"`
 	}{System: []item{}, Custom: []item{}}
-	tenantRoot := tenantStorageRoot(s.mediaRoot, p.TenantID)
+	tenantRoot := TenantStorageRoot(s.mediaRoot, p.TenantID)
 	for _, srv := range mergeServers(sys.McpServers, tenantServers) {
 		it := item{Name: srv.name, Tools: []string{}}
 		if strings.TrimSpace(srv.conf.Command) == "" {
@@ -270,13 +270,13 @@ func (s *Server) getMcpStatus(c *gin.Context) {
 			data.System = append(data.System, it)
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", data)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
 func (s *Server) getMcpServers(c *gin.Context) {
 	cfg, err := loadMcpConfig(s.mcpConfPath)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadMcpConf, "MCP 配置读不出来", gin.H{"reason": err.Error()})
+		WriteEnvelope(c, http.StatusBadRequest, codeBadMcpConf, "MCP 配置读不出来", gin.H{"reason": err.Error()})
 		return
 	}
 	names := sortedServerNames(cfg)
@@ -295,7 +295,7 @@ func (s *Server) getMcpServers(c *gin.Context) {
 		}
 		resp.Servers = append(resp.Servers, status)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", resp)
 }
 
 // mcpToolHandler 把 MCP 工具接进 run（A3，doc/33 §4.2/§5）：BeforeAgent 在 run 起手扫
@@ -314,7 +314,7 @@ type mcpToolHandler struct {
 
 func (h *mcpToolHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatModelAgentContext) (context.Context, *adk.ChatModelAgentContext, error) {
 	// 租户 run 在抢闸前已经连过 MCP，工具在 profile 里。这里再连一次会多出一份进程。
-	if profileFrom(ctx) != nil {
+	if ProfileFrom(ctx) != nil {
 		return ctx, runCtx, nil
 	}
 	cfg, err := loadMcpConfig(h.confPath)
@@ -350,7 +350,7 @@ func (h *mcpToolHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatModelA
 		for _, t := range conn.tools {
 			// 与一手工具同一条语义：调用失败转错误文本回注模型（tools.go wrapToolErrors 的机制说明），
 			// server 崩了/参数错了不炸 run。
-			runCtx.Tools = append(runCtx.Tools, wrapToolErrors(t))
+			runCtx.Tools = append(runCtx.Tools, WrapToolErrors(t))
 		}
 	}
 	// 收尾挂 run ctx（doc/33 §5「run 到终态杀」）：Worker.Run 无条件 defer cancelRun（worker.go），

@@ -71,7 +71,7 @@ func TestSubprocessPathKeepsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", strings.Join([]string{base, "/usr/bin", filepath.Join(os.TempDir(), "tako-d39-nope")}, string(os.PathListSeparator)))
-	got := subprocessPath(base, "")
+	got := SubprocessPath(base, "")
 	want := strings.Join([]string{base, "/usr/bin"}, string(os.PathListSeparator))
 	if got != want {
 		t.Fatalf("subprocessPath = %q，期望 %q", got, want)
@@ -140,7 +140,7 @@ func TestSubprocessPathPrependsToolBins(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", "/usr/bin")
-	got := subprocessPath(base, tools)
+	got := SubprocessPath(base, tools)
 	want := strings.Join([]string{
 		filepath.Join(tools, "hello", "bin"),
 		filepath.Join(tools, "py3", "bin"),
@@ -150,7 +150,7 @@ func TestSubprocessPathPrependsToolBins(t *testing.T) {
 		t.Fatalf("subprocessPath = %q，期望 %q", got, want)
 	}
 	// 宿主里与工具根撞名的段被去重（工具根在前，赢的是它）。
-	got = subprocessPath(base, tools)
+	got = SubprocessPath(base, tools)
 	if strings.Count(got, filepath.Join(tools, "hello", "bin")) != 1 {
 		t.Fatalf("工具根段应只出现一次：%q", got)
 	}

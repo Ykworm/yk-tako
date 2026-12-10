@@ -34,12 +34,12 @@ func originGuard() gin.HandlerFunc {
 		u, err := url.Parse(origin)
 		if err != nil || u.Host == "" {
 			// "null"（沙箱 iframe）与解析不出的东西一律不信任。
-			writeEnvelope(c, http.StatusForbidden, codeOriginUntrusted, "请求来源不被信任", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeOriginUntrusted, "请求来源不被信任", nil)
 			c.Abort()
 			return
 		}
 		if !sameAuthority(u, c.Request.Host, c.GetHeader("X-Forwarded-Proto")) {
-			writeEnvelope(c, http.StatusForbidden, codeOriginUntrusted, "请求来源不被信任", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeOriginUntrusted, "请求来源不被信任", nil)
 			c.Abort()
 			return
 		}

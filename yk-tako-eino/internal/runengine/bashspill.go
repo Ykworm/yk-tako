@@ -34,10 +34,10 @@ const (
 const bashSpillTTL = 30 * 24 * time.Hour
 
 // bashSpill 是本次 bash 调用的落盘上下文：目录 + 序号（两流共用同一序号，靠扩展名区分）。
-type bashSpill struct {
-	dirRel string // 相对作业根（或 runtime 前缀）的目录，如 runtime/tmp/bash/r_01ABC
-	dirAbs string // 绝对目录
-	seq    int    // 本 run 内第几次 bash 调用（从 1 起）
+type BashSpill struct {
+	DirRel string // 相对作业根（或 runtime 前缀）的目录，如 runtime/tmp/bash/r_01ABC
+	DirAbs string // 绝对目录
+	Seq    int    // 本 run 内第几次 bash 调用（从 1 起）
 	name   string // 非空时文件名用它（如验证证据的 <taskId>），空 = 默认 <seq>
 }
 
@@ -59,24 +59,24 @@ const (
 // 没有 noteBox 时（旁路调用）退回进程内的一段：段名带 pid、序号取进程内计数器——
 // 同一段名撞名会让 O_EXCL 失败、落盘被弃掉（只剩尾窗），那样的路径不该由调用方的
 // 疏忽决定。
-func newBashSpill(ctx context.Context, workspace string) *bashSpill {
+func newBashSpill(ctx context.Context, workspace string) *BashSpill {
 	runID, seq := "", 0
-	if box := noteBoxFrom(ctx); box != nil {
-		if box.run != "" {
-			runID = string(box.run)
+	if box := NoteBoxFrom(ctx); box != nil {
+		if box.Run != "" {
+			runID = string(box.Run)
 		}
-		seq = box.tickBash()
+		seq = box.TickBash()
 	}
 	if runID == "" {
 		runID = fmt.Sprintf("r_local%d", os.Getpid())
 		seq = int(atomic.AddInt64(&bashLocalSeq, 1))
 	}
-	runID = sanitizePathSegment(runID)
+	runID = SanitizePathSegment(runID)
 	physDir, relDir := runtimeOutputDir(ctx, workspace, "bash")
-	return &bashSpill{
-		dirRel: relDir + "/" + runID,
-		dirAbs: filepath.Join(physDir, runID),
-		seq:    seq,
+	return &BashSpill{
+		DirRel: relDir + "/" + runID,
+		DirAbs: filepath.Join(physDir, runID),
+		Seq:    seq,
 	}
 }
 
@@ -86,26 +86,26 @@ func newBashSpill(ctx context.Context, workspace string) *bashSpill {
 // 文件名固定 stdout.out/stderr.out（由 tailCollector.fileName 给出）——这样 jobView 的
 // stdoutPath/stderrPath 在登记那一刻就能算出来，前端与模型不必等文件出现。
 // kind 根仍走 runtimeOutputDir 的既有分支：有项目 → runtime/tmp/bash，无项目 → .tako/bash。
-func newJobSpill(ctx context.Context, workspace, jobID string) *bashSpill {
+func newJobSpill(ctx context.Context, workspace, jobID string) *BashSpill {
 	physDir, relDir := runtimeOutputDir(ctx, workspace, "bash")
-	seg := sanitizePathSegment(jobID)
-	return &bashSpill{
-		dirRel: relDir + "/jobs/" + seg,
-		dirAbs: filepath.Join(physDir, "jobs", seg),
+	seg := SanitizePathSegment(jobID)
+	return &BashSpill{
+		DirRel: relDir + "/jobs/" + seg,
+		DirAbs: filepath.Join(physDir, "jobs", seg),
 	}
 }
 
 // jobOutputRelPaths 给出一个 job 两路输出的逻辑相对路径（与 newJobSpill 同源，供登记时落库）。
 func jobOutputRelPaths(ctx context.Context, workspace, jobID string) (stdout, stderr string) {
 	sp := newJobSpill(ctx, workspace, jobID)
-	return sp.dirRel + "/" + jobStdoutFileName, sp.dirRel + "/" + jobStderrFileName
+	return sp.DirRel + "/" + jobStdoutFileName, sp.DirRel + "/" + jobStderrFileName
 }
 
 // bashLocalSeq 是没有 noteBox 时的进程内序号（旁路调用专用）。
 var bashLocalSeq int64
 
 // sanitizePathSegment 把一段文本压成能当目录名的形态（挡掉分隔符与 ..）。
-func sanitizePathSegment(s string) string {
+func SanitizePathSegment(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
@@ -123,50 +123,50 @@ func sanitizePathSegment(s string) string {
 }
 
 // tailCollector 收一个流的字节：内存留尾部 ≤cap，全文落盘（≤bashSpillCap）。
-type tailCollector struct {
-	cap      int
-	spillCap int // 落盘上限（0 = 用默认 bashSpillCap）
+type TailCollector struct {
+	Cap      int
+	SpillCap int // 落盘上限（0 = 用默认 bashSpillCap）
 	tail     []byte
-	total    int64
+	Total    int64
 	dropped  bool // 丢过字节（= 超过内存上限）
 
-	spill    *bashSpill
-	ext      string // 文件扩展名：out / err
+	Spill    *BashSpill
+	Ext      string // 文件扩展名：out / err
 	// fileName 非空时落盘文件就用它（job 的 stdout.out/stderr.out）；
 	// 空 = 按 spill.seq 或 spill.name 拼 <基础名>.<ext>（run 级落盘）。
 	fileName string
 	file     *os.File
-	relPath  string // 相对作业根的路径（落盘成功后才有）
-	spillOff bool   // 落盘关掉了（写失败或装不下全文）
-	force    bool   //  true = 首块就落盘（验证证据要总有输出文件），false = 首次溢出才落
+	RelPath  string // 相对作业根的路径（落盘成功后才有）
+	SpillOff bool   // 落盘关掉了（写失败或装不下全文）
+	Force    bool   //  true = 首块就落盘（验证证据要总有输出文件），false = 首次溢出才落
 }
 
 // Write 收一段字节：先算总长，再按需落盘，最后推进尾窗。
 //
 // 落盘的时机照 dsh：**首次溢出**（尾窗装不下下一块）才建文件；建文件时把内存里已有的
 // 字节补写进去——此刻内存里装的是整条流的前缀（此前没丢过字节），补上就是全文。
-func (c *tailCollector) Write(p []byte) (int, error) {
-	c.total += int64(len(p))
-	if c.spill != nil && !c.spillOff && (c.force || len(c.tail)+len(p) > c.cap || c.file != nil) {
+func (c *TailCollector) Write(p []byte) (int, error) {
+	c.Total += int64(len(p))
+	if c.Spill != nil && !c.SpillOff && (c.Force || len(c.tail)+len(p) > c.Cap || c.file != nil) {
 		c.spillAll(p)
 	}
 	c.tail = append(c.tail, p...)
-	if len(c.tail) > c.cap {
-		cut := len(c.tail) - c.cap
+	if len(c.tail) > c.Cap {
+		cut := len(c.tail) - c.Cap
 		copy(c.tail, c.tail[cut:]) // copy 是 memmove 语义，重叠安全
-		c.tail = c.tail[:c.cap]
+		c.tail = c.tail[:c.Cap]
 		c.dropped = true
 	}
 	return len(p), nil
 }
 
 // spillAll 把这一块写进落盘文件；第一次写要先补上已有的字节。
-func (c *tailCollector) spillAll(chunk []byte) {
-	limit := c.spillCap
+func (c *TailCollector) spillAll(chunk []byte) {
+	limit := c.SpillCap
 	if limit <= 0 {
 		limit = bashSpillCap
 	}
-	if c.total > int64(limit) {
+	if c.Total > int64(limit) {
 		// 装不下全文 → 删文件、不报路径（dsh 的 discardSpill 纪律）。
 		c.discardSpill()
 		return
@@ -175,10 +175,10 @@ func (c *tailCollector) spillAll(chunk []byte) {
 		f, rel, err := c.openSpill()
 		if err != nil {
 			log.Printf("bash-spill: 落盘失败，只保留尾部: %v", err)
-			c.spillOff = true
+			c.SpillOff = true
 			return
 		}
-		c.file, c.relPath = f, rel
+		c.file, c.RelPath = f, rel
 		if _, err := f.Write(c.tail); err != nil {
 			log.Printf("bash-spill: 写已有字节失败，只保留尾部: %v", err)
 			c.discardSpill()
@@ -192,40 +192,40 @@ func (c *tailCollector) spillAll(chunk []byte) {
 }
 
 // openSpill 建落盘文件（一次性、不覆盖）。
-func (c *tailCollector) openSpill() (*os.File, string, error) {
-	if err := os.MkdirAll(c.spill.dirAbs, 0o755); err != nil {
+func (c *TailCollector) openSpill() (*os.File, string, error) {
+	if err := os.MkdirAll(c.Spill.DirAbs, 0o755); err != nil {
 		return nil, "", err
 	}
-	name := fmt.Sprintf("%d.%s", c.spill.seq, c.ext)
-	if c.spill.name != "" {
-		name = c.spill.name + "." + c.ext
+	name := fmt.Sprintf("%d.%s", c.Spill.Seq, c.Ext)
+	if c.Spill.name != "" {
+		name = c.Spill.name + "." + c.Ext
 	}
 	if c.fileName != "" {
 		name = c.fileName
 	}
-	full := filepath.Join(c.spill.dirAbs, name)
+	full := filepath.Join(c.Spill.DirAbs, name)
 	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return nil, "", err
 	}
-	return f, c.spill.dirRel + "/" + name, nil
+	return f, c.Spill.DirRel + "/" + name, nil
 }
 
 // discardSpill 弃掉落盘文件（关掉落盘）：半截文件比没有更坏。
-func (c *tailCollector) discardSpill() {
+func (c *TailCollector) discardSpill() {
 	if c.file != nil {
 		c.file.Close()
 		c.file = nil
 	}
-	if c.relPath != "" {
-		os.Remove(filepath.Join(c.spill.dirAbs, filepath.Base(c.relPath)))
-		c.relPath = ""
+	if c.RelPath != "" {
+		os.Remove(filepath.Join(c.Spill.DirAbs, filepath.Base(c.RelPath)))
+		c.RelPath = ""
 	}
-	c.spillOff = true
+	c.SpillOff = true
 }
 
 // closeSpill 收尾：关文件（内容已经是全文）。
-func (c *tailCollector) closeSpill() {
+func (c *TailCollector) CloseSpill() {
 	if c.file != nil {
 		c.file.Close()
 		c.file = nil
@@ -233,16 +233,16 @@ func (c *tailCollector) closeSpill() {
 }
 
 // text 是给模型看的那一份（尾部窗口）。
-func (c *tailCollector) text() string { return string(c.tail) }
+func (c *TailCollector) text() string { return string(c.tail) }
 
 // note 是这一流给模型的回执行行（doc/58 §4.1 的字节）：
 // 落了盘 → 给路径（模型自己 read_file 分页读）；没落成 → 说清只剩尾部。
-func (c *tailCollector) note(name string) string {
-	if c.relPath != "" {
-		return fmt.Sprintf("\n（%s 完整输出已存到 %s，共 %d 字节；用 read_file 分页读它）", name, c.relPath, c.total)
+func (c *TailCollector) note(name string) string {
+	if c.RelPath != "" {
+		return fmt.Sprintf("\n（%s 完整输出已存到 %s，共 %d 字节；用 read_file 分页读它）", name, c.RelPath, c.Total)
 	}
 	if c.dropped {
-		return fmt.Sprintf("\n（%s 超 %d 字节，已只保留尾部——完整输出未能落盘）", name, c.cap)
+		return fmt.Sprintf("\n（%s 超 %d 字节，已只保留尾部——完整输出未能落盘）", name, c.Cap)
 	}
 	return ""
 }

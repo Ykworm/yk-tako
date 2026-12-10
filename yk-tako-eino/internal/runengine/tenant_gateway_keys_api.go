@@ -69,25 +69,25 @@ func (s *Server) postMemberGatewaySlot(c *gin.Context) {
 	}
 	var body gatewaySlotWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	slot, ok := modelconfig.ParseSlotName(strings.TrimSpace(body.Slot))
 	if !ok {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBad, "格名不是 agent / memory.extract / embedding 之一", nil)
 		return
 	}
 	if err := modelconfig.ValidateRef(strings.TrimSpace(body.Ref)); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadRef, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadRef, err.Error(), nil)
 		return
 	}
 	if err := validateGatewayBudget(body.Budget); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
 		return
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	gw, err := s.store.gatewayClientFor(c.Request.Context(), p.TenantID)
@@ -97,14 +97,14 @@ func (s *Server) postMemberGatewaySlot(c *gin.Context) {
 	}
 	gwRow, _, err := s.store.GetTenantGateway(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 档位预检（在开国网 VK 之前——别让坏档位留下一把没用的 VK；全量校验写格时还有一道）。
 	if lvl := strings.TrimSpace(body.ReasoningLevel); lvl != "" {
 		m, found := config.ModelPresetByID(modelconfig.SlotProvider(body.Ref), modelconfig.SlotModelID(body.Ref))
 		if !found || m.Reasoning == nil {
-			writeEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, "这个模型没有档位表："+body.Ref, nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, "这个模型没有档位表："+body.Ref, nil)
 			return
 		}
 		okLevel := false
@@ -114,7 +114,7 @@ func (s *Server) postMemberGatewaySlot(c *gin.Context) {
 			}
 		}
 		if !okLevel {
-			writeEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, "这个模型没有这一档："+body.Ref+" 的档位是 "+strings.Join(m.Reasoning.Values, " / ")+" 之一", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeReasoningBadLevel, "这个模型没有这一档："+body.Ref+" 的档位是 "+strings.Join(m.Reasoning.Values, " / ")+" 之一", nil)
 			return
 		}
 	}
@@ -150,13 +150,13 @@ func (s *Server) postMemberGatewaySlot(c *gin.Context) {
 		ResetDuration: resetDuration,
 		Status:        "active",
 	}); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	TmPushUserSlotFromTruth(s.store, p.TenantID, target, string(slot))
 	log.Printf("gateway: 代配 tenant=%s admin=%s member=%s slot=%s ref=%s vk=%s",
 		p.TenantID, p.UserID, target, slot, body.Ref, vk.ID)
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // ensureGatewayVK 按名字查重复用（幂等）；没有才开。返回 VK 与它的明文。
@@ -266,7 +266,7 @@ func (s *Server) listGatewayKeys(c *gin.Context) {
 	}
 	rows, err := s.store.ListTenantGatewayKeys(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]gatewayKeyBody, 0, len(rows))
@@ -302,7 +302,7 @@ func (s *Server) listGatewayKeys(c *gin.Context) {
 			out = append(out, view)
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Keys []gatewayKeyBody `json:"keys"`
 	}{Keys: out})
 }
@@ -321,25 +321,25 @@ func (s *Server) putGatewayKey(c *gin.Context) {
 	}
 	target := strings.TrimSpace(c.Param("userId"))
 	if target == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "缺少成员 id", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "缺少成员 id", nil)
 		return
 	}
 	var body gatewayKeyWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if err := validateGatewayBudget(body.Budget); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
 		return
 	}
 	row, found, err := s.store.GetTenantGatewayKey(c.Request.Context(), p.TenantID, target)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeGatewayNotConfigured, "这位成员还没有代配 VK", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeGatewayNotConfigured, "这位成员还没有代配 VK", nil)
 		return
 	}
 	gw, err := s.store.gatewayClientFor(c.Request.Context(), p.TenantID)
@@ -372,10 +372,10 @@ func (s *Server) putGatewayKey(c *gin.Context) {
 			map[bool]string{true: "禁用", false: "启用"}[*body.Disable], p.TenantID, p.UserID, target, row.VkID)
 	}
 	if err := s.store.UpsertTenantGatewayKey(c.Request.Context(), row); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gatewayKeyBody{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gatewayKeyBody{
 		UserID: row.UserID, KeyFP: row.KeyFP,
 		BudgetMax: row.BudgetMax, ResetDuration: row.ResetDuration, Status: row.Status,
 	})
@@ -414,12 +414,12 @@ func (s *Server) getGatewayUsage(c *gin.Context) {
 	from, to := strings.TrimSpace(c.Query("from")), strings.TrimSpace(c.Query("to"))
 	rows, err := s.store.ListTenantGatewayKeys(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]gatewayUsageRow, 0, len(rows))
 	if len(rows) == 0 {
-		writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 			Rows []gatewayUsageRow `json:"rows"`
 		}{Rows: out})
 		return
@@ -437,7 +437,7 @@ func (s *Server) getGatewayUsage(c *gin.Context) {
 	if ModelCallUsageByKeyFP != nil {
 		localMap, err = ModelCallUsageByKeyFP(c.Request.Context(), p.TenantID, fps, from, to)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 	}
@@ -459,7 +459,7 @@ func (s *Server) getGatewayUsage(c *gin.Context) {
 		view.Delta.Calls = view.Gateway.Calls - view.Local.Calls
 		out = append(out, view)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Rows []gatewayUsageRow `json:"rows"`
 	}{Rows: out})
 }

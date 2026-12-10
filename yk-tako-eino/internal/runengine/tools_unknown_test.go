@@ -9,7 +9,7 @@ import (
 // unknownToolReplier 是幻觉工具调用的兜底（tools.go）：未装配工具的调用不再炸整场 run
 // （eino tool_node.go:928 上抛 not found in toolsNode indexes），改按「错误：」文本回注。
 func TestUnknownToolReplier(t *testing.T) {
-	out, err := unknownToolReplier(context.Background(), "bash", `{"command":"ls"}`)
+	out, err := UnknownToolReplier(context.Background(), "bash", `{"command":"ls"}`)
 	if err != nil {
 		t.Fatalf("handler 不该返回错误（错误也要变文本回注）: %v", err)
 	}

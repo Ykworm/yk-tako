@@ -145,7 +145,7 @@ func specByName(specs []AgentSpec, name string) (AgentSpec, bool) {
 // buildResumeAgent 按当前规格装配子代理，模型输入是档案里的消息再加一条新的 user。
 // 装配失败回错误文本，调用方这时还没占闸、也还没开新档案。
 func (h *agentSpecHandler) buildResumeAgent(ctx context.Context, spec AgentSpec, asm *subagentAssembly, history []*schema.Message, instruction string) (tool.InvokableTool, string) {
-	pool, err := resolveToolPool(ctx, spec, asm.base)
+	pool, err := ResolveToolPool(ctx, spec, asm.base)
 	if err != nil {
 		return nil, "错误：子代理 " + spec.Name + " 当前无法装配：" + err.Error()
 	}

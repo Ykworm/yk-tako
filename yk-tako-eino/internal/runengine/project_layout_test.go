@@ -12,7 +12,7 @@ import (
 // 新项目（容器不存在或为空）第一次使用时原地建布局：content/runtime 两棵树 + layout.json。
 func TestEnsureProjectLayoutInitializesNewProject(t *testing.T) {
 	root := t.TempDir()
-	content, runtimeDir, err := ensureProjectLayout(root, "t1", "ws_new")
+	content, runtimeDir, err := EnsureProjectLayout(root, "t1", "ws_new")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestEnsureProjectLayoutInitializesNewProject(t *testing.T) {
 		t.Fatalf("新布局不该要求迁移：needs=%v err=%v", needs, err)
 	}
 	// 幂等：第二次仍是同一对目录，不报错。
-	if c2, r2, err := ensureProjectLayout(root, "t1", "ws_new"); err != nil || c2 != content || r2 != runtimeDir {
+	if c2, r2, err := EnsureProjectLayout(root, "t1", "ws_new"); err != nil || c2 != content || r2 != runtimeDir {
 		t.Fatalf("第二次 ensure 不一致：%q %q %v", c2, r2, err)
 	}
 }
@@ -54,7 +54,7 @@ func TestEnsureProjectLayoutRejectsLegacyContainer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(container, ".media", "a.png"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ensureProjectLayout(root, "t1", "ws_old"); !errors.Is(err, errProjectLayoutUnmigrated) {
+	if _, _, err := EnsureProjectLayout(root, "t1", "ws_old"); !errors.Is(err, errProjectLayoutUnmigrated) {
 		t.Fatalf("存量容器应被拒：%v", err)
 	}
 	needs, err := projectLayoutNeedsMigration(root, "t1", "ws_old")
@@ -77,7 +77,7 @@ func TestEnsureProjectLayoutEmptyContainerIsNew(t *testing.T) {
 	if err := os.MkdirAll(container, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ensureProjectLayout(root, "t1", "ws_empty"); err != nil {
+	if _, _, err := EnsureProjectLayout(root, "t1", "ws_empty"); err != nil {
 		t.Fatalf("空容器应可初始化：%v", err)
 	}
 }
@@ -119,7 +119,7 @@ func TestMediaPlaceholderReadsRuntimeMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, runtimeDir, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	content, runtimeDir, err := EnsureProjectLayout(root, testOwner.TenantID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestMediaPlaceholderReadsRuntimeMedia(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(content, "notes.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runCtx := withWorkspace(withPrincipal(ctx, testOwner), WorkspaceRef{
+	runCtx := WithWorkspace(withPrincipal(ctx, testOwner), WorkspaceRef{
 		TenantID: testOwner.TenantID, Root: content, RuntimeRoot: runtimeDir,
 		TenantRoot: root, WorkspaceID: ws.ID,
 	})
@@ -160,7 +160,7 @@ func TestMediaPlaceholderReadsRuntimeMedia(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(container, ".media", "b.png"), []byte("png"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	legacyCtx := withWorkspace(withPrincipal(ctx, testOwner), WorkspaceRef{
+	legacyCtx := WithWorkspace(withPrincipal(ctx, testOwner), WorkspaceRef{
 		TenantID: testOwner.TenantID, Root: root, TenantRoot: root, WorkspaceID: legacy.ID,
 	})
 	if _, err := resolveReadMediaPath(legacyCtx, s, root, root, "workspaces/"+legacy.ID+"/.media/b.png"); err == nil {
@@ -173,7 +173,7 @@ func TestMediaPlaceholderReadsRuntimeMedia(t *testing.T) {
 func TestRuntimeOutputDir(t *testing.T) {
 	fallback := t.TempDir()
 	runtimeRoot := t.TempDir()
-	ctx := withWorkspace(context.Background(), WorkspaceRef{Root: fallback, RuntimeRoot: runtimeRoot})
+	ctx := WithWorkspace(context.Background(), WorkspaceRef{Root: fallback, RuntimeRoot: runtimeRoot})
 	phys, rel := runtimeOutputDir(ctx, fallback, "bash")
 	if phys != filepath.Join(runtimeRoot, "tmp", "bash") || rel != "runtime/tmp/bash" {
 		t.Fatalf("项目布局不符：phys=%s rel=%s", phys, rel)
@@ -183,7 +183,7 @@ func TestRuntimeOutputDir(t *testing.T) {
 		t.Fatalf("纯会话布局不符：phys=%s rel=%s", phys, rel)
 	}
 	callRoot := filepath.Join(runtimeRoot, "flows", "fl_x", "fe_x", "calls", "fc_x")
-	spillCtx := withWorkspace(context.Background(), WorkspaceRef{
+	spillCtx := WithWorkspace(context.Background(), WorkspaceRef{
 		Root: filepath.Join(fallback, "content"), RuntimeRoot: runtimeRoot, CallSpillRoot: callRoot,
 	})
 	phys, rel = runtimeOutputDir(spillCtx, fallback, "search")
@@ -192,7 +192,7 @@ func TestRuntimeOutputDir(t *testing.T) {
 	if phys != wantPhys || rel != wantRel {
 		t.Fatalf("CallSpillRoot 布局不符：phys=%s rel=%s", phys, rel)
 	}
-	box := newNoteBox("", RunID("fc_x"), 0)
+	box := NewNoteBox("", RunID("fc_x"), 0)
 	relPath, ok := spillNote(spillCtx, fallback, box, ".tako/search", "full search body")
 	if !ok || !strings.HasPrefix(relPath, wantRel+"/") {
 		t.Fatalf("CallSpill spillNote = %q ok=%v", relPath, ok)
@@ -210,7 +210,7 @@ func TestEnsureProjectLayoutConcurrentFirstUse(t *testing.T) {
 	errs := make(chan error, pairs*2)
 	for i := 0; i < pairs; i++ {
 		go func() {
-			_, _, err := ensureProjectLayout(root, "t1", "ws_race")
+			_, _, err := EnsureProjectLayout(root, "t1", "ws_race")
 			errs <- err
 		}()
 		go func() {

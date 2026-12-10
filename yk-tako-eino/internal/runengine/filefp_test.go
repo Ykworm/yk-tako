@@ -86,7 +86,7 @@ func TestFingerprintWeakFallback(t *testing.T) {
 // ── 基准表 ────────────────────────────────────────────────────────────────
 
 func TestFileBaselineAgentIsolation(t *testing.T) {
-	b := newFileBaseline()
+	b := NewFileBaseline()
 	fp := Fingerprint{Mtime: time.Unix(1, 0), Size: 3, SHA256: "aa"}
 	b.set("root", "/x/a.md", fp)
 	if _, ok := b.get("root", "/x/a.md"); !ok {
@@ -295,7 +295,7 @@ func TestFileLockHolderHelper(t *testing.T) {
 
 func writeToolFor(t *testing.T, root string) tool.InvokableTool {
 	t.Helper()
-	raw, err := newWriteFileTool(root)
+	raw, err := NewWriteFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func writeToolFor(t *testing.T, root string) tool.InvokableTool {
 
 func readToolFor(t *testing.T, root string) tool.InvokableTool {
 	t.Helper()
-	raw, err := newReadFileTool(root)
+	raw, err := NewReadFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestWriteFileRequiresPriorRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := writeToolFor(t, root)
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	_, err := it.InvokableRun(ctx, `{"path":"a.txt","content":"new"}`)
 	if err == nil || !strings.Contains(err.Error(), "read_file") {
 		t.Fatalf("没读过就写应被拒（要指引用 read_file），实际 err=%v", err)
@@ -337,7 +337,7 @@ func TestWriteFileRejectsChangedContent(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	readToolFor(t, root).InvokableRun(ctx, `{"path":"a.txt"}`) // 建基准
 	// 外部写者（bash / 另一个 agent）改了内容
 	if err := os.WriteFile(p, []byte("other"), 0o644); err != nil {
@@ -364,7 +364,7 @@ func TestWriteFileRejectsDeletedFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	readToolFor(t, root).InvokableRun(ctx, `{"path":"a.txt"}`)
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
@@ -394,7 +394,7 @@ func TestEditCarriesForeignChange(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 	readToolFor(t, root).InvokableRun(ctx, `{"path":"f.txt"}`) // A 读 v0（建基准）
 
 	// B（外部写者 / bash）在 A 读之后改了第 10 行
@@ -405,7 +405,7 @@ func TestEditCarriesForeignChange(t *testing.T) {
 	}
 
 	// A 用 edit_file 改第 50 行 → 应当**同时**保留 B 的第 10 行改动
-	rawEdit, err := newEditFileTool(root)
+	rawEdit, err := NewEditFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestEditCarriesForeignChange(t *testing.T) {
 
 	// 反面：B 改的正是 A 的锚点那段 → A 的 edit_file 报「没有这段内容」。
 	// （锚点是**子串**匹配，所以 B 得把那段整个换掉、不能让锚点还留在里面。）
-	rawEdit2, _ := newEditFileTool(root)
+	rawEdit2, _ := NewEditFileTool(root)
 	it2 := rawEdit2.(tool.InvokableTool)
 	anchorGone := append([]string(nil), gotLines...)
 	anchorGone[20] = "B-TOOK-THIS-LINE-OVER"

@@ -17,7 +17,7 @@ import (
 
 // bashTestCtx 造一个带 noteBox 的 ctx：落盘目录名与序号都由它决定，测试才有确定字节。
 func bashTestCtx() context.Context {
-	return withNoteBox(context.Background(), newNoteBox("s_bash", "r_bash", 0))
+	return WithNoteBox(context.Background(), NewNoteBox("s_bash", "r_bash", 0))
 }
 
 // 小输出：字节与今天逐字不变（不落盘、不追加提示行）。
@@ -66,16 +66,16 @@ func TestBashKeepsTailAndSpillsWhole(t *testing.T) {
 // 装不下全文：把落盘上限调到很小，超了就**删文件、不报路径**（dsh 的 discardSpill 纪律）。
 func TestBashSpillDiscardedWhenWholeDoesNotFit(t *testing.T) {
 	root := t.TempDir()
-	c := &tailCollector{
-		cap:      100,
-		spillCap: 1024,
-		spill:    &bashSpill{dirRel: ".tako/bash/r_x", dirAbs: filepath.Join(root, ".tako", "bash", "r_x"), seq: 1},
-		ext:      "out",
+	c := &TailCollector{
+		Cap:      100,
+		SpillCap: 1024,
+		Spill:    &BashSpill{DirRel: ".tako/bash/r_x", DirAbs: filepath.Join(root, ".tako", "bash", "r_x"), Seq: 1},
+		Ext:      "out",
 	}
 	c.Write([]byte(strings.Repeat("y", 2000)))
-	c.closeSpill()
-	if c.relPath != "" {
-		t.Fatalf("装不下全文不该报路径: %q", c.relPath)
+	c.CloseSpill()
+	if c.RelPath != "" {
+		t.Fatalf("装不下全文不该报路径: %q", c.RelPath)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".tako", "bash", "r_x", "1.out")); !os.IsNotExist(err) {
 		t.Fatalf("装不下全文就该把文件删掉: %v", err)

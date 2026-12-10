@@ -289,22 +289,22 @@ func (s *Server) getSkills(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if sqliteDB(s.store.db) {
-		writeEnvelope(c, http.StatusOK, codeOK, "", skillsResponse(nil, nil, nil, tenantStorageRoot(s.mediaRoot, p.TenantID)))
+	if SqliteDB(s.store.db) {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", skillsResponse(nil, nil, nil, TenantStorageRoot(s.mediaRoot, p.TenantID)))
 		return
 	}
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	rows, invalid, err := s.store.ListSkills(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	disabled, err := s.store.ListSkillDisables(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillsResponse(rows, invalid, disabled, tenantStorageRoot(s.mediaRoot, p.TenantID)))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillsResponse(rows, invalid, disabled, TenantStorageRoot(s.mediaRoot, p.TenantID)))
 }
 
 // skillDetailData 是 GET /api/skills/:name 的 data：目录条目 + 盘上正文。
@@ -345,11 +345,11 @@ func (s *Server) getSkill(c *gin.Context) {
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	row, found, err := s.store.GetSkill(ctx, p.TenantID, c.Param("name"))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
 		return
 	}
 	body, err := os.ReadFile(row.Path)
@@ -357,16 +357,16 @@ func (s *Server) getSkill(c *gin.Context) {
 		// 行在、盘上没了（手工删目录还没重扫）：这是表与盘的失步，不是「查无此技能」，
 		// 回 404 会教用户以为名字错了。照实 500，日志里带路径。
 		log.Printf("GET /api/skills/%s: 读正文失败 path=%s: %v", row.Name, row.Path, err)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	disabled, err := s.store.ListSkillDisables(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillDetailData{
-		Skill: skillBodyOf(row, disabled, tenantStorageRoot(s.mediaRoot, p.TenantID)),
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillDetailData{
+		Skill: skillBodyOf(row, disabled, TenantStorageRoot(s.mediaRoot, p.TenantID)),
 		Body:  string(body),
 	})
 }
@@ -391,21 +391,21 @@ func (s *Server) patchSkill(c *gin.Context) {
 	}
 	var in patchSkillBody
 	if err := c.ShouldBindJSON(&in); err != nil || in.Enabled == nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, `请求体要是 {"enabled":true|false}`, nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, `请求体要是 {"enabled":true|false}`, nil)
 		return
 	}
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	row, found, err := s.store.GetSkill(ctx, p.TenantID, c.Param("name"))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
 		return
 	}
 	if err := s.store.SetSkillDisabled(ctx, p.TenantID, row.Name, *in.Enabled); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 目录是下一场 run 的派生输入：别的端不重拉就会继续把禁用项拼进去。
@@ -414,7 +414,7 @@ func (s *Server) patchSkill(c *gin.Context) {
 	if !*in.Enabled {
 		disabled[row.Name] = true
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"skill": skillBodyOf(row, disabled, tenantStorageRoot(s.mediaRoot, p.TenantID))})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"skill": skillBodyOf(row, disabled, TenantStorageRoot(s.mediaRoot, p.TenantID))})
 }
 
 // skillCheckData 是 GET /api/skills/:name/check 的 data（doc/52 §6.1 / D1）。
@@ -443,15 +443,15 @@ func (s *Server) getSkillCheck(c *gin.Context) {
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	row, found, err := s.store.GetSkill(ctx, p.TenantID, c.Param("name"))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillCheckData{
-		Dependencies: skillDependencies(parseSkillRequires(row.Requires), tenantStorageRoot(s.mediaRoot, p.TenantID)),
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillCheckData{
+		Dependencies: skillDependencies(parseSkillRequires(row.Requires), TenantStorageRoot(s.mediaRoot, p.TenantID)),
 		CheckedOn:    "host",
 	})
 }

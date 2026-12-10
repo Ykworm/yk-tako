@@ -191,7 +191,7 @@ func (CleanerState) TableName() string { return "cleaner_state" }
 
 // CreateWorkspace 插入一行。id 用 ws_ 前缀。tenant 和 user 由调用方从 token 传入，不从请求体取。
 func (s *Store) CreateWorkspace(ctx context.Context, tenantID, userID, name string) (Workspace, error) {
-	id, err := newRowID("ws_")
+	id, err := NewRowID("ws_")
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -397,17 +397,17 @@ func (s *Store) DeleteWorkspaceCascade(ctx context.Context, tenantID, userID, id
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// doc/92 §13.2：workspace 行 NOWAIT → publication advisory try → 共享 flock try。
 		// flock 持有到软删事务提交，blocked 的 succeeded Flow 也必须证明没有旧发布者写盘。
-		if err := tryLockWorkspacePublicationTx(tx, id); err != nil {
+		if err := TryLockWorkspacePublicationTx(tx, id); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrWorkspaceNotFound
 			}
 			return err
 		}
-		lockPath, err := workspacePublicationLockPath(s.workspaceRoot, tenantID, id)
+		lockPath, err := WorkspacePublicationLockPath(s.workspaceRoot, tenantID, id)
 		if err != nil {
 			return err
 		}
-		unlock, err = lockWorkspacePublicationFile(lockPath)
+		unlock, err = LockWorkspacePublicationFile(lockPath)
 		if err != nil {
 			return err
 		}
@@ -704,7 +704,7 @@ func (s *Store) SessionKind(ctx context.Context, id SessionID) (string, error) {
 func (s *Store) EnsureDefaultWorkspace(ctx context.Context, tenantID, userID string) (Workspace, error) {
 	var found Workspace
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		row, err := findDefaultWorkspace(tx, tenantID, userID)
+		row, err := FindDefaultWorkspace(tx, tenantID, userID)
 		if err != nil {
 			return err
 		}
@@ -715,7 +715,7 @@ func (s *Store) EnsureDefaultWorkspace(ctx context.Context, tenantID, userID str
 		if err := tx.SavePoint("default_ws").Error; err != nil {
 			return err
 		}
-		id, err := newRowID("ws_")
+		id, err := NewRowID("ws_")
 		if err != nil {
 			return err
 		}
@@ -726,13 +726,13 @@ func (s *Store) EnsureDefaultWorkspace(ctx context.Context, tenantID, userID str
 			CreatedAt: now, TouchedAt: now,
 		}
 		if err := tx.Create(&row).Error; err != nil {
-			if !isUniqueViolation(err) {
+			if !IsUniqueViolation(err) {
 				return err
 			}
 			if rb := tx.RollbackTo("default_ws").Error; rb != nil {
 				return rb
 			}
-			row, err = findDefaultWorkspace(tx, tenantID, userID)
+			row, err = FindDefaultWorkspace(tx, tenantID, userID)
 			if err != nil {
 				return err
 			}
@@ -746,7 +746,7 @@ func (s *Store) EnsureDefaultWorkspace(ctx context.Context, tenantID, userID str
 	return found, err
 }
 
-func findDefaultWorkspace(tx *gorm.DB, tenantID, userID string) (Workspace, error) {
+func FindDefaultWorkspace(tx *gorm.DB, tenantID, userID string) (Workspace, error) {
 	var rows []Workspace
 	err := tx.Where("tenant_id = ? AND user_id = ? AND is_default = ?", tenantID, userID, true).
 		Limit(1).Find(&rows).Error
@@ -976,14 +976,17 @@ func WithStartupDDLLock(db *gorm.DB, fn func(tx *gorm.DB) error) error {
 	return withStartupDDLLock(db, fn)
 }
 
-// MigrateSchema 是 app/cmd 的组合入口：在 DDL 锁内跑 autoMigrateLocked，再 EnsureFlowV2Schema。
+// MigrateSchema 是 core 的迁移入口：在 DDL 锁内跑 autoMigrateLocked。
+// flow 族 schema 不在这里建：由 app.Migrate / app.OpenStore 在 core 迁移之后调
+// flow.MigrateSchema（拆包第 1 拆 D-G）。core 不得 import flow，故此处不调用。
 func MigrateSchema(ctx context.Context, db *gorm.DB, hooks MigrationHooks) error {
 	if err := withStartupDDLLock(db, func(tx *gorm.DB) error {
 		return autoMigrateLocked(tx, hooks)
 	}); err != nil {
 		return err
 	}
-	return EnsureFlowV2Schema(ctx, db)
+	// flow 族 schema 由 app.Migrate / app.OpenStore 在 core 迁移之后建（core 不得 import flow）。
+	return nil
 }
 
 // autoMigrate 从九个 struct 建表（dev 迁移方式，待定项①已裁：AutoMigrate 够用，无迁移文件；
@@ -1006,8 +1009,8 @@ func autoMigrate(db *gorm.DB, hooks ...MigrationHooks) error {
 	}); err != nil {
 		return err
 	}
-	// Flow 使用独立 DDL 锁与显式 schema；空库直建，发现 v1/混合库拒绝静默改写。
-	return EnsureFlowV2Schema(context.Background(), db)
+	// flow 族 schema 由 app.Migrate / app.OpenStore 在 core 迁移之后建（core 不得 import flow）。
+	return nil
 }
 
 func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
@@ -1088,10 +1091,7 @@ func autoMigrateLocked(db *gorm.DB, hooks MigrationHooks) error {
 		return err
 	}
 	// Flow 四表禁止 AutoMigrate：doc/92 的 flow_v2_schema.sql 是唯一 DDL 真源。
-	// 这里只补 Task↔Flow 横切字段；Flow schema 由 autoMigrate 在外层 DDL 事务提交后创建。
-	if err := migrateFlowHandoffSchema(db); err != nil {
-		return err
-	}
+	// Task↔Flow 横切字段与 Flow schema 均由 flow.MigrateSchema 负责（拆包第 1 拆上移）。
 	if hooks.DialogueConstraints != nil {
 		if err := hooks.DialogueConstraints(db); err != nil {
 			return err
@@ -1229,7 +1229,7 @@ WHERE is_default`).Error
 
 // newRowID 生成行级代理主键：前缀 + ULID（同 s_/r_ 的铸法）。
 // 记忆写入口用 memoryRowID（同一字节格式）。迁移工具仍走这里。
-func newRowID(prefix string) (string, error) {
+func NewRowID(prefix string) (string, error) {
 	id, err := ulid.New(ulid.Now(), rand.Reader)
 	if err != nil {
 		return "", err

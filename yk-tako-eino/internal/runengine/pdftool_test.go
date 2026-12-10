@@ -34,12 +34,12 @@ func TestReadPDFTextTool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rawTool, err := newReadPDFTextTool(nil, root)
+	rawTool, err := NewReadPDFTextTool(nil, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	it := rawTool.(tool.InvokableTool)
-	ctx := withNoteBox(context.Background(), newNoteBox("s8", "r8", 1))
+	ctx := WithNoteBox(context.Background(), NewNoteBox("s8", "r8", 1))
 	buf := captureLog(t)
 
 	out, err := it.InvokableRun(ctx, `{"path":"a8.pdf"}`)

@@ -710,7 +710,7 @@ func (s *Server) postSkillsRescan(c *gin.Context) {
 		return
 	}
 	if roleRank(p.Role) < roleRank("admin") {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	root := tenantSkillsRoot(s.mediaRoot, p.TenantID)
@@ -725,10 +725,10 @@ func (s *Server) postSkillsRescan(c *gin.Context) {
 		return err
 	})
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", res)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", res)
 }
 
 // postSystemSkillsRescan 是系统管理员的全量重扫：扫系统根 + 每个租户根，比对全部行。
@@ -746,7 +746,7 @@ func (s *Server) postSystemSkillsRescan(c *gin.Context, p principal, ctx context
 	roots := []skillScanRoot{}
 	tenantIDs, err := s.store.ListTenantIDs(ctx)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	for _, tid := range tenantIDs {
@@ -773,16 +773,16 @@ func (s *Server) postSystemSkillsRescan(c *gin.Context, p principal, ctx context
 		return err
 	})
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", res)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", res)
 }
 
 // tenantSkillsRoot 算租户技能根：<workspace>/tenants/<tid>/skills（doc/52 §4.2）。
 // 真身放租户根，项目删除时不会带走它。
 func tenantSkillsRoot(workspaceRoot, tenantID string) string {
-	return filepath.Join(tenantStorageRoot(workspaceRoot, tenantID), "skills")
+	return filepath.Join(TenantStorageRoot(workspaceRoot, tenantID), "skills")
 }
 
 // withSkillLock 在库级分布式锁下跑一段临界区（doc/52 §3 D27）。

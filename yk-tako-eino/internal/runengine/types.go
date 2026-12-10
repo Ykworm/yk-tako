@@ -119,3 +119,49 @@ type TurnEntry struct {
 	Model      string            // 产出该条目的模型生效 ref（T3-1b 填）
 	Usage      *UsageBill        // assistant 轮：本枪 provider 账单（doc/27 A3 落终稿行 payload 列用）
 }
+
+// ---- Flow 执行模式与联网策略词汇（拆包第 1 拆从 flow_types.go/flow_api.go 挪入）----
+// POST /api/runs 的 executionMode/networkMode 是 core 请求字段，词表与校验归 core；
+// flow 包从 core 引用。值与判定逻辑一字未动。
+
+const (
+	RunModeAgent = "agent"
+	RunModeFlow  = "flow"
+)
+
+// FlowNetPolicy 三档联网策略（施工包 §4.1）。FlowNetFull = 完全访问。
+const (
+	FlowNetFull       = "full"
+	FlowNetAutonomous = "autonomous"
+	FlowNetAskEach    = "ask_each"
+)
+
+// ValidExecutionMode 校验 POST /api/runs 的 executionMode；空值 = agent。
+func ValidExecutionMode(mode string) (string, bool) {
+	switch mode {
+	case "", RunModeAgent, RunModeFlow:
+		if mode == "" {
+			return RunModeAgent, true
+		}
+		return mode, true
+	default:
+		return "", false
+	}
+}
+
+// StartFlowToolName 是 Flow 规划 run 的唯一工具名；ReadFlowToolName 是 Flow 现场读取工具名。
+// 工具名是模型可见的契约词表，归 core；flow 包从 core 引用。
+const StartFlowToolName = "start_flow"
+const ReadFlowToolName = "read_flow"
+
+// ValidNetworkMode 校验 POST /api/runs 的 networkMode；空值 = 默认自主模式。
+func ValidNetworkMode(mode string) (string, bool) {
+	switch mode {
+	case "":
+		return FlowNetAutonomous, true
+	case FlowNetFull, FlowNetAutonomous, FlowNetAskEach:
+		return mode, true
+	default:
+		return "", false
+	}
+}

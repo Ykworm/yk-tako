@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // TestRevisionCommandNormalize 钉住修订命令的纯校验与哈希：空命令拒绝、顺序不影响哈希、
@@ -289,7 +287,7 @@ func TestExpireTaskInputs(t *testing.T) {
 			t.Fatalf("问题 %s 状态 = %s, want stale", q.ID, got.Status)
 		}
 	}
-	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, notifKindTaskFailed); got != 1 {
+	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, NotifKindTaskFailed); got != 1 {
 		t.Fatalf("task_failed 通知 = %d, want 1", got)
 	}
 	// 收口后再答：行已是 stale 且过了截止，要回「过期」而不是「答过了」。
@@ -410,93 +408,3 @@ func TestTaskAttention(t *testing.T) {
 	}
 }
 
-// TestPlanReviewClaim 钉住计划复核的认领边界（施工包 §6.3）：组 active+plan_hold 才造协调 run；
-// 暂停已解除/组不 active 时通知直接 consumed，不写 delivery_status。
-func TestPlanReviewClaim(t *testing.T) {
-	s := newTestStore(t, testLease, testTTL)
-	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "pr-claim"), planEnv{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	orchID := resp.OrchestrationID
-	var taskID string
-	if err := s.db.Raw(`SELECT id FROM agent_tasks WHERE orchestration_id = ? AND task_key = ?`,
-		orchID, "A").Scan(&taskID).Error; err != nil {
-		t.Fatal(err)
-	}
-	insert := func(dedup string) AgentNotification {
-		t.Helper()
-		n := AgentNotification{
-			TenantID: testOwner.TenantID, OrchestrationID: orchID, TaskID: taskID,
-			ReceiverSessionID: sessID, Kind: notifKindPlanReviewRequired,
-			DedupKey: dedup, Status: notifStatusPending,
-		}
-		var id string
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			if err := s.insertNotificationTx(tx, n); err != nil {
-				return err
-			}
-			return tx.Raw(`SELECT id FROM agent_notifications WHERE dedup_key = ?`, dedup).Scan(&id).Error
-		}); err != nil {
-			t.Fatal(err)
-		}
-		n.ID = id
-		return n
-	}
-
-	// 未暂停 / 已解除：认领直接 consumed，不造 run。
-	n0 := insert("pr:off")
-	ts := &TaskScheduler{store: s}
-	if launch := ts.claimNotification(ctx, n0.ID); launch != nil {
-		t.Fatalf("未暂停也造了协调 run")
-	}
-	if st, _ := notifStatus(t, s, n0.ID); st != notifStatusConsumed {
-		t.Fatalf("未暂停通知状态 = %s, want consumed", st)
-	}
-
-	// active + plan_hold：认领成功，组 delivery_status 不变。
-	if err := s.db.Exec(`UPDATE agent_orchestrations SET plan_hold = true WHERE id = ?`, orchID).Error; err != nil {
-		t.Fatal(err)
-	}
-	n1 := insert("pr:on")
-	launch := ts.claimNotification(ctx, n1.ID)
-	if launch == nil || launch.Kind != notifKindPlanReviewRequired {
-		t.Fatalf("暂停中认领 = %+v", launch)
-	}
-	var delivery string
-	if err := s.db.Raw(`SELECT delivery_status FROM agent_orchestrations WHERE id = ?`, orchID).
-		Scan(&delivery).Error; err != nil {
-		t.Fatal(err)
-	}
-	if delivery != "" {
-		t.Fatalf("计划复核改了 delivery_status = %q", delivery)
-	}
-	// 输入带图与决策约定。
-	var input string
-	if err := s.db.Raw(`SELECT text FROM run_model_messages WHERE run_id = ? AND seq = 1`, launch.RunID).
-		Scan(&input).Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"plan_review_required", "continue_orchestration", "revise_orchestration", "当前图"} {
-		if !strings.Contains(input, want) {
-			t.Fatalf("协调输入缺 %q：\n%s", want, input)
-		}
-	}
-	// complete → 只消费通知，不动组交付状态；plan_hold 仍由 continue/revision 清。
-	setRunStatus(t, s, launch.RunID, "complete")
-	if err := s.ReconcileDeliveryRun(ctx, launch.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := notifStatus(t, s, n1.ID); st != notifStatusConsumed {
-		t.Fatalf("复核 run 完成后通知状态 = %s, want consumed", st)
-	}
-	var o AgentOrchestration
-	if err := s.db.Where("id = ?", orchID).Take(&o).Error; err != nil {
-		t.Fatal(err)
-	}
-	if !o.PlanHold || o.DeliveryStatus != "" {
-		t.Fatalf("复核后组 = hold %v delivery %q（未作决定应保持暂停）", o.PlanHold, o.DeliveryStatus)
-	}
-}

@@ -31,7 +31,7 @@ func withPrincipal(ctx context.Context, p principal) context.Context {
 	return context.WithValue(ctx, principalKey, p)
 }
 
-func principalFromCtx(ctx context.Context) (principal, bool) {
+func PrincipalFromCtx(ctx context.Context) (principal, bool) {
 	p, ok := ctx.Value(principalKey).(principal)
 	return p, ok && p.UserID != ""
 }
@@ -73,7 +73,7 @@ type WorkspaceRef struct {
 	Reserve func(adding int) (func(), error)
 }
 
-func withWorkspace(ctx context.Context, ref WorkspaceRef) context.Context {
+func WithWorkspace(ctx context.Context, ref WorkspaceRef) context.Context {
 	return context.WithValue(ctx, workspaceKey, ref)
 }
 
@@ -90,13 +90,13 @@ func activeRoot(ctx context.Context, fallback string) string {
 }
 
 // tenantStorageRoot 是一个租户在 workspace 下的目录。存储上限数这整棵树，不单数一场会话。
-func tenantStorageRoot(root, tenantID string) string {
+func TenantStorageRoot(root, tenantID string) string {
 	return filepath.Join(root, "tenants", tenantID)
 }
 
 // workspaceDir 算出项目目录，不创建它。id 只允许单段路径，避免从库里的值走出去。
 // 删除用它做 RemoveAll：目录还没建过时，删一个不存在的路径也成功。
-func workspaceDir(root, tenantID, workspaceID string) (string, error) {
+func WorkspaceDir(root, tenantID, workspaceID string) (string, error) {
 	if root == "" || tenantID == "" || workspaceID == "" || workspaceID == "." || workspaceID == ".." ||
 		strings.ContainsRune(workspaceID, os.PathSeparator) || strings.ContainsRune(workspaceID, '/') {
 		return "", os.ErrInvalid
@@ -107,7 +107,7 @@ func workspaceDir(root, tenantID, workspaceID string) (string, error) {
 // workspaceRoot 把挂了项目的会话的作业根落到 <root>/tenants/<tenant>/workspaces/<wid>/。
 // 目录在第一场 run 起跑时建。
 func workspaceRoot(root, tenantID, workspaceID string) (string, error) {
-	dir, err := workspaceDir(root, tenantID, workspaceID)
+	dir, err := WorkspaceDir(root, tenantID, workspaceID)
 	if err != nil {
 		return "", err
 	}
@@ -127,7 +127,7 @@ func runWorkspace(ctx context.Context, w *Worker, tenantID string, sessionID Ses
 		return "", "", "", err
 	}
 	if wid != "" {
-		content, runtime, err := ensureProjectLayout(w.workspace, tenantID, wid)
+		content, runtime, err := EnsureProjectLayout(w.workspace, tenantID, wid)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -247,7 +247,7 @@ ON CONFLICT (tenant_id, day) DO UPDATE SET tokens = tenant_usage_daily.tokens + 
 
 // trySubagentSlot 按租户占一个子代理槽。store 没有 redis 或 ctx 没有身份时直接放行，单测的进程内 sem 仍有效。
 func (s *Store) trySubagentSlot(ctx context.Context) (bool, error) {
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok || s.rdb == nil {
 		return true, nil
 	}
@@ -269,7 +269,7 @@ func (s *Store) trySubagentSlot(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) releaseSubagentSlot(ctx context.Context) {
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok || s.rdb == nil {
 		return
 	}

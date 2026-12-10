@@ -164,7 +164,7 @@ func (h *toolSearchHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMod
 		return ctx, runCtx, fmt.Errorf("toolsearch: 装配 %s 失败: %w", toolSearchToolName, err)
 	}
 	// 与其余一手工具同一条错误回注语义：工具错误变成 `错误：...` 结果，run 继续。
-	runCtx.Tools = append(runCtx.Tools, wrapToolErrors(ts))
+	runCtx.Tools = append(runCtx.Tools, WrapToolErrors(ts))
 	log.Printf("toolsearch: catalog=%d deferred=%d", len(box.catalog), len(box.deferred))
 	return context.WithValue(ctx, toolSearchBoxKey{}, box), runCtx, nil
 }

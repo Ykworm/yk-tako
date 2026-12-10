@@ -51,7 +51,7 @@ func (s *Store) TaskArtifact(ctx context.Context, p principal, taskID, path stri
 	if err := s.db.WithContext(ctx).Where("id = ?", t.OrchestrationID).Take(&o).Error; err != nil {
 		return nil, err
 	}
-	if t.ResultRevision == 0 || parseTaskResult(t.Result) == nil {
+	if t.ResultRevision == 0 || ParseTaskResult(t.Result) == nil {
 		return nil, errArtifactUnreadable
 	}
 	g, err := s.workspaceGroupHandle(o)
@@ -75,9 +75,9 @@ func (s *Store) TaskArtifact(ctx context.Context, p principal, taskID, path stri
 // getTaskArtifact = GET /api/tasks/:id/artifact?path=…（施工包 §4.4）。
 // 成功回原始字节 + Content-Type（已知扩展名按媒体表，其余按内容嗅探），不进 JSON 信封。
 func (s *Server) getTaskArtifact(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	path := c.Query("path")
@@ -86,7 +86,7 @@ func (s *Server) getTaskArtifact(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	mime := mediaMimeByExt[strings.ToLower(filepath.Ext(path))]
@@ -139,7 +139,7 @@ func (s *Store) RetryTaskPublication(ctx context.Context, p principal, taskID st
 		return publicationRetryView{}, nil, errTaskNotRepublishable
 	}
 	// 结果有效性（事务外）：当前版本必须已提交且不可变结果完整，丢失 = 117110。
-	if pre.ResultRevision == 0 || parseTaskResult(pre.Result) == nil {
+	if pre.ResultRevision == 0 || ParseTaskResult(pre.Result) == nil {
 		return publicationRetryView{}, nil, errArtifactUnreadable
 	}
 	g, err := s.workspaceGroupHandle(o)
@@ -236,7 +236,7 @@ func (s *Store) RetryTaskPublication(ctx context.Context, p principal, taskID st
 			Where("id = ? AND status = ?", t.ID, agentTaskStatusBlocked).
 			Updates(map[string]any{
 				"status": agentTaskStatusRunning, "current_run_id": string(runID),
-				"error_code": "", "error_message": "", "finished_at": nil, "updated_at": nowUTC(),
+				"error_code": "", "error_message": "", "finished_at": nil, "updated_at": NowUTC(),
 			})
 		if res.Error != nil {
 			return res.Error
@@ -248,7 +248,7 @@ func (s *Store) RetryTaskPublication(ctx context.Context, p principal, taskID st
 			if err := tx.Model(&AgentOrchestration{}).
 				Where("id = ? AND publication_status = ?", locked.ID, publicationStatusBlocked).
 				Updates(map[string]any{
-					"publication_status": "", "publication_error_code": "", "updated_at": nowUTC(),
+					"publication_status": "", "publication_error_code": "", "updated_at": NowUTC(),
 				}).Error; err != nil {
 				return err
 			}
@@ -258,7 +258,7 @@ func (s *Store) RetryTaskPublication(ctx context.Context, p principal, taskID st
 		if err != nil {
 			return err
 		}
-		if err := s.runliveStart(ctx, runID, 1, string(start)); err != nil {
+		if err := s.RunliveStart(ctx, runID, 1, string(start)); err != nil {
 			return err
 		}
 		claim = &agentTaskClaim{
@@ -289,15 +289,15 @@ func (s *Store) RetryTaskPublication(ctx context.Context, p principal, taskID st
 // run 行（epoch 1、租约走 DB 时钟）→ mh seq1 user 行 → runlog user 行（internal=false，
 // 与首次领取同口径：执行指令对执行 session 的账本是正常内容）。旧 run 与旧账本行不动。
 func (s *Store) insertPublicationRetryRun(tx *gorm.DB, t AgentTask, sessID SessionID, input string) (RunID, error) {
-	runID, err := newRunID()
+	runID, err := NewRunID()
 	if err != nil {
 		return "", err
 	}
-	msgID, err := newRowID("msg_")
+	msgID, err := NewRowID("msg_")
 	if err != nil {
 		return "", err
 	}
-	logID, err := newRowID("rl_")
+	logID, err := NewRowID("rl_")
 	if err != nil {
 		return "", err
 	}
@@ -373,13 +373,13 @@ func publicationErrorText(code string) string {
 //	404 117001；403 111203（viewer，中间件）；409 117112 现在不能重新发布；
 //	409 117110 结果产物已不可读取；429 113001 租户容量满
 func (s *Server) retryTaskPublication(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	if s.tasks == nil || s.tasks.assembleTask == nil || s.worker == nil {
-		internal(c, errors.New("task scheduler not attached"))
+		InternalError(c, errors.New("task scheduler not attached"))
 		return
 	}
 	view, claim, err := s.store.RetryTaskPublication(c.Request.Context(), p, c.Param("id"))
@@ -387,7 +387,7 @@ func (s *Server) retryTaskPublication(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	status := http.StatusOK
@@ -395,5 +395,5 @@ func (s *Server) retryTaskPublication(c *gin.Context) {
 		status = http.StatusAccepted
 		s.tasks.launchTaskRun(c.Request.Context(), *claim)
 	}
-	writeEnvelope(c, status, codeOK, "", view)
+	WriteEnvelope(c, status, codeOK, "", view)
 }

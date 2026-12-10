@@ -3,7 +3,6 @@ package runengine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -62,7 +61,7 @@ func withRunProfile(ctx context.Context, p *RunProfile) context.Context {
 	return context.WithValue(ctx, runProfileKey{}, p)
 }
 
-func profileFrom(ctx context.Context) *RunProfile {
+func ProfileFrom(ctx context.Context) *RunProfile {
 	p, _ := ctx.Value(runProfileKey{}).(*RunProfile)
 	return p
 }
@@ -84,22 +83,22 @@ func (e *assembleError) Error() string {
 	return e.Message
 }
 
-func failAssemble(status, code int, message string, err error) *assembleError {
+func FailAssemble(status, code int, message string, err error) *assembleError {
 	return &assembleError{Status: status, Code: code, Message: message, Err: err}
 }
 
 // tenantResolver 让子代理的显式 model ref 走同一份租户环境，不走进程注册表。
-type tenantResolver struct {
-	models   *TenantModels
-	tenantID string
-	userID   string
-	raw      string
-	secrets  map[string]string
+type TenantResolver struct {
+	Models   *TenantModels
+	TenantID string
+	UserID   string
+	Raw      string
+	Secrets  map[string]string
 }
 
-func (r tenantResolver) Get(ctx context.Context, ref string) (ModelInstance, error) {
+func (r TenantResolver) Get(ctx context.Context, ref string) (ModelInstance, error) {
 	// 这里的 ref 是子代理（或任务计划）**显式要的**模型——照旧优先，不叠用户级覆盖。
-	built, _, err := r.models.ResolveAgent(ctx, r.tenantID, r.userID, ref, "", r.raw, r.secrets)
+	built, _, err := r.Models.ResolveAgent(ctx, r.TenantID, r.UserID, ref, "", r.Raw, r.Secrets)
 	if err != nil {
 		return ModelInstance{}, err
 	}
@@ -110,35 +109,35 @@ func (r tenantResolver) Get(ctx context.Context, ref string) (ModelInstance, err
 // 失败时调用方还没建 run。连上的 MCP 由返回的 profile 持有，抢闸失败时调用方关掉。
 func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, sourceSessionID SessionID) (*RunProfile, *assembleError) {
 	if s.worker == nil || s.worker.models == nil {
-		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", errors.New("tenant models not configured"))
+		return nil, FailAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", errors.New("tenant models not configured"))
 	}
 	var agent EffectiveAgent
 	if agentID != "" {
 		row, err := s.store.ResolveRunAgent(ctx, p.TenantID, p.UserID, agentID)
 		if err != nil {
 			if errors.Is(err, ErrAgentNotFound) {
-				return nil, failAssemble(http.StatusNotFound, codeAgentMissing, "找不到这个助手", err)
+				return nil, FailAssemble(http.StatusNotFound, codeAgentMissing, "找不到这个助手", err)
 			}
-			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
 		if row.Kind == "subagent" {
-			return nil, failAssemble(http.StatusNotFound, codeAgentMissing, "找不到这个助手", ErrAgentNotFound)
+			return nil, FailAssemble(http.StatusNotFound, codeAgentMissing, "找不到这个助手", ErrAgentNotFound)
 		}
 		agent = row
 	}
 	cfg, raw, err := s.store.RuntimeConfigRecord(ctx, p.TenantID)
 	if err != nil {
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		log.Printf("assemble unseal tenant=%s: %v", p.TenantID, err)
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
 	built, cacheKey, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, agent.ModelRef, cfg.ModelRef, raw, secrets)
 	if err != nil {
-		log.Printf("assemble model tenant=%s ref=%s: %v", p.TenantID, effectiveModelRef(agent.ModelRef, cfg.ModelRef, s.worker.models.RootRef()), err)
-		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
+		log.Printf("assemble model tenant=%s ref=%s: %v", p.TenantID, EffectiveModelRef(agent.ModelRef, cfg.ModelRef, s.worker.models.RootRef()), err)
+		return nil, FailAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
 	}
 	log.Printf("assemble model tenant=%s ref=%s provider=%s keyfp=%s cache=%s", p.TenantID, built.Ref, built.Provider, built.KeyFP, cacheKey)
 
@@ -162,24 +161,29 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 	// Flow 工具与短目录按「本会话有没有 Flow」挂（doc/92 第 2 节第 2/7 条）：
 	// 有任意未删 Flow 就挂 read_flow（成功态追问也能读现场）；start_flow 仍只服务
 	// waiting_user 接手（成功态再开 recoveryOf 语义不成立）。
-	mounts, aerr := s.assembleFlowMounts(ctx, p, sourceSessionID)
-	if aerr != nil {
-		closeMCP(conns)
-		return nil, aerr
+	// 拆包第 1 拆：挂载逻辑经注入钩子走（未装配 flow = 本会话无 Flow）。
+	var mounts FlowMounts
+	if s.flowAssembleMounts != nil {
+		var aerr *assembleError
+		mounts, aerr = s.flowAssembleMounts(ctx, p, sourceSessionID)
+		if aerr != nil {
+			closeMCP(conns)
+			return nil, aerr
+		}
 	}
 	if mounts.StartFlow {
-		st, err := newStartFlowTool(s)
+		st, err := s.flowNewStartFlowTool()
 		if err != nil {
 			closeMCP(conns)
-			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
 		filtered = append(filtered, st)
 	}
 	if mounts.ReadFlow {
-		rt, err := newReadFlowTool(s)
+		rt, err := s.flowNewReadFlowTool()
 		if err != nil {
 			closeMCP(conns)
-			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
 		filtered = append(filtered, rt)
 	}
@@ -207,12 +211,12 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 		Instruction: instruction,
 		Tools:       filtered,
 		SkillPolicy: skillPolicy,
-		ConfigVer:   configVersion(raw),
+		ConfigVer:   ConfigVersion(raw),
 		KeyFP:       built.KeyFP,
 		Provider:    built.Provider,
 		Vision:      built.Vision,
-		Resolver: tenantResolver{
-			models: s.worker.models, tenantID: p.TenantID, userID: p.UserID, raw: raw, secrets: secrets,
+		Resolver: TenantResolver{
+			Models: s.worker.models, TenantID: p.TenantID, UserID: p.UserID, Raw: raw, Secrets: secrets,
 		},
 		conns: conns,
 	}
@@ -229,88 +233,10 @@ func closeMCP(conns []*mcpServerConn) {
 
 // flowMounts 是装配期对本会话 Flow 的挂载决定：挂哪些工具、追加哪段 Instruction。
 // 真装配与 /api/dev/flow-mount 探针共用这一份，探针看到的挂载面就是下一场 run 会拿到的。
-type flowMounts struct {
+type FlowMounts struct {
 	ReadFlow    bool
 	StartFlow   bool
 	Instruction string
-}
-
-// flowCatalogGoalMax 是短目录里单个目标保留的字数（完整目标仍可用 read_flow 读到）。
-const flowCatalogGoalMax = 80
-
-// flowCatalogMax 是短目录条数上限：用户只说「什么情况」时给最近的几条做入口，
-// 不把整段历史塞进 Instruction（更老的 Flow 仍可 read_flow(flowId)）。
-const flowCatalogMax = 8
-
-// flowCatalogGeneral 是本会话有 Flow（不一定 waiting）时的通用指引（doc/92 §2 第 2/7 条）。
-// 成功态最容易出的错是「只看 content/ 里的中间笔记就判没完成」——这里点名禁止。
-// 恢复指引接在它后面（第 6 节 B），两段并存。
-const flowCatalogGeneral = "用户问进度、结果或「什么情况」时，先用 read_flow(flowId) 读现场；成功态以 status、resultPath 与已发布文件为准，不要只凭 content 里的中间笔记（如 research_note.md）判断未完成。需要正文时对 resultPath 或发布路径 read_file。"
-
-// flowRecoveryInstruction 是 waiting_user 接手指引（沿用原装配语义：先读现场、再解释、
-// 再用 ask_user 问方向；用户回答前不动手；start_flow 的 recoveryOf 必填）。
-const flowRecoveryInstruction = "当前会话有等待处理的 Flow。先用 read_flow 读取现场（失败调用、错误、已有产物），然后先向用户解释哪里出了问题，再用 ask_user 问下一步方向——给 2–4 个选项（例如：修好后用 start_flow(recoveryOf=旧FlowId) 重开新 Flow／转成会话 Task 在本会话做完／建议放弃），用户也可以自由写。用户回答前不要动手改任何东西。start_flow 的 recoveryOf 必填。"
-
-// flowCatalogRow 是短目录的一行（轻量查询，不碰 final_result 全文）。
-type flowCatalogRow struct {
-	ID              string `gorm:"column:id"`
-	Status          string `gorm:"column:status"`
-	Goal            string `gorm:"column:goal"`
-	ResultPath      string `gorm:"column:result_path"`
-	FinalResultPath string `gorm:"column:final_result_path"`
-}
-
-// assembleFlowMounts 决定本会话挂哪些 Flow 工具并拼指引（doc/92 §5.1）：
-//   - 任意未删 Flow（不限状态）→ read_flow + 短目录 + 成功态／通用指引；
-//   - waiting_user 计数 > 0 → 另挂 start_flow，并在通用指引后追加恢复指引。
-//
-// 查询失败 → failAssemble(500)，不静默少挂工具（少挂会让模型以为「本会话没有 Flow」）。
-func (s *Server) assembleFlowMounts(ctx context.Context, p principal, sourceSessionID SessionID) (flowMounts, *assembleError) {
-	mounts := flowMounts{}
-	if sourceSessionID == "" || sqliteDB(s.store.db) {
-		return mounts, nil
-	}
-	var rows []flowCatalogRow
-	if err := s.store.db.WithContext(ctx).Raw(
-		`SELECT id,status,goal,result_path,final_result_path FROM flow_runs
-		 WHERE tenant_id=? AND user_id=? AND source_session_id=? AND deleted_at IS NULL
-		 ORDER BY created_at DESC,id DESC LIMIT ?`,
-		p.TenantID, p.UserID, sourceSessionID, flowCatalogMax).Scan(&rows).Error; err != nil {
-		return mounts, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-	}
-	if len(rows) == 0 {
-		return mounts, nil
-	}
-	mounts.ReadFlow = true
-	mounts.Instruction = renderFlowCatalog(rows)
-	var waiting int64
-	if err := s.store.db.WithContext(ctx).Model(&FlowRun{}).
-		Where("tenant_id=? AND user_id=? AND source_session_id=? AND status=? AND deleted_at IS NULL",
-			p.TenantID, p.UserID, sourceSessionID, flowStatusWaitingUser).
-		Count(&waiting).Error; err != nil {
-		return mounts, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
-	}
-	if waiting > 0 {
-		mounts.StartFlow = true
-		mounts.Instruction += "\n\n" + flowRecoveryInstruction
-	}
-	return mounts, nil
-}
-
-// renderFlowCatalog 拼「本会话有 Flow。目录（最多 8 条）：」那段（施工包 §6 A 的原句结构）。
-// resultPath 先取已发布路径；发布未成时退回本执行的最终结果路径（read_file 仍可读）。
-func renderFlowCatalog(rows []flowCatalogRow) string {
-	var b strings.Builder
-	b.WriteString("\n\n本会话有 Flow。目录（最多 8 条）：\n")
-	for _, r := range rows {
-		resultPath := r.ResultPath
-		if resultPath == "" {
-			resultPath = r.FinalResultPath
-		}
-		fmt.Fprintf(&b, "- %s %s %s resultPath=%s\n", r.ID, r.Status, clipRunes(strings.ReplaceAll(r.Goal, "\n", " "), flowCatalogGoalMax), resultPath)
-	}
-	b.WriteString(flowCatalogGeneral)
-	return b.String()
 }
 
 // devFlowMount 是 Flow 装配探针（活体验收用；只在 -dev 或 TAKO_FLOW_ACCEPTANCE 实例注册）。
@@ -323,12 +249,12 @@ func (s *Server) devFlowMount(c *gin.Context) {
 	}
 	sessionID := strings.TrimSpace(c.Query("sessionId"))
 	if sessionID == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "sessionId 必填", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "sessionId 必填", nil)
 		return
 	}
 	prof, aerr := s.assembleRun(c.Request.Context(), p, "", SessionID(sessionID))
 	if aerr != nil {
-		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+		WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 		return
 	}
 	defer prof.Close()
@@ -341,13 +267,13 @@ func (s *Server) devFlowMount(c *gin.Context) {
 		}
 		names = append(names, info.Name)
 		switch info.Name {
-		case readFlowToolName:
+		case ReadFlowToolName:
 			hasRead = true
-		case startFlowToolName:
+		case StartFlowToolName:
 			hasStart = true
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		ReadFlow    bool     `json:"readFlow"`
 		StartFlow   bool     `json:"startFlow"`
 		Tools       []string `json:"tools"`
@@ -372,7 +298,7 @@ func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConf
 	}
 	tenantServers, err := materializeServers(cfg.McpServers, secrets)
 	if err != nil {
-		return nil, nil, failAssemble(http.StatusBadRequest, codeMcpIllegal, err.Error(), err)
+		return nil, nil, FailAssemble(http.StatusBadRequest, codeMcpIllegal, err.Error(), err)
 	}
 	connect := s.mcpConnect
 	if connect == nil {
@@ -380,20 +306,20 @@ func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConf
 	}
 	var conns []*mcpServerConn
 	var tools []tool.BaseTool
-	tenantRoot := tenantStorageRoot(s.mediaRoot, p.TenantID)
+	tenantRoot := TenantStorageRoot(s.mediaRoot, p.TenantID)
 	for _, srv := range mergeServers(sys.McpServers, tenantServers) {
 		conn, cerr := connect(ctx, srv.name, srv.conf, mcpFenceRoot(srv, tenantRoot))
 		if cerr != nil {
 			if srv.custom {
 				log.Printf("mcp: custom %s 启动失败: %v", srv.name, cerr)
-				return conns, nil, failAssemble(http.StatusServiceUnavailable, codeMcpDown, "自定义 MCP 连不上", cerr)
+				return conns, nil, FailAssemble(http.StatusServiceUnavailable, codeMcpDown, "自定义 MCP 连不上", cerr)
 			}
 			log.Printf("mcp: system %s 启动失败，本场降级: %v", srv.name, cerr)
 			continue
 		}
 		conns = append(conns, conn)
 		for _, t := range conn.tools {
-			tools = append(tools, wrapToolErrors(t))
+			tools = append(tools, WrapToolErrors(t))
 		}
 		log.Printf("mcp: connected %s custom=%v tools=%d", srv.name, srv.custom, len(conn.toolNames))
 	}
@@ -478,23 +404,23 @@ func filterByPolicy(ctx context.Context, tools []tool.BaseTool, policy ToolPolic
 	switch mode {
 	case "inherit":
 		if len(names) > 0 {
-			return nil, failAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(who+" inherit with names"))
+			return nil, FailAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(who+" inherit with names"))
 		}
 		return append([]tool.BaseTool{}, tools...), nil
 	case "none":
 		if len(names) > 0 {
-			return nil, failAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(who+" none with names"))
+			return nil, FailAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(who+" none with names"))
 		}
 		return []tool.BaseTool{}, nil
 	case "allow", "exclude":
 	default:
-		return nil, failAssemble(http.StatusBadRequest, codeBadInput, "工具策略不合法", errors.New(who+" bad mode"))
+		return nil, FailAssemble(http.StatusBadRequest, codeBadInput, "工具策略不合法", errors.New(who+" bad mode"))
 	}
-	byName, known := poolIndex(ctx, tools)
+	byName, known := PoolIndex(ctx, tools)
 	for _, name := range names {
 		if _, ok := byName[name]; !ok {
 			log.Printf("assemble tool %s: %s 不在有效池（%s）", who, name, strings.Join(known, ","))
-			return nil, failAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
+			return nil, FailAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
 		}
 	}
 	if mode == "allow" {
@@ -535,23 +461,23 @@ func filterByPolicy(ctx context.Context, tools []tool.BaseTool, policy ToolPolic
 func (s *Server) checkSubagentBounds(ctx context.Context, p principal, rootTools, fullTools []tool.BaseTool, secrets map[string]string, raw string) *assembleError {
 	rows, err := s.store.ListEffectiveAgents(ctx, p.TenantID, p.UserID, "subagent")
 	if err != nil {
-		return failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
-	_, fullNames := poolIndex(ctx, fullTools)
+	_, fullNames := PoolIndex(ctx, fullTools)
 	full := map[string]bool{}
 	for _, name := range fullNames {
 		full[name] = true
 	}
-	_, rootNames := poolIndex(ctx, rootTools)
+	_, rootNames := PoolIndex(ctx, rootTools)
 	root := map[string]bool{}
 	for _, name := range rootNames {
 		root[name] = true
 	}
 	for _, row := range rows {
-		if ref := strings.TrimSpace(row.ModelRef); ref != "" && !isInheritRef(ref) {
+		if ref := strings.TrimSpace(row.ModelRef); ref != "" && !IsInheritRef(ref) {
 			if _, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, "", raw, secrets); err != nil {
 				log.Printf("assemble subagent %s model %s: %v", row.Name, ref, err)
-				return failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
+				return FailAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
 			}
 		}
 		policy := parseToolPolicy(row.ToolPolicy)
@@ -565,11 +491,11 @@ func (s *Server) checkSubagentBounds(ctx context.Context, p principal, rootTools
 				}
 				if !full[name] {
 					log.Printf("assemble subagent %s allow unknown %s", row.Name, name)
-					return failAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
+					return FailAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
 				}
 				if !root[name] && row.Source != "default" {
 					log.Printf("assemble subagent %s allow exceeds root %s", row.Name, name)
-					return failAssemble(http.StatusBadRequest, codeUnknownTool, "子代理不能使用根助手没有的工具", errors.New(name))
+					return FailAssemble(http.StatusBadRequest, codeUnknownTool, "子代理不能使用根助手没有的工具", errors.New(name))
 				}
 			}
 		case "exclude":
@@ -579,7 +505,7 @@ func (s *Server) checkSubagentBounds(ctx context.Context, p principal, rootTools
 				}
 				if !full[name] {
 					log.Printf("assemble subagent %s exclude unknown %s", row.Name, name)
-					return failAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
+					return FailAssemble(http.StatusBadRequest, codeUnknownTool, "工具策略里有不认识的工具", errors.New(name))
 				}
 			}
 		}

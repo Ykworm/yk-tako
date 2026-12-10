@@ -19,11 +19,11 @@ func (s *Store) workspaceGroupHandle(o AgentOrchestration) (*GroupHandle, error)
 		return nil, fmt.Errorf("引擎未配置作业根，无法装配组工作区")
 	}
 	// 发布目标与基线都是用户内容根 content（doc/76 §6.1），运行资源在 runtime。
-	projectRoot, _, err := ensureProjectLayout(s.workspaceRoot, o.TenantID, o.WorkspaceID)
+	projectRoot, _, err := EnsureProjectLayout(s.workspaceRoot, o.TenantID, o.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
-	tenantRoot := tenantStorageRoot(s.workspaceRoot, o.TenantID)
+	tenantRoot := TenantStorageRoot(s.workspaceRoot, o.TenantID)
 	locker := &groupTenantLocker{
 		ref:   WorkspaceRef{TenantID: o.TenantID, Root: tenantRoot, TenantRoot: tenantRoot},
 		inner: newChainFileLocker(newPGFileLocker(s.db, 0), newFlockFileLocker(s.workspaceRoot)),
@@ -44,7 +44,7 @@ type groupTenantLocker struct {
 }
 
 func (l *groupTenantLocker) Lock(ctx context.Context, keys []string) (func(), error) {
-	return l.inner.Lock(withWorkspace(ctx, l.ref), keys)
+	return l.inner.Lock(WithWorkspace(ctx, l.ref), keys)
 }
 
 // workspaceReserve 把租户存储配额接成 Provider 的配额口（doc/74 §10.7）：
@@ -59,7 +59,7 @@ func (s *Store) workspaceReserve() storageReserveFunc {
 			return func() {}, nil
 		}
 		return s.ReserveStorage(ctx, tenantID, adding, maxBytes, func() int64 {
-			return directoryBytes(tenantStorageRoot(s.workspaceRoot, tenantID))
+			return directoryBytes(TenantStorageRoot(s.workspaceRoot, tenantID))
 		})
 	}
 }
@@ -140,4 +140,11 @@ func (s *Store) prepareTaskWork(ctx context.Context, taskID string) (TaskWork, s
 		return TaskWork{}, "", fmt.Errorf("组状态在准备后不可读：%v", err)
 	}
 	return work, st.Provider, nil
+}
+
+// PrepareTaskWork 是 prepareTaskWork 的导出入口（拆包第 1 拆）：flow 侧的协调测试要按
+// 真实执行链提交 Task 结果（doc/76 §4 的工作现场验证与结果固化不能绕过），而该方法
+// 未导出、flow 调不到。本方法只转发，不改任何行为。
+func (s *Store) PrepareTaskWork(ctx context.Context, taskID string) (TaskWork, string, error) {
+	return s.prepareTaskWork(ctx, taskID)
 }

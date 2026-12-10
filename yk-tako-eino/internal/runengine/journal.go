@@ -45,19 +45,19 @@ func sanitizeToolText(s string) string {
 
 // journalTarget 是账本的写入坐标：哪一场 run、哪个接管令牌。由 Worker.Run 塞进 ctx
 // （epoch 来自 Run 参数：POST 路径 1，A4a 的 resume 路径传 claim 返回值）。工具与 assistant 行都从这里取。
-type journalTarget struct {
-	runID RunID
-	epoch int64
+type JournalTarget struct {
+	RunID RunID
+	Epoch int64
 }
 
 type journalTargetKey struct{}
 
-func withJournalTarget(ctx context.Context, t journalTarget) context.Context {
+func withJournalTarget(ctx context.Context, t JournalTarget) context.Context {
 	return context.WithValue(ctx, journalTargetKey{}, t)
 }
 
-func journalTargetFrom(ctx context.Context) (journalTarget, bool) {
-	t, ok := ctx.Value(journalTargetKey{}).(journalTarget)
+func JournalTargetFrom(ctx context.Context) (JournalTarget, bool) {
+	t, ok := ctx.Value(journalTargetKey{}).(JournalTarget)
 	return t, ok
 }
 
@@ -98,7 +98,7 @@ func (t *journalInvokableTool) Info(ctx context.Context) (*schema.ToolInfo, erro
 }
 
 func (t *journalInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (out string, err error) {
-	target, ok := journalTargetFrom(ctx)
+	target, ok := JournalTargetFrom(ctx)
 	if !ok {
 		return t.inner.InvokableRun(ctx, argumentsInJSON, opts...)
 	}
@@ -143,7 +143,7 @@ func (t *journalInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON
 	}
 	observability.SetTextJSON(span, "gen_ai.tool.call.arguments", argumentsInJSON)
 	if err := t.store.InsertJournal(ctx, RunJournal{
-		RunID: target.runID, Epoch: target.epoch, Role: "tool_call",
+		RunID: target.RunID, Epoch: target.Epoch, Role: "tool_call",
 		ToolCallID: callID, ToolName: info.Name, Args: argumentsInJSON,
 	}); err != nil {
 		return "", fmt.Errorf("账本 tool_call 写入失败，工具未执行: %w", err)
@@ -161,7 +161,7 @@ func (t *journalInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON
 	out = sanitizeToolText(out)
 	observability.SetTextJSON(span, "gen_ai.tool.call.result", out)
 	if err := t.store.InsertJournal(ctx, RunJournal{
-		RunID: target.runID, Epoch: target.epoch, Role: "tool_result",
+		RunID: target.RunID, Epoch: target.Epoch, Role: "tool_result",
 		Text: out, ToolCallID: callID, ToolName: info.Name,
 	}); err != nil {
 		return "", fmt.Errorf("账本 tool_result 写入失败（工具已执行）: %w", err)
@@ -366,7 +366,7 @@ func parseJournalUsage(r RunJournal) (*UsageBill, error) {
 // 先于 usage / tool_call 帧与 turn（doc/30 §6.3）。思考不进账本（与 stripReasoning 的输入侧同源）。
 // 只由 agent == "" 的事件调用；子代理的 assistant 对 root 只是委派工具的一次结果。
 func writeJournalAssistant(ctx context.Context, store *Store, merged *schema.Message, model string, bill *UsageBill) error {
-	target, ok := journalTargetFrom(ctx)
+	target, ok := JournalTargetFrom(ctx)
 	if !ok {
 		return nil
 	}
@@ -387,7 +387,7 @@ func writeJournalAssistant(ctx context.Context, store *Store, merged *schema.Mes
 		usage = string(b)
 	}
 	return store.InsertJournal(ctx, RunJournal{
-		RunID: target.runID, Epoch: target.epoch, Role: "assistant",
+		RunID: target.RunID, Epoch: target.Epoch, Role: "assistant",
 		Text: merged.Content, ToolCalls: calls, Model: model, Usage: usage,
 	})
 }

@@ -74,7 +74,7 @@ var errBadAgentName = errors.New("bad agent name")
 
 const agentNameRuleMessage = "助手名字只能用字母、数字、下划线、连字符（1–64 个字符）"
 
-func validAgentName(name string) bool { return agentNamePattern.MatchString(name) }
+func ValidAgentName(name string) bool { return agentNamePattern.MatchString(name) }
 
 // agentSpecFront 是 frontmatter 的 YAML 形状。Model 原样带出：写了/没写、是关键词还是 ref，
 // 都在装配层分流——parse 层不做语义判断（19v6-05 §4）。
@@ -164,7 +164,7 @@ func parseAgentSpec(raw []byte) (AgentSpec, error) {
 	if f.Name == "" {
 		return AgentSpec{}, fmt.Errorf("缺必填字段 name")
 	}
-	if !validAgentName(f.Name) {
+	if !ValidAgentName(f.Name) {
 		return AgentSpec{}, fmt.Errorf("%w：%s", errBadAgentName, agentNameRuleMessage)
 	}
 	if f.Description == "" {
@@ -207,7 +207,7 @@ type ModelResolver interface {
 
 // isInheritRef 认「显式继承」的三种拼写（19v6-05 §4 写法二）：default / inherit / 继承；
 // 比较前先 trim、ASCII 两词大小写不敏感（「继承」无大小写、原样比）。
-func isInheritRef(ref string) bool {
+func IsInheritRef(ref string) bool {
 	switch strings.ToLower(ref) {
 	case "default", "inherit", "继承":
 		return true
@@ -374,7 +374,7 @@ func (h *agentSpecHandler) assembleSubagentTool(ctx context.Context, spec AgentS
 		MaxIterations: agentMaxIterations,
 		ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{
 			Tools:               pool,
-			UnknownToolsHandler: unknownToolReplier,
+			UnknownToolsHandler: UnknownToolReplier,
 		}},
 		// handler 每次调用新造（callerStamp / toolSearch / wireAppend / fold 链上均无
 		// per-delegation 字段——2026-10-16 禁令二，新造无副作用）。
@@ -542,7 +542,7 @@ func truncateDelegationReturn(s string, capBytes int) string {
 // 唯一不降级的 = 笔记快照读库失败走 error：笔记层不可信不静默，与主代理 noteSnapshotHandler 同政策
 // （链上紧随其后、对同一次读的失败同判，所以持久故障下 run 必死、瞬时故障下最多差这一场装载）。
 func (h *agentSpecHandler) loadSpecs(ctx context.Context) ([]AgentSpec, error) {
-	if p, ok := principalFromCtx(ctx); ok && p.TenantID != "" && h.store != nil {
+	if p, ok := PrincipalFromCtx(ctx); ok && p.TenantID != "" && h.store != nil {
 		return h.store.EffectiveSubagentSpecs(ctx, p.TenantID, p.UserID)
 	}
 	return LoadAgentSpecs(h.dir)
@@ -554,12 +554,12 @@ func (h *agentSpecHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMode
 		// resolveToolPool），这里不再附加同步子代理与 resume_subagent。
 		return ctx, runCtx, nil
 	}
-	if flowPlanningRunBoxFrom(ctx) != nil {
+	if FlowPlanningRunBoxFrom(ctx) != nil {
 		// Flow 规划 run 不委派（施工包 §5.2）：工具面只有 start_flow，
 		// 由 assembleFlowPlanningRun 装配，这里不再附加委派与 resume。
 		return ctx, runCtx, nil
 	}
-	if flowAgentRunBoxFrom(ctx) != nil {
+	if FlowAgentRunBoxFrom(ctx) != nil {
 		// Flow 子执行不委派（施工包 §2.3）：按冻结快照装配普通 Agent 工具，
 		// 剔除同步委派与 resume_subagent，后置 middleware 不得重新加回。
 		return ctx, runCtx, nil
@@ -603,11 +603,11 @@ func (h *agentSpecHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMode
 	for _, spec := range specs {
 		// 存量行也要挡：写入口校验是 2026-10-23 才加的，之前落库的坏名字（如带空格）仍在表里，
 		// 装进池就是这一租户每场 run 都被厂商 400——一条坏规格只该失效它自己。
-		if !validAgentName(spec.Name) {
+		if !ValidAgentName(spec.Name) {
 			log.Printf("agents: %q: 拒载: %s", spec.Name, agentNameRuleMessage)
 			continue
 		}
-		pool, err := resolveToolPool(ctx, spec, base)
+		pool, err := ResolveToolPool(ctx, spec, base)
 		if err != nil {
 			log.Printf("agents: %s: 拒载: %v", spec.Name, err)
 			continue
@@ -622,7 +622,7 @@ func (h *agentSpecHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMode
 		// 子代理的 Instruction = 规格正文 + 租户规范 + 快照段（与主代理同一份拼装口径）。
 		// 租户规范是租户系统提示材料（teamInstructions），跟记忆轴无关，但它对子代理同样成立。
 		instruction := spec.Prompt
-		if team := teamInstructionsSection(h.store.teamInstructionsFor(ctx)); team != "" {
+		if team := TeamInstructionsSection(h.store.TeamInstructionsFor(ctx)); team != "" {
 			instruction = instruction + "\n\n" + team
 		}
 		instruction = instruction + "\n\n" + snap
@@ -635,7 +635,7 @@ func (h *agentSpecHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatMode
 		// 子代理能干什么只能人脑跑一遍四态，护栏验收就退化成模型自觉（doc/21 §5 明写不靠模型自觉）。
 		// 壳只缓存装配输入，不再起实例 ⇒ 不存在「装配成功才打日志」的先后关系，拒载只有解析面
 		// （坏池/坏模型）一种；NewChatModelAgent 的失败面移到调用点（错误文本，见 subagentShell）。
-		_, toolNames := poolIndex(ctx, pool)
+		_, toolNames := PoolIndex(ctx, pool)
 		if wantSearch {
 			toolNames = append(toolNames, toolSearchToolName) // handler 在 BeforeAgent 末尾装入，排在池尾
 		}
@@ -677,7 +677,7 @@ func (h *agentSpecHandler) resolveSpecModel(ctx context.Context, spec AgentSpec)
 	subModel := h.model
 	entry := agentModelEntry{ref: h.modelRef, translate: h.translate}
 	resolver := h.resolver
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		if prof.Model != nil {
 			subModel = prof.Model
 			entry = agentModelEntry{ref: prof.ModelRef, translate: prof.Translator}
@@ -687,7 +687,7 @@ func (h *agentSpecHandler) resolveSpecModel(ctx context.Context, spec AgentSpec)
 		}
 	}
 	ref := strings.TrimSpace(spec.Model)
-	if ref == "" || isInheritRef(ref) {
+	if ref == "" || IsInheritRef(ref) {
 		return subModel, entry, nil
 	}
 	if resolver == nil {
@@ -729,7 +729,7 @@ func (h *agentSpecHandler) subagentHandlers(name string, wantSearch bool) []adk.
 // 名称空间四态同一个 = base（入口快照，此刻还没有任何委派工具 ⇒ 天然禁嵌套，
 // 写 exclude_tools: [coder] 是未知名、拒载）。白名单档额外认保留名 tool_search：
 // 它由子代理自己的 toolSearchHandler 装入，本函数只负责不把它当未知名。
-func resolveToolPool(ctx context.Context, spec AgentSpec, base []tool.BaseTool) ([]tool.BaseTool, error) {
+func ResolveToolPool(ctx context.Context, spec AgentSpec, base []tool.BaseTool) ([]tool.BaseTool, error) {
 	if spec.Tools == nil {
 		if spec.ExcludeTools == nil {
 			return append([]tool.BaseTool(nil), base...), nil
@@ -739,7 +739,7 @@ func resolveToolPool(ctx context.Context, spec AgentSpec, base []tool.BaseTool) 
 	if len(*spec.Tools) == 0 {
 		return nil, nil
 	}
-	byName, names := poolIndex(ctx, base)
+	byName, names := PoolIndex(ctx, base)
 	pool := make([]tool.BaseTool, 0, len(*spec.Tools))
 	for _, name := range *spec.Tools {
 		if name == toolSearchToolName {
@@ -776,7 +776,7 @@ func specWantsToolSearch(spec AgentSpec) bool {
 // poolIndex 按 Info().Name 给父池建索引，同时保序带出名字表（两条「未知名」报错的可选名单用它）。
 // 第三态与第四态共用这一份——两处各写一遍 Info() 循环就会各自腐化。
 // Info 失败的工具跳过（与第三态既有行为一致：它进不了可选名单，也就无从被挑中或排除）。
-func poolIndex(ctx context.Context, base []tool.BaseTool) (map[string]tool.BaseTool, []string) {
+func PoolIndex(ctx context.Context, base []tool.BaseTool) (map[string]tool.BaseTool, []string) {
 	byName := make(map[string]tool.BaseTool, len(base))
 	names := make([]string, 0, len(base))
 	for _, t := range base {
@@ -799,7 +799,7 @@ func excludeFromPool(ctx context.Context, base []tool.BaseTool, drop []string) (
 	if len(drop) == 0 {
 		return append([]tool.BaseTool(nil), base...), nil
 	}
-	byName, names := poolIndex(ctx, base)
+	byName, names := PoolIndex(ctx, base)
 	skip := make(map[string]bool, len(drop))
 	for _, name := range drop {
 		if _, ok := byName[name]; !ok {

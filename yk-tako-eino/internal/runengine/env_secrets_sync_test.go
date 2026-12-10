@@ -34,7 +34,7 @@ func TestSyncEnvAPIKeysForEmailUpdatesWhenChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := unsealSecretMap(cfg.Secrets)
+	plain, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestSyncEnvAPIKeysForEmailKeepsExtraTenantSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := unsealSecretMap(cfg.Secrets)
+	plain, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		t.Fatal(err)
 	}

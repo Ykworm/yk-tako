@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/flow"
 )
 
 const validDriverStartup = `{"schemaVersion":1,"flowId":"fl_test","executionId":"fe_test","attemptId":"fe_test","binaryBuildId":"build_test"}`
@@ -287,19 +287,19 @@ func TestRunFlowDriverRejectsIncompleteProductionDependencies(t *testing.T) {
 }
 
 type testDriverStore struct {
-	runengine.FlowDriverStore
-	execution runengine.FlowDriverExecution
+	flow.FlowDriverStore
+	execution flow.FlowDriverExecution
 	err       error
 }
 
-func (s *testDriverStore) LoadExecution(context.Context, string) (runengine.FlowDriverExecution, error) {
+func (s *testDriverStore) LoadExecution(context.Context, string) (flow.FlowDriverExecution, error) {
 	return s.execution, s.err
 }
 
 type testFlowModelResolver struct{}
 
-func (*testFlowModelResolver) Resolve(context.Context, runengine.FlowDriverCall) (runengine.FlowModelRouteConfig, error) {
-	return runengine.FlowModelRouteConfig{}, nil
+func (*testFlowModelResolver) Resolve(context.Context, flow.FlowDriverCall) (flow.FlowModelRouteConfig, error) {
+	return flow.FlowModelRouteConfig{}, nil
 }
 
 func TestRunFlowDriverBindsStartupToPostgresClaim(t *testing.T) {
@@ -308,12 +308,12 @@ func TestRunFlowDriverBindsStartupToPostgresClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := flowDriverDependencies{
-		Store: &testDriverStore{execution: runengine.FlowDriverExecution{
+		Store: &testDriverStore{execution: flow.FlowDriverExecution{
 			FlowID: "fl_other", AttemptID: startup.AttemptID, BinaryBuildID: startup.BinaryBuildID,
 		}},
-		Hosts: (*runengine.FlowProcessAdapter)(nil).HostRunner(), Processes: (*runengine.FlowProcessAdapter)(nil),
+		Hosts: (*flow.FlowProcessAdapter)(nil).HostRunner(), Processes: (*flow.FlowProcessAdapter)(nil),
 		Models:  &testFlowModelResolver{},
-		Proxies: func(runengine.FlowModelRouteConfig) (runengine.FlowCallProxy, error) { return nil, nil },
+		Proxies: func(flow.FlowModelRouteConfig) (flow.FlowCallProxy, error) { return nil, nil },
 	}
 	if err := runFlowDriver(context.Background(), startup, deps); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("expected claim identity mismatch, got %v", err)
@@ -347,27 +347,5 @@ func TestFlowRuntimeOptionsValidation(t *testing.T) {
 func TestFlowV2MigrationRequiresPostgresDSN(t *testing.T) {
 	if _, err := runFlowV2Migration(context.Background(), " ", false); err == nil {
 		t.Fatal("expected missing DSN rejection")
-	}
-}
-
-type testFlowRuntime struct{}
-
-func (*testFlowRuntime) Ready() error                 { return nil }
-func (*testFlowRuntime) Start(context.Context) func() { return func() {} }
-func (*testFlowRuntime) Wake(string)                  {}
-
-func TestAttachFlowRuntimeRejectsMissingInputs(t *testing.T) {
-	if err := attachFlowRuntime(nil, nil); err == nil {
-		t.Fatal("expected nil attachment rejection")
-	}
-	if err := attachFlowRuntime(&runengine.Server{}, nil); err == nil {
-		t.Fatal("expected nil runtime rejection")
-	}
-}
-
-func TestAttachFlowRuntime(t *testing.T) {
-	server := &runengine.Server{}
-	if err := attachFlowRuntime(server, &testFlowRuntime{}); err != nil {
-		t.Fatalf("attach Flow runtime: %v", err)
 	}
 }

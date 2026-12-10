@@ -54,7 +54,7 @@ type projectLayout struct {
 
 // projectContainerDir 算项目容器目录，不创建它。
 func projectContainerDir(root, tenantID, workspaceID string) (string, error) {
-	return workspaceDir(root, tenantID, workspaceID)
+	return WorkspaceDir(root, tenantID, workspaceID)
 }
 
 // projectContentDir 算用户内容根，不创建它。
@@ -136,7 +136,7 @@ func containerLegacyEntries(container string) (int, error) {
 // 第 2 条对空容器就地转正是安全的：没有旧字节可搬，迁移清单为空。已有任何条目的存量
 // 项目（哪怕只是一个 .media 文件）一律走显式迁移命令，避免「文件还在旧根、用户却看到
 // 空 content」的静默分叉。
-func ensureProjectLayout(root, tenantID, workspaceID string) (contentDir, runtimeDir string, err error) {
+func EnsureProjectLayout(root, tenantID, workspaceID string) (contentDir, runtimeDir string, err error) {
 	container, err := projectContainerDir(root, tenantID, workspaceID)
 	if err != nil {
 		return "", "", err
@@ -200,7 +200,7 @@ func ensureProjectLayout(root, tenantID, workspaceID string) (contentDir, runtim
 	if err := os.MkdirAll(container, 0o755); err != nil {
 		return "", "", err
 	}
-	if err := atomicWriteFile(projectLayoutPath(container), b, 0o644); err != nil {
+	if err := AtomicWriteFile(projectLayoutPath(container), b, 0o644); err != nil {
 		return "", "", err
 	}
 	if err := os.MkdirAll(contentDir, 0o755); err != nil {
@@ -323,5 +323,5 @@ func writeProjectLayoutAfterMigration(container string, createdAt time.Time) err
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(projectLayoutPath(container), b, 0o644)
+	return AtomicWriteFile(projectLayoutPath(container), b, 0o644)
 }

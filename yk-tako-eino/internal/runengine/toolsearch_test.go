@@ -311,7 +311,7 @@ func TestResolveToolPoolReservedToolSearch(t *testing.T) {
 	}
 
 	list := []string{toolSearchToolName, "mcp__fs__list_directory"}
-	pool, err := resolveToolPool(ctx, AgentSpec{Tools: &list}, base)
+	pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &list}, base)
 	if err != nil {
 		t.Fatalf("保留名不应被当未知名: %v", err)
 	}
@@ -323,7 +323,7 @@ func TestResolveToolPoolReservedToolSearch(t *testing.T) {
 	}
 
 	only := []string{toolSearchToolName}
-	if pool, err := resolveToolPool(ctx, AgentSpec{Tools: &only}, base); err != nil || len(pool) != 0 {
+	if pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &only}, base); err != nil || len(pool) != 0 {
 		t.Fatalf("只写 tool_search 应得空池、不报错: %v %v", toolNames(t, pool), err)
 	}
 	if specWantsToolSearch(AgentSpec{}) {
@@ -335,7 +335,7 @@ func TestResolveToolPoolReservedToolSearch(t *testing.T) {
 	}
 
 	typo := []string{"tool_serch"}
-	_, err = resolveToolPool(ctx, AgentSpec{Tools: &typo}, base)
+	_, err = ResolveToolPool(ctx, AgentSpec{Tools: &typo}, base)
 	if err == nil || !strings.Contains(err.Error(), "tool_serch") || !strings.Contains(err.Error(), toolSearchToolName) {
 		t.Fatalf("未知名报错的可选名单应含保留名，实得: %v", err)
 	}

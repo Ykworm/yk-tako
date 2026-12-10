@@ -24,7 +24,7 @@ type getTimeInput struct {
 
 // newGetTimeTool 造 get_time 工具。返回文本形如 "2026-10-08 15:04:05 +0800 CST"——
 // 纯文本直出（字符串输出不套 JSON 引号），可被 curl 一眼验证。
-func newGetTimeTool() (tool.BaseTool, error) {
+func NewGetTimeTool() (tool.BaseTool, error) {
 	return utils.InferTool("get_time", "查当前时间。可给 IANA 时区名（如 Asia/Shanghai）；返回该时区的当前时间文本。",
 		func(_ context.Context, in getTimeInput) (string, error) {
 			loc := time.Local
@@ -44,7 +44,7 @@ func newGetTimeTool() (tool.BaseTool, error) {
 // 最常见的触发是「窄工具面 × 会话历史回喂」：历史里的 bash 调用会诱导只读工具面
 // （交付／说明 run，doc/73 §10）去调它。语义与 wrapToolErrors 同族：按「错误：」文本
 // 回注模型、run 照跑，挂在两处装配点（NewWorker 主面、子代理面）。
-func unknownToolReplier(_ context.Context, name, _ string) (string, error) {
+func UnknownToolReplier(_ context.Context, name, _ string) (string, error) {
 	return fmt.Sprintf("错误：工具 %s 不在当前工具面里（未装配），请只用已声明的工具。", name), nil
 }
 
@@ -55,7 +55,7 @@ func unknownToolReplier(_ context.Context, name, _ string) (string, error) {
 // 结果回注模型、run 照跑。WrapToolWithErrorHandler 是 eino 为此提供的出口：工具照常返回
 // Go error，包装层转成字符串结果、error 不再上抛（interrupt 类错误原样透传，不挡未来 HITL）。
 // 统一在装配点包（NewWorker 的池内 wrap、子代理继承的也是包装后的实例），一条语义管全部工具。
-func wrapToolErrors(t tool.BaseTool) tool.BaseTool {
+func WrapToolErrors(t tool.BaseTool) tool.BaseTool {
 	wrapped := utils.WrapToolWithErrorHandler(t, toolErrorText)
 	// ① PII 打码（出工具方向，doc/41 §3.2）：这里是**所有工具结果的唯一必经之路**——
 	// 自家工具、media/pdf、tool_search、**MCP 工具**都走它（mcp.go 的装配点也是本函数）。

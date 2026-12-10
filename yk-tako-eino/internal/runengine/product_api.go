@@ -23,9 +23,9 @@ import (
 )
 
 func (s *Server) requirePrincipal(c *gin.Context) (principal, bool) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return principal{}, false
 	}
 	return p, true
@@ -45,29 +45,29 @@ func (s *Server) overQuota(c *gin.Context, p principal) bool {
 	ctx := c.Request.Context()
 	maxRuns, _, daily, _, err := s.store.TenantQuota(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return true
 	}
 	// 提示用的读（不是闸的判定）：闸在 AcquireRun 的事务里，见上面的说明。
 	live, err := s.store.CountLiveRuns(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return true
 	}
 	if daily > 0 {
 		used, uerr := s.store.DailyTokenUsage(ctx, p.TenantID, time.Now())
 		if uerr != nil {
-			internal(c, uerr)
+			InternalError(c, uerr)
 			return true
 		}
 		if used >= daily {
-			writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
+			WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 			return true
 		}
 	}
 	// 提示：并发看起来满了 → 早退。**权威判定在 AcquireRun**（DB 锁下），这里只抢先拒。
 	if live >= maxRuns {
-		writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
+		WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 		return true
 	}
 	return false
@@ -82,20 +82,20 @@ func (s *Server) createTenant(c *gin.Context) {
 		Name string `json:"name"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
 		return
 	}
 	tenant, member, err := s.store.CreateTeamTenant(c.Request.Context(), p.UserID, name)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", ginTenant(tenant, member.Role))
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", ginTenant(tenant, member.Role))
 }
 
 type workspaceBody struct {
@@ -131,10 +131,10 @@ func (s *Server) postWorkspaces(c *gin.Context) {
 	row, err := s.store.CreateWorkspace(c.Request.Context(), p.TenantID, p.UserID, name)
 	if err != nil {
 		log.Printf("POST /api/workspaces: %v", err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", workspaceData{Workspace: toWorkspaceBody(row, p.UserID)})
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", workspaceData{Workspace: toWorkspaceBody(row, p.UserID)})
 }
 
 type workspaceListData struct {
@@ -151,14 +151,14 @@ func (s *Server) listWorkspaces(c *gin.Context) {
 	rows, err := s.store.ListWorkspaces(c.Request.Context(), p.TenantID, p.UserID, c.Query("scope"))
 	if err != nil {
 		log.Printf("GET /api/workspaces: %v", err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	items := make([]workspaceBody, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, toWorkspaceBody(row, p.UserID))
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", workspaceListData{Workspaces: items})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", workspaceListData{Workspaces: items})
 }
 
 // workspaceInternalDirs 是用户不看、也不列的内部目录。
@@ -201,28 +201,28 @@ func (s *Server) listWorkspaceFiles(c *gin.Context) {
 	wid := strings.TrimSpace(c.Param("id"))
 	if _, err := s.store.VisibleWorkspace(c.Request.Context(), wid, p.TenantID, p.UserID); err != nil {
 		if errors.Is(err, ErrWorkspaceNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	root, err := projectContentDir(s.mediaRoot, p.TenantID, wid)
 	if err != nil {
-		writeEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
 		return
 	}
 	needs, err := projectLayoutNeedsMigration(s.mediaRoot, p.TenantID, wid)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if needs {
 		writeLayoutUnmigrated(c)
 		return
 	}
-	if _, _, err := ensureProjectLayout(s.mediaRoot, p.TenantID, wid); err != nil {
-		internal(c, err)
+	if _, _, err := EnsureProjectLayout(s.mediaRoot, p.TenantID, wid); err != nil {
+		InternalError(c, err)
 		return
 	}
 	rel := strings.TrimSpace(c.Query("path"))
@@ -231,13 +231,13 @@ func (s *Server) listWorkspaceFiles(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(root, rel)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
 		return
 	}
 	des, err := os.ReadDir(full)
 	if err != nil {
 		// 目录不存在 / 不是目录 / 读不动，一律 404「找不到这个文件」。
-		writeEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
 		return
 	}
 	items := make([]fileEntry, 0, len(des))
@@ -273,7 +273,7 @@ func (s *Server) listWorkspaceFiles(c *gin.Context) {
 		}
 		return items[i].Name < items[j].Name
 	})
-	writeEnvelope(c, http.StatusOK, codeOK, "", workspaceFilesData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", workspaceFilesData{
 		Path:    filepath.ToSlash(filepath.Clean(rel)),
 		Entries: items,
 	})
@@ -291,16 +291,16 @@ func (s *Server) patchWorkspace(c *gin.Context) {
 	}
 	row, err := s.store.RenameWorkspace(c.Request.Context(), p.TenantID, p.UserID, c.Param("id"), name)
 	if errors.Is(err, ErrWorkspaceNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 		return
 	}
 	if err != nil {
 		log.Printf("PATCH /api/workspaces/%s: %v", c.Param("id"), err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	s.publishEvent(c.Request.Context(), p.TenantID, eventWorkspaceRenamed, row.ID)
-	writeEnvelope(c, http.StatusOK, codeOK, "", workspaceData{Workspace: toWorkspaceBody(row, p.UserID)})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", workspaceData{Workspace: toWorkspaceBody(row, p.UserID)})
 }
 
 // patchWorkspaceIcon 改/清创建者自己项目的 emoji 标记（icons.go 白名单；空串 = 清除）。
@@ -313,25 +313,25 @@ func (s *Server) patchWorkspaceIcon(c *gin.Context) {
 	}
 	var req iconData
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if !ValidIcon(req.Icon) {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
 		return
 	}
 	row, err := s.store.SetWorkspaceIcon(c.Request.Context(), p.TenantID, p.UserID, c.Param("id"), req.Icon)
 	if errors.Is(err, ErrWorkspaceNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 		return
 	}
 	if err != nil {
 		log.Printf("PATCH /api/workspaces/%s/icon: %v", c.Param("id"), err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	s.publishEvent(c.Request.Context(), p.TenantID, eventWorkspaceIconChanged, row.ID)
-	writeEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: row.Icon})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: row.Icon})
 }
 
 // patchWorkspaceVisibility 已退役（2026-10-22，doc/42 形态收窄）：跨成员共享项目取消，
@@ -341,7 +341,7 @@ func (s *Server) patchWorkspaceIcon(c *gin.Context) {
 // gin's 默认 404 接手，那是一段 HTML/裸 JSON，前端的信封拆包器接不住（doc/40 的拦截器
 // 靠 code 分支）。留着恒 404 → 客户端拿到的仍是合规信封。
 func (s *Server) patchWorkspaceVisibility(c *gin.Context) {
-	writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+	WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 }
 
 // deleteWorkspace 删创建者自己的项目，并软删挂在上面的会话。
@@ -357,18 +357,18 @@ func (s *Server) deleteWorkspace(c *gin.Context) {
 	err := s.store.DeleteWorkspaceCascade(c.Request.Context(), p.TenantID, p.UserID, id)
 	switch {
 	case errors.Is(err, ErrWorkspaceNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 	case errors.Is(err, ErrWorkspaceDefault):
-		writeEnvelope(c, http.StatusConflict, codeWorkspaceDefault, "默认工作区不能删除", nil)
+		WriteEnvelope(c, http.StatusConflict, codeWorkspaceDefault, "默认工作区不能删除", nil)
 	case errors.Is(err, ErrWorkspaceUnfinishedFlow):
-		writeEnvelope(c, http.StatusConflict, codeWorkspaceUnfinishedFlow, "项目还有未完成的工作", nil)
+		WriteEnvelope(c, http.StatusConflict, codeWorkspaceUnfinishedFlow, "项目还有未完成的工作", nil)
 	case errors.Is(err, errWorkspacePublishing):
-		writeEnvelope(c, http.StatusConflict, codeWorkspacePublishing, "项目正在发布结果，请稍后再试", nil)
+		WriteEnvelope(c, http.StatusConflict, codeWorkspacePublishing, "项目正在发布结果，请稍后再试", nil)
 	case errors.Is(err, ErrWorkspaceBusy):
-		writeEnvelope(c, http.StatusConflict, codeWorkspaceBusyLive, "项目里有正在运行的会话，等它跑完再删", nil)
+		WriteEnvelope(c, http.StatusConflict, codeWorkspaceBusyLive, "项目里有正在运行的会话，等它跑完再删", nil)
 	case err != nil:
 		log.Printf("DELETE /api/workspaces/%s: %v", id, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
 		cleanup := "done"
 		if err := s.store.CleanupProjectStorage(c.Request.Context(), p.TenantID, id); err != nil {
@@ -376,7 +376,7 @@ func (s *Server) deleteWorkspace(c *gin.Context) {
 			cleanup = "pending"
 		}
 		s.publishEvent(c.Request.Context(), p.TenantID, eventWorkspaceDeleted, id)
-		writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 			Status  string `json:"status"`
 			Cleanup string `json:"cleanup"`
 		}{Status: "deleted", Cleanup: cleanup})
@@ -395,18 +395,18 @@ func (s *Server) deleteSession(c *gin.Context) {
 	err := s.store.DeleteSession(c.Request.Context(), p.TenantID, p.UserID, id)
 	switch {
 	case errors.Is(err, ErrSessionNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 	case errors.Is(err, ErrSessionForbidden):
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 	case errors.Is(err, ErrSessionBusy):
-		writeEnvelope(c, http.StatusConflict, codeSessionBusy, "这场会话正在运行，等它跑完再删", nil)
+		WriteEnvelope(c, http.StatusConflict, codeSessionBusy, "这场会话正在运行，等它跑完再删", nil)
 	case err != nil:
 		log.Printf("DELETE /api/sessions/%s: %v", id, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
 		removeSessionSystemArchives(s.mediaRoot, p.TenantID, id)
 		s.publishEvent(c.Request.Context(), p.TenantID, eventSessionDeleted, string(id))
-		writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 			Status string `json:"status"`
 		}{Status: "deleted"})
 	}
@@ -432,18 +432,18 @@ func workspaceNameFrom(c *gin.Context) (string, bool) {
 		Name string `json:"name"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return "", false
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeWorkspaceNameRequired, "请填写项目名称", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeWorkspaceNameRequired, "请填写项目名称", nil)
 		return "", false
 	}
 	// 名字有边：侧栏/卡片靠 CSS 截断只是把问题藏到布局里，换个地方（导出、通知、日志）就溢出来。
 	// 按字符（rune）算，不是字节——中文项目名按 100 个汉字收。
 	if utf8.RuneCountInString(name) > workspaceNameMax {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "项目名最多 100 个字符", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "项目名最多 100 个字符", nil)
 		return "", false
 	}
 	return name, true
@@ -494,7 +494,7 @@ func (s *Server) listTenants(c *gin.Context) {
 	}
 	rows, err := s.store.ListUserTenants(c.Request.Context(), p.UserID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	type item struct {
@@ -508,7 +508,7 @@ func (s *Server) listTenants(c *gin.Context) {
 	for _, row := range rows {
 		out = append(out, item{ID: row.ID, Name: row.Name, Kind: row.Kind, Role: row.Role, Status: row.Status})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Tenants []item `json:"tenants"`
 	}{Tenants: out})
 }
@@ -520,10 +520,10 @@ func (s *Server) getTenant(c *gin.Context) {
 	}
 	t, err := s.store.GetTenant(c.Request.Context(), p.TenantID)
 	if err != nil {
-		writeEnvelope(c, http.StatusNotFound, codeNotMember, "你不是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeNotMember, "你不是这个工作区的成员", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Tenant struct {
 			ID     string `json:"id"`
 			Kind   string `json:"kind"`
@@ -549,16 +549,16 @@ func (s *Server) putTenant(c *gin.Context) {
 		Name string `json:"name"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeNameRequired, "请填写工作区名称", nil)
 		return
 	}
 	if err := s.store.RenameTenant(c.Request.Context(), p.TenantID, name); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	s.getTenant(c)
@@ -571,16 +571,16 @@ func (s *Server) deleteTenant(c *gin.Context) {
 	}
 	err := s.store.ArchiveTenant(c.Request.Context(), p.TenantID)
 	if errors.Is(err, ErrPersonalTenant) {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 租户归档：事件流键无 TTL（MAXLEN 只限长度），不删就成残留。
 	s.store.deleteEvents(c.Request.Context(), p.TenantID)
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Status string `json:"status"`
 	}{Status: "archived"})
 }
@@ -601,7 +601,7 @@ func (s *Server) postDevMemory(c *gin.Context) {
 		WorkspaceID string `json:"workspaceId"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Content) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "content 不能为空", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "content 不能为空", nil)
 		return
 	}
 	if req.Layer == "" {
@@ -616,7 +616,7 @@ func (s *Server) postDevMemory(c *gin.Context) {
 	switch req.Layer {
 	case MemoryLayerResident, MemoryLayerRecall:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "layer 只能是 resident 或 recall", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "layer 只能是 resident 或 recall", nil)
 		return
 	}
 	switch req.Scope {
@@ -624,21 +624,21 @@ func (s *Server) postDevMemory(c *gin.Context) {
 		req.WorkspaceID = ""
 	case MemoryScopeWorkspace:
 		if strings.TrimSpace(req.WorkspaceID) == "" {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "scope=workspace 必须带 workspaceId", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "scope=workspace 必须带 workspaceId", nil)
 			return
 		}
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "scope 只能是 user 或 workspace", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "scope 只能是 user 或 workspace", nil)
 		return
 	}
 	switch req.State {
 	case MemoryStateActive, MemoryStateSuperseded, MemoryStateRemoved, MemoryStateArchived:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
 		return
 	}
 	if s.store.memPorts.Seed == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"})
@@ -647,10 +647,10 @@ func (s *Server) postDevMemory(c *gin.Context) {
 		Content: req.Content, Quote: req.Quote, WorkspaceID: req.WorkspaceID,
 	})
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", struct {
 		ID string `json:"id"`
 	}{ID: id})
 }
@@ -682,46 +682,46 @@ func (s *Server) getDevMemoryFile(c *gin.Context) {
 	case memoryTargetWorkspace:
 		workspaceID = strings.TrimSpace(c.Query("workspaceId"))
 		if workspaceID == "" {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "target=workspace 必须带 workspaceId", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "target=workspace 必须带 workspaceId", nil)
 			return
 		}
 		if _, verr := s.store.VisibleWorkspace(c.Request.Context(), workspaceID, p.TenantID, p.UserID); verr != nil {
 			if errors.Is(verr, ErrWorkspaceNotFound) {
-				writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+				WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 				return
 			}
-			internal(c, verr)
+			InternalError(c, verr)
 			return
 		}
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "target 只能是 user 或 workspace", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "target 只能是 user 或 workspace", nil)
 		return
 	}
 	if s.store.memPorts.ReadFile == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	data, err := s.store.memPorts.ReadFile(c.Request.Context(), s.mediaRoot, target, p.TenantID, p.UserID, workspaceID)
 	if errors.Is(err, ErrMemoryFileID) {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, ErrMemoryFileID.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, ErrMemoryFileID.Error(), nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", data)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 }
 
 func (s *Server) devWorkspaceDir(c *gin.Context, p principal) (string, SessionID, bool) {
 	sid, err := s.store.EnsureDevSession(c.Request.Context(), p)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return "", "", false
 	}
 	dir, err := sessionWorkspace(s.mediaRoot, p.TenantID, sid)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return "", "", false
 	}
 	return dir, sid, true
@@ -737,7 +737,7 @@ func (s *Server) postDevFile(c *gin.Context) {
 		Content string `json:"content"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Path) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	dir, sid, ok := s.devWorkspaceDir(c, p)
@@ -746,18 +746,18 @@ func (s *Server) postDevFile(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(dir, req.Path)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if err := os.WriteFile(full, []byte(req.Content), 0o644); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", struct {
 		Path      string    `json:"path"`
 		SessionID SessionID `json:"sessionId"`
 	}{Path: req.Path, SessionID: sid})
@@ -770,7 +770,7 @@ func (s *Server) getDevFile(c *gin.Context) {
 	}
 	path := c.Query("path")
 	if path == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	dir, sid, ok := s.devWorkspaceDir(c, p)
@@ -779,15 +779,15 @@ func (s *Server) getDevFile(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(dir, path)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	b, err := os.ReadFile(full)
 	if err != nil {
-		writeEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个文件", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个文件", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Path      string    `json:"path"`
 		Content   string    `json:"content"`
 		SessionID SessionID `json:"sessionId"`
@@ -808,7 +808,7 @@ func (s *Server) devFileFingerprint(c *gin.Context) {
 		Path string `json:"path"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Path) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	dir, _, ok := s.devWorkspaceDir(c, p)
@@ -817,15 +817,15 @@ func (s *Server) devFileFingerprint(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(dir, req.Path)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
 		return
 	}
 	fp, err := fingerprintOf(full)
 	if err != nil {
-		writeEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个文件", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个文件", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Path    string    `json:"path"`
 		Mtime   time.Time `json:"mtime"`
 		Size    int64     `json:"size"`
@@ -850,7 +850,7 @@ func (s *Server) devFileLockCheck(c *gin.Context) {
 		HoldMs int    `json:"holdMs"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Path) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	dir, _, ok := s.devWorkspaceDir(c, p)
@@ -859,7 +859,7 @@ func (s *Server) devFileLockCheck(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(dir, req.Path)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "路径不对", nil)
 		return
 	}
 	// 锁目录与工具层同一处：租户根下的 .tako/locks（工具层走 ctx 的 workspace ref）。
@@ -868,10 +868,10 @@ func (s *Server) devFileLockCheck(c *gin.Context) {
 	unlock, err := lockPaths(lockDir, []string{full})
 	if err != nil {
 		if errors.Is(err, errLockTimeout) {
-			writeEnvelope(c, http.StatusConflict, codeWorkspaceBusyLive, "这个文件正被另一个 agent 写，稍后重试", nil)
+			WriteEnvelope(c, http.StatusConflict, codeWorkspaceBusyLive, "这个文件正被另一个 agent 写，稍后重试", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	waited := time.Since(start)
@@ -879,7 +879,7 @@ func (s *Server) devFileLockCheck(c *gin.Context) {
 		time.Sleep(time.Duration(req.HoldMs) * time.Millisecond)
 	}
 	unlock()
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Acquired bool   `json:"acquired"`
 		WaitedMs int64  `json:"waitedMs"`
 		HoldMs   int    `json:"holdMs"`
@@ -897,7 +897,7 @@ func (s *Server) postDevBash(c *gin.Context) {
 		Command string `json:"command"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	command := req.Cmd
@@ -905,7 +905,7 @@ func (s *Server) postDevBash(c *gin.Context) {
 		command = req.Command
 	}
 	if strings.TrimSpace(command) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	dir, sid, ok := s.devWorkspaceDir(c, p)
@@ -914,17 +914,17 @@ func (s *Server) postDevBash(c *gin.Context) {
 	}
 	// dev 口不是一场 run，但它要落盘 bash 全文（doc/58 §4）——给它一个当场生成的
 	// run id，落在 .tako/bash/<runId>/ 下。逐请求一个新 id：同一个会话连调两次也不会撞名。
-	rid, err := newRunID()
+	rid, err := NewRunID()
 	if err != nil {
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
-	out, err := runBash(withNoteBox(c.Request.Context(), newNoteBox(sid, rid, 0)), dir, command, bashDevTimeout, true)
+	out, err := runBash(WithNoteBox(c.Request.Context(), NewNoteBox(sid, rid, 0)), dir, command, bashDevTimeout, true)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeForbidden, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeForbidden, err.Error(), nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Output    string    `json:"output"`
 		SessionID SessionID `json:"sessionId"`
 		Sandboxed bool      `json:"sandboxed"`
@@ -947,7 +947,7 @@ func (s *Server) postDevRead(c *gin.Context) {
 	// 请求体就是读工具的入参（同一个 struct）——工具加了字段，这个口自动跟上，不会两处各写一份。
 	var req readTextFileInput
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Path) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	dir, sid, ok := s.devWorkspaceDir(c, p)
@@ -956,25 +956,25 @@ func (s *Server) postDevRead(c *gin.Context) {
 	}
 	args, err := json.Marshal(req)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	tl, err := newReadTextFileTool(dir)
+	tl, err := NewReadTextFileTool(dir)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	it, ok := tl.(tool.InvokableTool)
 	if !ok {
-		internal(c, errors.New("读工具不可调用"))
+		InternalError(c, errors.New("读工具不可调用"))
 		return
 	}
 	out, err := it.InvokableRun(c.Request.Context(), string(args))
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, stripToolShell(err), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, stripToolShell(err), nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Output    string    `json:"output"`
 		SessionID SessionID `json:"sessionId"`
 	}{Output: out, SessionID: sid})
@@ -988,14 +988,14 @@ func (s *Server) memoryContext(c *gin.Context) (bool, bool) {
 	sc := dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"}
 	if c.Query("scope") == "tenant" {
 		if p.Role != "owner" && p.Role != "admin" && !p.SystemAdmin {
-			writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 			return false, true
 		}
 		sc.Scope = "tenant"
 	}
 	if tid := strings.TrimSpace(c.Query("tenantId")); tid != "" {
 		if !p.SystemAdmin {
-			writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 			return false, true
 		}
 		sc.TenantID = tid
@@ -1012,15 +1012,15 @@ func (s *Server) listAgents(c *gin.Context) {
 	}
 	kind := c.Query("kind")
 	if kind != "root" && kind != "subagent" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "kind 只能是 root 或 subagent", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "kind 只能是 root 或 subagent", nil)
 		return
 	}
 	rows, err := s.store.ListEffectiveAgents(c.Request.Context(), p.TenantID, p.UserID, kind)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Agents []effectiveAgentBody `json:"agents"`
 	}{Agents: effectiveBodies(rows)})
 }
@@ -1094,7 +1094,7 @@ func writeAgentFields(c *gin.Context, row *TenantAgent, req agentWrite) bool {
 		case errors.Is(err, errBadAgentName):
 			msg = agentNameRuleMessage
 		}
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, msg, nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, msg, nil)
 		return false
 	}
 	return true
@@ -1102,7 +1102,7 @@ func writeAgentFields(c *gin.Context, row *TenantAgent, req agentWrite) bool {
 
 func applyAgentWrite(row *TenantAgent, req agentWrite) error {
 	if name := strings.TrimSpace(req.Name); name != "" {
-		if !validAgentName(name) {
+		if !ValidAgentName(name) {
 			return errBadAgentName
 		}
 		row.Name = name
@@ -1158,13 +1158,13 @@ func rejectSubagentSkillScope(c *gin.Context, kind, raw string) bool {
 	if kind != "subagent" || !skillScopeDeclared(raw) {
 		return false
 	}
-	writeEnvelope(c, http.StatusBadRequest, codeBadInput, "skills:／exclude_skills: 只对主助手有效（普通子代理没有技能目录）", nil)
+	WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "skills:／exclude_skills: 只对主助手有效（普通子代理没有技能目录）", nil)
 	return true
 }
 
 func (s *Server) writeAgent(c *gin.Context, status int, row TenantAgent) {
-	body := effectiveBodies([]EffectiveAgent{effectiveFromTenant(row)})[0]
-	writeEnvelope(c, status, codeOK, "", struct {
+	body := effectiveBodies([]EffectiveAgent{EffectiveFromTenant(row)})[0]
+	WriteEnvelope(c, status, codeOK, "", struct {
 		Agent effectiveAgentBody `json:"agent"`
 	}{Agent: body})
 }
@@ -1172,11 +1172,11 @@ func (s *Server) writeAgent(c *gin.Context, status int, row TenantAgent) {
 func (s *Server) rejectDefaultAgent(c *gin.Context, id string) bool {
 	_, err := s.store.AgentDefaultByID(c.Request.Context(), id)
 	if err == nil {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "默认助手不能直接改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "默认助手不能直接改", nil)
 		return true
 	}
 	if !errors.Is(err, ErrAgentNotFound) {
-		internal(c, err)
+		InternalError(c, err)
 		return true
 	}
 	return false
@@ -1189,23 +1189,23 @@ func (s *Server) createAgent(c *gin.Context) {
 	}
 	var req agentWrite
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" || !validAgentKind(req.Kind) {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "助手的名字或 kind 不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "助手的名字或 kind 不对", nil)
 		return
 	}
-	if !validAgentName(req.Name) {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, agentNameRuleMessage, nil)
+	if !ValidAgentName(req.Name) {
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, agentNameRuleMessage, nil)
 		return
 	}
 	if _, err := s.store.TenantAgentByName(c.Request.Context(), p.TenantID, req.Name); err == nil {
-		writeEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
+		WriteEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
 		return
 	} else if !errors.Is(err, ErrAgentNotFound) {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	def, err := s.store.AgentDefaultByName(c.Request.Context(), req.Name)
@@ -1219,7 +1219,7 @@ func (s *Server) createAgent(c *gin.Context) {
 	} else if errors.Is(err, ErrAgentNotFound) {
 		row = TenantAgent{Name: req.Name, Kind: req.Kind, Source: "custom", Visibility: "private", ToolPolicy: `{"mode":"inherit","names":[]}`}
 	} else {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !writeAgentFields(c, &row, req) {
@@ -1232,11 +1232,11 @@ func (s *Server) createAgent(c *gin.Context) {
 	row.CreatedBy = p.UserID
 	saved, err := s.store.CreateAgent(c.Request.Context(), row)
 	if errors.Is(err, ErrAgentExists) {
-		writeEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
+		WriteEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	s.writeAgent(c, http.StatusCreated, saved)
@@ -1252,20 +1252,20 @@ func (s *Server) updateAgent(c *gin.Context) {
 	}
 	row, err := s.store.VisibleAgent(c.Request.Context(), p.TenantID, p.UserID, c.Param("agent_id"))
 	if errors.Is(err, ErrAgentNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个助手", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个助手", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if p.Role != "owner" && p.Role != "admin" && row.CreatedBy != p.UserID {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	var req agentWrite
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if !writeAgentFields(c, &row, req) {
@@ -1275,10 +1275,10 @@ func (s *Server) updateAgent(c *gin.Context) {
 		return
 	}
 	if err := s.store.UpdateAgent(c.Request.Context(), row); errors.Is(err, ErrAgentExists) {
-		writeEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
+		WriteEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
 		return
 	} else if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	s.writeAgent(c, http.StatusOK, row)
@@ -1294,23 +1294,23 @@ func (s *Server) deleteAgent(c *gin.Context) {
 	}
 	row, err := s.store.VisibleAgent(c.Request.Context(), p.TenantID, p.UserID, c.Param("agent_id"))
 	if errors.Is(err, ErrAgentNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个助手", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到这个助手", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if row.IsBuiltin {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	if p.Role != "owner" && p.Role != "admin" && row.CreatedBy != p.UserID {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	if err := s.store.DeleteAgent(c.Request.Context(), p.TenantID, row.ID); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -1328,11 +1328,11 @@ func (s *Server) importAgents(c *gin.Context) {
 		} `json:"files"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if len(req.Files) == 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "请上传至少一份规格", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "请上传至少一份规格", nil)
 		return
 	}
 	rows := make([]TenantAgent, 0, len(req.Files))
@@ -1344,24 +1344,24 @@ func (s *Server) importAgents(c *gin.Context) {
 			if errors.Is(err, errBadAgentName) {
 				msg = agentNameRuleMessage
 			}
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, msg, nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, msg, nil)
 			return
 		}
 		if _, ok := seen[spec.Name]; ok {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "同一次上传里有重名的助手", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "同一次上传里有重名的助手", nil)
 			return
 		}
 		seen[spec.Name] = struct{}{}
 		if _, err := s.store.TenantAgentByName(c.Request.Context(), p.TenantID, spec.Name); err == nil {
-			writeEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
+			WriteEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
 			return
 		} else if !errors.Is(err, ErrAgentNotFound) {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		pol, err := policyJSON(policyFromSpec(spec))
 		if err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "有一份规格格式不对", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "有一份规格格式不对", nil)
 			return
 		}
 		def, err := s.store.AgentDefaultByName(c.Request.Context(), spec.Name)
@@ -1375,12 +1375,12 @@ func (s *Server) importAgents(c *gin.Context) {
 			// 就把助手发给全团队。要共享，导入后显式改成团队可见。
 			row = TenantAgent{Name: spec.Name, Kind: "subagent", Visibility: "private", Source: "custom"}
 		} else {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		pSkill, perr := skillPolicyJSON(skillPolicyFromSpec(spec))
 		if perr != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "有一份规格格式不对", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "有一份规格格式不对", nil)
 			return
 		}
 		if rejectSubagentSkillScope(c, row.Kind, pSkill) {
@@ -1397,18 +1397,18 @@ func (s *Server) importAgents(c *gin.Context) {
 	}
 	saved, err := s.store.InsertAgents(c.Request.Context(), rows)
 	if errors.Is(err, ErrAgentExists) {
-		writeEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
+		WriteEnvelope(c, http.StatusConflict, codeAgentTaken, "这个名字已经有一份配置", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]effectiveAgentBody, 0, len(saved))
 	for _, row := range saved {
-		out = append(out, effectiveBodies([]EffectiveAgent{effectiveFromTenant(row)})[0])
+		out = append(out, effectiveBodies([]EffectiveAgent{EffectiveFromTenant(row)})[0])
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", struct {
 		Agents []effectiveAgentBody `json:"agents"`
 	}{Agents: out})
 }
@@ -1420,10 +1420,10 @@ func (s *Server) tenantUsage(c *gin.Context) {
 	}
 	tokens, live, maxRuns, maxSub, daily, storage, err := s.store.TenantUsage(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Tokens            int64 `json:"tokens"`
 		LiveRuns          int   `json:"liveRuns"`
 		MaxConcurrentRuns int   `json:"maxConcurrentRuns"`
@@ -1440,10 +1440,10 @@ func (s *Server) getRuntimeConfig(c *gin.Context) {
 	}
 	cfg, err := s.store.GetRuntimeConfig(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Config runtimeConfigView `json:"config"`
 	}{Config: runtimeConfigViewOf(cfg)})
 }
@@ -1507,7 +1507,7 @@ func (s *Server) putRuntimeConfig(c *gin.Context) {
 	}
 	var body runtimeConfigBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	cfg := runtimeConfig{
@@ -1520,12 +1520,12 @@ func (s *Server) putRuntimeConfig(c *gin.Context) {
 	}
 	// 老字段的校验与语义一个字不变。
 	if err := validateRuntime(cfg); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "MCP 配置不合法", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "MCP 配置不合法", nil)
 		return
 	}
 	old, err := s.store.GetRuntimeConfig(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 两个新键：缺席 = 不动这一格；null = 清空这一格；对象 = 覆盖。
@@ -1551,7 +1551,7 @@ func (s *Server) putRuntimeConfig(c *gin.Context) {
 		writes = append(writes, orgSlotWriteFromPatch(modelconfig.SlotEmbedding, body.Embedding.Clear, embed))
 	}
 	if err := s.store.PutRuntimeConfigWithOrgSlots(c.Request.Context(), p.TenantID, p.UserID, cfg, writes); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 组织配置改了：本进程丢这个租户的全部缓存，并发一条广播（尽力而为）。
@@ -1648,32 +1648,32 @@ func (s *Server) createInvitation(c *gin.Context) {
 		Role  string `json:"role"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	email, okEmail := normalizeEmail(req.Email)
 	if !okEmail {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	if req.Role == "owner" {
-		writeEnvelope(c, http.StatusBadRequest, codeInviteOwner, "不能邀请所有者", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeInviteOwner, "不能邀请所有者", nil)
 		return
 	}
 	if !assignableRole(req.Role) {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	inv, token, err := s.store.CreateInvitation(c.Request.Context(), p.TenantID, p.UserID, email, req.Role)
 	if errors.Is(err, ErrAlreadyMember) {
-		writeEnvelope(c, http.StatusConflict, codeInviteMember, "已经是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusConflict, codeInviteMember, "已经是这个工作区的成员", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", struct {
 		Invitation  inviteBody `json:"invitation"`
 		InviteToken string     `json:"inviteToken"`
 	}{Invitation: inviteBodyOf(inv), InviteToken: token})
@@ -1698,14 +1698,14 @@ func (s *Server) listInvitations(c *gin.Context) {
 	}
 	rows, err := s.store.ListTenantInvitations(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]inviteBody, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, inviteBodyOf(row))
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Invitations []inviteBody `json:"invitations"`
 	}{Invitations: out})
 }
@@ -1717,11 +1717,11 @@ func (s *Server) revokeInvitation(c *gin.Context) {
 	}
 	err := s.store.RevokeInvitation(c.Request.Context(), p.TenantID, c.Param("inv_id"))
 	if errors.Is(err, ErrInviteInvalid) {
-		writeEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -1734,7 +1734,7 @@ func (s *Server) myInvitations(c *gin.Context) {
 	}
 	rows, err := s.store.ListMyInvitations(c.Request.Context(), p.Email)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 预览接口带团队名，这份「我的邀请」原来没有。没有名字和 tenantId，
@@ -1746,7 +1746,7 @@ func (s *Server) myInvitations(c *gin.Context) {
 			continue
 		}
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		item := inviteBodyOf(row)
@@ -1755,7 +1755,7 @@ func (s *Server) myInvitations(c *gin.Context) {
 			TenantID: tenant.ID, TenantName: tenant.Name,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Invitations []myInviteBody `json:"invitations"`
 	}{Invitations: out})
 }
@@ -1790,51 +1790,51 @@ func (s *Server) answerInvitation(c *gin.Context, accept bool) {
 		err = s.store.DeclineInvitation(c.Request.Context(), p.Email, c.Param("id"))
 	}
 	if errors.Is(err, ErrInviteInvalid) {
-		writeEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
 		return
 	}
 	if errors.Is(err, ErrAlreadyMember) {
-		writeEnvelope(c, http.StatusConflict, codeInviteMember, "已经是这个工作区的成员", nil)
+		WriteEnvelope(c, http.StatusConflict, codeInviteMember, "已经是这个工作区的成员", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Status string `json:"status"`
 	}{Status: map[bool]string{true: "accepted", false: "declined"}[accept]})
 }
 
 func (s *Server) getModelResolve(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	if s.worker == nil || s.worker.models == nil {
-		writeEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
+		WriteEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
 		return
 	}
 	cfg, raw, err := s.store.RuntimeConfigRecord(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		log.Printf("model-resolve unseal tenant=%s: %v", p.TenantID, err)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	ref := strings.TrimSpace(c.Query("ref"))
 	built, cacheKey, err := s.worker.models.ResolveAgent(c.Request.Context(), p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 	if err != nil {
 		log.Printf("model-resolve tenant=%s ref=%s: %v", p.TenantID, ref, err)
-		writeEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
+		WriteEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Ref            string `json:"ref"`
 		Provider       string `json:"provider"`
 		Model          string `json:"model"`
@@ -1846,14 +1846,14 @@ func (s *Server) getModelResolve(c *gin.Context) {
 func (s *Server) lookupInvitation(c *gin.Context) {
 	inv, tenant, err := s.store.LookupInvitation(c.Request.Context(), c.Param("token"))
 	if errors.Is(err, ErrInviteInvalid) {
-		writeEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		TenantName   string `json:"tenantName"`
 		Role         string `json:"role"`
 		Status       string `json:"status"`
@@ -1877,38 +1877,38 @@ func (s *Server) registerByInvite(c *gin.Context) {
 		Password string `json:"password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	email, ok := normalizeEmail(req.Email)
 	if !ok || len([]rune(req.Password)) < 8 || strings.TrimSpace(req.Token) == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 		return
 	}
 	inv, _, err := s.store.LookupInvitation(c.Request.Context(), req.Token)
 	if err != nil || inv.Email != email || inv.Status != "pending" || time.Now().After(inv.ExpiresAt) {
-		writeEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	user, err := s.store.RegisterByInvite(c.Request.Context(), email, string(hash), inv.ID)
 	if errors.Is(err, ErrEmailTaken) {
-		writeEnvelope(c, http.StatusConflict, codeEmailTaken, "这个邮箱已经注册", nil)
+		WriteEnvelope(c, http.StatusConflict, codeEmailTaken, "这个邮箱已经注册", nil)
 		return
 	}
 	if errors.Is(err, ErrInviteInvalid) {
-		writeEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeInviteInvalid, "邀请无效或已过期", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", struct {
 		UserID string `json:"userId"`
 		Status string `json:"status"`
 	}{UserID: user.ID, Status: "accepted"})

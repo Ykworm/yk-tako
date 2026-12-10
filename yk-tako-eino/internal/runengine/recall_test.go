@@ -122,7 +122,7 @@ func TestRecallVisibilityTwoBranches(t *testing.T) {
 
 	// 带身份且挂着项目：workspace 分支生效——该项目的 workspace 行可见；
 	// user 行仍按 user 分支命中（跨项目，设计如此）。
-	wsCtx := withPrincipal(withWorkspace(context.Background(),
+	wsCtx := withPrincipal(WithWorkspace(context.Background(),
 		WorkspaceRef{TenantID: "default", SessionID: "s_1", Root: "/tmp/ws/p1", WorkspaceID: "别家的项目"}),
 		principal{TenantID: "default", UserID: "u1", Role: "owner"})
 	items, err = s.RecallMemoryItems(wsCtx, "记忆")
@@ -183,7 +183,7 @@ func (s *Store) addMemory(t *testing.T, content string, at time.Time) {
 // runlog_entries.created_at 取来写进 evidence_at 了（runlog 行是它的出处）。
 func (s *Store) addMemoryWithEvidence(t *testing.T, content string, at time.Time, evidRun RunID, evidSeq int64, evidAt time.Time) string {
 	t.Helper()
-	id, err := newRowID("mem_test_")
+	id, err := NewRowID("mem_test_")
 	if err != nil {
 		t.Fatal(err)
 	}

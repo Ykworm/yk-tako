@@ -52,7 +52,7 @@ const (
 const eventsMaxLen = 1000
 
 // keyEvents：tk:events:<tid> —— 租户事件流。
-func keyEvents(tenantID string) string { return keyPrefix + "events:" + tenantID }
+func KeyEvents(tenantID string) string { return keyPrefix + "events:" + tenantID }
 
 // keyTaskWake = tk:agent-task-wake —— Task 调度器的内部唤醒流（doc/72 §9.1）。
 // 与浏览器事件流分开：它只叫醒调度循环，不带状态、不承载正文；丢了由 30 秒对账兜住。
@@ -91,7 +91,7 @@ func (st *Store) PublishEvent(ctx context.Context, tenantID, typ, id string) {
 		return
 	}
 	if err := st.rdb.XAdd(ctx, &redis.XAddArgs{
-		Stream: keyEvents(tenantID),
+		Stream: KeyEvents(tenantID),
 		MaxLen: eventsMaxLen,
 		Approx: true,
 		Values: map[string]any{
@@ -109,7 +109,7 @@ func (st *Store) deleteEvents(ctx context.Context, tenantID string) {
 	if tenantID == "" {
 		return
 	}
-	if err := st.rdb.Del(ctx, keyEvents(tenantID)).Err(); err != nil {
+	if err := st.rdb.Del(ctx, KeyEvents(tenantID)).Err(); err != nil {
 		log.Printf("deleteEvents %s: %v", tenantID, err)
 	}
 }
@@ -133,9 +133,9 @@ type streamEvent struct {
 // 断线重连不丢窗口内事件。挂读是 XREAD BLOCK：任何副本写的事件任何副本的连接都读得到
 // （共享 Redis，doc/46 §3.3 的多副本理由）；BLOCK 超时就再挂一轮，无事件期间不写字节。
 func (s *Server) getEvents(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	w := c.Writer
@@ -144,7 +144,7 @@ func (s *Server) getEvents(c *gin.Context) {
 	w.Header().Set("Connection", "keep-alive")
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	ctx := c.Request.Context()
@@ -168,7 +168,7 @@ func (s *Server) getEvents(c *gin.Context) {
 			}
 		}
 	}
-	key := keyEvents(p.TenantID)
+	key := KeyEvents(p.TenantID)
 	lastID := strings.TrimSpace(c.GetHeader("Last-Event-ID"))
 	if lastID == "" {
 		// 浏览器只在「同一条 EventSource 自动重连」时带 Last-Event-ID 头；客户端断线后退避

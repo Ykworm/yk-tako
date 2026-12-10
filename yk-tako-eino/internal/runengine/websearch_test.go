@@ -31,7 +31,7 @@ func stampCtx(ctx context.Context, name, ref string) context.Context {
 
 // withRunBox 给 ctx 挂 noteBox（活体里 worker.Run 挂的那份的等价物）；落盘文件名用它顺编。
 func withRunBox(ctx context.Context, run RunID) context.Context {
-	return withNoteBox(ctx, newNoteBox("s_q", run, 1))
+	return WithNoteBox(ctx, NewNoteBox("s_q", run, 1))
 }
 
 // runeCounter 是假计数器：数 Unicode 字数。测试只要「同一段文本两处数得同一个数」，

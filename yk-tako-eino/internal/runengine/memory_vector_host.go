@@ -97,7 +97,7 @@ func ResolveEmbeddingPlan(ctx context.Context, store *Store, tenantID, userID st
 		if err != nil {
 			return EmbeddingPlan{}, false, err
 		}
-		secrets, err := unsealSecretMap(cfg.Secrets)
+		secrets, err := UnsealSecretMap(cfg.Secrets)
 		if err != nil {
 			return EmbeddingPlan{}, false, err
 		}

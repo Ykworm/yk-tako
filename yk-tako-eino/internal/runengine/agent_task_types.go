@@ -22,7 +22,7 @@ import (
 // 停止链路收尾，全部终态后调度循环把它落 cancelled。
 const (
 	orchStatusActive     = "active"
-	orchStatusSucceeded  = "succeeded"
+	OrchStatusSucceeded  = "succeeded"
 	orchStatusFailed     = "failed"
 	orchStatusCancelling = "cancelling"
 	orchStatusCancelled  = "cancelled"
@@ -90,7 +90,7 @@ const (
 // 交付状态词表（doc/70 §9.3）。空串 = 没有可交付结果（组 failed / 单件通知）。
 const (
 	deliveryStatusPending    = "pending"
-	deliveryStatusDelivering = "delivering"
+	DeliveryStatusDelivering = "delivering"
 	deliveryStatusDelivered  = "delivered"
 	deliveryStatusFailed     = "failed"
 )
@@ -99,11 +99,14 @@ const (
 // plan_review_required 是检查点——Task 成功把组推进 plan_hold，等一次计划决策。
 // bash_job_finished 是后台命令到终态（doc/82）：orchestration 为空、job 必填、task_id 维持空串。
 const (
-	notifKindTaskFailed         = "task_failed"
-	notifKindTaskInterrupted    = "task_interrupted"
-	notifKindOrchFinished       = "orchestration_finished"
-	notifKindPlanReviewRequired = "plan_review_required"
-	notifKindBashJobFinished    = "bash_job_finished"
+	NotifKindTaskFailed         = "task_failed"
+	NotifKindTaskInterrupted    = "task_interrupted"
+	NotifKindOrchFinished       = "orchestration_finished"
+	NotifKindPlanReviewRequired = "plan_review_required"
+	NotifKindBashJobFinished    = "bash_job_finished"
+	// NotifKindFlowFinished 是 flow 完成通知的 kind（词表归 core：调度器认领要识别它；
+	// flow 包从 core 引用）。拆包第 1 拆从 flow_service.go 挪入。
+	NotifKindFlowFinished = "flow_finished"
 )
 
 // 后台命令状态词表（doc/82 §6.1；施工包 §4-1/§4-2）。stopping 是中间态：停止请求已持久化、
@@ -113,14 +116,14 @@ const (
 	jobStatusStopping    = "stopping"
 	jobStatusSucceeded   = "succeeded"
 	jobStatusFailed      = "failed"
-	jobStatusStopped     = "stopped"
-	jobStatusInterrupted = "interrupted"
+	JobStatusStopped     = "stopped"
+	JobStatusInterrupted = "interrupted"
 )
 
 // jobTerminal 报告一个 job 状态是否终态（stopping 不是终态）。
 func jobTerminal(status string) bool {
 	switch status {
-	case jobStatusSucceeded, jobStatusFailed, jobStatusStopped, jobStatusInterrupted:
+	case jobStatusSucceeded, jobStatusFailed, JobStatusStopped, JobStatusInterrupted:
 		return true
 	}
 	return false
@@ -131,7 +134,7 @@ func jobTerminal(status string) bool {
 // 重新处理（新 attempt）再回 claimed。failed 永不被普通 pending 消费查询捞起。
 const (
 	notifStatusPending  = "pending"
-	notifStatusClaimed  = "claimed"
+	NotifStatusClaimed  = "claimed"
 	notifStatusConsumed = "consumed"
 	notifStatusFailed   = "failed"
 )
@@ -505,8 +508,8 @@ type orchestrationView struct {
 	Links         []taskLinkView    `json:"links"`
 }
 
-// parseTaskResult 把 result 列的 JSON 解回形状；空串 / 坏 JSON = 未提交（nil）。
-func parseTaskResult(raw string) *TaskResult {
+// ParseTaskResult 把 result 列的 JSON 解回形状；空串 / 坏 JSON = 未提交（nil）。
+func ParseTaskResult(raw string) *TaskResult {
 	if raw == "" {
 		return nil
 	}

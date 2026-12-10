@@ -1,7 +1,7 @@
 // 本文件是存储层的 Redis 半：临时态只剩 tk:runlive 与 tk:runepoch 两键（doc/38）。
 //
 // 热路径（AppendFrame，每 delta 一次）与 ReadFrames 零变化；跨存储的方法（AcquireRun / EndRun /
-// RenewLease / Reset）在 store.go，它们经由本文件的 runliveStart / runliveFinish 两个出生/收尾助手
+// RenewLease / Reset）在 store.go，它们经由本文件的 RunliveStart / runliveFinish 两个出生/收尾助手
 // 触碰 Redis——两处都是单条 Lua：要么整段生效要么整段没写，让「PG 事务持有跨 Redis 写」的
 // 失败形状保持「零痕迹」（planning §8.4）。
 package runengine
@@ -96,9 +96,9 @@ redis.call('PEXPIRE', KEYS[1], ARGV[3])  -- KEYS[1]=tk:runlive:<run>  ARGV[3]=le
 return 1
 `)
 
-// runliveStart 出生：在 AcquireRun 的 PG 事务内调用，失败 → 上层 ROLLBACK → 500 零痕迹
+// RunliveStart 出生：在 AcquireRun 的 PG 事务内调用，失败 → 上层 ROLLBACK → 500 零痕迹
 // （Lua 原子：不会留半个键——这正是它被打成单条脚本的原因）。
-func (s *Store) runliveStart(ctx context.Context, runID RunID, epoch int64, startJSON string) error {
+func (s *Store) RunliveStart(ctx context.Context, runID RunID, epoch int64, startJSON string) error {
 	if s.rdb == nil {
 		return durableRunliveStartTx(s.db.WithContext(ctx), s.leaseTTL, runID, epoch, startJSON)
 	}

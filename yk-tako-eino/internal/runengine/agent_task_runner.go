@@ -78,7 +78,7 @@ func (w *Worker) agentTaskSubmitTool() tool.BaseTool {
 		log.Printf("task executor: submit_task_result 装配失败: %v", err)
 		return nil
 	}
-	return wrapToolErrors(st)
+	return WrapToolErrors(st)
 }
 
 // agentTaskRow 按 id 读 Task 与它的组（内部路径：领取/恢复前刚做过可见性判定，这里不再 JOIN 权限）。
@@ -124,27 +124,27 @@ func (s *Store) agentTaskByExecutionSession(ctx context.Context, sessID SessionI
 // 落 run error + Task failed/assembly_failed（§6.2「不能留下 running 但永远没有 worker 的行」）。
 func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID string) (*RunProfile, *assembleError) {
 	if s.worker == nil || s.worker.models == nil {
-		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", errors.New("tenant models not configured"))
+		return nil, FailAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", errors.New("tenant models not configured"))
 	}
 	t, o, err := s.store.agentTaskRow(ctx, taskID)
 	if err != nil {
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
 	cfg, raw, err := s.store.RuntimeConfigRecord(ctx, p.TenantID)
 	if err != nil {
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		log.Printf("task assemble unseal tenant=%s: %v", p.TenantID, err)
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
 	// 执行者规格重解析（§6.3 第 1 条）：找不到 = 规格在创建后被删，执行无从谈起。
 	var spec AgentSpec
 	found := false
 	specs, err := s.store.EffectiveSubagentSpecs(ctx, p.TenantID, p.UserID)
 	if err != nil {
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 	}
 	for _, sp := range specs {
 		if sp.Name == t.AgentName {
@@ -153,19 +153,19 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 		}
 	}
 	if !found {
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
 			fmt.Errorf("task %s: 执行者规格 %q 不存在", t.ID, t.AgentName))
 	}
 	// 模型三落：Task 的显式 ref → 来源会话 mAgent 的 ref → 租户默认。
 	ref := strings.TrimSpace(t.ModelRef)
-	if ref == "" || isInheritRef(ref) {
+	if ref == "" || IsInheritRef(ref) {
 		sourceRef := ""
 		var sess struct {
 			AgentID string `gorm:"column:agent_id"`
 		}
 		if err := s.store.db.WithContext(ctx).Raw(
 			`SELECT COALESCE(agent_id, '') AS agent_id FROM sessions WHERE id = ?`, o.SourceSessionID).Scan(&sess).Error; err != nil {
-			return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
+			return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", err)
 		}
 		if sess.AgentID != "" {
 			if row, aerr := s.store.ResolveRunAgent(ctx, p.TenantID, p.UserID, sess.AgentID); aerr == nil {
@@ -179,31 +179,31 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 	built, _, err := s.worker.models.ResolveAgent(ctx, p.TenantID, p.UserID, ref, cfg.ModelRef, raw, secrets)
 	if err != nil {
 		log.Printf("task assemble model tenant=%s ref=%s: %v", p.TenantID, ref, err)
-		return nil, failAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
+		return nil, FailAssemble(http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", err)
 	}
 	conns, mcpTools, aerr := s.connectRunMCP(ctx, p, cfg, secrets)
 	if aerr != nil {
 		closeMCP(conns)
 		return nil, aerr
 	}
-	pool, terr := resolveToolPool(ctx, spec, s.worker.agentTaskExecutorBase(ctx, mcpTools))
+	pool, terr := ResolveToolPool(ctx, spec, s.worker.agentTaskExecutorBase(ctx, mcpTools))
 	if terr != nil {
 		closeMCP(conns)
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
 			fmt.Errorf("task %s: 执行者规格 %q 工具解析失败: %w", t.ID, t.AgentName, terr))
 	}
 	if st := s.worker.agentTaskSubmitTool(); st != nil {
 		pool = append(pool, st)
 	}
 	instruction := spec.Prompt
-	if team := teamInstructionsSection(s.store.teamInstructionsFor(ctx)); team != "" {
+	if team := TeamInstructionsSection(s.store.TeamInstructionsFor(ctx)); team != "" {
 		instruction = instruction + "\n\n" + team
 	}
 	// 笔记快照与子代理同政策（读库失败 = 记忆层不可信不静默 → 装配失败）。
 	snap, err := renderRunNotes(ctx, s.store, s.worker.workspace)
 	if err != nil {
 		closeMCP(conns)
-		return nil, failAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
+		return nil, FailAssemble(http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次",
 			fmt.Errorf("task %s: 笔记快照读库失败: %w", t.ID, err))
 	}
 	if snap != "" {
@@ -211,7 +211,7 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 	}
 	instruction = instruction + "\n\n" + taskExecutorPrompt
 	log.Printf("task executor %s: agent=%s ref=%s tools=%d", t.ID, t.AgentName, built.Ref, len(pool))
-	_, toolNames := poolIndex(ctx, pool)
+	_, toolNames := PoolIndex(ctx, pool)
 	log.Printf("task executor tools %s: %s", t.AgentName, strings.Join(toolNames, ", "))
 	return &RunProfile{
 		TenantID:    p.TenantID,
@@ -221,12 +221,12 @@ func (s *Server) assembleAgentTaskRun(ctx context.Context, p principal, taskID s
 		Translator:  TranslatorFor(built.Protocol),
 		Instruction: instruction,
 		Tools:       pool,
-		ConfigVer:   configVersion(raw),
+		ConfigVer:   ConfigVersion(raw),
 		KeyFP:       built.KeyFP,
 		Provider:    built.Provider,
 		Vision:      built.Vision,
-		Resolver: tenantResolver{
-			models: s.worker.models, tenantID: p.TenantID, userID: p.UserID, raw: raw, secrets: secrets,
+		Resolver: TenantResolver{
+			Models: s.worker.models, TenantID: p.TenantID, UserID: p.UserID, Raw: raw, Secrets: secrets,
 		},
 		conns: conns,
 	}, nil
@@ -265,7 +265,7 @@ SELECT t.id AS task_id, t.tenant_id, t.orchestration_id, o.source_session_id, r.
 			Where("id = ? AND status = ?", row.TaskID, agentTaskStatusRunning).
 			Updates(map[string]any{
 				"status": agentTaskStatusFailed, "error_code": taskErrAssemblyFailed,
-				"error_message": message, "finished_at": nowUTC(),
+				"error_message": message, "finished_at": NowUTC(),
 			})
 		if r.Error != nil {
 			return r.Error
@@ -276,8 +276,8 @@ SELECT t.id AS task_id, t.tenant_id, t.orchestration_id, o.source_session_id, r.
 		taskID, tenantID = row.TaskID, row.TenantID
 		return s.insertNotificationTx(tx, AgentNotification{
 			TenantID: row.TenantID, OrchestrationID: row.OrchID, TaskID: row.TaskID,
-			ReceiverSessionID: SessionID(row.Receiver), Kind: notifKindTaskFailed,
-			DedupKey:  fmt.Sprintf("%s:%s:%s:%d", notifKindTaskFailed, row.TaskID, runID, row.Epoch),
+			ReceiverSessionID: SessionID(row.Receiver), Kind: NotifKindTaskFailed,
+			DedupKey:  fmt.Sprintf("%s:%s:%s:%d", NotifKindTaskFailed, row.TaskID, runID, row.Epoch),
 			ErrorCode: taskErrAssemblyFailed, Status: notifStatusPending,
 		})
 	})
@@ -358,9 +358,9 @@ func (ts *TaskScheduler) failTaskLaunch(bg context.Context, c agentTaskClaim, me
 // 装配口换成执行者。任何 claim 之后的失败都 AbandonClaim：租约改到过期，下一发立刻可接。
 func (s *Server) resumeAgentTask(c *gin.Context) {
 	ctx := c.Request.Context()
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetAgentTask(ctx, p, c.Param("id"))
@@ -368,16 +368,16 @@ func (s *Server) resumeAgentTask(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if view.CurrentRunID == "" {
-		writeEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务还没有执行记录，不能恢复", nil)
+		WriteEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务还没有执行记录，不能恢复", nil)
 		return
 	}
 	// 已到期的提问先收口（doc/72 §7.3）：收口后 Task 是 failed/input_timeout，resume 不能复活它。
 	if expired, xerr := s.store.expireTaskInputsForTask(ctx, view.TaskID); xerr != nil {
-		internal(c, xerr)
+		InternalError(c, xerr)
 		return
 	} else if expired {
 		if _, _, serr := s.store.StopRun(ctx, RunID(view.CurrentRunID)); serr != nil {
@@ -385,44 +385,44 @@ func (s *Server) resumeAgentTask(c *gin.Context) {
 		}
 		s.store.PublishEvent(ctx, p.TenantID, eventAgentTasksChanged, view.TaskID)
 		s.store.PublishTaskWake(ctx, p.TenantID, "task_timeout", view.TaskID)
-		writeEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务现在不能恢复", nil)
+		WriteEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务现在不能恢复", nil)
 		return
 	}
 	runID := RunID(view.CurrentRunID)
 	claim, err := s.store.ClaimResume(ctx, runID, s.resumeMax)
 	switch {
 	case errors.Is(err, errRunNotFound), errors.Is(err, errNotResumable), errors.Is(err, errResumeExhausted):
-		writeEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务现在不能恢复", nil)
+		WriteEnvelope(c, http.StatusConflict, codeTaskNotResumable, "这件任务现在不能恢复", nil)
 		return
 	case errors.Is(err, errRunAlive):
-		writeEnvelope(c, http.StatusConflict, codeRunAlive, "这件任务的执行还活着，别抢", nil)
+		WriteEnvelope(c, http.StatusConflict, codeRunAlive, "这件任务的执行还活着，别抢", nil)
 		return
 	case err != nil:
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 挂起中的问/方案行接回现场（doc/47 §3.3）：读失败同样放弃认领。
 	questions, err := s.store.ListQuestions(ctx, runID, "")
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	replay, err := replayJournal(runID, claim.Rows, questions)
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	frameJSON, err := json.Marshal(Frame{Kind: "resume", Text: replay.Seed})
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if err := s.store.seedResume(ctx, runID, claim.Epoch, string(frameJSON)); err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// doc/74／doc/76：恢复前重绑工作现场（PrepareTask 幂等：已存在直接返回，不重新 merge；
@@ -431,13 +431,13 @@ func (s *Server) resumeAgentTask(c *gin.Context) {
 	work, providerKind, werr := s.store.prepareTaskWork(ctx, view.TaskID)
 	if werr != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, werr)
+		InternalError(c, werr)
 		return
 	}
 	prof, aerr := s.assembleAgentTaskRun(ctx, p, view.TaskID)
 	if aerr != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+		WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 		return
 	}
 	bg := withAgentTaskRunBox(launchContext(c.Request.Context()),
@@ -459,7 +459,7 @@ func (s *Server) resumeAgentTask(c *gin.Context) {
 	go s.worker.RunResume(withRunProfile(bg, prof), claim.SessionID, runID, claim.Epoch, replay)
 	s.store.PublishEvent(ctx, p.TenantID, eventAgentTasksChanged, view.TaskID)
 	s.store.PublishTaskWake(ctx, p.TenantID, "task_resume", view.TaskID)
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeTaskResponse{
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeTaskResponse{
 		TaskID: view.TaskID, RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1),
 	})
 }

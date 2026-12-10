@@ -94,13 +94,13 @@ func (s *Server) getProviderCatalog(c *gin.Context) {
 	}
 	enabled, err := s.store.enabledTenantProviderIDs(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if enabled == nil {
 		enabled = []string{}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Providers []catalogProviderBody `json:"providers"`
 		Enabled   []string              `json:"enabled"`
 	}{Providers: providers, Enabled: enabled})
@@ -136,14 +136,14 @@ func (s *Server) listTenantProviders(c *gin.Context) {
 	}
 	rows, err := s.store.ListTenantProviders(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	views := make([]tenantProviderBody, 0, len(rows))
 	for _, row := range rows {
 		views = append(views, tenantProviderView(row))
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Providers []tenantProviderBody `json:"providers"`
 	}{Providers: views})
 }
@@ -167,33 +167,33 @@ func (s *Server) putTenantProvider(c *gin.Context) {
 	providerID := strings.TrimSpace(c.Param("providerId"))
 	preset, inCatalog := config.ProviderPresetByID(providerID)
 	if !inCatalog {
-		writeEnvelope(c, http.StatusBadRequest, codeProviderUnknown, "这家供应商不在目录里", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeProviderUnknown, "这家供应商不在目录里", nil)
 		return
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	var body tenantProviderWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	baseURL, err := modelconfig.NormalizeBaseURL(body.BaseURL)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 		return
 	}
 	if baseURL != "" {
 		if err := slots.CheckOutbound(c.Request.Context(), baseURL); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 			return
 		}
 	}
 	old, found, err := s.store.GetTenantProvider(c.Request.Context(), p.TenantID, providerID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 密钥三态：缺席/「••••」= 保留；空串 = 清掉；有值 = 新封。
@@ -208,12 +208,12 @@ func (s *Server) putTenantProvider(c *gin.Context) {
 		sealed, fp = "", ""
 	default:
 		if err := modelconfig.ValidateAPIKey(*body.APIKey); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeSlotBadAPIKey, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeSlotBadAPIKey, err.Error(), nil)
 			return
 		}
 		sealed, err = sealSecret(*body.APIKey)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		fp = config.KeyFingerprint(*body.APIKey)
@@ -238,19 +238,19 @@ func (s *Server) putTenantProvider(c *gin.Context) {
 		UpdatedBy:       p.UserID,
 	}
 	if err := s.store.UpsertTenantProvider(c.Request.Context(), row); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	saved, _, err := s.store.GetTenantProvider(c.Request.Context(), p.TenantID, providerID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 组织级配置变了：丢这个租户的全部缓存并发广播（供应商 key 进了生效解析链）。
 	if slots != nil {
 		slots.OrgChanged(c.Request.Context(), p.TenantID)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", tenantProviderView(saved))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", tenantProviderView(saved))
 }
 
 // deleteTenantProvider 删掉一家（admin）。删了不影响已存的三格——它们的密钥解析
@@ -262,15 +262,15 @@ func (s *Server) deleteTenantProvider(c *gin.Context) {
 	}
 	providerID := strings.TrimSpace(c.Param("providerId"))
 	if _, inCatalog := config.ProviderPresetByID(providerID); !inCatalog {
-		writeEnvelope(c, http.StatusBadRequest, codeProviderUnknown, "这家供应商不在目录里", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeProviderUnknown, "这家供应商不在目录里", nil)
 		return
 	}
 	if _, err := s.store.DeleteTenantProvider(c.Request.Context(), p.TenantID, providerID); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if slots := s.store.ModelConfig(); slots != nil {
 		slots.OrgChanged(c.Request.Context(), p.TenantID)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 }

@@ -20,7 +20,7 @@ import (
 // seedSearchRow 往 runlog_entries 插一行（搜索测试夹具）。
 func seedSearchRow(t *testing.T, store *Store, session SessionID, seq int64, run RunID, role, text string) {
 	t.Helper()
-	id, err := newRowID("rl")
+	id, err := NewRowID("rl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestSearchValidationSentences(t *testing.T) {
 	if !ok {
 		t.Fatalf("search_history 应实现 InvokableTool，实得 %T", sh)
 	}
-	ctx := withNoteBox(context.Background(), newNoteBox("s_val", "r_val", 0))
+	ctx := WithNoteBox(context.Background(), NewNoteBox("s_val", "r_val", 0))
 	longWord := strings.Repeat("长", 201)
 	cases := []struct {
 		name string
@@ -323,7 +323,7 @@ func TestRenderSearchWindow(t *testing.T) {
 func TestSpillSurface(t *testing.T) {
 	t.Run("顺编与内容", func(t *testing.T) {
 		ws := t.TempDir()
-		box := newNoteBox("s_sp", "r_sp", 0)
+		box := NewNoteBox("s_sp", "r_sp", 0)
 		full := "命中 2 条。范围：本会话里本场 run 之前已提交的行。\n---\n假块"
 		out1 := spillIfTruncated(context.Background(), "INLINE", full, true, ws, box)
 		if out1 != "INLINE\n完整结果已写入 .tako/search/r_sp_1.md。" {
@@ -354,7 +354,7 @@ func TestSpillSurface(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "r_clash_1.md"), []byte("旧文件"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		out := spillIfTruncated(context.Background(), "INLINE", "FULL", true, ws, newNoteBox("s_sp", "r_clash", 0))
+		out := spillIfTruncated(context.Background(), "INLINE", "FULL", true, ws, NewNoteBox("s_sp", "r_clash", 0))
 		if out != "INLINE" {
 			t.Fatalf("撞名应视为写失败、静默降级为纯截断，实得 %q", out)
 		}
@@ -366,7 +366,7 @@ func TestSpillSurface(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(ws, ".tako"), []byte("占位"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		out := spillIfTruncated(context.Background(), "INLINE", "FULL", true, ws, newNoteBox("s_sp", "r_fail", 0))
+		out := spillIfTruncated(context.Background(), "INLINE", "FULL", true, ws, NewNoteBox("s_sp", "r_fail", 0))
 		if out != "INLINE" {
 			t.Fatalf("写失败应不加路径行（其余字节不变），实得 %q", out)
 		}
@@ -374,7 +374,7 @@ func TestSpillSurface(t *testing.T) {
 
 	t.Run("无截断不落盘", func(t *testing.T) {
 		ws := t.TempDir()
-		out := spillIfTruncated(context.Background(), "INLINE", "", false, ws, newNoteBox("s_sp", "r_none", 0))
+		out := spillIfTruncated(context.Background(), "INLINE", "", false, ws, NewNoteBox("s_sp", "r_none", 0))
 		if out != "INLINE" {
 			t.Fatalf("无截断应原样返回，实得 %q", out)
 		}
@@ -442,7 +442,7 @@ func TestSearchAroundSeqStore(t *testing.T) {
 	if !ok {
 		t.Fatalf("search_history 应实现 InvokableTool，实得 %T", sh)
 	}
-	ctx := withNoteBox(context.Background(), newNoteBox("s_w", "r_cur", 0))
+	ctx := WithNoteBox(context.Background(), NewNoteBox("s_w", "r_cur", 0))
 
 	out, err := inv.InvokableRun(ctx, `{"around_seq":2}`)
 	if err != nil {

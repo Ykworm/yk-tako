@@ -120,7 +120,7 @@ func TestSearchExecuteTenantKeyDecouplesVendor(t *testing.T) {
 	defer srv.Close()
 
 	// 租户层命中：vendor=glm 也走 deepseek（key 与地址都来自租户配置）。
-	source, _, hits, err := searchExecute(context.Background(), "q", "glm",
+	source, _, hits, err := SearchExecute(context.Background(), "q", "glm",
 		webToolKey{Key: "tenant-key", BaseURL: srv.URL, Source: "tenant"})
 	if err != nil || source != "deepseek" || len(hits) != 1 {
 		t.Fatalf("租户层应走 deepseek: source=%s hits=%v err=%v", source, hits, err)
@@ -134,7 +134,7 @@ func TestSearchExecuteTenantKeyDecouplesVendor(t *testing.T) {
 	// 这里要钉的是来源与说明行，不是兜底命中）。
 	t.Setenv("DEEPSEEK_API_KEY", "env-llm-key")
 	t.Setenv("SEARCHFREE_ENDPOINT", srv.URL+"/searchfree")
-	source, note, _, err := searchExecute(context.Background(), "q", "glm", webToolKey{})
+	source, note, _, err := SearchExecute(context.Background(), "q", "glm", webToolKey{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestSearchExecuteTenantKeyDecouplesVendor(t *testing.T) {
 	}
 
 	// env-web 层命中：vendor=glm 也走 deepseek。
-	source, _, _, err = searchExecute(context.Background(), "q", "glm",
+	source, _, _, err = SearchExecute(context.Background(), "q", "glm",
 		webToolKey{Key: "env-web-key", BaseURL: srv.URL, Source: "env-web"})
 	if err != nil || source != "deepseek" {
 		t.Fatalf("env-web 层应走 deepseek: source=%s err=%v", source, err)
@@ -158,14 +158,14 @@ func TestFetchExecuteTenantKeyDecouplesVendor(t *testing.T) {
 	defer srv.Close()
 
 	// 租户层命中：vendor=volcengine-cn-agentplan 也能抓。
-	page, err := fetchExecute(context.Background(), "https://example.com", "volcengine-cn-agentplan",
+	page, err := FetchExecute(context.Background(), "https://example.com", "volcengine-cn-agentplan",
 		webToolKey{Key: "tenant-key", BaseURL: srv.URL, Source: "tenant"})
 	if err != nil || page.Content != "正文" {
 		t.Fatalf("租户层应能抓: %+v err=%v", page, err)
 	}
 
 	// 旧行为层：无租户配置 + 非 deepseek → 报错（doc/57 的 SSRF 口径不变）。
-	if _, err := fetchExecute(context.Background(), "https://example.com", "glm", webToolKey{}); err == nil ||
+	if _, err := FetchExecute(context.Background(), "https://example.com", "glm", webToolKey{}); err == nil ||
 		!strings.Contains(err.Error(), "没有抓取实现") {
 		t.Fatalf("旧行为层变了: %v", err)
 	}

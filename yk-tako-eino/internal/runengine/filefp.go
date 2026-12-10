@@ -126,7 +126,7 @@ type fileBaseline struct {
 	m  map[string]map[string]Fingerprint // agent → 绝对路径 → 指纹
 }
 
-func newFileBaseline() *fileBaseline {
+func NewFileBaseline() *fileBaseline {
 	return &fileBaseline{m: map[string]map[string]Fingerprint{}}
 }
 
@@ -159,7 +159,7 @@ func (b *fileBaseline) set(agent, path string, fp Fingerprint) {
 type fileBaselineKey struct{}
 
 // withFileBaseline 把基准表挂进 ctx（run 级，worker.run 装配点）。
-func withFileBaseline(ctx context.Context, b *fileBaseline) context.Context {
+func WithFileBaseline(ctx context.Context, b *fileBaseline) context.Context {
 	return context.WithValue(ctx, fileBaselineKey{}, b)
 }
 

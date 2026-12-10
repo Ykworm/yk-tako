@@ -77,7 +77,7 @@ type resolvedSkillSource struct {
 // newSkillStaging 在 `<tenant>/skills/.staging/<rand>/` 建一个解包目录。
 func newSkillStaging(mediaRoot, tenantID string) (string, error) {
 	root := tenantSkillsRoot(mediaRoot, tenantID)
-	id, err := newRowID("")
+	id, err := NewRowID("")
 	if err != nil {
 		return "", err
 	}
@@ -322,12 +322,12 @@ func (s *Server) postSkillsPreview(c *gin.Context) {
 	}
 	var in skillRequestInput
 	if err := c.ShouldBindJSON(&in); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeSkillSourceBad,
+		WriteEnvelope(c, http.StatusBadRequest, codeSkillSourceBad,
 			"请求体要是 {source} 或 {command} 的 JSON", nil)
 		return
 	}
 	if in.All && len(in.Skills) > 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeSkillSourceBad, "skills 与 all 只能给一个", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSkillSourceBad, "skills 与 all 只能给一个", nil)
 		return
 	}
 	spec, err := parseSkillInput(in.Source, in.Command)
@@ -347,7 +347,7 @@ func (s *Server) postSkillsPreview(c *gin.Context) {
 	for _, cand := range res.cands {
 		warnings = append(warnings, cand.Warnings...)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillPreviewData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillPreviewData{
 		Source:    previewSourceOf(spec, res.archiveURL),
 		Skills:    previewEntries(res.cands),
 		Selected:  selectedNames(res.cands, skills, spec.All || in.All),
@@ -366,7 +366,7 @@ func (s *Server) previewFromMultipart(c *gin.Context, p principal) {
 	}
 	staging, err := newSkillStaging(s.mediaRoot, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	defer os.RemoveAll(staging)
@@ -376,7 +376,7 @@ func (s *Server) previewFromMultipart(c *gin.Context, p principal) {
 	}
 	counter, err := NewCl100kCounter()
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	cands, err := findSkillCandidates(staging, counter, true, false)
@@ -396,7 +396,7 @@ func (s *Server) previewFromMultipart(c *gin.Context, p principal) {
 	for _, cand := range cands {
 		warnings = append(warnings, cand.Warnings...)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillPreviewData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillPreviewData{
 		Source:    skillPreviewSource{Kind: "upload", URL: "multipart:file"},
 		Skills:    previewEntries(cands),
 		Selected:  selectedNames(cands, c.PostFormArray("skills"), formBool(c, "all")),
@@ -411,12 +411,12 @@ func (s *Server) installFromSource(c *gin.Context, p principal) {
 	ctx := withScope(c.Request.Context(), dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "tenant"})
 	var in skillRequestInput
 	if err := c.ShouldBindJSON(&in); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeSkillSourceBad,
+		WriteEnvelope(c, http.StatusBadRequest, codeSkillSourceBad,
 			"请求体要是 {source} 或 {command} 的 JSON（上传包请用 multipart）", nil)
 		return
 	}
 	if in.All && len(in.Skills) > 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeSkillSourceBad, "skills 与 all 只能给一个", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSkillSourceBad, "skills 与 all 只能给一个", nil)
 		return
 	}
 	spec, err := parseSkillInput(in.Source, in.Command)
@@ -447,6 +447,6 @@ func (s *Server) installFromSource(c *gin.Context, p principal) {
 		warnings = append(warnings, cand.Warnings...)
 	}
 	s.publishSkillEvents(ctx, p.TenantID, installed)
-	writeEnvelope(c, http.StatusCreated, codeOK, "",
+	WriteEnvelope(c, http.StatusCreated, codeOK, "",
 		skillInstallData{Installed: installed, Warnings: warnings})
 }

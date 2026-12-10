@@ -162,7 +162,7 @@ func newSkillInstallTool(store *Store, mediaRoot string) (tool.BaseTool, error) 
 }
 
 func handleSkillInstall(ctx context.Context, store *Store, mediaRoot string, in skillInstallInput) (string, error) {
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("skill_install 不可用（没有租户身份）")
 	}

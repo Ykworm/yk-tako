@@ -135,7 +135,10 @@ func (s *Store) CreateTask(ctx context.Context, tenantID string, runID RunID, se
 		// 的顺序锁，避免先拿 run 再等 workspace，与发布/删除/新 run 准入形成反序。
 		var source *string
 		if len(sourceFlowID) > 0 && sourceFlowID[0] != "" {
-			id, err := s.prepareTaskFlowHandoffTx(tx, tenantID, string(runID), string(sessionID), sourceFlowID[0])
+			if s.flowHandoffPrepare == nil {
+				return errors.New("flow handoff 未装配")
+			}
+			id, err := s.flowHandoffPrepare(tx, tenantID, string(runID), string(sessionID), sourceFlowID[0])
 			if err != nil {
 				return err
 			}
@@ -148,7 +151,7 @@ func (s *Store) CreateTask(ctx context.Context, tenantID string, runID RunID, se
 			Select("COALESCE(MAX(task_no), 0) + 1").Scan(&no).Error; err != nil {
 			return err
 		}
-		id, err := newRowID("tk_")
+		id, err := NewRowID("tk_")
 		if err != nil {
 			return err
 		}
@@ -162,7 +165,7 @@ func (s *Store) CreateTask(ctx context.Context, tenantID string, runID RunID, se
 			return err
 		}
 		if source != nil {
-			return s.resolveFlowWaitingTx(tx, *source, id, "")
+			return s.flowHandoffResolve(tx, *source, id, "")
 		}
 		return nil
 	})
@@ -364,7 +367,7 @@ func previousBoardView(prev RunID, open, done []RunTask) string {
 
 // taskTenantOf 取当前租户（看板是租户内可见的资源）。
 func taskTenantOf(ctx context.Context) string {
-	if p, ok := principalFromCtx(ctx); ok {
+	if p, ok := PrincipalFromCtx(ctx); ok {
 		return p.TenantID
 	}
 	return ""
@@ -590,22 +593,22 @@ func (s *Server) devTaskCheck(c *gin.Context) {
 		SessionID string `json:"session_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if req.Action != "list" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "这个探针只读：action 只能是 list", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "这个探针只读：action 只能是 list", nil)
 		return
 	}
 	if req.RunID == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "run_id 必填", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "run_id 必填", nil)
 		return
 	}
 	// 身份要进 request ctx：renderTaskList 的租户取 principalFromCtx，中间件只写进了 gin context。
 	ctx := withPrincipal(c.Request.Context(), p)
 	rows, err := s.store.ListTasks(ctx, RunID(req.RunID))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]struct {
@@ -622,7 +625,7 @@ func (s *Server) devTaskCheck(c *gin.Context) {
 			Result  string `json:"result"`
 		}{r.TaskNo, r.Status, r.Subject, r.Result})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		View string `json:"view"`
 		Rows any    `json:"rows"`
 	}{View: renderTaskList(ctx, s.store, RunID(req.RunID), SessionID(req.SessionID)), Rows: out})

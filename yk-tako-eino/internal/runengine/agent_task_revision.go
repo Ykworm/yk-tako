@@ -233,7 +233,7 @@ func (s *Store) validateNewRevisionAgents(ctx context.Context, p principal, task
 	}
 	for _, t := range tasks {
 		ref := strings.TrimSpace(t.ModelRef)
-		if ref == "" || isInheritRef(ref) || env.resolveModel == nil {
+		if ref == "" || IsInheritRef(ref) || env.resolveModel == nil {
 			continue
 		}
 		if err := env.resolveModel(ctx, ref); err != nil {
@@ -487,7 +487,7 @@ SELECT o.* FROM agent_orchestrations o
 		newIDs := make(map[string]string, len(norm.AddTasks))
 		rows := make([]AgentTask, 0, len(norm.AddTasks))
 		for _, t := range norm.AddTasks {
-			id, err := newRowID("at_")
+			id, err := NewRowID("at_")
 			if err != nil {
 				return err
 			}
@@ -502,7 +502,7 @@ SELECT o.* FROM agent_orchestrations o
 		}
 		if len(rows) > 0 {
 			if err := tx.Create(&rows).Error; err != nil {
-				if isUniqueViolation(err) {
+				if IsUniqueViolation(err) {
 					return &planError{"Task key 与组内已有节点重复"}
 				}
 				return err
@@ -525,7 +525,7 @@ SELECT o.* FROM agent_orchestrations o
 				})
 			}
 			if err := tx.Create(&linkRows).Error; err != nil {
-				if isUniqueViolation(err) {
+				if IsUniqueViolation(err) {
 					return &planError{"依赖边已存在"}
 				}
 				return err
@@ -547,7 +547,7 @@ SELECT o.* FROM agent_orchestrations o
 			if err := tx.Model(&AgentTask{}).
 				Where("id = ? AND status IN ?", byKey[k].ID,
 					[]string{agentTaskStatusPending, agentTaskStatusReady, agentTaskStatusBlocked}).
-				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": nowUTC()}).Error; err != nil {
+				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": NowUTC()}).Error; err != nil {
 				return err
 			}
 			changedTaskIDs = append(changedTaskIDs, byKey[k].ID)
@@ -566,7 +566,7 @@ SELECT o.* FROM agent_orchestrations o
 		if upd.RowsAffected == 0 {
 			return errRevisionStale
 		}
-		revID, err := newRowID("pr_")
+		revID, err := NewRowID("pr_")
 		if err != nil {
 			return err
 		}
@@ -574,10 +574,10 @@ SELECT o.* FROM agent_orchestrations o
 			ID: revID, TenantID: p.TenantID, OrchestrationID: orchID,
 			Revision: revision, BaseRevision: o.PlanRevision, SourceRunID: cmd.SourceRunID,
 			IdempotencyKey: cmd.IdempotencyKey, CommandHash: hash,
-			CommandJSON: string(commandJSON), Reason: norm.Reason, CreatedAt: nowUTC(),
+			CommandJSON: string(commandJSON), Reason: norm.Reason, CreatedAt: NowUTC(),
 		}
 		if err := tx.Create(&rec).Error; err != nil {
-			if isUniqueViolation(err) {
+			if IsUniqueViolation(err) {
 				return errRevisionStale
 			}
 			return err

@@ -161,7 +161,7 @@ func TestSuccessorMarkRoundtrip(t *testing.T) {
 	}
 	want := successorMark{
 		OrchestrationID: "or_old", SuccessorOrchestrationID: "or_new",
-		CreationKey: "successor:or_old:k1", CreatedAt: nowUTC(),
+		CreationKey: "successor:or_old:k1", CreatedAt: NowUTC(),
 	}
 	if err := writeSuccessorMark(dir, want); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func seedImmutableResult(t *testing.T, g *GroupHandle, taskID string, rev int, f
 	}
 	res := ImmutableResult{
 		TaskID: taskID, ResultRevision: rev, Provider: workspaceProviderDirectory,
-		Artifacts: arts, CreatedAt: nowUTC(), Reference: "hash-" + taskID,
+		Artifacts: arts, CreatedAt: NowUTC(), Reference: "hash-" + taskID,
 	}
 	b, err := json.Marshal(res)
 	if err != nil {

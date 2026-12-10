@@ -53,11 +53,11 @@ func ReadMemoryViewer(ctx context.Context) MemoryViewer {
 
 // MemoryRunFrom 取出本场 run 的位置。没有 noteBox 时 ok=false。
 func MemoryRunFrom(ctx context.Context) (runID RunID, sessionID SessionID, userSeq int64, ok bool) {
-	box := noteBoxFrom(ctx)
+	box := NoteBoxFrom(ctx)
 	if box == nil {
 		return
 	}
-	return box.run, box.session, box.userSeq, true
+	return box.Run, box.session, box.userSeq, true
 }
 
 // MemoryEvidenceAt 查 runlog 里这句话的时间。
@@ -150,7 +150,7 @@ func (s *Store) planMemoryModel(ctx context.Context, tenantID, userID string) (m
 	if err != nil {
 		return modelPlan{}, err
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		return modelPlan{}, err
 	}
@@ -165,7 +165,7 @@ func (s *Store) planMemoryModel(ctx context.Context, tenantID, userID string) (m
 		}
 	}
 	// 都没命中：原样走今天的公式（引用、环境变量对、缓存键三样都不变）。
-	ref := effectiveModelRef("", cfg.ModelRef, s.tenantModels.RootRef())
+	ref := EffectiveModelRef("", cfg.ModelRef, s.tenantModels.RootRef())
 	level := calllog.LevelOrg
 	if strings.TrimSpace(cfg.ModelRef) == "" {
 		// 组织没配 ModelRef → 落到实例主模型。
@@ -178,7 +178,7 @@ func (s *Store) planMemoryModel(ctx context.Context, tenantID, userID string) (m
 	return modelPlan{
 		Ref:      ref,
 		Env:      tenantEnvPairs(s.tenantModels.platform, secrets, s.tenantModels.keepPlatformKeys),
-		CacheKey: tenantID + "\x00" + ref + "\x00" + configVersion(raw),
+		CacheKey: tenantID + "\x00" + ref + "\x00" + ConfigVersion(raw),
 		Call:     meta,
 	}, nil
 }
@@ -237,5 +237,5 @@ func MemoryLock(ctx context.Context, root string, keys ...string) (func(), error
 }
 
 func MemoryWriteAtomic(path string, data []byte, perm fs.FileMode) error {
-	return atomicWriteFile(path, data, perm)
+	return AtomicWriteFile(path, data, perm)
 }

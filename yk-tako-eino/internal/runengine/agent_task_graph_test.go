@@ -214,7 +214,7 @@ func TestSingleTaskCommand(t *testing.T) {
 	if plan.Tasks[0].Content != long {
 		t.Fatalf("content 被动了")
 	}
-	if want := truncatePlain(long, taskGoalMaxRunes); plan.Goal != want {
+	if want := TruncatePlain(long, taskGoalMaxRunes); plan.Goal != want {
 		t.Fatalf("goal = %d 字，要纯截断到 %d 字", utf8Len(plan.Goal), taskGoalMaxRunes)
 	}
 	if plan.SourceSessionID != "s1" || plan.WorkspaceID != "ws" {
@@ -276,7 +276,7 @@ func mustHash(t *testing.T, p *orchPlan) string {
 	return h
 }
 
-// mustJSONStr 把结果形状落成 result 列的同款字节（parseTaskResult 读它）。
+// mustJSONStr 把结果形状落成 result 列的同款字节（ParseTaskResult 读它）。
 func mustJSONStr(t *testing.T, r TaskResult) string {
 	t.Helper()
 	b, err := json.Marshal(r)

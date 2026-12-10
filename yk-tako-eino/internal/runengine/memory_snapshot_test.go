@@ -14,7 +14,7 @@ import (
 // 记次器：前 3 次失败无劝停句，第 4 次起每次带；计数随容器（run）死——
 // 新建 noteBox 即清零，成功路径不调 tick（只失败调用，是 call-site 纪律）。
 func TestNoteFailureTick(t *testing.T) {
-	box := newNoteBox("s_x", "r_x", 1)
+	box := NewNoteBox("s_x", "r_x", 1)
 	for want := 1; want <= noteFailAdviseAfter; want++ {
 		if advise := box.tickFailure(); advise != "" {
 			t.Fatalf("第 %d 次失败就带劝停句 %q，want 空（劝停线 = %d）", want, advise, noteFailAdviseAfter+1)
@@ -33,7 +33,7 @@ func TestNoteFailureTick(t *testing.T) {
 	}
 
 	// 新 run = 新容器：计数清零，失败回到第 1 次形态
-	fresh := newNoteBox("s_x", "r_y", 1)
+	fresh := NewNoteBox("s_x", "r_y", 1)
 	if advise := fresh.tickFailure(); advise != "" {
 		t.Errorf("新 run 第 1 次失败带劝停句 %q, want 空（计数已随旧 run 死）", advise)
 	}
@@ -80,7 +80,7 @@ func TestRenderResidentMemorySnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 可见性谓词要身份：租户 + 用户 + 项目（memory_store.go 的统一谓词）。
-	ctx := withWorkspace(withPrincipal(context.Background(), principal{
+	ctx := WithWorkspace(withPrincipal(context.Background(), principal{
 		TenantID: testOwner.TenantID, UserID: testOwner.UserID, Role: "owner"}),
 		WorkspaceRef{TenantID: testOwner.TenantID, WorkspaceID: ws.ID})
 	items := []MemoryItem{

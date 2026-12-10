@@ -69,7 +69,7 @@ func (s *Store) reconcileJobs(ctx context.Context) {
 	var rows []BackgroundJob
 	if err := s.db.WithContext(ctx).
 		Where("status IN ? AND lease_until < ?",
-			[]string{jobStatusRunning, jobStatusStopping}, nowUTC()).Find(&rows).Error; err != nil {
+			[]string{jobStatusRunning, jobStatusStopping}, NowUTC()).Find(&rows).Error; err != nil {
 		log.Printf("job reconcile list: %v", err)
 		return
 	}
@@ -86,7 +86,7 @@ func (s *Store) reconcileJobs(ctx context.Context) {
 		// 只有本机起的进程才归本副本杀（别人的进程不能当本地进程处理，§7）。best-effort：
 		// 进程若已不存在，kill 静默失败；本机若真有残余 watcher，续租写不中时会自行杀。
 		if row.ExecutorID == local && row.ProcessGroupID != nil {
-			killProcessGroup(*row.ProcessGroupID)
+			KillProcessGroup(*row.ProcessGroupID)
 		}
 	}
 }
@@ -105,15 +105,15 @@ func (s *Store) interruptStaleJob(ctx context.Context, stale BackgroundJob) (boo
 			return err
 		}
 		// 锁后复查：可能刚被 owner 续租、刚被收成终态，或已被别的副本对账收走（epoch 变了）。
-		if job.Epoch != stale.Epoch || jobTerminal(job.Status) || job.LeaseUntil.After(nowUTC()) {
+		if job.Epoch != stale.Epoch || jobTerminal(job.Status) || job.LeaseUntil.After(NowUTC()) {
 			return nil
 		}
-		now := nowUTC()
+		now := NowUTC()
 		res := tx.Model(&BackgroundJob{}).
 			Where("id = ? AND epoch = ? AND status IN ?", job.ID, job.Epoch,
 				[]string{jobStatusRunning, jobStatusStopping}).
 			Updates(map[string]any{
-				"status": jobStatusInterrupted, "epoch": job.Epoch + 1,
+				"status": JobStatusInterrupted, "epoch": job.Epoch + 1,
 				"ended_at": &now, "updated_at": now,
 			})
 		if res.Error != nil {
@@ -136,11 +136,11 @@ func (s *Store) interruptStaleJob(ctx context.Context, stale BackgroundJob) (boo
 // sweepJobs 删掉超过保留期的终态行，并删它们的输出目录（行与文件同周期，§7）。
 // 条件只认终态：running/stopping 的行即便 updated_at 很旧，也先由对账收口，不由清理直接删除。
 func (s *Store) sweepJobs(ctx context.Context) {
-	cutoff := nowUTC().Add(-bashJobRetentionTTL)
+	cutoff := NowUTC().Add(-bashJobRetentionTTL)
 	var rows []BackgroundJob
 	if err := s.db.WithContext(ctx).
 		Where("updated_at < ? AND status IN ?", cutoff,
-			[]string{jobStatusSucceeded, jobStatusFailed, jobStatusStopped, jobStatusInterrupted}).
+			[]string{jobStatusSucceeded, jobStatusFailed, JobStatusStopped, JobStatusInterrupted}).
 		Limit(jobSweepBatch).Find(&rows).Error; err != nil {
 		log.Printf("job cleanup list: %v", err)
 		return

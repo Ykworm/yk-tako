@@ -43,14 +43,14 @@ func (s *Server) getWebTools(c *gin.Context) {
 	}
 	row, found, err := s.store.GetTenantWebTool(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+		WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", webToolsView(row))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", webToolsView(row))
 }
 
 // webToolsWriteBody 是 PUT 的请求体。APIKey 三态：缺席/「••••」= 保留，空串 = 清掉，有值 = 新封。
@@ -68,7 +68,7 @@ func (s *Server) putWebTools(c *gin.Context) {
 	}
 	var body webToolsWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	vendor := strings.TrimSpace(body.Vendor)
@@ -76,28 +76,28 @@ func (s *Server) putWebTools(c *gin.Context) {
 		vendor = "deepseek"
 	}
 	if vendor != "deepseek" {
-		writeEnvelope(c, http.StatusBadRequest, codeWebToolsBad, "网络工具的厂商词表第一版只有 deepseek", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeWebToolsBad, "网络工具的厂商词表第一版只有 deepseek", nil)
 		return
 	}
 	baseURL, err := modelconfig.NormalizeBaseURL(body.BaseURL)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
 		return
 	}
 	if baseURL != "" {
 		slots := s.store.ModelConfig()
 		if slots == nil {
-			writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+			WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 			return
 		}
 		if err := slots.CheckOutbound(c.Request.Context(), baseURL); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
 			return
 		}
 	}
 	old, found, err := s.store.GetTenantWebTool(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	sealed, fp := "", ""
@@ -111,12 +111,12 @@ func (s *Server) putWebTools(c *gin.Context) {
 		sealed, fp = "", ""
 	default:
 		if err := modelconfig.ValidateAPIKey(*body.APIKey); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
 			return
 		}
 		sealed, err = sealSecret(*body.APIKey)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		fp = config.KeyFingerprint(*body.APIKey)
@@ -130,15 +130,15 @@ func (s *Server) putWebTools(c *gin.Context) {
 		UpdatedBy:    p.UserID,
 	}
 	if err := s.store.UpsertTenantWebTool(c.Request.Context(), row); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	saved, _, err := s.store.GetTenantWebTool(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", webToolsView(saved))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", webToolsView(saved))
 }
 
 // logWebToolHit 记一条网络工具解析命中（观测；不含密钥）。

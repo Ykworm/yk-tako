@@ -935,7 +935,7 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 	first := time.Unix(9, 0).UTC()
 	got := mustJSON(t, agentNotificationView{
 		NotificationID: "an_1", OrchestrationID: "or_1", TaskID: "at_1",
-		Kind: notifKindOrchFinished, Status: notifStatusFailed, RunID: "r_1", Attempt: 1,
+		Kind: NotifKindOrchFinished, Status: notifStatusFailed, RunID: "r_1", Attempt: 1,
 		ErrorCode: deliveryErrRunError,
 		Result: &notificationResultView{
 			FinalTaskID: "at_1", ResultRevision: 1, Summary: "交付摘要正文", Artifacts: []TaskArtifact{},
@@ -982,14 +982,14 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 // 404 117003、409 117109／117110／112101、403 111203 的文案逐字。
 func TestContractNotificationRetryBytes(t *testing.T) {
 	got := mustJSON(t, notificationRetryView{
-		NotificationID: "an_1", RunID: "r_2", Status: notifStatusClaimed, Attempt: 2,
+		NotificationID: "an_1", RunID: "r_2", Status: NotifStatusClaimed, Attempt: 2,
 	})
 	const wantNew = `{"notificationId":"an_1","runId":"r_2","status":"claimed","attempt":2}`
 	if got != wantNew {
 		t.Fatalf("重试新尝试字节 = %s\nwant %s", got, wantNew)
 	}
 	got = mustJSON(t, notificationRetryView{
-		NotificationID: "an_1", RunID: "r_1", Status: notifStatusClaimed, Attempt: 1,
+		NotificationID: "an_1", RunID: "r_1", Status: NotifStatusClaimed, Attempt: 1,
 	})
 	const wantExisting = `{"notificationId":"an_1","runId":"r_1","status":"claimed","attempt":1}`
 	if got != wantExisting {
@@ -1224,7 +1224,7 @@ func TestContractFlowV2ControlAndErrorBytes(t *testing.T) {
 		t.Helper()
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		writeEnvelope(c, httpStatus, code, message, data)
+		WriteEnvelope(c, httpStatus, code, message, data)
 		if w.Code != httpStatus || w.Body.String() != want {
 			t.Fatalf("Flow 信封 = HTTP %d %s\nwant HTTP %d %s", w.Code, w.Body.String(), httpStatus, want)
 		}

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"yk-tako-eino/internal/dialogue"
+	"yk-tako-eino/internal/flow"
 	"yk-tako-eino/internal/runengine"
 )
 
@@ -74,7 +75,28 @@ func OpenStore(ctx context.Context, redisAddr, pgDSN string, ttl, leaseTTL time.
 	if err := ValidateHooks(hooks); err != nil {
 		return nil, err
 	}
-	return runengine.OpenStore(ctx, redisAddr, pgDSN, ttl, leaseTTL, hooks)
+	store, err := runengine.OpenStore(ctx, redisAddr, pgDSN, ttl, leaseTTL, hooks)
+	if err != nil {
+		return nil, err
+	}
+	// D-G：flow 族 schema 由组合根在 core 迁移之后建（core 不得 import flow）。
+	if err := flow.MigrateSchema(ctx, store.Postgres()); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("flow migrate: %w", err)
+	}
+	return store, nil
+}
+
+// Migrate 是 app 组合根的迁移入口：先 core 迁移，再 flow 迁移。
+// D-G：schema ensure 上移到 app、先 core.Migrate 再 flow.Migrate、SQL 与顺序不变。
+func Migrate(ctx context.Context, db *gorm.DB, hooks runengine.MigrationHooks) error {
+	if err := runengine.MigrateSchema(ctx, db, hooks); err != nil {
+		return err
+	}
+	if err := flow.MigrateSchema(ctx, db); err != nil {
+		return fmt.Errorf("flow migrate: %w", err)
+	}
+	return nil
 }
 
 // ValidateHooks 校验三个 hook 都已设置。

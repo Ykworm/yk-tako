@@ -25,7 +25,7 @@ func (s *Server) SetDialogueHTTP(h DialogueHTTP) {
 
 // WriteInternal 导出给 dialogue：500 / 111901，与 internal 相同。
 func WriteInternal(c *gin.Context, err error) {
-	internal(c, err)
+	InternalError(c, err)
 }
 
 // BindRecallScope 导出 memoryContext（登录、scope=tenant、tenantId 覆盖）。

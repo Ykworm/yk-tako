@@ -21,13 +21,13 @@ func revisionStoreErr(c *gin.Context, err error) bool {
 	var pe *planError
 	switch {
 	case errors.As(err, &pe):
-		writeEnvelope(c, http.StatusBadRequest, codePlanInvalid, "任务计划不合法", gin.H{"reason": pe.reason})
+		WriteEnvelope(c, http.StatusBadRequest, codePlanInvalid, "任务计划不合法", gin.H{"reason": pe.reason})
 	case errors.Is(err, errRevisionStale):
-		writeEnvelope(c, http.StatusConflict, codeRevisionStale, "计划已有新修订，请重新读取后再试", nil)
+		WriteEnvelope(c, http.StatusConflict, codeRevisionStale, "计划已有新修订，请重新读取后再试", nil)
 	case errors.Is(err, errOrchNotRevisable):
-		writeEnvelope(c, http.StatusConflict, codeNotRevisable, "这个编排组现在不能修订", nil)
+		WriteEnvelope(c, http.StatusConflict, codeNotRevisable, "这个编排组现在不能修订", nil)
 	case errors.Is(err, errRevisionConflict):
-		writeEnvelope(c, http.StatusConflict, codeRevisionConflict, "这个修订键已经用于另一次修订", nil)
+		WriteEnvelope(c, http.StatusConflict, codeRevisionConflict, "这个修订键已经用于另一次修订", nil)
 	default:
 		return taskStoreErr(c, err)
 	}
@@ -45,9 +45,9 @@ type revisionTaskInput struct {
 
 // postOrchestrationRevision = POST /api/orchestrations/:id/revisions（§4.2）。
 func (s *Server) postOrchestrationRevision(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
@@ -60,7 +60,7 @@ func (s *Server) postOrchestrationRevision(c *gin.Context) {
 		FinalTaskKey   string              `json:"finalTaskKey"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	env, err := s.taskPlanEnv(c.Request.Context(), p)
@@ -68,7 +68,7 @@ func (s *Server) postOrchestrationRevision(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	cmd := RevisionCommand{
@@ -86,24 +86,24 @@ func (s *Server) postOrchestrationRevision(c *gin.Context) {
 		if revisionStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusCreated, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusCreated, codeOK, "", resp)
 }
 
 // postOrchestrationContinue = POST /api/orchestrations/:id/continue（§4.3）。
 func (s *Server) postOrchestrationContinue(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
 		BaseRevision int `json:"baseRevision"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	resp, err := s.store.ContinueOrchestration(c.Request.Context(), p, c.Param("id"), req.BaseRevision)
@@ -111,17 +111,17 @@ func (s *Server) postOrchestrationContinue(c *gin.Context) {
 		if revisionStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", resp)
 }
 
 // getOrchestrationRevisions = GET /api/orchestrations/:id/revisions（§4.4）。
 func (s *Server) getOrchestrationRevisions(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	rows, err := s.store.ListPlanRevisions(c.Request.Context(), p, c.Param("id"))
@@ -129,8 +129,8 @@ func (s *Server) getOrchestrationRevisions(c *gin.Context) {
 		if revisionStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"revisions": rows})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"revisions": rows})
 }

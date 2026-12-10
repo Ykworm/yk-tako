@@ -108,7 +108,7 @@ func agentTaskRunBoxFrom(ctx context.Context) *agentTaskRunBox {
 // planEnvFromProfile 从当前 run 的装配产物取模型 ref 校验口。没有 profile（单测）时
 // resolveModel 为 nil，创建服务跳过模型校验——与 planEnv 的约定一致。
 func planEnvFromProfile(ctx context.Context) planEnv {
-	prof := profileFrom(ctx)
+	prof := ProfileFrom(ctx)
 	if prof == nil || prof.Resolver == nil {
 		return planEnv{}
 	}
@@ -177,7 +177,7 @@ func handleDelegateTask(ctx context.Context, store *Store, in delegateTaskInput)
 	if box == nil {
 		return "", fmt.Errorf("delegate_task 不可用（没有 run 身份）")
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("delegate_task 不可用（没有租户身份）")
 	}
@@ -253,7 +253,7 @@ func handleCreateOrchestration(ctx context.Context, store *Store, in createOrche
 	if box == nil {
 		return "", fmt.Errorf("create_orchestration 不可用（没有 run 身份）")
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("create_orchestration 不可用（没有租户身份）")
 	}
@@ -383,7 +383,7 @@ func handleReviseOrchestration(ctx context.Context, store *Store, in reviseOrche
 	if box == nil {
 		return "", fmt.Errorf("revise_orchestration 不可用（没有 run 身份）")
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("revise_orchestration 不可用（没有租户身份）")
 	}
@@ -439,7 +439,7 @@ func handleContinueOrchestration(ctx context.Context, store *Store, in continueO
 	if box == nil {
 		return "", fmt.Errorf("continue_orchestration 不可用（没有 run 身份）")
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("continue_orchestration 不可用（没有租户身份）")
 	}
@@ -519,7 +519,7 @@ func handleCreateSuccessorOrchestration(ctx context.Context, store *Store, in cr
 	if box == nil {
 		return "", fmt.Errorf("create_successor_orchestration 不可用（没有 run 身份）")
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return "", fmt.Errorf("create_successor_orchestration 不可用（没有租户身份）")
 	}
@@ -612,7 +612,7 @@ func handleSubmitTaskResult(ctx context.Context, store *Store, in submitTaskResu
 	if box == nil {
 		return "", fmt.Errorf("submit_task_result 不可用（没有 run 身份）")
 	}
-	jt, ok := journalTargetFrom(ctx)
+	jt, ok := JournalTargetFrom(ctx)
 	if !ok {
 		return "", fmt.Errorf("submit_task_result 不可用（没有执行代次）")
 	}
@@ -628,7 +628,7 @@ func handleSubmitTaskResult(ctx context.Context, store *Store, in submitTaskResu
 	for _, a := range in.Artifacts {
 		result.Artifacts = append(result.Artifacts, TaskArtifact{Path: a.Path, Kind: a.Kind})
 	}
-	revision, err := store.SubmitTaskResult(ctx, tb.TaskID, jt.runID, jt.epoch, result, ref.Root)
+	revision, err := store.SubmitTaskResult(ctx, tb.TaskID, jt.RunID, jt.Epoch, result, ref.Root)
 	if err != nil {
 		return "", fmt.Errorf("%s", submitErrText(err))
 	}
@@ -719,7 +719,7 @@ func handleWaitTask(ctx context.Context, store *Store, in waitTaskInput) (string
 	}
 	view := waitTaskView{
 		TaskID: t.ID, OrchestrationID: t.OrchestrationID,
-		Status: status, Result: parseTaskResult(t.Result),
+		Status: status, Result: ParseTaskResult(t.Result),
 	}
 	if t.ErrorCode != "" || t.ErrorMessage != "" {
 		view.Error = &taskError{Code: t.ErrorCode, Message: t.ErrorMessage}
@@ -823,7 +823,7 @@ func (s *Store) claimTaskNotification(ctx context.Context, box *taskBox, t Agent
 			log.Printf("wait_task advance %s: %v", o.ID, err)
 			return
 		}
-		key := fmt.Sprintf("%s:%s:%d", notifKindOrchFinished, o.ID, t.ResultRevision)
+		key := fmt.Sprintf("%s:%s:%d", NotifKindOrchFinished, o.ID, t.ResultRevision)
 		id, err := s.pendingNotifIDByDedup(ctx, key)
 		if err != nil {
 			log.Printf("wait_task find notif %s: %v", key, err)
@@ -831,14 +831,14 @@ func (s *Store) claimTaskNotification(ctx context.Context, box *taskBox, t Agent
 		}
 		notifID = id
 	case status == agentTaskStatusFailed:
-		id, err := s.pendingTaskNotifID(ctx, t.ID, notifKindTaskFailed)
+		id, err := s.pendingTaskNotifID(ctx, t.ID, NotifKindTaskFailed)
 		if err != nil {
 			log.Printf("wait_task find failed notif %s: %v", t.ID, err)
 			return
 		}
 		notifID = id
 	case status == agentTaskStatusInterrupted:
-		id, err := s.pendingTaskNotifID(ctx, t.ID, notifKindTaskInterrupted)
+		id, err := s.pendingTaskNotifID(ctx, t.ID, NotifKindTaskInterrupted)
 		if err != nil {
 			log.Printf("wait_task find interrupted notif %s: %v", t.ID, err)
 			return

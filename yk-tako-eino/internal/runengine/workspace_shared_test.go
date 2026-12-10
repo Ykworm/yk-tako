@@ -251,7 +251,7 @@ func TestStoreSharedFinalResultPublishesIntoContent(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	content, runtimeDir, err := ensureProjectLayout(s.workspaceRoot, testOwner.TenantID, wsID)
+	content, runtimeDir, err := EnsureProjectLayout(s.workspaceRoot, testOwner.TenantID, wsID)
 	if err != nil {
 		t.Fatalf("ensureProjectLayout: %v", err)
 	}

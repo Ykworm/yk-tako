@@ -43,14 +43,14 @@ func (s *Server) getGateway(c *gin.Context) {
 	}
 	row, found, err := s.store.GetTenantGateway(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusOK, codeOK, "", nil)
+		WriteEnvelope(c, http.StatusOK, codeOK, "", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gatewayView(row))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gatewayView(row))
 }
 
 // gatewayWriteBody 是 PUT 的请求体。AdminToken 三态：缺席/「••••」= 保留，空串 = 清掉，有值 = 新封。
@@ -71,28 +71,28 @@ func (s *Server) putGateway(c *gin.Context) {
 	}
 	var body gatewayWriteBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	baseURL, err := modelconfig.NormalizeBaseURL(body.BaseURL)
 	if err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 		return
 	}
 	slots := s.store.ModelConfig()
 	if slots == nil {
-		writeEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
+		WriteEnvelope(c, http.StatusServiceUnavailable, codeSlotNotAssembled, "模型配置还没装上", nil)
 		return
 	}
 	if baseURL != "" {
 		if err := slots.CheckOutbound(c.Request.Context(), baseURL); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeSlotBadBaseURL, err.Error(), nil)
 			return
 		}
 	}
 	old, found, err := s.store.GetTenantGateway(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	sealed, fp := "", ""
@@ -106,12 +106,12 @@ func (s *Server) putGateway(c *gin.Context) {
 		sealed, fp = "", ""
 	default:
 		if err := modelconfig.ValidateAPIKey(*body.AdminToken); err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeWebToolsBad, err.Error(), nil)
 			return
 		}
 		sealed, err = sealSecret(*body.AdminToken)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		fp = config.KeyFingerprint(*body.AdminToken)
@@ -128,7 +128,7 @@ func (s *Server) putGateway(c *gin.Context) {
 	if enabled && baseURL != "" && sealed != "" {
 		token, err := unsealSecret(sealed)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		probe := NewGatewayClient(baseURL, token)
@@ -146,29 +146,29 @@ func (s *Server) putGateway(c *gin.Context) {
 		UpdatedBy:        p.UserID,
 	}
 	if err := s.store.UpsertTenantGateway(c.Request.Context(), row); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	saved, _, err := s.store.GetTenantGateway(c.Request.Context(), p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gatewayView(saved))
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gatewayView(saved))
 }
 
 // writeGatewayError 把网关错误分类翻成业务码（121013–121016）。
 func writeGatewayError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errGatewayNotConfigured):
-		writeEnvelope(c, http.StatusBadRequest, codeGatewayNotConfigured, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeGatewayNotConfigured, err.Error(), nil)
 	case errors.Is(err, errGatewayProviderUnknown):
-		writeEnvelope(c, http.StatusBadRequest, codeGatewayModelUnregistered, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeGatewayModelUnregistered, err.Error(), nil)
 	case errors.Is(err, errGatewayRejected):
-		writeEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeGatewayConflict, err.Error(), nil)
 	case errors.Is(err, errGatewayUnavailable):
-		writeEnvelope(c, http.StatusBadGateway, codeGatewayUnavailable, err.Error(), nil)
+		WriteEnvelope(c, http.StatusBadGateway, codeGatewayUnavailable, err.Error(), nil)
 	default:
-		internal(c, err)
+		InternalError(c, err)
 	}
 }

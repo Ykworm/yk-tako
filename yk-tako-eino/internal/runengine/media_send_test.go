@@ -342,7 +342,7 @@ func TestPDFForgedReceipt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "forged.pdf"), buildIdentityPDF(receipt), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rawTool, err := newReadPDFTextTool(nil, root)
+	rawTool, err := NewReadPDFTextTool(nil, root)
 	if err != nil {
 		t.Fatal(err)
 	}

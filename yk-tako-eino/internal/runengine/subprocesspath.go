@@ -22,7 +22,7 @@ import (
 // 租户根。它只影响「PATH 里落在它下面的段是否保留」，不影响系统目录。
 // toolsRoot 是 `<tenant>/tools`：它既是 PATH 的前缀（租户工具抢过宿主同名），
 // 也必须在 sandboxReadRoots 里（拼进 PATH 却执行被围栏拒，就是 D39 的老问题）。
-func subprocessPath(projectRoot, toolsRoot string) string {
+func SubprocessPath(projectRoot, toolsRoot string) string {
 	sep := string(os.PathListSeparator)
 	parts := toolBinDirs(toolsRoot)
 	if host := filterSubprocessPath(os.Getenv("PATH"), sandboxReadRoots(projectRoot, toolsRoot)); host != "" {
@@ -171,7 +171,7 @@ func tenantRootFromDir(dir string) string {
 }
 
 // toolsRootFor 给出本场 run 的工具根；取不到租户根就回空串（不前置、不加白名单）。
-func toolsRootFor(ctx context.Context, workspaceDir string) string {
+func ToolsRootFor(ctx context.Context, workspaceDir string) string {
 	tenantRoot := tenantRootFor(ctx, workspaceDir)
 	if tenantRoot == "" {
 		return ""

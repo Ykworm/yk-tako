@@ -47,7 +47,7 @@ func (s *Store) SyncEnvRuntimeForEmail(ctx context.Context, email, modelRef stri
 	if err != nil {
 		return 0, err
 	}
-	current, err := unsealSecretMap(cfg.Secrets)
+	current, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		return 0, err
 	}

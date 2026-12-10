@@ -53,7 +53,7 @@ var atomicTempHook func(dir, name string)
 // 第 1–3 步失败 → 目标字节不变（还没碰过它），临时文件被删。
 // 第 4 步失败 → 目标字节不变（rename 是原子的：要么成了，要么没成），临时文件被删。
 // 第 5 步失败 → 内容**已经**换掉了，只记日志不改判（见 syncDir 的注释）。
-func atomicWriteFile(path string, content []byte, perm os.FileMode) error {
+func AtomicWriteFile(path string, content []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, atomicTempPattern)
 	if err != nil {

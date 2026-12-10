@@ -101,11 +101,11 @@ type MemberListing struct {
 }
 
 func (s *Store) Signup(ctx context.Context, email, hash string) (User, Tenant, TenantMember, error) {
-	uid, err := newRowID("u_")
+	uid, err := NewRowID("u_")
 	if err != nil {
 		return User{}, Tenant{}, TenantMember{}, err
 	}
-	tid, err := newRowID("t_")
+	tid, err := NewRowID("t_")
 	if err != nil {
 		return User{}, Tenant{}, TenantMember{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Store) Signup(ctx context.Context, email, hash string) (User, Tenant, T
 	member := TenantMember{TenantID: tid, UserID: uid, Role: "owner", Status: "active", JoinedAt: now}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
-			if isUniqueViolation(err) {
+			if IsUniqueViolation(err) {
 				return ErrEmailTaken
 			}
 			return err
@@ -140,7 +140,7 @@ func (s *Store) Signup(ctx context.Context, email, hash string) (User, Tenant, T
 }
 
 func (s *Store) CreateTeamTenant(ctx context.Context, ownerID, name string) (Tenant, TenantMember, error) {
-	tid, err := newRowID("t_")
+	tid, err := NewRowID("t_")
 	if err != nil {
 		return Tenant{}, TenantMember{}, err
 	}
@@ -369,11 +369,11 @@ func newRefreshMaterial() (raw, hash, id, family string, err error) {
 	}
 	raw = base64.RawURLEncoding.EncodeToString(buf)
 	hash = hashRefresh(raw)
-	id, err = newRowID("rt_")
+	id, err = NewRowID("rt_")
 	if err != nil {
 		return "", "", "", "", err
 	}
-	family, err = newRowID("f_")
+	family, err = NewRowID("f_")
 	if err != nil {
 		return "", "", "", "", err
 	}

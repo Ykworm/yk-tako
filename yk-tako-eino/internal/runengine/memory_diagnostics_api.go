@@ -63,7 +63,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	}
 	workspaceID := strings.TrimSpace(c.Query("workspaceId"))
 	if workspaceID == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
 		return
 	}
 	filter := MemoryDiagFilter{
@@ -77,7 +77,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	switch filter.Layer {
 	case "all", MemoryLayerResident, MemoryLayerRecall:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "layer 只能是 resident、recall 或 all", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "layer 只能是 resident、recall 或 all", nil)
 		return
 	}
 	if filter.Scope == "" {
@@ -86,7 +86,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	switch filter.Scope {
 	case "all", MemoryScopeUser, MemoryScopeWorkspace:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "scope 只能是 user、workspace 或 all", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "scope 只能是 user、workspace 或 all", nil)
 		return
 	}
 	if filter.State == "" {
@@ -95,14 +95,14 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	switch filter.State {
 	case MemoryStateActive, MemoryStateSuperseded, MemoryStateRemoved, MemoryStateArchived:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
 		return
 	}
 	limit := devMemoryItemsLimitDefault
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > devMemoryItemsLimitMax {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "limit 必须是 1–200 的整数", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "limit 必须是 1–200 的整数", nil)
 			return
 		}
 		limit = n
@@ -111,7 +111,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			writeEnvelope(c, http.StatusBadRequest, codeBadInput, "offset 必须是非负整数", nil)
+			WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "offset 必须是非负整数", nil)
 			return
 		}
 		offset = n
@@ -126,14 +126,14 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 		return
 	}
 	if s.store.memPorts.ListDiag == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	items, total, err := s.store.memPorts.ListDiag(
 		c.Request.Context(), p.TenantID, p.UserID, ws.ID, filter, limit, offset,
 	)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]devMemoryItemResponse, 0, len(items))
@@ -149,7 +149,7 @@ func (s *Server) devMemoryItems(c *gin.Context) {
 			LeftActiveAt: item.LeftActiveAt, RemovedAt: item.RemovedAt,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", devMemoryItemsData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", devMemoryItemsData{
 		WorkspaceID: ws.ID,
 		Mode:        string(MemoryModePipeline),
 		Items:       out,
@@ -172,12 +172,12 @@ func (s *Server) devMemoryItemsDelete(c *gin.Context) {
 		IDs         []string `json:"ids"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	workspaceID := strings.TrimSpace(req.WorkspaceID)
 	if workspaceID == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "workspaceId 不能为空", nil)
 		return
 	}
 	ids := make([]string, 0, len(req.IDs))
@@ -187,11 +187,11 @@ func (s *Server) devMemoryItemsDelete(c *gin.Context) {
 		}
 	}
 	if len(ids) == 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 不能为空", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 不能为空", nil)
 		return
 	}
 	if len(ids) > devMemoryItemsLimitMax {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 一次最多 200 条", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "ids 一次最多 200 条", nil)
 		return
 	}
 	sc := dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"}
@@ -204,19 +204,19 @@ func (s *Server) devMemoryItemsDelete(c *gin.Context) {
 		return
 	}
 	if s.store.memPorts.DeleteDiag == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	deleted, skipped, err := s.store.memPorts.DeleteDiag(c.Request.Context(), p.TenantID, p.UserID, ws.ID, ids)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]devMemoryDeleteSkip, 0, len(skipped))
 	for _, skip := range skipped {
 		out = append(out, devMemoryDeleteSkip{ID: skip.ID, Reason: skip.Reason})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", devMemoryItemsDeleteData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", devMemoryItemsDeleteData{
 		Deleted: deleted,
 		Skipped: out,
 	})

@@ -31,7 +31,7 @@ type bashIn struct {
 }
 
 // outputSections 拼装 stdout/stderr 两段，成功结果与被终止错误共用同形。
-func outputSections(stdout, stderr *tailCollector) string {
+func OutputSections(stdout, stderr *TailCollector) string {
 	out := fmt.Sprintf("stdout:\n%s%s", stdout.text(), stdout.note("stdout"))
 	if len(stderr.tail) > 0 {
 		out += fmt.Sprintf("\nstderr:\n%s%s", stderr.text(), stderr.note("stderr"))
@@ -64,7 +64,7 @@ func runBash(ctx context.Context, workspace, command string, timeout time.Durati
 		return "", err
 	}
 	defer cleanup()
-	cmd.Env = append(cmd.Env, "PATH="+subprocessPath(workspace, toolsRootFor(ctx, workspace)))
+	cmd.Env = append(cmd.Env, "PATH="+SubprocessPath(workspace, ToolsRootFor(ctx, workspace)))
 	for _, k := range bashEnvWhitelist {
 		if v, ok := os.LookupEnv(k); ok {
 			cmd.Env = append(cmd.Env, k+"="+v)
@@ -75,19 +75,19 @@ func runBash(ctx context.Context, workspace, command string, timeout time.Durati
 		cmd.Env = append(cmd.Env, gitSandboxEnv()...)
 	}
 	spill := newBashSpill(ctx, workspace)
-	stdout := &tailCollector{cap: bashOutputCap, spill: spill, ext: "out"}
-	stderr := &tailCollector{cap: bashOutputCap, spill: spill, ext: "err"}
+	stdout := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "out"}
+	stderr := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "err"}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 3 * time.Second
 	err = cmd.Run()
-	stdout.closeSpill()
-	stderr.closeSpill()
+	stdout.CloseSpill()
+	stderr.CloseSpill()
 	// 围栏（sandbox-exec / bwrap）被时长上限杀掉时，Run 返回的是退出码 -1，不是 DeadlineExceeded。
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return fmt.Sprintf("bash 超时，死前输出：\n%s", outputSections(stdout, stderr)), nil
+		return fmt.Sprintf("bash 超时，死前输出：\n%s", OutputSections(stdout, stderr)), nil
 	}
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("bash 被终止，死前输出：\n%s\n原因: %w", outputSections(stdout, stderr), ctx.Err())
+		return "", fmt.Errorf("bash 被终止，死前输出：\n%s\n原因: %w", OutputSections(stdout, stderr), ctx.Err())
 	}
 	code := 0
 	if err != nil {
@@ -97,7 +97,7 @@ func runBash(ctx context.Context, workspace, command string, timeout time.Durati
 		}
 		code = ee.ExitCode()
 	}
-	out := fmt.Sprintf("退出码：%d\n%s", code, outputSections(stdout, stderr))
+	out := fmt.Sprintf("退出码：%d\n%s", code, OutputSections(stdout, stderr))
 	// 围栏被触发的信号：macOS 沙箱的拒绝文案是 "Operation not permitted"。
 	// 裸给模型看这句它多半不懂「为什么」→ 补一句人话：只能在项目目录内读写，越界已被拒。
 	if strings.Contains(out, "Operation not permitted") || strings.Contains(out, "not permitted") {

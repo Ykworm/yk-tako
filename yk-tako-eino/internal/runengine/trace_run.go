@@ -198,7 +198,7 @@ func (s *Server) devTraceCheck(c *gin.Context) {
 		return
 	}
 	if !observability.Ready() {
-		writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"traceId": "", "exported": false, "reason": "disabled"})
+		WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"traceId": "", "exported": false, "reason": "disabled"})
 		return
 	}
 	_, span := observability.Tracer().Start(c.Request.Context(), "invoke_agent yktako", trace.WithSpanKind(trace.SpanKindClient))
@@ -220,5 +220,5 @@ func (s *Server) devTraceCheck(c *gin.Context) {
 	if err != nil {
 		data["reason"] = err.Error()
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", data)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", data)
 }

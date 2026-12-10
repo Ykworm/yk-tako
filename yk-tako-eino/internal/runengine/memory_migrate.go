@@ -210,21 +210,21 @@ func (s *Store) migrateLegacyMemoryItems(ctx context.Context) error {
 	}
 	// 旧行一律是召回层、项目可见域（doc/65 §6.1：存量 memory_items 迁入 layer='recall'、scope='workspace'）。
 	if err := s.db.WithContext(ctx).Exec(
-		`UPDATE memory_items
+		fmt.Sprintf(`UPDATE %s
 		    SET layer = 'recall', scope = 'workspace', state = CASE WHEN state = '' THEN 'active' ELSE state END
-		  WHERE kind IS NOT NULL`).Error; err != nil {
+		  WHERE kind IS NOT NULL`, memoryTable("memory_items"))).Error; err != nil {
 		return err
 	}
 	// episode 行归档：不再参与召回（doc/65 §6.1）。left_active_at 只在首次离开 active 时写。
 	if err := s.db.WithContext(ctx).Exec(
-		`UPDATE memory_items
+		fmt.Sprintf(`UPDATE %s
 		    SET state = 'archived', left_active_at = COALESCE(left_active_at, now())
-		  WHERE kind = 'episode' AND state = 'active'`).Error; err != nil {
+		  WHERE kind = 'episode' AND state = 'active'`, memoryTable("memory_items"))).Error; err != nil {
 		return err
 	}
 	var n int64
 	if err := s.db.WithContext(ctx).Raw(
-		`SELECT count(*) FROM memory_items WHERE kind IS NOT NULL`).Scan(&n).Error; err != nil {
+		fmt.Sprintf(`SELECT count(*) FROM %s WHERE kind IS NOT NULL`, memoryTable("memory_items"))).Scan(&n).Error; err != nil {
 		return err
 	}
 	if n > 0 {
@@ -239,19 +239,19 @@ func (s *Store) migrateLegacyMemoryItems(ctx context.Context) error {
 // 「来源 run 的项目」最准（旧行是从哪场 run 抽出来的，那场 run 知道自己在哪个项目）。
 func (s *Store) backfillLegacyWorkspace(ctx context.Context) error {
 	if err := s.db.WithContext(ctx).Exec(
-		`UPDATE memory_items m
+		fmt.Sprintf(`UPDATE %s m
 		    SET workspace = COALESCE(
 		          (SELECT r.workspace_id FROM runs r WHERE r.id = m.source_run_id AND r.workspace_id <> ''),
 		          (SELECT w.id FROM workspaces w
 		             WHERE w.tenant_id = m.tenant_id AND w.is_default
 		             ORDER BY w.created_at, w.id LIMIT 1),
 		          '')
-		  WHERE m.kind IS NOT NULL`).Error; err != nil {
+		  WHERE m.kind IS NOT NULL`, memoryTable("memory_items"))).Error; err != nil {
 		return err
 	}
 	var blank int64
 	if err := s.db.WithContext(ctx).Raw(
-		`SELECT count(*) FROM memory_items WHERE kind IS NOT NULL AND workspace = ''`).Scan(&blank).Error; err != nil {
+		fmt.Sprintf(`SELECT count(*) FROM %s WHERE kind IS NOT NULL AND workspace = ''`, memoryTable("memory_items"))).Scan(&blank).Error; err != nil {
 		return err
 	}
 	if blank > 0 {
@@ -336,11 +336,11 @@ func (s *Store) migrateLegacyNotes(ctx context.Context) error {
 		}
 		// 保留原 id → 重复复制撞主键 → DO NOTHING（幂等）。
 		if err := s.db.WithContext(ctx).Exec(
-			`INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote,
+			fmt.Sprintf(`INSERT INTO %s (id, tenant_id, user_id, workspace, layer, scope, content, quote,
 			        state, superseded_by, source, source_session_id, source_run_id, source_seq,
 			        created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, now(), now())
-			 ON CONFLICT (id) DO NOTHING`,
+			 ON CONFLICT (id) DO NOTHING`, memoryTable("memory_items")),
 			item.ID, item.TenantID, item.UserID, item.Workspace, item.Layer, item.Scope,
 			item.Content, item.Quote, item.State, item.SupersededBy, item.Source,
 			item.SourceRunID, item.SourceSeq).Error; err != nil {
@@ -502,6 +502,21 @@ CREATE TABLE IF NOT EXISTS memory_migration_batches (
 	created_at  timestamptz NOT NULL DEFAULT now()
 )`
 
+// MemorySchemaName 是记忆产品表所在的 schema（doc/109 tm 第二包）：由组合根在 init
+// 里注入（tako 宿主＝"tm"），空＝无 schema 形态（裸库 / durable）。离线互切入口
+// （-memory-migrate-to）的 SQL 全部经 memoryTable() 解析——109 把 memory 族表搬进
+// tm 之后，这里的裸表名还按 public 找，整个入口在升级过的库上一跑就炸。
+var MemorySchemaName string
+
+// memoryTable 把 memory 族表名解析到当前 schema；宿主表的裸名（runs/workspaces 等）
+// 不过这里——它们仍按连接的 search_path（public）解析。
+func memoryTable(name string) string {
+	if MemorySchemaName == "" {
+		return name
+	}
+	return MemorySchemaName + "." + name
+}
+
 // RunMemoryModeMigration 是离线互切命令的入口。target 取 markdown 或 pipeline。
 //
 // 先把库收敛到当前结构（MigrateMemorySchema 幂等），再在迁移锁内做互切——
@@ -573,7 +588,7 @@ func (s *Store) migrationPrechecks(ctx context.Context, target string) error {
 		Status string
 	}
 	if err := s.db.WithContext(ctx).Raw(
-		`SELECT id, kind, status FROM memory_jobs WHERE status IN ('pending','running') ORDER BY id`).Scan(&jobs).Error; err != nil {
+		fmt.Sprintf(`SELECT id, kind, status FROM %s WHERE status IN ('pending','running') ORDER BY id`, memoryTable("memory_jobs"))).Scan(&jobs).Error; err != nil {
 		return fmt.Errorf("查记忆任务：%w", err)
 	}
 	if len(jobs) > 0 {
@@ -590,7 +605,7 @@ func (s *Store) migrationPrechecks(ctx context.Context, target string) error {
 			LastError string
 		}
 		if err := s.db.WithContext(ctx).Raw(
-			`SELECT id, kind, last_error FROM memory_jobs WHERE status = 'failed' ORDER BY id`).Scan(&failed).Error; err != nil {
+			fmt.Sprintf(`SELECT id, kind, last_error FROM %s WHERE status = 'failed' ORDER BY id`, memoryTable("memory_jobs"))).Scan(&failed).Error; err != nil {
 			return fmt.Errorf("查失败任务：%w", err)
 		}
 		if len(failed) > 0 {
@@ -639,11 +654,11 @@ func migrationFilesHash(files []memoryMigrationFile) string {
 func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) error {
 	var rows []migResident
 	if err := s.db.WithContext(ctx).Raw(
-		`SELECT id, tenant_id, user_id, workspace, scope, content
-		   FROM memory_items
+		fmt.Sprintf(`SELECT id, tenant_id, user_id, workspace, scope, content
+		   FROM %s
 		  WHERE layer = 'resident' AND state = 'active'
 		    AND (expires_at IS NULL OR expires_at > now())
-		  ORDER BY tenant_id, scope, user_id, workspace, created_at, id`).Scan(&rows).Error; err != nil {
+		  ORDER BY tenant_id, scope, user_id, workspace, created_at, id`, memoryTable("memory_items"))).Scan(&rows).Error; err != nil {
 		return fmt.Errorf("读 active resident：%w", err)
 	}
 	if len(rows) == 0 {
@@ -735,7 +750,7 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 	for i, f := range files {
 		fctx := withPrincipal(ctx, principal{TenantID: f.tenantID, UserID: f.userID})
 		if f.userID == "" {
-			fctx = withWorkspace(ctx, WorkspaceRef{TenantID: f.tenantID, Root: root, WorkspaceID: f.workspaceID})
+			fctx = WithWorkspace(ctx, WorkspaceRef{TenantID: f.tenantID, Root: root, WorkspaceID: f.workspaceID})
 		}
 		release, err := lockMemoryFile(fctx, root, f.lockKey)
 		if err != nil {
@@ -743,7 +758,7 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 		}
 		err = os.MkdirAll(filepath.Dir(f.path), 0o755)
 		if err == nil {
-			err = atomicWriteFile(f.path, f.content, 0o644)
+			err = AtomicWriteFile(f.path, f.content, 0o644)
 		}
 		release()
 		if err != nil {
@@ -751,7 +766,7 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 		}
 	}
 	// 文件全部成功 → 一笔事务：归档已导出行 + 记批次。
-	batchID, err := newRowID("mm_")
+	batchID, err := NewRowID("mm_")
 	if err != nil {
 		return err
 	}
@@ -761,7 +776,7 @@ func (s *Store) exportResidentsToMarkdown(ctx context.Context, root string) erro
 	}
 	hash := migrationFilesHash(files)
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Table("memory_items").
+		res := tx.Table(memoryTable("memory_items")).
 			Where("id IN ? AND state = ?", ids, MemoryStateActive).
 			Updates(map[string]any{
 				"state":          MemoryStateArchived,
@@ -822,7 +837,7 @@ func (s *Store) importMarkdownToResidents(ctx context.Context, root string) erro
 			}
 		case len(parts) == 7 && parts[2] == "workspaces" && parts[4] == projectRuntimeDirName && parts[5] == "memory":
 			f.workspaceID, f.lockKey = parts[3], "workspace:"+parts[3]
-			if _, err := workspaceDir(root, f.tenantID, f.workspaceID); err != nil {
+			if _, err := WorkspaceDir(root, f.tenantID, f.workspaceID); err != nil {
 				return fmt.Errorf("%s：项目 id 不合法：%w", rel, err)
 			}
 		default:
@@ -865,9 +880,9 @@ func (s *Store) importMarkdownToResidents(ctx context.Context, root string) erro
 			continue
 		}
 		var n int64
-		q := `SELECT count(*) FROM memory_items
+		q := fmt.Sprintf(`SELECT count(*) FROM %s
 		       WHERE layer = 'resident' AND state = 'active' AND tenant_id = ?
-		         AND (expires_at IS NULL OR expires_at > now())`
+		         AND (expires_at IS NULL OR expires_at > now())`, memoryTable("memory_items"))
 		args := []any{f.tenantID}
 		if f.userID != "" {
 			q += ` AND scope = 'user' AND user_id = ?`
@@ -887,7 +902,7 @@ func (s *Store) importMarkdownToResidents(ctx context.Context, root string) erro
 		return fmt.Errorf("域冲突，一行也没插：\n%s", strings.Join(conflicts, "\n"))
 	}
 	// 一笔事务：插行 + 记批次。同文件内精确重复只留第一条（与导出同口径）。
-	batchID, err := newRowID("mm_")
+	batchID, err := NewRowID("mm_")
 	if err != nil {
 		return err
 	}
@@ -904,14 +919,14 @@ func (s *Store) importMarkdownToResidents(ctx context.Context, root string) erro
 					continue
 				}
 				seen[e] = true
-				id, err := newRowID("mem_")
+				id, err := NewRowID("mem_")
 				if err != nil {
 					return err
 				}
 				if err := tx.Exec(
-					`INSERT INTO memory_items (id, tenant_id, user_id, workspace, layer, scope, content, quote,
+					fmt.Sprintf(`INSERT INTO %s (id, tenant_id, user_id, workspace, layer, scope, content, quote,
 					        state, source, source_session_id, source_run_id, source_seq, created_at, updated_at)
-					 VALUES (?, ?, ?, ?, 'resident', ?, ?, '', 'active', 'model', '', '', 0, now(), now())`,
+					 VALUES (?, ?, ?, ?, 'resident', ?, ?, '', 'active', 'model', '', '', 0, now(), now())`, memoryTable("memory_items")),
 					id, f.tenantID, f.userID, f.workspaceID, scope, e).Error; err != nil {
 					return err
 				}

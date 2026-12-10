@@ -92,7 +92,7 @@ func (s *Store) AddMemberByEmail(ctx context.Context, tenantID, email, role stri
 		} else if errors.Is(err, gorm.ErrRecordNotFound) {
 			row := TenantMember{TenantID: tenantID, UserID: user.ID, Role: role, Status: "active", InvitedBy: actor.UserID, JoinedAt: now}
 			if err := tx.Create(&row).Error; err != nil {
-				if isUniqueViolation(err) {
+				if IsUniqueViolation(err) {
 					return ErrAlreadyMember
 				}
 				return err
@@ -318,7 +318,7 @@ func emailInTx(tx *gorm.DB, userID string) string {
 }
 
 func writeAuditTx(tx *gorm.DB, actor principal, tenantID, action, targetType, targetID, outcome string, details any) error {
-	id, err := newRowID("al_")
+	id, err := NewRowID("al_")
 	if err != nil {
 		return err
 	}

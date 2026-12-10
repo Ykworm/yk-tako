@@ -18,6 +18,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oklog/ulid/v2"
+
+	"github.com/cloudwego/eino/components/tool"
 )
 
 // Server 把存储层接到 v6 的 API 面上（19v6-01 §0 端点表）。
@@ -43,8 +45,6 @@ type Server struct {
 	// resumeMax 是单场 run 的续跑上限（-resume-max，doc/30 A1）：GET /api/runs/{id} 的
 	// resumable = interrupted && resumeCount < resumeMax。A1 只读侧用它，A4a 的 claim 同值裁决。
 	resumeMax int
-	// flowRuntime 是 Flow v2 调度与进程监督运行时（main 装配注入；nil = /flow 不可用）。
-	flowRuntime FlowRuntime
 	// systemSkillsDir 是系统技能根（doc/52 §4.2）：默认 <workspace>/system-skills，
 	// 部署时由发布流程同步到这块卷上，应用只读。A2 只用它做全量 rescan 的扫描范围；
 	// 团队技能根由 -workspace 推导，不另设旗标。
@@ -57,12 +57,54 @@ type Server struct {
 	// tasks 是持久 Task 调度器（AttachTaskScheduler 注入）：人工重新处理要复用它的
 	// 协调装配口与启动函数（doc/73 §8.2）。未挂调度器时重试端点回内部错误。
 	tasks *TaskScheduler
+	// flow 族注入点（拆包第 1 拆；app 装配 flow 实现，M2 过渡期为 core 现有方法自挂）：
+	// flowEnsureRuntime = Flow 创建前的平台沙箱预检；flowAssemblePlanningRun = Flow 规划 run
+	// 的装配；flowRepairReceipts = 规划 run 恢复时的回执补写。
+	flowEnsureRuntime        func() error
+	flowAssemblePlanningRun  func(ctx context.Context, p Principal, agentID string) (*RunProfile, *AssembleError)
+	flowRepairReceipts       func(ctx context.Context, runID RunID, epoch int64) (int, error)
+	flowWriteErr             func(c *gin.Context, err error)
+	// flowAssembleMounts/flowNewStartFlowTool/flowNewReadFlowTool = 普通 run 的 flow 工具
+	// 与短目录挂载（doc/92 §2）；nil = 未装配 flow，按「本会话无 Flow」处理。
+	flowAssembleMounts  func(ctx context.Context, p Principal, sourceSessionID SessionID) (FlowMounts, *AssembleError)
+	flowNewStartFlowTool func() (tool.BaseTool, error)
+	flowNewReadFlowTool  func() (tool.BaseTool, error)
+	// flowRoutes/flowAcceptanceConfigured 是 flow 路由注册与验收配置探测（拆包第 1 拆
+	// 注入点；app 装配 flow 实现）。nil = 未装配 flow：不注册 flow 路由、探针仅 -dev 可见。
+	flowRoutes               func(r *gin.Engine, authn gin.HandlerFunc, member gin.HandlerFunc)
+	flowAcceptanceConfigured func() bool
+}
+
+// AttachFlowPlanning 注入 flow 规划 run 的四件钩子（拆包第 1 拆注入点；组合根装配）。
+// writeErr 是 flow 错误的信封映射（flow.WriteFlowErr），保证 postRuns 预检失败的
+// 响应字节与 flow 路由内一致。
+func (s *Server) AttachFlowPlanning(ensure func() error, assemble func(ctx context.Context, p Principal, agentID string) (*RunProfile, *AssembleError), repair func(ctx context.Context, runID RunID, epoch int64) (int, error), writeErr func(c *gin.Context, err error)) {
+	s.flowEnsureRuntime = ensure
+	s.flowAssemblePlanningRun = assemble
+	s.flowRepairReceipts = repair
+	s.flowWriteErr = writeErr
+}
+
+// AttachFlowMounts 注入普通 run 的 flow 挂载三件（拆包第 1 拆注入点；组合根装配）。
+func (s *Server) AttachFlowMounts(mounts func(ctx context.Context, p Principal, sourceSessionID SessionID) (FlowMounts, *AssembleError), startTool func() (tool.BaseTool, error), readTool func() (tool.BaseTool, error)) {
+	s.flowAssembleMounts = mounts
+	s.flowNewStartFlowTool = startTool
+	s.flowNewReadFlowTool = readTool
+}
+
+// AttachFlowRoutes 注入 flow 路由注册（拆包第 1 拆注入点；组合根装配 flow.RegisterRoutes）。
+// RouterFor 在原位调用，路由顺序与拆包前一致。
+func (s *Server) AttachFlowRoutes(fn func(r *gin.Engine, authn gin.HandlerFunc, member gin.HandlerFunc)) {
+	s.flowRoutes = fn
+}
+
+// AttachFlowAcceptance 注入 flow 活体验收配置探测（拆包第 1 拆注入点；组合根装配）。
+func (s *Server) AttachFlowAcceptance(fn func() bool) {
+	s.flowAcceptanceConfigured = fn
 }
 
 // SetTaskInputTimeout 注入 Task 提问超时（main 在起调度器与 HTTP 之前调用）。
 func (s *Server) SetTaskInputTimeout(d time.Duration) { s.taskInputTimeout = d }
-
-func (s *Server) AttachFlowRuntime(runtime FlowRuntime) { s.flowRuntime = runtime }
 
 // 访问日志脱敏（doc/49 A12）：EventSource 只能把 access token 放查询串，而默认的 gin 访问日志
 // 原样打印整条 URL——日志一旦被采集/外送，凭证就跟着出去了。只打码这一个键，其余 query 照旧保留。
@@ -96,7 +138,8 @@ func NewServer(store *Store, batchWindow int, dev bool, worker *Worker, resumeMa
 	} else {
 		root = store.WorkspaceRoot()
 	}
-	return &Server{store: store, w: batchWindow, dev: dev, worker: worker, mediaRoot: root, mcpConfPath: defaultMcpConfPath, resumeMax: resumeMax, systemSkillsDir: systemSkillsDir, auth: auth}
+	s := &Server{store: store, w: batchWindow, dev: dev, worker: worker, mediaRoot: root, mcpConfPath: defaultMcpConfPath, resumeMax: resumeMax, systemSkillsDir: systemSkillsDir, auth: auth}
+	return s
 }
 
 // NewRouter 挂 v6 第一步的全部四个 API（19v6-01 §0）。整张面的心智模型就一条循环：
@@ -132,7 +175,7 @@ func (s *Server) RouterFor() *gin.Engine {
 	// CSRF 补强（施工包 auth-cookie-session §3）：Cookie 会话上线后，不安全方法带
 	// 异源 Origin 一律 403 111106；无 Origin 的 curl/原生 App 不受影响。
 	r.Use(originGuard())
-	sqlite := s.store != nil && sqliteDB(s.store.db)
+	sqlite := s.store != nil && SqliteDB(s.store.db)
 	if !sqlite {
 		r.POST("/api/auth/signup", s.auth.Signup)
 	}
@@ -152,8 +195,8 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.POST("/api/runs/:runId/resume", traceIngress(), authn, s.resumeRun)
 	// Dynamic Workflow / Flow（doc/85；施工包 §5.3）：读面 authn + 来源会话可见性，
 	// 写面 member（viewer 403 111203 由中间件回）。
-	if !sqlite {
-		s.registerFlowRoutes(r, authn, s.auth.RequireTenantRole("member"))
+	if !sqlite && s.flowRoutes != nil {
+		s.flowRoutes(r, authn, s.auth.RequireTenantRole("member"))
 	}
 	r.GET("/api/runs/:runId", authn, s.getRunStatus)
 	// 等人机器（doc/47）：挂起中的问题/方案行。列表按 run 可见性；答案端点按行找到 run 再判权。
@@ -343,7 +386,7 @@ func (s *Server) RouterFor() *gin.Engine {
 	// Flow 装配探针（活体验收用，doc/92 §5.1）：返回本会话下一场 run 实际会挂的
 	// Flow 工具与指引，供 scripts/acceptance 机器断言。与上面 dev 块分开注册，
 	// 验收实例拿到探针但不拿到 /api/dev/reset 等破坏性端点。
-	if s.dev || flowAcceptanceConfigured() {
+	if s.dev || (s.flowAcceptanceConfigured != nil && s.flowAcceptanceConfigured()) {
 		r.GET("/api/dev/flow-mount", authn, s.devFlowMount)
 	}
 	return r
@@ -455,32 +498,37 @@ type logResponse struct {
 // frames，不必先查 session；§4 那个状态查询是给 reconnect / 新 tab 用的入口。
 func (s *Server) postRuns(c *gin.Context) {
 	ctx := c.Request.Context()
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req postRunsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	// executionMode 校验在会话准入之前（施工包 §5.1）：非法值 400 111002，零痕迹。
-	executionMode, modeOK := validExecutionMode(strings.TrimSpace(req.ExecutionMode))
+	executionMode, modeOK := ValidExecutionMode(strings.TrimSpace(req.ExecutionMode))
 	if !modeOK {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "执行方式只支持 agent 或 flow", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "执行方式只支持 agent 或 flow", nil)
 		return
 	}
 	// networkMode 校验同样在抢闸之前（95-flow-net-hitl §4.1）：非法值 400 111006，零痕迹。
-	networkMode, netOK := validNetworkMode(strings.TrimSpace(req.NetworkMode))
+	networkMode, netOK := ValidNetworkMode(strings.TrimSpace(req.NetworkMode))
 	if !netOK {
-		writeEnvelope(c, http.StatusBadRequest, codeBadNetworkMode, "联网方式只支持 联网前确认、自主模式 或 完全访问", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadNetworkMode, "联网方式只支持 联网前确认、自主模式 或 完全访问", nil)
 		return
 	}
 	// Flow 创建前必须通过当前平台沙箱与角色管理员预检；失败不留下永远 queued 的行。
-	if executionMode == runModeFlow {
-		if err := s.ensureFlowRuntime(); err != nil {
-			writeFlowErr(c, err)
+	if executionMode == RunModeFlow {
+		if s.flowEnsureRuntime == nil {
+			// 与 flow.WriteFlowErr 的 errFlowRuntimeUnavailable 分支同字节。
+			WriteEnvelope(c, http.StatusServiceUnavailable, 120105, "Flow 运行环境不可用", nil)
+			return
+		}
+		if err := s.flowEnsureRuntime(); err != nil {
+			s.flowWriteErr(c, err)
 			return
 		}
 	}
@@ -496,17 +544,17 @@ func (s *Server) postRuns(c *gin.Context) {
 		// → 删会话不再留孤儿文件（原来的孤儿是「产出留在会话目录里」造成的）。
 		ws, werr := s.store.EnsureDefaultWorkspace(ctx, p.TenantID, p.UserID)
 		if werr != nil {
-			internal(c, werr)
+			InternalError(c, werr)
 			return
 		}
 		workspaceID = ws.ID
 	}
 	if _, err := s.store.VisibleWorkspace(ctx, workspaceID, p.TenantID, p.UserID); err != nil {
 		if errors.Is(err, ErrWorkspaceNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 归属预检在 AdmitText / 落盘之前：别人用超长 text 或坏图不能靠 413/400 探到会话是否存在。
@@ -517,14 +565,14 @@ func (s *Server) postRuns(c *gin.Context) {
 		bound, kind, err = s.store.SessionAccess(ctx, sessionID, p)
 		if err != nil {
 			if errors.Is(err, ErrSessionNotFound) {
-				writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+				WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 				return
 			}
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		if kind != accessOwner {
-			writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+			WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 			return
 		}
 		// 存量游离会话归位（2026-10-22，doc/42）：改造前建的会话 workspace_id 为空 →
@@ -544,20 +592,20 @@ func (s *Server) postRuns(c *gin.Context) {
 		agentID = bound.AgentID
 	}
 	if req.AgentID != "" && roleRank(p.Role) < roleRank("member") {
-		writeEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeForbidden, "没有权限做这件事", nil)
 		return
 	}
 	// 装配按执行方式分流（施工包 §2.3）：flow 规划 run 用专用 Instruction 与
 	// 只有 start_flow 的工具面；agent 沿用既有装配。
 	var prof *RunProfile
 	var aerr *assembleError
-	if executionMode == runModeFlow {
-		prof, aerr = s.assembleFlowPlanningRun(ctx, p, agentID)
+	if executionMode == RunModeFlow {
+		prof, aerr = s.flowAssemblePlanningRun(ctx, p, agentID)
 	} else {
 		prof, aerr = s.assembleRun(ctx, p, agentID, SessionID(sessionID))
 	}
 	if aerr != nil {
-		writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+		WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 		return
 	}
 	handed := false
@@ -576,7 +624,7 @@ func (s *Server) postRuns(c *gin.Context) {
 	if sessionID == "" {
 		var err error
 		if sessionID, err = newSessionID(); err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 	}
@@ -585,7 +633,7 @@ func (s *Server) postRuns(c *gin.Context) {
 	if sessionExists {
 		var err error
 		if checkWid, err = s.store.SessionWorkspaceID(ctx, sessionID); err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 	}
@@ -605,14 +653,14 @@ func (s *Server) postRuns(c *gin.Context) {
 		if sessionID != "" {
 			n, err := s.store.CountMediaPlaceholders(ctx, sessionID)
 			if err != nil {
-				internal(c, err)
+				InternalError(c, err)
 				return
 			}
 			seqStart = n + 1
 		}
 		mediaDir, prefix, err := s.imageRoot(ctx, p, sessionID, workspaceID, sessionExists)
 		if errors.Is(err, ErrWorkspaceNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 			return
 		}
 		if errors.Is(err, errProjectLayoutUnmigrated) {
@@ -620,29 +668,29 @@ func (s *Server) postRuns(c *gin.Context) {
 			return
 		}
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		_, _, _, maxBytes, qerr := s.store.TenantQuota(ctx, p.TenantID)
 		if qerr != nil {
-			internal(c, qerr)
+			InternalError(c, qerr)
 			return
 		}
 		var quota func(int) (func(), error)
 		if maxBytes > 0 {
 			quota = func(n int) (func(), error) {
 				return s.store.ReserveStorage(ctx, p.TenantID, int64(n), maxBytes, func() int64 {
-					return directoryBytes(tenantStorageRoot(s.mediaRoot, p.TenantID))
+					return directoryBytes(TenantStorageRoot(s.mediaRoot, p.TenantID))
 				})
 			}
 		}
 		ph, err := ingestImagesAt(mediaDir, req.Images, seqStart, prefix, quota)
 		if errors.Is(err, errStorageQuota) {
-			writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
+			WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 			return
 		}
 		if err != nil {
-			writeEnvelope(c, http.StatusBadRequest, codeBadMedia, "图片不符合要求", gin.H{"reason": err.Error()})
+			WriteEnvelope(c, http.StatusBadRequest, codeBadMedia, "图片不符合要求", gin.H{"reason": err.Error()})
 			return
 		}
 		placeholders = ph
@@ -653,13 +701,13 @@ func (s *Server) postRuns(c *gin.Context) {
 	// base64 不进 cl100k——文本管道下模型窗口里只有占位行，数字节既拒错人又跑不动。
 	if limit, tokens, ok := s.worker.AdmitText(req.Text); !ok {
 		// limit 与 tokens 进 data（客户端据此裁剪重发），message 只放人话（doc/40 §3 规则 3）。
-		writeEnvelope(c, http.StatusRequestEntityTooLarge, codeMessageTooLarge, "这条消息太长，裁剪后再发",
+		WriteEnvelope(c, http.StatusRequestEntityTooLarge, codeMessageTooLarge, "这条消息太长，裁剪后再发",
 			gin.H{"limit": limit, "tokens": tokens})
 		return
 	}
-	runID, err := newRunID()
+	runID, err := NewRunID()
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// user 行 text = 正文 + 每图一行占位（doc/32 纪律：对话里只有 path，没有字节）。
@@ -670,36 +718,36 @@ func (s *Server) postRuns(c *gin.Context) {
 	user := Row{RunID: runID, Role: "user", MessageID: req.MessageID, Text: userText}
 	acquired, err := s.store.AcquireRun(ctx, sessionID, runID, user, p, workspaceID, executionMode)
 	if errors.Is(err, ErrSessionNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 		return
 	}
 	if errors.Is(err, ErrSessionForbidden) {
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 		return
 	}
 	if errors.Is(err, ErrWorkspaceNotFound) {
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 		return
 	}
 	// 租户并发闸满了（doc/43）：同一租户同时在跑的场数到上限 → 429。
 	// 字节与「日 token 配额用完」相同（同一个码、同一句文案）——把两者分开是
 	// doc/42 §4.3 第 2 条的事，不同批做。
 	if errors.Is(err, errTenantFull) {
-		writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
+		WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 		return
 	}
 	// doc/74 §9.1：项目正在发布隔离结果的短窗口内，同项目新 run 稍后再试。
 	if errors.Is(err, errWorkspacePublishing) {
-		writeEnvelope(c, http.StatusConflict, codeWorkspacePublishing, "项目正在发布结果，请稍后再试", nil)
+		WriteEnvelope(c, http.StatusConflict, codeWorkspacePublishing, "项目正在发布结果，请稍后再试", nil)
 		return
 	}
 	// errProjectBusy（项目忙 409）已随项目闸退役（doc/42，2026-10-22）——同项目并发不再被拒。
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !acquired {
-		writeEnvelope(c, http.StatusConflict, codeSessionRunning, "这场会话正在跑，等它跑完再发", nil)
+		WriteEnvelope(c, http.StatusConflict, codeSessionRunning, "这场会话正在跑，等它跑完再发", nil)
 		return
 	}
 	// 抢闸成功才开 worker：POST 返回 202 时 run 已在生成，frames/log 立刻可拉（19v6-01 §1）。
@@ -714,12 +762,12 @@ func (s *Server) postRuns(c *gin.Context) {
 	prof.NetworkMode = networkMode
 	// Flow 规划 run 的身份盒：worker 的 MCP / 委派 handler 据它跳过装载，
 	// 保证工具面确实只有 start_flow（施工包 §5.2）。
-	if executionMode == runModeFlow {
-		bg = withFlowPlanningBox(bg, &flowPlanningRunBox{})
+	if executionMode == RunModeFlow {
+		bg = WithFlowPlanningBox(bg, &FlowPlanningRunBox{})
 	}
 	go s.worker.Run(bg, sessionID, runID, 1)
 	handed = true
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", postRunsResponse{SessionID: sessionID, RunID: runID, MessageID: req.MessageID})
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", postRunsResponse{SessionID: sessionID, RunID: runID, MessageID: req.MessageID})
 }
 
 // imageRoot 决定这批入口图在项目容器里写到哪，并给出占位 path 的前缀 workspaces/<wid>/。
@@ -747,7 +795,7 @@ func (s *Server) imageRoot(ctx context.Context, p principal, sessionID SessionID
 	} else if _, err := s.store.VisibleWorkspace(ctx, wid, p.TenantID, p.UserID); err != nil {
 		return "", "", err
 	}
-	_, runtimeDir, err := ensureProjectLayout(s.mediaRoot, p.TenantID, wid)
+	_, runtimeDir, err := EnsureProjectLayout(s.mediaRoot, p.TenantID, wid)
 	if err != nil {
 		return "", "", err
 	}
@@ -757,7 +805,7 @@ func (s *Server) imageRoot(ctx context.Context, p principal, sessionID SessionID
 // writeLayoutUnmigrated 是旧目录布局的统一拒绝（doc/76 §6.3）：项目所有读写入口在显式迁移
 // 之前都回这一句，不提供任何「看起来能读」的旁路。
 func writeLayoutUnmigrated(c *gin.Context) {
-	writeEnvelope(c, http.StatusConflict, codeLayoutUnmigrated, "这个项目还需要迁移目录后才能使用", nil)
+	WriteEnvelope(c, http.StatusConflict, codeLayoutUnmigrated, "这个项目还需要迁移目录后才能使用", nil)
 }
 
 // rejectUnmigratedWorkspace 在写入口前挡存量布局；返回 true = 已写出响应。
@@ -768,7 +816,7 @@ func (s *Server) rejectUnmigratedWorkspace(c *gin.Context, p principal, wid stri
 	}
 	needs, err := projectLayoutNeedsMigration(s.mediaRoot, p.TenantID, wid)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return true
 	}
 	if needs {
@@ -788,14 +836,14 @@ type runView struct {
 }
 
 func (s *Server) viewRun(c *gin.Context, runID RunID) runView {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return runView{written: true}
 	}
 	sid, found, err := s.store.RunSession(c.Request.Context(), runID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return runView{written: true}
 	}
 	if !found {
@@ -806,7 +854,7 @@ func (s *Server) viewRun(c *gin.Context, runID RunID) runView {
 		return runView{P: p, SID: sid}
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return runView{written: true}
 	}
 	return runView{P: p, SID: sid, Kind: kind, Found: true}
@@ -817,11 +865,11 @@ func denyRunWrite(c *gin.Context, v runView) bool {
 		return true
 	}
 	if !v.Found || v.Kind == accessNone {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return true
 	}
 	if v.Kind != accessOwner {
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 		return true
 	}
 	return false
@@ -832,7 +880,7 @@ func denyRunRead(c *gin.Context, v runView) bool {
 		return true
 	}
 	if !v.Found || v.Kind == accessNone {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return true
 	}
 	return false
@@ -856,11 +904,11 @@ func (s *Server) stopRun(c *gin.Context) {
 	}
 	status, found, err := s.store.StopRun(c.Request.Context(), runID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return
 	}
 	if status == "stopped" {
@@ -869,7 +917,7 @@ func (s *Server) stopRun(c *gin.Context) {
 			c.(*runCancel).cancel()
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"status": status})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"status": status})
 }
 
 // resumeRun（doc/30 §8）= 崩溃后接管一场 run：POST /api/runs/{runId}/resume，无请求体。
@@ -898,42 +946,42 @@ func (s *Server) resumeRun(c *gin.Context) {
 	// 拒绝，不执行认领——旧交付不得借恢复复活。
 	var coord *coordinationClaim
 	if cc, cerr := s.store.CoordinationClaimForRun(ctx, runID); cerr != nil {
-		internal(c, cerr)
+		InternalError(c, cerr)
 		return
 	} else if cc != nil {
 		coord = cc
 	} else if stale, serr := s.store.IsStaleCoordinationAttempt(ctx, runID); serr != nil {
-		internal(c, serr)
+		InternalError(c, serr)
 		return
 	} else if stale {
-		writeEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
+		WriteEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
 		return
 	}
 	claim, err := s.store.ClaimResume(ctx, runID, s.resumeMax)
 	switch {
 	case errors.Is(err, errRunNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return
 	case errors.Is(err, errNotResumable):
-		writeEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
+		WriteEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
 		return
 	case errors.Is(err, errRunAlive):
 		// 租约仍有效 = 原执行者可能只是慢了一拍，抢会造出双执行者（doc/30 §8.2）。
-		writeEnvelope(c, http.StatusConflict, codeRunAlive, "这场 run 还活着，别抢", nil)
+		WriteEnvelope(c, http.StatusConflict, codeRunAlive, "这场 run 还活着，别抢", nil)
 		return
 	case errors.Is(err, errResumeExhausted):
-		writeEnvelope(c, http.StatusConflict, codeResumeExhausted, "续跑次数用完了，重新发一轮", nil)
+		WriteEnvelope(c, http.StatusConflict, codeResumeExhausted, "续跑次数用完了，重新发一轮", nil)
 		return
 	case err != nil:
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// Flow 规划 run 的回执补写（施工包 §5.2a）：ClaimResume 成功后、replayJournal 之前，
 	// 按原 toolCallId 补 start_flow 的创建事实。失败按现有恢复补偿 AbandonClaim，不启动模型。
-	if mode, merr := s.store.RunExecutionMode(ctx, runID); merr == nil && mode == runModeFlow {
-		if _, rerr := s.store.flowRepairStartFlowReceipts(ctx, runID, claim.Epoch); rerr != nil {
+	if mode, merr := s.store.RunExecutionMode(ctx, runID); merr == nil && mode == RunModeFlow {
+		if _, rerr := s.flowRepairReceipts(ctx, runID, claim.Epoch); rerr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			internal(c, rerr)
+			InternalError(c, rerr)
 			return
 		}
 		// 补写后重新读取完整 journal 再 replayJournal（§5.2a 第 4 条）。
@@ -941,7 +989,7 @@ func (s *Server) resumeRun(c *gin.Context) {
 		claim.Rows, jerr = s.store.JournalRows(ctx, runID)
 		if jerr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			internal(c, jerr)
+			InternalError(c, jerr)
 			return
 		}
 	}
@@ -950,13 +998,13 @@ func (s *Server) resumeRun(c *gin.Context) {
 	questions, err := s.store.ListQuestions(ctx, runID, "")
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	replay, err := replayJournal(runID, claim.Rows, questions)
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 种子帧（doc/30 §8.3）：客户端原本轮询的 eventOffset 游标全部作废——runlive 被重置，
@@ -965,32 +1013,32 @@ func (s *Server) resumeRun(c *gin.Context) {
 	frameJSON, err := json.Marshal(Frame{Kind: "resume", Text: replay.Seed})
 	if err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if err := s.store.seedResume(ctx, runID, claim.Epoch, string(frameJSON)); err != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 协调 run 以来源会话的 mAgent 身份醒来（doc/73 §6.4）：附通知身份盒，并按 kind 重新裁剪
 	// 工具面——崩溃恢复不得因为「走的是普通 resume」而拿回全权限池。装配失败同样 AbandonClaim。
 	if coord != nil {
-		p, ok := principalFrom(c)
+		p, ok := PrincipalFrom(c)
 		if !ok {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+			WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 			return
 		}
 		if s.worker == nil || s.worker.models == nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			internal(c, errors.New("tenant models not configured"))
+			InternalError(c, errors.New("tenant models not configured"))
 			return
 		}
 		prof, aerr := s.assembleRun(ctx, p, coord.AgentID, claim.SessionID)
 		if aerr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+			WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 			return
 		}
 		bg := launchContext(c.Request.Context())
@@ -1001,7 +1049,7 @@ func (s *Server) resumeRun(c *gin.Context) {
 		})
 		prof.Tools = coordinationTools(bg, coord.Kind, prof.Tools)
 		go s.worker.RunResume(withRunProfile(bg, prof), claim.SessionID, runID, claim.Epoch, replay)
-		writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
+		WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
 		return
 	}
 	// Task 执行 run 也要以执行者身份醒来（doc/70 §10.1）：普通装配会给它管理员的池子——
@@ -1009,14 +1057,14 @@ func (s *Server) resumeRun(c *gin.Context) {
 	// 同事务出生，按 session 反查即得；查到就换执行者装配，不走下面的普通分支。
 	if t, found, terr := s.store.agentTaskByExecutionSession(ctx, claim.SessionID); terr != nil {
 		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		internal(c, terr)
+		InternalError(c, terr)
 		return
 	} else if found {
-		p, _ := principalFrom(c)
+		p, _ := PrincipalFrom(c)
 		prof, aerr := s.assembleAgentTaskRun(ctx, p, t.ID)
 		if aerr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+			WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 			return
 		}
 		bg := withAgentTaskRunBox(launchContext(c.Request.Context()),
@@ -1024,7 +1072,7 @@ func (s *Server) resumeRun(c *gin.Context) {
 				InputTimeout: s.taskInputTimeout})
 		bg = withPrincipal(bg, p)
 		go s.worker.RunResume(withRunProfile(bg, prof), claim.SessionID, runID, claim.Epoch, replay)
-		writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
+		WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
 		return
 	}
 	// 与 POST 同一条纪律：run 的生命周期不属于这个请求。
@@ -1032,26 +1080,26 @@ func (s *Server) resumeRun(c *gin.Context) {
 	// execution_mode=flow 的规划 run 走专用装配分支（施工包 §5.2：首次与 RunResume 同一
 	// 分支，不得回默认主 Agent 装配），恢复程序也不自动再建 Flow。
 	bg := launchContext(c.Request.Context())
-	if p, ok := principalFrom(c); ok {
+	if p, ok := PrincipalFrom(c); ok {
 		bg = withPrincipal(bg, p)
 		if s.worker != nil && s.worker.models != nil {
 			executionMode, merr := s.store.RunExecutionMode(ctx, runID)
 			if merr != nil {
 				_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-				internal(c, merr)
+				InternalError(c, merr)
 				return
 			}
-			if executionMode == runModeFlow {
-				prof, aerr := s.assembleFlowPlanningRun(ctx, p, "")
+			if executionMode == RunModeFlow {
+				prof, aerr := s.flowAssemblePlanningRun(ctx, p, "")
 				if aerr != nil {
 					_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-					writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+					WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 					return
 				}
 				bg = withRunProfile(bg, prof)
-				bg = withFlowPlanningBox(bg, &flowPlanningRunBox{})
+				bg = WithFlowPlanningBox(bg, &FlowPlanningRunBox{})
 				go s.worker.RunResume(bg, claim.SessionID, runID, claim.Epoch, replay)
-				writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
+				WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
 				return
 			}
 			agentID := ""
@@ -1061,14 +1109,14 @@ func (s *Server) resumeRun(c *gin.Context) {
 			prof, aerr := s.assembleRun(ctx, p, agentID, claim.SessionID)
 			if aerr != nil {
 				_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-				writeEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+				WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
 				return
 			}
 			bg = withRunProfile(bg, prof)
 		}
 	}
 	go s.worker.RunResume(bg, claim.SessionID, runID, claim.Epoch, replay)
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
 }
 
 // getSession（19v6-01 §4）= 会话状态查询，reconcile 的**第一步**（refresh / 新 tab 都从它进）。
@@ -1091,30 +1139,30 @@ func (s *Server) resumeRun(c *gin.Context) {
 // 「读到活 run 却配了旧高水位」在这条语句里不可能出现。闸的判活即租约谓词
 // `status='running' AND lease_until > now()`：租约已过的死行**读侧即回收**，不等清扫。
 func (s *Server) getSession(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	sess, _, err := s.store.SessionAccess(c.Request.Context(), SessionID(c.Param("id")), p)
 	if err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	liveRunID, runlogOffset, lastStatus, lastRunID, exists, err := s.store.SessionStatus(c.Request.Context(), SessionID(c.Param("id")), p)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !exists {
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", sessionResponse{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", sessionResponse{
 		LiveRunID: liveRunID, RunlogOffset: runlogOffset, LastRunStatus: lastStatus, LastRunID: lastRunID,
 		WorkspaceID: sess.WorkspaceID,
 	})
@@ -1127,34 +1175,34 @@ func (s *Server) getSession(c *gin.Context) {
 //	200 {"code":0,"message":"","data":{"subagents":[{"saId":"sa_…","agentName":"researcher","status":"complete","createdAt":"…","finishedAt":"…"}]}}
 //	404 {"code":112001,"message":"找不到这场会话","data":null}
 func (s *Server) getSessionSubagents(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	sid := SessionID(c.Param("id"))
 	if _, _, err := s.store.SessionAccess(c.Request.Context(), sid, p); err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 			return
 		}
 		log.Printf("GET /api/sessions/%s/subagents: %v", sid, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	dir, err := sessionDir(s.mediaRoot, p.TenantID, sid)
 	if err != nil {
 		log.Printf("GET /api/sessions/%s/subagents: %v", sid, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	items, err := listSubagentWires(filepath.Join(dir, ".tako", "subagents"))
 	if err != nil {
 		log.Printf("GET /api/sessions/%s/subagents: %v", sid, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Subagents []subagentListItem `json:"subagents"`
 	}{Subagents: items})
 }
@@ -1182,27 +1230,27 @@ type visibilityRequest struct {
 // listSessions 是新接口：默认只列本人的会话；?scope=tenant 列本租户里显式共享的会话。
 // 创建者用 workspaceId 筛自己的项目时，结果含别人挂在上面的会话。详情和 log 仍按会话 visibility。
 func (s *Server) listSessions(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	workspaceID := strings.TrimSpace(c.Query("workspaceId"))
 	if workspaceID != "" {
 		if _, err := s.store.VisibleWorkspace(c.Request.Context(), workspaceID, p.TenantID, p.UserID); err != nil {
 			if errors.Is(err, ErrWorkspaceNotFound) {
-				writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+				WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 				return
 			}
 			log.Printf("%s %s: %v", c.Request.Method, c.Request.URL.Path, err)
-			writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+			WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 			return
 		}
 	}
 	rows, err := s.store.ListSessions(c.Request.Context(), p, c.Query("scope"), workspaceID)
 	if err != nil {
 		log.Printf("%s %s: %v", c.Request.Method, c.Request.URL.Path, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	items := make([]sessionListItem, 0, len(rows))
@@ -1212,7 +1260,7 @@ func (s *Server) listSessions(c *gin.Context) {
 			Owner: row.UserID == p.UserID, CreatedAt: row.CreatedAt, WorkspaceID: row.WorkspaceID,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", sessionListData{Sessions: items})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", sessionListData{Sessions: items})
 }
 
 type workspaceBindData struct {
@@ -1221,73 +1269,73 @@ type workspaceBindData struct {
 
 // patchSessionWorkspace 把会话挂进项目，或用空串解绑。磁盘上已有的文件留在原地。
 func (s *Server) patchSessionWorkspace(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req workspaceBindData
 	if err := c.ShouldBindJSON(&req); err != nil || req.WorkspaceID == nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	wid := strings.TrimSpace(*req.WorkspaceID)
 	if wid != "" {
 		if _, err := s.store.VisibleWorkspace(c.Request.Context(), wid, p.TenantID, p.UserID); err != nil {
 			if errors.Is(err, ErrWorkspaceNotFound) {
-				writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+				WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 				return
 			}
 			log.Printf("PATCH /api/sessions/%s: %v", c.Param("id"), err)
-			writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+			WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 			return
 		}
 	}
 	err := s.store.SetSessionWorkspace(c.Request.Context(), SessionID(c.Param("id")), p, wid)
 	switch {
 	case errors.Is(err, ErrSessionNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 	case errors.Is(err, ErrSessionForbidden):
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 	case errors.Is(err, ErrWorkspaceNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 	case err != nil:
 		log.Printf("PATCH /api/sessions/%s: %v", c.Param("id"), err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
 		var out *string
 		if wid != "" {
 			out = &wid
 		}
-		writeEnvelope(c, http.StatusOK, codeOK, "", workspaceBindData{WorkspaceID: out})
+		WriteEnvelope(c, http.StatusOK, codeOK, "", workspaceBindData{WorkspaceID: out})
 	}
 }
 
 // patchSessionVisibility 只有 owner 能把会话改成 private 或 tenant。
 func (s *Server) patchSessionVisibility(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req visibilityRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	err := s.store.SetSessionVisibility(c.Request.Context(), SessionID(c.Param("id")), p, req.Visibility)
 	switch {
 	case errors.Is(err, ErrBadVisibility):
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "邮箱或密码不符合要求", nil)
 	case errors.Is(err, ErrSessionNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 	case errors.Is(err, ErrSessionForbidden):
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 	case err != nil:
 		log.Printf("%s %s: %v", c.Request.Method, c.Request.URL.Path, err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
-		writeEnvelope(c, http.StatusOK, codeOK, "", visibilityRequest{Visibility: req.Visibility})
+		WriteEnvelope(c, http.StatusOK, codeOK, "", visibilityRequest{Visibility: req.Visibility})
 	}
 }
 
@@ -1295,30 +1343,30 @@ func (s *Server) patchSessionVisibility(c *gin.Context) {
 // 权限与错误口径照 patchSessionVisibility：看不见 404，看得见非本人 403。
 // 成功发 session_icon_changed（doc/46 §7）：别的标签页与别的人重拉会话列表。
 func (s *Server) patchSessionIcon(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req iconData
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	err := s.store.SetSessionIcon(c.Request.Context(), SessionID(c.Param("id")), p, req.Icon)
 	switch {
 	case errors.Is(err, ErrBadIcon):
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "这个图标不在可选列表里", nil)
 	case errors.Is(err, ErrSessionNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 	case errors.Is(err, ErrSessionForbidden):
-		writeEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
+		WriteEnvelope(c, http.StatusForbidden, codeNotOwner, "只有本人能修改", nil)
 	case err != nil:
 		log.Printf("PATCH /api/sessions/%s/icon: %v", c.Param("id"), err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 	default:
 		s.publishEvent(c.Request.Context(), p.TenantID, eventSessionIconChanged, c.Param("id"))
-		writeEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: req.Icon})
+		WriteEnvelope(c, http.StatusOK, codeOK, "", iconData{Icon: req.Icon})
 	}
 }
 
@@ -1339,14 +1387,14 @@ func (s *Server) getRunStatus(c *gin.Context) {
 	}
 	st, found, err := s.store.RunStatus(c.Request.Context(), RunID(c.Param("runId")), s.resumeMax)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", runResponse{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", runResponse{
 		RunID:       st.RunID,
 		SessionID:   st.SessionID,
 		Status:      st.Status,
@@ -1401,15 +1449,15 @@ func (s *Server) getRunSkills(c *gin.Context) {
 		return
 	}
 	if !v.Found || v.Kind == accessNone {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return
 	}
 	loads, err := s.store.SkillLoads(c.Request.Context(), RunID(c.Param("runId")))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", runSkillsData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", runSkillsData{
 		RunID: RunID(c.Param("runId")),
 		Loads: loads,
 	})
@@ -1422,12 +1470,12 @@ func (s *Server) getFrames(c *gin.Context) {
 		return
 	}
 	if !v.Found || v.Kind == accessNone {
-		writeEnvelope(c, http.StatusOK, codeOK, "", framesResponse{Frames: []Frame{}, NextOffset: from, Status: "gone"})
+		WriteEnvelope(c, http.StatusOK, codeOK, "", framesResponse{Frames: []Frame{}, NextOffset: from, Status: "gone"})
 		return
 	}
 	frames, next, exists, err := s.store.ReadFrames(c.Request.Context(), RunID(c.Param("runId")), from, s.w)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	status := "generating"
@@ -1441,7 +1489,7 @@ func (s *Server) getFrames(c *gin.Context) {
 			}
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", framesResponse{Frames: frames, NextOffset: next, Status: status})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", framesResponse{Frames: frames, NextOffset: next, Status: status})
 }
 
 // sse 节奏两个常数（doc/31 §4/§5）：tail 是流 handler 读 runlive 的间隔（定时读共享 Redis
@@ -1580,30 +1628,30 @@ func lastEventID(h string) int {
 // T3-2 起子代理的行也在列（工具动作行 + 各 agent 的终稿行）：`agent`/`model` 两列是溯源坐标
 // （agent 空 = root；model 空 = 非模型产物——user 行两列皆空）。
 func (s *Server) getSessionLog(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	from := queryOffset(c, "runlogOffset")
 	if _, _, err := s.store.SessionAccess(c.Request.Context(), SessionID(c.Param("id")), p); err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	rows, next, exists, err := s.store.ReadLog(c.Request.Context(), SessionID(c.Param("id")), from, s.w)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !exists {
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", logResponse{Rows: rows, NextOffset: next})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", logResponse{Rows: rows, NextOffset: next})
 }
 
 // 字段序 = doc/29 §7.2 契约字节序（items 按 created_at DESC, id DESC）。
@@ -1646,17 +1694,17 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 	switch state {
 	case "", MemoryStateActive, MemoryStateSuperseded, MemoryStateRemoved, MemoryStateArchived:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "state 只能是 active、superseded、removed 或 archived", nil)
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	if s.store.memPorts.ListItems == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	items, err := s.store.memPorts.ListItems(c.Request.Context(), c.Query("layer"), state, limit)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]memoryItemResponse, 0, len(items))
@@ -1677,7 +1725,7 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 			EvidenceAt: evidenceAt,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"items": out})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"items": out})
 }
 
 // memoryPipelineOnly 是 items/jobs/recall 三个 pipeline 观测口的模式守卫（doc/65 §6.5）：
@@ -1685,7 +1733,7 @@ func (s *Server) getMemoryItems(c *gin.Context) {
 // dialogue 观测口两种模式都保留，不过这道守卫。
 func (s *Server) memoryPipelineOnly(c *gin.Context) bool {
 	if s.store.memPorts.Markdown {
-		writeEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)
+		WriteEnvelope(c, http.StatusConflict, codeMemoryMode, ErrMemoryModeUnsupported.Error(), nil)
 		return false
 	}
 	return true
@@ -1724,12 +1772,12 @@ func (s *Server) getMemoryJobs(c *gin.Context) {
 		return
 	}
 	if s.store.memPorts.ListJobs == nil {
-		internal(c, errors.New("memory ports 未装配"))
+		InternalError(c, errors.New("memory ports 未装配"))
 		return
 	}
 	jobs, err := s.store.memPorts.ListJobs(c.Request.Context(), RunID(c.Query("runId")))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]memoryJobResponse, 0, len(jobs))
@@ -1742,7 +1790,7 @@ func (s *Server) getMemoryJobs(c *gin.Context) {
 			LastError: j.LastError, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"jobs": out})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"jobs": out})
 }
 
 func (s *Server) getMemoryDialogue(c *gin.Context) {
@@ -1750,7 +1798,7 @@ func (s *Server) getMemoryDialogue(c *gin.Context) {
 		s.dialogueHTTP.GetMemoryDialogue(c)
 		return
 	}
-	internal(c, errors.New("dialogue handler 未注入"))
+	InternalError(c, errors.New("dialogue handler 未注入"))
 }
 
 func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
@@ -1758,7 +1806,7 @@ func (s *Server) devDialogueRetrievalQuery(c *gin.Context) {
 		s.dialogueHTTP.DevRetrievalQuery(c)
 		return
 	}
-	internal(c, errors.New("dialogue handler 未注入"))
+	InternalError(c, errors.New("dialogue handler 未注入"))
 }
 
 func (s *Server) devDialogueRetrievalStatus(c *gin.Context) {
@@ -1766,7 +1814,7 @@ func (s *Server) devDialogueRetrievalStatus(c *gin.Context) {
 		s.dialogueHTTP.DevRetrievalStatus(c)
 		return
 	}
-	internal(c, errors.New("dialogue handler 未注入"))
+	InternalError(c, errors.New("dialogue handler 未注入"))
 }
 
 func (s *Server) devDialogueRetrievalProject(c *gin.Context) {
@@ -1774,7 +1822,7 @@ func (s *Server) devDialogueRetrievalProject(c *gin.Context) {
 		s.dialogueHTTP.DevRetrievalProject(c)
 		return
 	}
-	internal(c, errors.New("dialogue handler 未注入"))
+	InternalError(c, errors.New("dialogue handler 未注入"))
 }
 
 func (s *Server) devDialogueRetrievalChunks(c *gin.Context) {
@@ -1782,7 +1830,7 @@ func (s *Server) devDialogueRetrievalChunks(c *gin.Context) {
 		s.dialogueHTTP.DevRetrievalChunks(c)
 		return
 	}
-	internal(c, errors.New("dialogue handler 未注入"))
+	InternalError(c, errors.New("dialogue handler 未注入"))
 }
 
 // getMemoryRecall（doc/29 §7.2④）= 召回预览：与 Worker 的注入调用同一个 Store.Recall，
@@ -1798,15 +1846,15 @@ func (s *Server) getMemoryRecall(c *gin.Context) {
 	}
 	q := strings.TrimSpace(c.Query("q"))
 	if q == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	res, err := s.store.Recall(c.Request.Context(), q)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{
 		"block":         res.Block,
 		"memoryHits":    res.MemoryHits,
 		"dialogueHits":  res.DialogueHits,
@@ -1832,37 +1880,37 @@ func (s *Server) getMemoryRecall(c *gin.Context) {
 func (s *Server) getMedia(c *gin.Context) {
 	p := c.Query("path")
 	if p == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", gin.H{"reason": "缺 path"})
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", gin.H{"reason": "缺 path"})
 		return
 	}
 	root := s.mediaRoot
 	rel := p
-	if who, ok := principalFrom(c); ok && who.TenantID != "" {
+	if who, ok := PrincipalFrom(c); ok && who.TenantID != "" {
 		wid, inside, okPath := parseSessionMediaPath(p)
 		if !okPath {
-			writeEnvelope(c, http.StatusNotFound, codeMediaPathBad, "媒体路径不对", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeMediaPathBad, "媒体路径不对", nil)
 			return
 		}
 		if _, err := s.store.VisibleWorkspace(c.Request.Context(), wid, who.TenantID, who.UserID); err != nil {
 			if errors.Is(err, ErrWorkspaceNotFound) {
-				writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+				WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 				return
 			}
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		needs, err := projectLayoutNeedsMigration(s.mediaRoot, who.TenantID, wid)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		if needs {
 			writeLayoutUnmigrated(c)
 			return
 		}
-		contentDir, runtimeDir, err := ensureProjectLayout(s.mediaRoot, who.TenantID, wid)
+		contentDir, runtimeDir, err := EnsureProjectLayout(s.mediaRoot, who.TenantID, wid)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		// 媒体占位路径逐字不变（workspaces/<wid>/.media/…），物理字节在 runtime/media；
@@ -1883,21 +1931,21 @@ func (s *Server) getMedia(c *gin.Context) {
 	}
 	full, err := resolveInWorkspace(root, rel)
 	if err != nil {
-		if _, ok := principalFrom(c); ok {
-			writeEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
+		if _, ok := PrincipalFrom(c); ok {
+			WriteEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
 			return
 		}
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", gin.H{"reason": "路径越出 workspace"})
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", gin.H{"reason": "路径越出 workspace"})
 		return
 	}
 	fi, err := os.Stat(full)
 	if err != nil || fi.IsDir() {
-		writeEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeMediaMissing, "找不到这个文件", nil)
 		return
 	}
 	f, err := os.Open(full)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	defer f.Close()
@@ -1912,9 +1960,9 @@ func (s *Server) getMedia(c *gin.Context) {
 // internal 是存储 / ID 生成故障的统一出口：客户端拿 500 信封，原因只进服务端日志。
 // doc/40 A7-1：全局 500 出口换成信封——全仓 76 处调用都走这里，一改全场生效，
 // 免得出现「某些端点已换信封、某些还是旧体」的半迁移状态。
-func internal(c *gin.Context, err error) {
+func InternalError(c *gin.Context, err error) {
 	log.Printf("%s %s: %v", c.Request.Method, c.Request.URL.Path, err)
-	writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+	WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 }
 
 // queryOffset 解析拉取游标：缺省 / 非法 / 负数一律视为 0（契约只规定缺省=0，不发明新错误码）。
@@ -1954,11 +2002,11 @@ type journalResponse struct {
 func (s *Server) devJournal(c *gin.Context) {
 	epoch, rows, found, err := s.store.JournalView(c.Request.Context(), RunID(c.Param("runId")))
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if !found {
-		writeEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeRunMissing, "找不到这次运行", nil)
 		return
 	}
 	resp := journalResponse{RunID: RunID(c.Param("runId")), Epoch: epoch, Rows: make([]journalRowResponse, 0, len(rows))}
@@ -1969,7 +2017,7 @@ func (s *Server) devJournal(c *gin.Context) {
 			Args: r.Args, Usage: r.Usage,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", resp)
 }
 
 // devReset 是 dev-only 全局归零（planning §4 脚手架表：长期 dev 工具，只在 dev 装配注册）。
@@ -1977,13 +2025,13 @@ func (s *Server) devJournal(c *gin.Context) {
 func (s *Server) devReset(c *gin.Context) {
 	deleted, err := s.store.Reset(c.Request.Context())
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": deleted})
 }
 
-// newSessionID / newRunID 生成 s_/r_ 前缀 + ULID。rand 失败返回 error（调用方回 500），不 panic。
+// newSessionID / NewRunID 生成 s_/r_ 前缀 + ULID。rand 失败返回 error（调用方回 500），不 panic。
 func newSessionID() (SessionID, error) {
 	id, err := ulid.New(ulid.Now(), rand.Reader)
 	if err != nil {
@@ -1992,7 +2040,7 @@ func newSessionID() (SessionID, error) {
 	return "s_" + SessionID(id.String()), nil
 }
 
-func newRunID() (RunID, error) {
+func NewRunID() (RunID, error) {
 	id, err := ulid.New(ulid.Now(), rand.Reader)
 	if err != nil {
 		return "", err

@@ -113,7 +113,7 @@ func renderResidentMemorySnapshot(ctx context.Context, store *Store) (string, er
 type noteBox struct {
 	mu      sync.RWMutex
 	session SessionID
-	run     RunID
+	Run     RunID
 	userSeq int64  // 本 run user 行的 runlog seq（source_seq）
 	snap    string // 渲染后的快照段：run 起手填一次，run 内冻结
 	fails   int    // 本 run 写入失败次数（只由 tickFailure 增；随 run 死）
@@ -121,8 +121,8 @@ type noteBox struct {
 	bashes  int    // 本 run bash 落盘计数器（只由 tickBash 增；stdout/stderr 各占一个顺号，随 run 死）
 }
 
-func newNoteBox(session SessionID, run RunID, userSeq int64) *noteBox {
-	return &noteBox{session: session, run: run, userSeq: userSeq}
+func NewNoteBox(session SessionID, run RunID, userSeq int64) *noteBox {
+	return &noteBox{session: session, Run: run, userSeq: userSeq}
 }
 
 // tickFailure 记一次写入失败并返回劝停句（空串 = 还没到第 4 次）。只失败调用 tick：
@@ -148,7 +148,7 @@ func (b *noteBox) tickSpill() int {
 
 // tickBash 记一次 bash 调用、返回本 run 内的顺编号（从 1 起）。一次 bash 调用占一个号：
 // stdout 与 stderr 各写一个文件（`.out` / `.err`），同号不同名，不会互相盖。
-func (b *noteBox) tickBash() int {
+func (b *noteBox) TickBash() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.bashes++
@@ -170,12 +170,12 @@ func (b *noteBox) snapshot() string {
 // noteBoxKey 是 ctx 携带记忆容器的私有 key 类型（防撞车惯例同 foldBoxKey）。
 type noteBoxKey struct{}
 
-func withNoteBox(ctx context.Context, b *noteBox) context.Context {
+func WithNoteBox(ctx context.Context, b *noteBox) context.Context {
 	return context.WithValue(ctx, noteBoxKey{}, b)
 }
 
 // noteBoxFrom 取回容器；缺失返回 nil（旁路调用没有容器，调用方各自显式处理）。
-func noteBoxFrom(ctx context.Context) *noteBox {
+func NoteBoxFrom(ctx context.Context) *noteBox {
 	b, _ := ctx.Value(noteBoxKey{}).(*noteBox)
 	return b
 }
@@ -203,7 +203,7 @@ func newNoteSnapshotHandler(store *Store, workspace, system string) *noteSnapsho
 // BeforeAgent：run 起手渲染一次快照（每 Run 调一次，先于任何模型调用）。读库失败 = run 走 error：
 // 快照读不到，记忆层不可信，静默空快照会让模型按无规矩行事。无 noteBox = 旁路（直测 handler）。
 func (h *noteSnapshotHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatModelAgentContext) (context.Context, *adk.ChatModelAgentContext, error) {
-	box := noteBoxFrom(ctx)
+	box := NoteBoxFrom(ctx)
 	if box == nil {
 		return ctx, runCtx, nil
 	}
@@ -212,7 +212,7 @@ func (h *noteSnapshotHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatM
 		return ctx, runCtx, err
 	}
 	box.setSnapshot(snap)
-	log.Printf("memory snapshot %s/%s:\n%s", box.session, box.run, snap)
+	log.Printf("memory snapshot %s/%s:\n%s", box.session, box.Run, snap)
 	return ctx, runCtx, nil
 }
 
@@ -220,7 +220,7 @@ func (h *noteSnapshotHandler) BeforeAgent(ctx context.Context, runCtx *adk.ChatM
 // 幂等（重写 = 赋值，不是追加）；midfold 折叠后 system 原样留队首（midfold.go），
 // 本 handler 在链上先跑、重写后再交 midfold 计数。断言违例（首条非 system）返回错误、不 panic。
 func (h *noteSnapshotHandler) BeforeModelRewriteState(ctx context.Context, state *adk.ChatModelAgentState, mc *adk.ModelContext) (context.Context, *adk.ChatModelAgentState, error) {
-	box := noteBoxFrom(ctx)
+	box := NoteBoxFrom(ctx)
 	if box == nil {
 		return ctx, state, nil
 	}
@@ -238,7 +238,7 @@ func (h *noteSnapshotHandler) BeforeModelRewriteState(ctx context.Context, state
 	}
 	// 租户规范（teamInstructions）：租户系统提示材料，与记忆轴无关，但确实进系统提示
 	// （doc/65 §6.1）。放在 Instruction 之后、快照段之前——它是「规矩」，快照是「当前事实」。
-	if team := teamInstructionsSection(h.store.teamInstructionsFor(ctx)); team != "" {
+	if team := TeamInstructionsSection(h.store.TeamInstructionsFor(ctx)); team != "" {
 		sys = sys + "\n\n" + team
 	}
 	state.Messages[0].Content = sys + "\n\n" + snap

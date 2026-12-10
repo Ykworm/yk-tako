@@ -50,7 +50,7 @@ func seedClosedOrchestration(t *testing.T, s *Store, wsID string, sessID Session
 	}
 	if err := s.db.WithContext(ctx).Exec(
 		`UPDATE agent_orchestrations SET status = ? WHERE id = ?`,
-		orchStatusSucceeded, orch.OrchestrationID).Error; err != nil {
+		OrchStatusSucceeded, orch.OrchestrationID).Error; err != nil {
 		t.Fatal(err)
 	}
 	return orch.OrchestrationID
@@ -71,7 +71,7 @@ func TestProjectLayoutMigrationMovesLegacyContainer(t *testing.T) {
 	writeMigFile(t, filepath.Join(container, ".tako", "fetch", "page.html"), "<html>")
 	writeMigFile(t, filepath.Join(container, ".tako", "search", "s.json"), "{}")
 	writeMigFile(t, filepath.Join(container, "MEMORY.md"), "项目记忆")
-	tenantRoot := tenantStorageRoot(root, testOwner.TenantID)
+	tenantRoot := TenantStorageRoot(root, testOwner.TenantID)
 	oldGroup := filepath.Join(tenantRoot, ".tako", "orchestrations", orchID, "workspace")
 	writeMigFile(t, filepath.Join(oldGroup, "work", "shared", "中间.txt"), "中间产物")
 
@@ -137,7 +137,7 @@ func TestProjectLayoutMigrationSkipsMigratedProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	content, _, err := EnsureProjectLayout(root, testOwner.TenantID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestProjectLayoutMigrationRepairsGitWorktrees(t *testing.T) {
 	orchID := "or_gitmig"
 	if err := s.db.WithContext(ctx).Create(&AgentOrchestration{
 		ID: orchID, TenantID: testOwner.TenantID, WorkspaceID: ws.ID,
-		SourceSessionID: "s_gitmig", Goal: "g", Status: orchStatusSucceeded,
+		SourceSessionID: "s_gitmig", Goal: "g", Status: OrchStatusSucceeded,
 		FinalTaskID: "at_none", IdempotencyKey: "k_gitmig",
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -376,7 +376,7 @@ func TestProjectLayoutMigrationRepairsGitWorktrees(t *testing.T) {
 	gitMust(t, project, "add", "-A")
 	gitMust(t, project, "commit", "-m", "init")
 
-	tenantRoot := tenantStorageRoot(root, testOwner.TenantID)
+	tenantRoot := TenantStorageRoot(root, testOwner.TenantID)
 	oldGroup := filepath.Join(tenantRoot, ".tako", "orchestrations", orchID, "workspace")
 	oldRepo := filepath.Join(oldGroup, "provider", "repo.git")
 	if err := os.MkdirAll(filepath.Join(oldGroup, "provider"), 0o755); err != nil {

@@ -200,42 +200,42 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err := lintFileEffects(firstPartyFileEffects); err != nil {
 		return nil, err
 	}
-	getTime, err := newGetTimeTool()
+	getTime, err := NewGetTimeTool()
 	if err != nil {
 		return nil, err
 	}
 	// 文件工具族入池：构造函数同签名（吃 workspace 根），循环装配——数量与拍号不在注释里
 	// 复述（真清单即下方构造器列表，写数字会腐化）；每把经 wrapToolErrors 包成「错误→结果」
 	// 回注模型（tools.go 的机制说明）。
-	pool := []tool.BaseTool{wrapToolErrors(getTime)}
+	pool := []tool.BaseTool{WrapToolErrors(getTime)}
 	for _, mk := range []func(string) (tool.BaseTool, error){
-		newWriteFileTool, newReadTextFileTool, newReadFileTool, newEditFileTool,
-		newMoveFileTool, newCreateDirectoryTool, newListDirectoryTool,
-		newDirectoryTreeTool, newGetFileInfoTool, newSearchFilesTool,
+		NewWriteFileTool, NewReadTextFileTool, NewReadFileTool, NewEditFileTool,
+		newMoveFileTool, newCreateDirectoryTool, NewListDirectoryTool,
+		NewDirectoryTreeTool, NewGetFileInfoTool, NewSearchFilesTool,
 	} {
 		t, err := mk(workspace)
 		if err != nil {
 			return nil, err
 		}
-		pool = append(pool, wrapToolErrors(t))
+		pool = append(pool, WrapToolErrors(t))
 	}
-	readMedia, err := newReadMediaFileTool(store, workspace)
+	readMedia, err := NewReadMediaFileTool(store, workspace)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(readMedia))
-	readPDF, err := newReadPDFTextTool(store, workspace)
+	pool = append(pool, WrapToolErrors(readMedia))
+	readPDF, err := NewReadPDFTextTool(store, workspace)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(readPDF))
+	pool = append(pool, WrapToolErrors(readPDF))
 	// bash 执行工具入池（doc/17 第 3 节）：文件工具之后、memory 前——批量活先写脚本再跑；
 	// 作业根 workspace（相对路径在 workspace 内解析），32 KB 上限 / 环境白名单在 bash.go（无自动超时，2026-10-15 用户裁）。
 	bash, err := newBashTool(store, workspace)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(bash))
+	pool = append(pool, WrapToolErrors(bash))
 	// 记忆工具入池（memory_dispatch.go / memory_markdown.go / memory_search.go）：
 	// **形状由模式与开关决定**（doc/65 §5.1/§6.2/§6.4）——
 	//   - markdown：同步条目工具（当场改 USER.md / MEMORY.md）；
@@ -249,7 +249,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 			return nil, err
 		}
 		for _, mem := range tools {
-			pool = append(pool, wrapToolErrors(mem))
+			pool = append(pool, WrapToolErrors(mem))
 		}
 	}
 	// 对话检索工具入池（doc/108，2026-12-04 拍板）：线二召回从每轮 push 改 pull——
@@ -263,7 +263,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 				if err != nil {
 					return nil, err
 				}
-				pool = append(pool, wrapToolErrors(sdt))
+				pool = append(pool, WrapToolErrors(sdt))
 			}
 		}
 	}
@@ -274,7 +274,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(sh))
+	pool = append(pool, WrapToolErrors(sh))
 	// 网络搜索工具入池（doc/22）：search_history 之后 append（doc/22 §3「排在 search_history
 	// 后面」）；选择器在 websearch.go，按调用方 ctx 标记取生效 ref 的厂商 id。workspace 是
 	// 结果落盘作业根（.tako/search/，沿 search_history 的 spill 机制），counter 与折叠链同一份
@@ -283,7 +283,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(ws))
+	pool = append(pool, WrapToolErrors(ws))
 	// 网页抓取工具入池（doc/57）：web_search 之后 append——搜索找到链接、抓取读原文是同一件活的
 	// 两步。选择器与 web_search 同源（调用方标记 + 生效 ref 的厂商 id），本篇只有 deepseek 一行；
 	// 结果落盘根是 .tako/fetch/（与搜索文件分开）。
@@ -291,7 +291,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(wf))
+	pool = append(pool, WrapToolErrors(wf))
 	// 任务看板四把工具入池（C1，doc/41 §3.3）：静态注册——每个 run 都是干活 run，
 	// 没有「只在有看板语义下才有意义」的状态。正本是 PG 表 run_tasks（活得过崩溃）。
 	// 位置：web_search 之后、摘要器之前（不影响任何既有顺序约定）。
@@ -302,7 +302,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 		if err != nil {
 			return nil, err
 		}
-		pool = append(pool, wrapToolErrors(t))
+		pool = append(pool, WrapToolErrors(t))
 	}
 	// 追问工具（Q2，doc/47 §3.3）：tasktools 之后 append。挂起现场落 run_questions 行，
 	// 答案按工具契约注回同一轮；researcher 走排除路会继承它（金样同步）。
@@ -310,19 +310,19 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(ask))
+	pool = append(pool, WrapToolErrors(ask))
 	// 计划模式的进入工具（doc/47 §3.2）：置位 runs.plan_mode + 本 run 的守卫快照。
 	enterPlan, err := newEnterPlanModeTool(store)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(enterPlan))
+	pool = append(pool, WrapToolErrors(enterPlan))
 	// 方案提交工具（doc/47 §3.4）：复用等人机器（kind=plan），批准侧置 plan_mode=false。
 	submitPlan, err := newSubmitPlanTool(store)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(submitPlan))
+	pool = append(pool, WrapToolErrors(submitPlan))
 	// 技能工具入池（doc/52 B1/B2/B3/B4/C3）：只进 manager 池——普通子代理的入口快照会剔掉
 	// 这四个保留名（skilltools.go dropSkillTools）。前三个读/用真身，skill_install 只暂存
 	// 提议、由人批准后经端点落盘（workspace 是媒体/租户根，staging 建在它下面）。
@@ -331,7 +331,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 		return nil, err
 	}
 	for _, t := range skillTools {
-		pool = append(pool, wrapToolErrors(t))
+		pool = append(pool, WrapToolErrors(t))
 	}
 	// 持久 Task 创建与改图工具入池（doc/70 §5.3、doc/72 §4.8）：只进普通 mAgent 根池——
 	// 子代理入口快照剔掉（agents.go dropAgentOrchestrationTools），Task 执行者装配也不给
@@ -346,7 +346,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 		if err != nil {
 			return nil, err
 		}
-		pool = append(pool, wrapToolErrors(t))
+		pool = append(pool, WrapToolErrors(t))
 	}
 	// 后台命令的读取与停止（doc/82 §6.2；施工包 §4-10）：进基座与根池——来源会话按命令号读/停
 	// 自己启动的后台命令；执行者也要能读停自己 Task 名下的命令（所以不进 agentTaskNoTools）。
@@ -355,19 +355,19 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(bashOut))
+	pool = append(pool, WrapToolErrors(bashOut))
 	stopBash, err := newStopBashTool(store)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(stopBash))
+	pool = append(pool, WrapToolErrors(stopBash))
 	// wait_task（doc/82 §6.2）：进根池；子代理入口快照与 Task 执行者都剔掉（dropAgentOrchestrationTools
 	// 的 reserved 集合 + agentTaskNoTools）——按任务号等待是来源会话的能力。
 	waitTask, err := newWaitTaskTool(store)
 	if err != nil {
 		return nil, err
 	}
-	pool = append(pool, wrapToolErrors(waitTask))
+	pool = append(pool, WrapToolErrors(waitTask))
 	// 摘要器在 agent 装配前构造（A4，planning 裁定 9）：midfoldHandler 要拿它的 summarize 方法值——
 	// mid-run 折叠与 prepareInput 的 Run fold 共用同一个摘要器、同一道上限（C5-A7 分档）。
 	compactLimit := CompactLimitFor(compactWindow)
@@ -479,7 +479,7 @@ func (w *Worker) instruction(ctx context.Context) string {
 // 有绑定就取那一行的 spec（prompt 正文）。模型名和工具名单不在这里换。
 // 行已经看不见：调用方把这场 run 收成 error，不用全局提示顶上。
 func (w *Worker) resolveRunInstruction(ctx context.Context, sessionID SessionID) (string, error) {
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok || p.TenantID == "" {
 		return w.system, nil
 	}
@@ -502,7 +502,7 @@ func (w *Worker) resolveRunInstruction(ctx context.Context, sessionID SessionID)
 func (w *Worker) newRunAgent(ctx context.Context) (adk.Agent, error) {
 	chat := w.chat
 	tools := w.tools
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		if prof.Model == nil {
 			return nil, fmt.Errorf("tenant model missing")
 		}
@@ -523,7 +523,7 @@ func (w *Worker) newRunAgent(ctx context.Context) (adk.Agent, error) {
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools:               tools,
-				UnknownToolsHandler: unknownToolReplier,
+				UnknownToolsHandler: UnknownToolReplier,
 			},
 			EmitInternalEvents: true,
 		},
@@ -570,7 +570,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 	// 注册表 cancel 这一个把柄，模型流与工具（子代理调用在 ctx.Done 上返回）随取消 unwind。
 	// 退出清理按指针身份删自己那一条：续跑接管后注册表里已是新一代的值，旧 Run 不许误删。
 	ctx, cancelRun := context.WithCancel(ctx)
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		go func() {
 			<-ctx.Done()
 			prof.Close()
@@ -590,7 +590,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 	// 崩溃账本坐标（doc/30 A2）：本 run 的 id 与接管令牌（POST 路径 1，续跑路径 = claim 返回值，
 	// A3 起所有写点都带它）。这里塞进的是 agent.Run 与全部工具调用共用的 ctx——工具包装层的
 	// intent/result 都读它。
-	ctx = withJournalTarget(ctx, journalTarget{runID: runID, epoch: epoch})
+	ctx = withJournalTarget(ctx, JournalTarget{RunID: runID, Epoch: epoch})
 	// 计划模式快照（doc/47 §3.2）：PG 是真源，resume 时从这里恢复——批准前崩溃再接管，
 	// 守卫仍然是「开」的；批准后崩溃则读到 false，放行。
 	ctx = withPlanGate(ctx, seedPlanGate(ctx, w.store, runID))
@@ -646,7 +646,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 	if t0, ok := ingressStartFrom(ctx); ok && !t0.IsZero() {
 		runSpan.SetAttributes(attribute.Int64("tako.run.start_delay_ms", time.Since(t0).Milliseconds()))
 	}
-	if p, ok := principalFromCtx(ctx); ok {
+	if p, ok := PrincipalFromCtx(ctx); ok {
 		if p.TenantID != "" {
 			runSpan.SetAttributes(attribute.String("tako.tenant.id", p.TenantID))
 		}
@@ -659,14 +659,14 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 		observability.SetMessages(runSpan, "gen_ai.input.messages", []*schema.Message{{Role: schema.User, Content: text}})
 	}
 	modelRef := ""
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		modelRef = prof.ModelRef
 	}
 	log.Printf("trace %s/%s traceId=%s", sessionID, runID, runSpan.SpanContext().TraceID())
 	defer func() {
 		w.finishRunSpan(ctx, runSpan, sessionID, runID, status, turn, len(box.stagedList()), modelRef)
 	}()
-	if p, ok := principalFromCtx(ctx); ok {
+	if p, ok := PrincipalFromCtx(ctx); ok {
 		ctx = withScope(ctx, dataScope{TenantID: p.TenantID, UserID: p.UserID, Scope: "user"})
 		if p.TenantID != "" {
 			quotaCtx, quotaSpan := startStep(ctx, "tako.step.quota")
@@ -711,7 +711,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				finishSpan(wsSpan, err)
 				log.Printf("workspace %s/%s: %v", sessionID, runID, err)
 			} else {
-				ref := WorkspaceRef{TenantID: p.TenantID, SessionID: sessionID, Root: dir, RuntimeRoot: runtimeDir, TenantRoot: tenantStorageRoot(w.workspace, p.TenantID), WorkspaceID: wid, MaxBytes: maxBytes}
+				ref := WorkspaceRef{TenantID: p.TenantID, SessionID: sessionID, Root: dir, RuntimeRoot: runtimeDir, TenantRoot: TenantStorageRoot(w.workspace, p.TenantID), WorkspaceID: wid, MaxBytes: maxBytes}
 				// doc/74：隔离 Task 的工具根是领取时备好的工作现场，不是原项目；运行资源根换成
 				// 该组的运行资源区（bash/fetch/搜索全文落那里，不污染项目 content）。
 				if tb := agentTaskRunBoxFrom(ctx); tb != nil && tb.WorkRoot != "" {
@@ -734,11 +734,11 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 					tenantID := p.TenantID
 					ref.Reserve = func(adding int) (func(), error) {
 						return w.store.ReserveStorage(context.WithoutCancel(ctx), tenantID, int64(adding), maxBytes, func() int64 {
-							return directoryBytes(tenantStorageRoot(w.workspace, tenantID))
+							return directoryBytes(TenantStorageRoot(w.workspace, tenantID))
 						})
 					}
 				}
-				ctx = withWorkspace(ctx, ref)
+				ctx = WithWorkspace(ctx, ref)
 			}
 		}
 	}
@@ -825,11 +825,11 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 		status = "error"
 		return
 	}
-	ctx = withNoteBox(ctx, newNoteBox(sessionID, runID, userSeq))
+	ctx = WithNoteBox(ctx, NewNoteBox(sessionID, runID, userSeq))
 	// 同文件并发写的基准表（filefp.go）：「谁读到的是哪一版」——run 级内存，read_file 记、
 	// 写后刷新。write_file 的写前判据靠它（整份覆盖语义 → 必须整体是最新版）。
 	// 键带 agent 名：子代理不借用主代理的「读过」。
-	ctx = withFileBaseline(ctx, newFileBaseline())
+	ctx = WithFileBaseline(ctx, NewFileBaseline())
 	// 同文件并发写的**写锁提供者**（filelock.go）：生产路径接多副本锁——
 	// PG advisory lock（所有副本共享的一台库 → 跨机器互斥）+ 本机 flock（本机附加保护）。
 	// 取锁顺序固定 PG → flock（反序会成环）。
@@ -847,7 +847,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 	ctx = withSkillBox(ctx, newSkillBox())
 	// 技能作用域（E1）：manager 那一行的 skills:／exclude_skills:。放在恢复之前——
 	// 作用域外的技能不该借「看板里有任务」把根补回围栏（目录看不见、bash 也不该开）。
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		ctx = withSkillScope(ctx, prof.SkillPolicy)
 	}
 	// 执行权恢复（B6，D35）：看板里已建过任务的技能，装配期把根补回盒子——续跑看本 run 已重放的行，
@@ -856,7 +856,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 
 	// 系统提示在抢闸之后才定：带了 profile 就用装配时定下的 spec，摘要也换到租户模型。
 	// 没带 profile 的单测仍读会话上的助手行。放在 EndRun 的 defer 之后，查不到助手时 return 仍会放闸。
-	if prof := profileFrom(ctx); prof != nil {
+	if prof := ProfileFrom(ctx); prof != nil {
 		ctx = withRunInstruction(ctx, prof.Instruction)
 		if cs, ok := prof.Model.(ChatStream); ok {
 			ctx = withChatOverride(ctx, cs)
@@ -911,7 +911,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 	// 同 ctx 再调一次 agent.Run（watchdog 同闸同租约，无新生命周期）；谓词未命中 / 重试再拒
 	// 照走同一段 error 出口（出口不复制）。
 	rootRef, translate := w.rootRef, w.translate
-	if prof := profileFrom(ctx); prof != nil && prof.ModelRef != "" {
+	if prof := ProfileFrom(ctx); prof != nil && prof.ModelRef != "" {
 		rootRef = prof.ModelRef
 		if prof.Translator != nil {
 			translate = prof.Translator
@@ -970,7 +970,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				log.Printf("agent %s/%s: %v", sessionID, runID, event.Err)
 				// 厂商拒因（如 401 Authentication Fails）写入 delta + turn：实时可见，
 				// EndRun error 路径按失败留痕落 runlog；空则仍是「失败且无产出」。
-				if msg := publicFailureMessage(event.Err); msg != "" {
+				if msg := PublicFailureMessage(event.Err); msg != "" {
 					agentName := event.AgentName
 					entry := table.entryFor(agentName)
 					if accepted, ferr := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "delta", Agent: agentName, Model: entry.ref, Text: msg}); ferr != nil {

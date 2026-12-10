@@ -20,16 +20,16 @@ import (
 // listTaskQuestions = GET /api/tasks/:id/questions?status=pending|answered|stale（§4.5）。
 // 鉴权走 GetAgentTask 的同一条 Task → 编排组 → 来源会话属主链；未领取的 Task 回空数组。
 func (s *Server) listTaskQuestions(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	status := c.Query("status")
 	switch status {
 	case "", questionStatusPending, questionStatusAnswered, questionStatusStale:
 	default:
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "status 只能是 pending / answered / stale", nil)
 		return
 	}
 	view, err := s.store.GetAgentTask(c.Request.Context(), p, c.Param("id"))
@@ -37,14 +37,14 @@ func (s *Server) listTaskQuestions(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	views := make([]questionView, 0)
 	if view.CurrentRunID != "" {
 		rows, err := s.store.ListQuestions(c.Request.Context(), RunID(view.CurrentRunID), status)
 		if err != nil {
-			internal(c, err)
+			InternalError(c, err)
 			return
 		}
 		for _, r := range rows {
@@ -55,7 +55,7 @@ func (s *Server) listTaskQuestions(c *gin.Context) {
 			})
 		}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", views)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", views)
 }
 
 // attentionItem 是「需要我处理」的一行（§4.6：字段恒出现，不适用时用 "" / 0 / 实际状态）。
@@ -157,9 +157,9 @@ SELECT kind, orchestration_id, title, run_id, notification_id, status, updated_a
     FROM agent_orchestrations o
    WHERE o.tenant_id = ? AND o.workspace_id = ? AND o.delivery_status = ?
 ) x`,
-		notifKindPlanReviewRequired, notifStatusPending,
+		NotifKindPlanReviewRequired, notifStatusPending,
 		p.TenantID, workspaceID, orchStatusActive,
-		notifKindOrchFinished, notifStatusFailed,
+		NotifKindOrchFinished, notifStatusFailed,
 		p.TenantID, workspaceID, deliveryStatusFailed).Scan(&groups).Error; err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ SELECT n.task_id, n.orchestration_id,
   LEFT JOIN agent_tasks t ON t.id = n.task_id
  WHERE n.tenant_id = ? AND COALESCE(o.workspace_id, j.workspace_id) = ?
    AND n.kind <> ? AND n.status = ?`,
-		p.TenantID, workspaceID, notifKindOrchFinished, notifStatusFailed).Scan(&failedNotifs).Error; err != nil {
+		p.TenantID, workspaceID, NotifKindOrchFinished, notifStatusFailed).Scan(&failedNotifs).Error; err != nil {
 		return nil, err
 	}
 	for _, n := range failedNotifs {
@@ -245,7 +245,7 @@ SELECT n.task_id, n.orchestration_id,
  WHERE n.tenant_id = ? AND COALESCE(o.workspace_id, j.workspace_id) = ?
    AND n.status = ? AND n.claim_run_id <> ''
    AND (r.id IS NULL OR r.status <> 'running' OR r.lease_until <= now())`,
-		p.TenantID, workspaceID, notifStatusClaimed).Scan(&coordInterrupted).Error; err != nil {
+		p.TenantID, workspaceID, NotifStatusClaimed).Scan(&coordInterrupted).Error; err != nil {
 		return nil, err
 	}
 	for _, n := range coordInterrupted {
@@ -301,19 +301,19 @@ SELECT t.id AS task_id, t.orchestration_id, t.task_key AS title,
 
 // getTaskAttention = GET /api/workspaces/:id/task-attention（§4.6）。
 func (s *Server) getTaskAttention(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	items, err := s.store.TaskAttention(c.Request.Context(), p, c.Param("id"))
 	if err != nil {
 		if errors.Is(err, ErrWorkspaceNotFound) {
-			writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"items": items})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"items": items})
 }

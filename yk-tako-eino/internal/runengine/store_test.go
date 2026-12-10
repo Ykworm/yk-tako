@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -54,6 +56,26 @@ func attachFakeDialoguePorts(t *testing.T, s *Store) {
 	s.SetSessionMovedPort(fakeDialoguePorts{})
 }
 
+// ensureFlowTestSchema 在 core 的测试库里建 flow 族表。
+//
+// 拆包第 1 拆后 core 的 autoMigrate 不再建 flow 表（core 不得 import flow）：
+// 真引擎里由 app.Migrate 在 core 迁移之后建。core 自己的单测库必须也有这些表——
+// core 的产品代码会查 flow_runs / flow_executions（发布协调的活写者谓词、项目删除
+// 的忙保护），表不在时那两处查询直接报 SQL 错，行为与真引擎不同。
+//
+// 按 flow 族的 DDL 真源建表，不另抄一份 schema：读 ../flow/flow_v2_schema.sql
+//（flow 包用 go:embed 嵌进二进制的那同一个文件）。
+func ensureFlowTestSchema(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "flow", "flow_v2_schema.sql"))
+	if err != nil {
+		t.Fatalf("读 flow v2 schema（internal/flow/flow_v2_schema.sql）: %v", err)
+	}
+	if err := db.Exec(string(raw)).Error; err != nil {
+		t.Fatalf("建 flow v2 schema: %v", err)
+	}
+}
+
 // newTestStore 起一套隔离存储：临时 PG 库（AutoMigrate 五表）+ Redis db1（清掉上一轮 tk:* 残留）。
 // cleanup（LIFO 无关，本函数内显式排序）：先关 Store 连接、再 DROP 库。
 func newTestStore(t *testing.T, leaseTTL, ttl time.Duration) *Store {
@@ -85,6 +107,8 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
+	// flow 族表：core 不建（core 不得 import flow），测试库自己按 DDL 真源补上。
+	ensureFlowTestSchema(t, store.Postgres())
 	// 真引擎装配时总会注入作业根；存储测试直接构造 Store，这里给同一个临时根，
 	// 让结果提交链能装配组工作区（doc/76 第 4 节后 shared 也走 Provider）。
 	store.SetWorkspaceRoot(t.TempDir())
@@ -807,7 +831,7 @@ func TestRenewLeaseRefusesExpiredGate(t *testing.T) {
 }
 
 // 14. POST 跨存储事务的失败支（§8.4 第一行）：Redis 半失败 → 整笔 ROLLBACK → 500 零痕迹，
-// 与 409 同形「什么都没写」。用「共享同库 db、连到死端口的 rdb」复刻 Redis 掉线（runliveStart 必败）。
+// 与 409 同形「什么都没写」。用「共享同库 db、连到死端口的 rdb」复刻 Redis 掉线（RunliveStart 必败）。
 func TestAcquireRunRollsBackWhenRedisFails(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)

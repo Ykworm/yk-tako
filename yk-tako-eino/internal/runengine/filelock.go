@@ -83,7 +83,7 @@ func fileLockSubject(absPath string) string {
 //
 // 分隔符也不能用 \x00：PG 的文本参数里不能有 NUL 字节（报 SQLSTATE 22021），
 // 而这条键是当**文本参数**传给 hashtextextended 的。
-func pgLockKey(tenant, subject string) string {
+func PgLockKey(tenant, subject string) string {
 	return strconv.Itoa(len(tenant)) + ":" + tenant + "|" + subject
 }
 
@@ -93,7 +93,7 @@ func tenantKeyFrom(ctx context.Context) string {
 	if ref, ok := workspaceFrom(ctx); ok && ref.TenantID != "" {
 		return ref.TenantID
 	}
-	if p, ok := principalFromCtx(ctx); ok && p.TenantID != "" {
+	if p, ok := PrincipalFromCtx(ctx); ok && p.TenantID != "" {
 		return p.TenantID
 	}
 	return ""
@@ -105,7 +105,7 @@ func tenantKeyFrom(ctx context.Context) string {
 //  1. 去重：同一把锁取两次 = 自己等自己（PG 会话级 advisory lock 同键可重入，flock 则是
 //     同一进程两次 open = 两个 open file description → 第二次阻塞在自己第一次上）；
 //  2. 排序：A 拿 L1 再 L2、B 拿 L2 再 L1 → 互等（AB-BA 死锁）。
-func dedupSortedKeys(keys []string) []string {
+func DedupSortedKeys(keys []string) []string {
 	uniq := make([]string, 0, len(keys))
 	seen := map[string]bool{}
 	for _, k := range keys {
@@ -153,7 +153,7 @@ func newPGFileLocker(db *gorm.DB, timeout time.Duration) *pgFileLocker {
 //     全部键拿到才算取到；中途超时 → 释放已拿到的键并返回可重试错误；
 //  4. 返回释放函数：先解锁，再把连接还回池子。
 func (l *pgFileLocker) Lock(ctx context.Context, keys []string) (func(), error) {
-	subjects := dedupSortedKeys(keys)
+	subjects := DedupSortedKeys(keys)
 	if len(subjects) == 0 {
 		return func() {}, nil
 	}
@@ -173,7 +173,7 @@ func (l *pgFileLocker) Lock(ctx context.Context, keys []string) (func(), error) 
 	deadline := time.Now().Add(l.timeout)
 	held := make([]string, 0, len(subjects))
 	for _, subject := range subjects {
-		key := pgLockKey(tenant, subject)
+		key := PgLockKey(tenant, subject)
 		for {
 			var ok bool
 			// pg_try_advisory_lock 是**非阻塞**的：拿不到就返回 false，锁状态不变

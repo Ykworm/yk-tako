@@ -91,7 +91,7 @@ func TestRunModelCallRecorded(t *testing.T) {
 	m := wrapChatModel(callChat{msg: msg}, "deepseek/deepseek-chat", meta)
 
 	ctx := withPrincipal(context.Background(), principal{TenantID: "t1", UserID: "u1"})
-	ctx = withNoteBox(ctx, newNoteBox("s1", "r1", 3))
+	ctx = WithNoteBox(ctx, NewNoteBox("s1", "r1", 3))
 	if _, err := m.Generate(ctx, []*schema.Message{{Role: schema.User, Content: "hi"}}); err != nil {
 		t.Fatal(err)
 	}

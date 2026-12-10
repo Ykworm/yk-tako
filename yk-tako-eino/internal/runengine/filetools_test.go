@@ -59,12 +59,12 @@ func TestResolveInWorkspace(t *testing.T) {
 // （同文件并发写底座，filefp.go）。首次写入是新建 → 写后刷新基准 → 第二次覆盖因此放行。
 func TestWriteFileToolBasicAndOverwrite(t *testing.T) {
 	root := t.TempDir()
-	raw, err := newWriteFileTool(root)
+	raw, err := NewWriteFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	it := raw.(tool.InvokableTool)
-	ctx := withFileBaseline(context.Background(), newFileBaseline())
+	ctx := WithFileBaseline(context.Background(), NewFileBaseline())
 
 	out, err := it.InvokableRun(ctx, `{"path":"sub/hello.txt","content":"tako f1"}`)
 	if err != nil {
@@ -98,7 +98,7 @@ func TestWriteFileToolBasicAndOverwrite(t *testing.T) {
 // wrapToolErrors 之后 = 「错误：…」文本 + error 为 nil（回注模型、run 照跑）；两次都不落盘。
 func TestWriteFileToolErrorAsResult(t *testing.T) {
 	root := t.TempDir()
-	raw, err := newWriteFileTool(root)
+	raw, err := NewWriteFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestWriteFileToolErrorAsResult(t *testing.T) {
 		t.Fatal("裸工具越界应当返回 error")
 	}
 
-	wrapped := wrapToolErrors(raw).(tool.InvokableTool)
+	wrapped := WrapToolErrors(raw).(tool.InvokableTool)
 	out, err := wrapped.InvokableRun(ctx, `{"path":"../evil.txt","content":"x"}`)
 	if err != nil {
 		t.Fatalf("包装后不该再抛 error: %v", err)
@@ -119,7 +119,7 @@ func TestWriteFileToolErrorAsResult(t *testing.T) {
 		t.Fatalf("包装后结果 %q, want %q", out, want)
 	}
 
-	wrapped2 := wrapToolErrors(raw).(tool.InvokableTool)
+	wrapped2 := WrapToolErrors(raw).(tool.InvokableTool)
 	out2, err := wrapped2.InvokableRun(ctx, `{"path":"/etc/passwd","content":"x"}`)
 	if err != nil || !strings.HasPrefix(out2, "错误：") {
 		t.Fatalf("绝对路径包装后应得错误文本: out=%q err=%v", out2, err)
@@ -179,7 +179,7 @@ func TestReadTextFileBasic(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "lines.txt"), []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newReadTextFileTool(root)
+	raw, err := NewReadTextFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestReadTextFileLargeFilePaged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "big.txt"), []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newReadTextFileTool(root)
+	raw, err := NewReadTextFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestReadTextFileByteCapFooter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "cap.txt"), []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newReadTextFileTool(root)
+	raw, err := NewReadTextFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestEditFileTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "dup.txt"), []byte("aaa\naaa\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newEditFileTool(root)
+	raw, err := NewEditFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,11 +353,11 @@ func TestReadFileAlias(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	rawText, err := newReadTextFileTool(root)
+	rawText, err := NewReadTextFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawAlias, err := newReadFileTool(root)
+	rawAlias, err := NewReadFileTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestListDirectoryTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "mix", "f1.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newListDirectoryTool(root)
+	raw, err := NewListDirectoryTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func TestDirectoryTreeTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "f0.txt"), []byte("f0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newDirectoryTreeTool(root)
+	raw, err := NewDirectoryTreeTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestDirectoryTreeTool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw2, err := newDirectoryTreeTool(root2)
+	raw2, err := NewDirectoryTreeTool(root2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +559,7 @@ func TestGetFileInfoTool(t *testing.T) {
 	if err := os.Chmod(p, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newGetFileInfoTool(root)
+	raw, err := NewGetFileInfoTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestSearchFilesTool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw, err := newSearchFilesTool(root)
+	raw, err := NewSearchFilesTool(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +659,7 @@ func TestSearchFilesTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root2, "big.bin"), []byte(big), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw2, err := newSearchFilesTool(root2)
+	raw2, err := NewSearchFilesTool(root2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestReadMediaFileTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "blob.dat"), pngBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := newReadMediaFileTool(nil, root)
+	raw, err := NewReadMediaFileTool(nil, root)
 	if err != nil {
 		t.Fatal(err)
 	}

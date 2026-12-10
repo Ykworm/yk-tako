@@ -65,7 +65,7 @@ func seedTerminalOriginal(t *testing.T, s *Store, key string) (string, SessionID
 		agentTaskStatusSucceeded, resp.OrchestrationID).Error; err != nil {
 		t.Fatal(err)
 	}
-	setOrchStatus(t, s, resp.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp.OrchestrationID, OrchStatusSucceeded)
 	return wsID, sessID, resp.OrchestrationID
 }
 
@@ -142,7 +142,7 @@ func TestSuccessorVisibilityAndSourceStatus(t *testing.T) {
 	}
 
 	// 目标项目与工作区配置的错误在写文件之前拦下。
-	setOrchStatus(t, s, origID, orchStatusSucceeded)
+	setOrchStatus(t, s, origID, OrchStatusSucceeded)
 	badWS := successorBaseCmd("k")
 	badWS.WorkspaceID = "ws_ghost"
 	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, badWS, planEnv{}); !errors.Is(err, errCreateWorkspace) {
@@ -174,7 +174,7 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 		agentTaskStatusSucceeded, resp0.OrchestrationID).Error; err != nil {
 		t.Fatal(err)
 	}
-	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp0.OrchestrationID, OrchStatusSucceeded)
 
 	cmd := successorBaseCmd("k1")
 	cmd.Tasks = []planTask{
@@ -365,7 +365,7 @@ func TestSuccessorDepthLimit(t *testing.T) {
 	_, _, origID := seedTerminalOriginal(t, s, "o1")
 	cur := origID
 	for i := 1; i <= successorMaxDepth; i++ {
-		setOrchStatus(t, s, cur, orchStatusSucceeded)
+		setOrchStatus(t, s, cur, OrchStatusSucceeded)
 		out, err := s.CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd(fmt.Sprintf("k%d", i)), planEnv{})
 		if err != nil {
 			t.Fatalf("第 %d 层创建: %v", i, err)
@@ -375,7 +375,7 @@ func TestSuccessorDepthLimit(t *testing.T) {
 		}
 		cur = out.OrchestrationID
 	}
-	setOrchStatus(t, s, cur, orchStatusSucceeded)
+	setOrchStatus(t, s, cur, OrchStatusSucceeded)
 	_, err := s.CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd("k9"), planEnv{})
 	var se *successorError
 	if !errors.As(err, &se) || !strings.Contains(se.reason, "超过上限") {
@@ -438,7 +438,7 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 		t.Fatalf("校验失败不该建行，现有 %d 行", got)
 	}
 
-	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp0.OrchestrationID, OrchStatusSucceeded)
 	cmd := successorBaseCmd("k1")
 	cmd.Reuse = []SuccessorReuseRef{{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}}
 	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
@@ -480,7 +480,7 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setOrchStatus(t, s, resp2.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp2.OrchestrationID, OrchStatusSucceeded)
 	cross := successorBaseCmd("k1")
 	cross.Reuse = []SuccessorReuseRef{{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}}
 	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp2.OrchestrationID, cross, planEnv{}); err == nil ||
@@ -498,7 +498,7 @@ func TestSuccessorCrossProjectReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskA := seedSucceededTask(t, s, resp0.OrchestrationID, "A")
-	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp0.OrchestrationID, OrchStatusSucceeded)
 
 	ws2, err := s.CreateWorkspace(ctx, testOwner.TenantID, testOwner.UserID, "继任项目")
 	if err != nil {
@@ -633,7 +633,7 @@ func TestSuccessorRejectsUnmigratedProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusSucceeded)
+	setOrchStatus(t, s, resp0.OrchestrationID, OrchStatusSucceeded)
 	// 存量项目容器：没有 layout.json，但已有旧字节。
 	container, err := projectContainerDir(s.workspaceRoot, testOwner.TenantID, wsID)
 	if err != nil {

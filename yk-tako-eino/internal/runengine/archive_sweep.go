@@ -292,7 +292,7 @@ func (w *Worker) startArchiveSweeper() {
 	if w == nil || w.store == nil || w.archiveTTL <= 0 {
 		return
 	}
-	if sqliteDB(w.store.db) {
+	if SqliteDB(w.store.db) {
 		return
 	}
 	ttl := w.archiveTTL
@@ -320,13 +320,13 @@ func (w *Worker) startArchiveSweeper() {
 // 500 {"code":111901,"message":"服务暂时不可用，请再试一次","data":null}
 func (s *Server) devCleanSweep(c *gin.Context) {
 	if s.worker == nil || s.store == nil {
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	ttl := s.worker.archiveTTL
 	if ttl <= 0 {
 		log.Printf("POST /api/dev/clean-sweep: archive ttl 未配置")
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
 	swept, wm, err := s.store.SweepArchived(c.Request.Context(), ttl, archiveSweepBatch, s.worker.workspace)
@@ -336,10 +336,10 @@ func (s *Server) devCleanSweep(c *gin.Context) {
 	}
 	if err != nil {
 		log.Printf("POST /api/dev/clean-sweep: %v", err)
-		writeEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
+		WriteEnvelope(c, http.StatusInternalServerError, codeInternal, "服务暂时不可用，请再试一次", nil)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{
 		"swept":     swept,
 		"watermark": wm.UTC().Format(time.RFC3339Nano),
 	})

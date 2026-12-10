@@ -75,6 +75,14 @@ go run ./cmd/yktako \
 - **Redis 的 db 索引要用 URL 形式**（`redis://host:port/db`）。写 `127.0.0.1:6390/7` 会被当成主机名，引擎报 `lookup tcp/6390/7: unknown port`。
 - **`pg_search` 扩展没装，引擎直接退出**（不是降级，是 fail fast）。隔离库要单独装一次。
 
+**Flow 活体（single / crash / multireplica）还要多给一组 env（缺一个 agent 子进程就秒死）**（2026-12-10 113 线实测定案）：
+
+- `TAKO_FLOW_ROLE_ADMIN_DSN`／`TAKO_PG_DSN`＝**指向这个隔离库**（和 `-pg` 同库）。`.env` 里的这份指向开发库 `tako`——它对「引擎连开发库」是对的，但隔离库场景 `.env` 值就错位了：角色是集群级对象、`GRANT USAGE ON SCHEMA flow_private` 是按库的，agent 拿开发库当模板就报 `permission denied for schema flow_private` 秒死（进程环境非空时 godotenv 不覆盖，显式导出即可）。
+- `TAKO_FLOW_WORKSPACE_ROOT`＝与 `-workspace` 同一个绝对根。
+- 要 fake 模型时：`TAKO_PROVIDER_DEEPSEEK_BASE_URL=http://127.0.0.1:<fake端口>`（fake 用 `flow_v2_fake_model.py` 独立起，key 走 `TAKO_FLOW_FAKE_KEY`，先 export 再起）。
+- crash 套件另外要：`TAKO_FLOW_CRASH_CONTROL=<0700 目录>` ＋ `TAKO_FLOW_ACCEPTANCE=1`（**只设 CONTROL 不够**，缺 `=1` 时 claim 每 tick 拒绝）。
+- mid-suite 重启命令（`TAKO_ENGINE_RESTART*`）必须带同一套 env，且写法要用分组：`cd yk-tako-eino && { ENV… nohup ./cmd/yktako … & echo $! >"$PID_FILE"; }`——`cd && ENV nohup X & echo $!` 会因 `&&` 优先级把整段后台成子壳，pid 文件记错进程。
+
 ## 怎么跑
 
 ```bash

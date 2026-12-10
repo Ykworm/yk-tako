@@ -1,0 +1,15 @@
+# M5-3 size 机械闸的豁免清单（规则 ③：全仓非测试行数净增 ≤400）。
+#
+# 每行格式：路径 <TAB> 允许净增行数 <TAB> 理由
+#   路径：相对 yk-tako-eino/ 的仓库内路径（例如 internal/app/app.go）。
+#   允许净增行数：整数，**声明值是上限**——文件以后再长，超出声明的部分要进 400 总账。
+#   理由：这一段净增为什么可以不算在拆包胶水的 400 行预算里。
+#
+# 以 # 开头的行是注释。脚本按「实际净增 D」计豁免：计入量 = max(0, min(声明值, D))；
+# D 小于声明值时打 WARN（清单偏大／文件缩小了），但不判红。
+#
+# 首版内容见 doc/113 拆包施工包 §2.3（M5-3 size 机械闸）。
+internal/app/app.go	22	D-G 组合根接线：app.Migrate（core→flow 顺序）＋ OpenStore 建 flow 族 schema（修 P0）
+internal/runengine/export_aliases.go	20	M5-1 迁测试后新增的 9 条别名与其注释（PlanEnv/PlanTask/PlanLink/AgentTaskClaim/WorkspaceModeIsolated/4 个 error 变量）
+internal/runengine/agent_task_recovery.go	6	D-C 协调钩子 nil 加固（flow 未装配时 fail closed，不空指针）
+internal/runengine/workspace_engine.go	4	转发包装 PrepareTaskWork：flow 侧测试要按真实执行链提交 Task 结果

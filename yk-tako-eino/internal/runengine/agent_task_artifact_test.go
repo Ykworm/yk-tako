@@ -21,7 +21,7 @@ func seedIsolatedSubmitted(t *testing.T, s *Store, agentName, key string) (projD
 	wsID, sessID := seedTaskEnv(t, s, agentName)
 	root := t.TempDir()
 	s.SetWorkspaceRoot(root)
-	projDir, _, err := ensureProjectLayout(root, testOwner.TenantID, wsID)
+	projDir, _, err := EnsureProjectLayout(root, testOwner.TenantID, wsID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestRetryTaskPublicationShared(t *testing.T) {
 	wsID, sessID := seedTaskEnv(t, s, "researcher-shared-full")
 	root := t.TempDir()
 	s.SetWorkspaceRoot(root)
-	projDir, _, err := ensureProjectLayout(root, testOwner.TenantID, wsID)
+	projDir, _, err := EnsureProjectLayout(root, testOwner.TenantID, wsID)
 	if err != nil {
 		t.Fatal(err)
 	}

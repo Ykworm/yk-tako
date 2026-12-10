@@ -43,7 +43,7 @@ func TestAtomicWriteFileReplacesContent(t *testing.T) {
 	if err := os.WriteFile(target, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWriteFile(target, []byte("new content"), 0o644); err != nil {
+	if err := AtomicWriteFile(target, []byte("new content"), 0o644); err != nil {
 		t.Fatalf("atomicWriteFile: %v", err)
 	}
 	got, err := os.ReadFile(target)
@@ -65,7 +65,7 @@ func TestAtomicWriteFilePermissions(t *testing.T) {
 	if err := os.WriteFile(existing, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWriteFile(existing, []byte("y"), 0o644); err != nil {
+	if err := AtomicWriteFile(existing, []byte("y"), 0o644); err != nil {
 		t.Fatalf("atomicWriteFile: %v", err)
 	}
 	fi, err := os.Stat(existing)
@@ -77,7 +77,7 @@ func TestAtomicWriteFilePermissions(t *testing.T) {
 	}
 
 	fresh := filepath.Join(dir, "new.txt")
-	if err := atomicWriteFile(fresh, []byte("z"), 0o644); err != nil {
+	if err := AtomicWriteFile(fresh, []byte("z"), 0o644); err != nil {
 		t.Fatalf("atomicWriteFile: %v", err)
 	}
 	fi2, err := os.Stat(fresh)
@@ -102,7 +102,7 @@ func TestAtomicTempFileLivesInTargetDir(t *testing.T) {
 	atomicTempHook = func(d, n string) { seenDir, seenName = d, n }
 	defer func() { atomicTempHook = prev }()
 
-	if err := atomicWriteFile(target, []byte("x"), 0o644); err != nil {
+	if err := AtomicWriteFile(target, []byte("x"), 0o644); err != nil {
 		t.Fatalf("atomicWriteFile: %v", err)
 	}
 	if seenDir != filepath.Dir(target) {
@@ -129,7 +129,7 @@ func TestAtomicWriteFailureKeepsTargetAndCleansTemp(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := atomicWriteFile(target, []byte("boom"), 0o644)
+	err := AtomicWriteFile(target, []byte("boom"), 0o644)
 	if err == nil {
 		t.Fatalf("往目录上 rename 应失败，实际成功了")
 	}
@@ -182,7 +182,7 @@ func TestAtomicWriteNeverExposesPartialContent(t *testing.T) {
 		if i%2 == 0 {
 			content = newContent
 		}
-		if err := atomicWriteFile(target, []byte(content), 0o644); err != nil {
+		if err := AtomicWriteFile(target, []byte(content), 0o644); err != nil {
 			t.Fatalf("第 %d 次写失败：%v", i, err)
 		}
 	}
@@ -223,7 +223,7 @@ func TestAtomicStaleTempDoesNotImpersonateTarget(t *testing.T) {
 		t.Fatalf("临时文件与目标同名 → 会冒充目标")
 	}
 	// 后续一次正常写也不能被残留临时文件干扰。
-	if err := atomicWriteFile(target, []byte("fresh"), 0o644); err != nil {
+	if err := AtomicWriteFile(target, []byte("fresh"), 0o644); err != nil {
 		t.Fatalf("atomicWriteFile: %v", err)
 	}
 	got2, _ := os.ReadFile(target)
@@ -253,7 +253,7 @@ func TestAtomicTempNamesAreUnique(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			target := filepath.Join(dir, fmt.Sprintf("f%d.txt", i))
-			if err := atomicWriteFile(target, []byte("x"), 0o644); err != nil {
+			if err := AtomicWriteFile(target, []byte("x"), 0o644); err != nil {
 				t.Errorf("写失败: %v", err)
 			}
 		}(i)

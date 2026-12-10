@@ -27,7 +27,7 @@ func TestPIIMountToolOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped, ok := wrapToolErrors(raw).(tool.InvokableTool)
+	wrapped, ok := WrapToolErrors(raw).(tool.InvokableTool)
 	if !ok {
 		t.Fatal("wrapToolErrors 应返回可调用工具")
 	}

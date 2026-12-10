@@ -21,7 +21,7 @@ func TestInternalEnvelope(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/runs", nil)
-	internal(c, errors.New("存储炸了：dsn=postgres://user:pw@host/db"))
+	InternalError(c, errors.New("存储炸了：dsn=postgres://user:pw@host/db"))
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("状态码 = %d, want 500", w.Code)

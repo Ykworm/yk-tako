@@ -196,7 +196,7 @@ func writeHandoff(container string, content []byte) error {
 	if err := os.MkdirAll(container, 0o755); err != nil {
 		return err
 	}
-	return atomicWriteFile(handoffPath(container), content, 0o644)
+	return AtomicWriteFile(handoffPath(container), content, 0o644)
 }
 
 // readHandoff 读并校验 handoff.md：不存在 = (nil, "", nil)；存在但不完整 = 错误。
@@ -303,7 +303,7 @@ func writeSuccessorMark(container string, m successorMark) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(successorPath(container), b, 0o644)
+	return AtomicWriteFile(successorPath(container), b, 0o644)
 }
 
 // readSuccessorMark 读原组的 successor.json；不存在 = nil。
@@ -331,7 +331,7 @@ func writeGroupReuse(container string, f groupReuseFile) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(groupReusePath(container), b, 0o644)
+	return AtomicWriteFile(groupReusePath(container), b, 0o644)
 }
 
 // readGroupReuse 读继任组的输入快照清单；不存在 = nil（非继任组或快照尚未写入）。
@@ -556,9 +556,9 @@ func (s *Store) handoffReplanOf(o AgentOrchestration) (string, int, error) {
 	return doc.ReplanOf, doc.ReplanDepth, nil
 }
 
-// replanChain 回溯一个组的所有前代（含自身，最近的在前），用于复用成员校验。
+// ReplanChain 回溯一个组的所有前代（含自身，最近的在前），用于复用成员校验。
 // 每跳都从组容器现读 handoff；链最多 8 层，超过即数据异常（创建时已拦）。
-func (s *Store) replanChain(ctx context.Context, start AgentOrchestration) ([]AgentOrchestration, error) {
+func (s *Store) ReplanChain(ctx context.Context, start AgentOrchestration) ([]AgentOrchestration, error) {
 	chain := []AgentOrchestration{start}
 	cur := start
 	for depth := 0; depth < successorMaxDepth; depth++ {

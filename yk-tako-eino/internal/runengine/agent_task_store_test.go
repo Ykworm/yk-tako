@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
@@ -218,7 +217,7 @@ func TestAgentTaskCreatePublishesEvents(t *testing.T) {
 		wantIDs[r.ID] = false
 	}
 
-	msgs, err := s.rdb.XRange(ctx, keyEvents(testOwner.TenantID), "-", "+").Result()
+	msgs, err := s.rdb.XRange(ctx, KeyEvents(testOwner.TenantID), "-", "+").Result()
 	if err != nil {
 		t.Fatalf("读事件流: %v", err)
 	}
@@ -353,7 +352,7 @@ func TestAgentTaskPromoteBlockAdvance(t *testing.T) {
 		t.Fatalf("通知数 = %d, want 1（task_failed）", got)
 	}
 	// 状态翻转也发事件（§10.3）：B 失败、C 被挡，事件流里要有这两条任务事件。
-	msgs, err := s.rdb.XRange(ctx, keyEvents(testOwner.TenantID), "-", "+").Result()
+	msgs, err := s.rdb.XRange(ctx, KeyEvents(testOwner.TenantID), "-", "+").Result()
 	if err != nil {
 		t.Fatalf("读事件流: %v", err)
 	}
@@ -792,142 +791,6 @@ func TestAgentTaskFailClaimedRun(t *testing.T) {
 	}
 }
 
-// TestAgentTaskNotificationBusyReceiver 钉住来源会话忙不认领（施工包 §12.2）：
-// 来源会话有活 run 时通知保持 pending；释放后恰好认领一次（铸一场协调 run，
-// 通知翻 claimed、组交付翻 delivering），重复消费不再产生第二场。
-func TestAgentTaskNotificationBusyReceiver(t *testing.T) {
-	s := newTestStore(t, testLease, testTTL)
-	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
-		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付一件", Agent: "researcher",
-	}, planEnv{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := claimOne(t, s, resp.OrchestrationID)
-	submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
-	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AdvanceOrchestrations(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var notif AgentNotification
-	if err := s.db.Where("orchestration_id = ? AND kind = ?", resp.OrchestrationID, notifKindOrchFinished).
-		Take(&notif).Error; err != nil {
-		t.Fatalf("整组完成通知缺失: %v", err)
-	}
-
-	// 来源会话忙：挂一场活 run（租约有效）→ 不认领。
-	busyRun := "r_busy_" + notif.ID[:8]
-	if err := s.db.Exec(`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, created_at)
-		VALUES (?, ?, 'running', 1, now() + make_interval(secs => 120), now())`, busyRun, sessID).Error; err != nil {
-		t.Fatal(err)
-	}
-	ts := &TaskScheduler{store: s}
-	if launch := ts.claimNotification(ctx, notif.ID); launch != nil {
-		t.Fatalf("来源会话忙还被认领了")
-	}
-	if st, _ := notifStatus(t, s, notif.ID); st != notifStatusPending {
-		t.Fatalf("忙时通知状态 = %s, want pending", st)
-	}
-
-	// 释放后再认领：恰好一场协调 run，通知 claimed，组 delivering。
-	setRunStatus(t, s, RunID(busyRun), "complete")
-	launch := ts.claimNotification(ctx, notif.ID)
-	if launch == nil {
-		t.Fatalf("释放后没有认领")
-	}
-	if launch.SessionID != sessID || launch.Kind != notifKindOrchFinished {
-		t.Fatalf("认领产出 = %+v", launch)
-	}
-	if st, _ := notifStatus(t, s, notif.ID); st != notifStatusClaimed {
-		t.Fatalf("认领后状态 = %s, want claimed", st)
-	}
-	var delivery string
-	if err := s.db.Raw(`SELECT delivery_status FROM agent_orchestrations WHERE id = ?`, resp.OrchestrationID).
-		Scan(&delivery).Error; err != nil {
-		t.Fatal(err)
-	}
-	if delivery != deliveryStatusDelivering {
-		t.Fatalf("组交付状态 = %s, want delivering", delivery)
-	}
-	// 重复消费：通知已 claimed，不再产生第二场协调 run。
-	if again := ts.claimNotification(ctx, notif.ID); again != nil {
-		t.Fatalf("重复认领成功")
-	}
-	// 协调 run 确实挂在来源会话上（receiver），busy run 已 complete。
-	if got := s.count(t, &Run{}, "session_id = ? AND status = 'running'", sessID); got != 1 {
-		t.Fatalf("来源会话上的活 run = %d, want 1（协调 run）", got)
-	}
-	_ = launch.RunID
-}
-
-// TestAgentTaskNotificationExpiredReceiverRunReclaimed 钉住 2026-11-11 活体抓到的永久重试：
-// 来源会话上挂着一场 kill -9 留下的活行（status='running'、租约已过）时，忙检查按租约放行，
-// 但 one_live_run_per_session 只认 status——认领的 INSERT 撞唯一索引，每轮对账都失败、永不收敛。
-// 认领前必须像 AcquireRun 一样先把过期行翻 error 并删账本，然后才能铸协调 run。
-func TestAgentTaskNotificationExpiredReceiverRunReclaimed(t *testing.T) {
-	s := newTestStore(t, testLease, testTTL)
-	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
-		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付一件", Agent: "researcher",
-	}, planEnv{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := claimOne(t, s, resp.OrchestrationID)
-	submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
-	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AdvanceOrchestrations(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var notif AgentNotification
-	if err := s.db.Where("orchestration_id = ? AND kind = ?", resp.OrchestrationID, notifKindOrchFinished).
-		Take(&notif).Error; err != nil {
-		t.Fatalf("整组完成通知缺失: %v", err)
-	}
-
-	// 崩溃残留：租约已过的活行 + 它的在途账本。
-	deadRun := "r_dead_" + notif.ID[:8]
-	if err := s.db.Exec(`INSERT INTO runs (id, session_id, status, lease_epoch, lease_until, created_at)
-		VALUES (?, ?, 'running', 1, now() - make_interval(secs => 120), now())`, deadRun, sessID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.Exec(`INSERT INTO run_journal (run_id, epoch, role, text, created_at)
-		VALUES (?, 1, 'user', '半截', now())`, deadRun).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	ts := &TaskScheduler{store: s}
-	launch := ts.claimNotification(ctx, notif.ID)
-	if launch == nil {
-		t.Fatalf("过期活行没有挡住认领")
-	}
-	if st, _ := notifStatus(t, s, notif.ID); st != notifStatusClaimed {
-		t.Fatalf("认领后通知状态 = %s, want claimed", st)
-	}
-	var deadStatus string
-	if err := s.db.Raw(`SELECT status FROM runs WHERE id = ?`, deadRun).Scan(&deadStatus).Error; err != nil {
-		t.Fatal(err)
-	}
-	if deadStatus != "error" {
-		t.Fatalf("过期活行状态 = %s, want error", deadStatus)
-	}
-	if got := s.count(t, &RunJournal{}, "run_id = ?", deadRun); got != 0 {
-		t.Fatalf("过期活行的账本没删，剩 %d 行", got)
-	}
-	if got := s.count(t, &Run{}, "session_id = ? AND status = 'running'", sessID); got != 1 {
-		t.Fatalf("来源会话上的活 run = %d, want 1（协调 run）", got)
-	}
-}
-
 // TestAgentTaskNotificationBusyNoStarvation 钉住消费候选的选择：来源会话忙的通知留在 pending，
 // 但不占本轮名额——否则积压的忙通知恒占前 8 条，别的会话的交付永远排不到（2026-11-11 活体抓过：
 // 一个挂起会话的两条旧通知把 DAG 交付饿死在 pending）。
@@ -959,7 +822,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 		t.Helper()
 		if err := s.insertNotificationTx(s.db, AgentNotification{
 			TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
-			ReceiverSessionID: sess, Kind: notifKindTaskFailed, DedupKey: "task_failed:starve:" + key,
+			ReceiverSessionID: sess, Kind: NotifKindTaskFailed, DedupKey: "task_failed:starve:" + key,
 			Status: notifStatusPending,
 		}); err != nil {
 			t.Fatal(err)
@@ -977,7 +840,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	// 已终止的复核通知（组 active 但 plan_hold=false）与会话忙无关：它进来只为被标 consumed。
 	if err := s.insertNotificationTx(s.db, AgentNotification{
 		TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
-		ReceiverSessionID: busySess, Kind: notifKindPlanReviewRequired,
+		ReceiverSessionID: busySess, Kind: NotifKindPlanReviewRequired,
 		DedupKey: "plan_review_required:starve", Status: notifStatusPending,
 	}); err != nil {
 		t.Fatal(err)
@@ -1035,7 +898,7 @@ func TestAgentTaskOrchFinishedFailedGroupConsumed(t *testing.T) {
 	}
 	if err := s.insertNotificationTx(s.db, AgentNotification{
 		TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
-		ReceiverSessionID: sessID, Kind: notifKindOrchFinished,
+		ReceiverSessionID: sessID, Kind: NotifKindOrchFinished,
 		DedupKey: "orchestration_finished:failed", Status: notifStatusPending,
 	}); err != nil {
 		t.Fatal(err)
@@ -1067,86 +930,6 @@ func notifStatus(t *testing.T, s *Store, id string) (string, string) {
 		t.Fatalf("read notif: %v", err)
 	}
 	return row.Status, row.ClaimRunID
-}
-
-// TestAgentTaskDeliveryReconcile 钉住交付对账（施工包 §12.2）：
-// 协调 run complete → delivered + 通知 consumed，重复对账幂等；
-// 协调 run error → delivery failed；非协调 run 的 run 不进对账。
-func TestAgentTaskDeliveryReconcile(t *testing.T) {
-	s := newTestStore(t, testLease, testTTL)
-	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	ctx := context.Background()
-
-	getToDelivering := func(key string) (orchID, deliveryRunID string) {
-		resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
-			IdempotencyKey: key, WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付 " + key, Agent: "researcher",
-		}, planEnv{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		c := claimOne(t, s, resp.OrchestrationID)
-		submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
-		setRunStatus(t, s, c.RunID, "complete")
-		if err := s.ReconcileRun(ctx, c.RunID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.AdvanceOrchestrations(ctx); err != nil {
-			t.Fatal(err)
-		}
-		var notif AgentNotification
-		if err := s.db.Where("orchestration_id = ? AND kind = ?", resp.OrchestrationID, notifKindOrchFinished).
-			Take(&notif).Error; err != nil {
-			t.Fatal(err)
-		}
-		ts := &TaskScheduler{store: s}
-		launch := ts.claimNotification(ctx, notif.ID)
-		if launch == nil {
-			t.Fatalf("%s: 认领失败", key)
-		}
-		return resp.OrchestrationID, string(launch.RunID)
-	}
-
-	// complete → delivered。
-	orchID, deliveryRun := getToDelivering("k1")
-	setRunStatus(t, s, RunID(deliveryRun), "complete")
-	if err := s.ReconcileDeliveryRun(ctx, RunID(deliveryRun)); err != nil {
-		t.Fatal(err)
-	}
-	var o AgentOrchestration
-	if err := s.db.Where("id = ?", orchID).Take(&o).Error; err != nil {
-		t.Fatal(err)
-	}
-	if o.DeliveryStatus != deliveryStatusDelivered || o.DeliveredAt == nil {
-		t.Fatalf("交付状态 = %s/%v, want delivered/非空", o.DeliveryStatus, o.DeliveredAt)
-	}
-	if got := s.count(t, &AgentNotification{}, "orchestration_id = ? AND status = ?", orchID, notifStatusConsumed); got != 1 {
-		t.Fatalf("consumed 通知 = %d, want 1", got)
-	}
-	// 幂等：再对账一次不报错、不变化。
-	if err := s.ReconcileDeliveryRun(ctx, RunID(deliveryRun)); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.count(t, &AgentNotification{}, "orchestration_id = ?", orchID); got != 1 {
-		t.Fatalf("重复对账后通知 = %d, want 1", got)
-	}
-
-	// error → failed。
-	orchID2, deliveryRun2 := getToDelivering("k2")
-	setRunStatus(t, s, RunID(deliveryRun2), "error")
-	if err := s.ReconcileDeliveryRun(ctx, RunID(deliveryRun2)); err != nil {
-		t.Fatal(err)
-	}
-	var o2 AgentOrchestration
-	s.db.Where("id = ?", orchID2).Take(&o2)
-	if o2.DeliveryStatus != deliveryStatusFailed {
-		t.Fatalf("error 交付 = %s, want failed", o2.DeliveryStatus)
-	}
-
-	// 非协调 run：no-op。
-	setRunStatus(t, s, RunID(deliveryRun), "complete")
-	if err := s.ReconcileDeliveryRun(ctx, "r_无关run"); err != nil {
-		t.Fatalf("非协调 run 对账报错: %v", err)
-	}
 }
 
 // TestAgentTaskHiddenSessionAndRunlog 钉住账本归属（施工包 §12.2）：
@@ -1338,11 +1121,11 @@ func TestAgentTaskDetectInterrupted(t *testing.T) {
 	}
 	ts := &TaskScheduler{store: s}
 	ts.detectInterruptedTasks(ctx)
-	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, notifKindTaskInterrupted); got != 1 {
+	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, NotifKindTaskInterrupted); got != 1 {
 		t.Fatalf("中断通知 = %d, want 1", got)
 	}
 	ts.detectInterruptedTasks(ctx)
-	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, notifKindTaskInterrupted); got != 1 {
+	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, NotifKindTaskInterrupted); got != 1 {
 		t.Fatalf("重复检测后通知 = %d, want 1（dedup）", got)
 	}
 	// 状态仍是 running：interrupted 不入库。
@@ -1376,7 +1159,7 @@ func TestAgentTaskResumeNotifiesInterrupted(t *testing.T) {
 	}
 	countNotif := func(taskID string) int64 {
 		t.Helper()
-		return s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", taskID, notifKindTaskInterrupted)
+		return s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", taskID, NotifKindTaskInterrupted)
 	}
 
 	// 调度器先到：先写通知，resume 接管同一代——dedup 保证不重。
@@ -1420,11 +1203,11 @@ func TestAgentTaskResumeNotifiesInterrupted(t *testing.T) {
 		VALUES (?, ?, 'running', 1, now() - interval '1 second', now())`, chatRun, sessID).Error; err != nil {
 		t.Fatal(err)
 	}
-	before := s.count(t, &AgentNotification{}, "kind = ?", notifKindTaskInterrupted)
+	before := s.count(t, &AgentNotification{}, "kind = ?", NotifKindTaskInterrupted)
 	if _, err := s.ClaimResume(ctx, RunID(chatRun), 3); err != nil {
 		t.Fatal(err)
 	}
-	if after := s.count(t, &AgentNotification{}, "kind = ?", notifKindTaskInterrupted); after != before {
+	if after := s.count(t, &AgentNotification{}, "kind = ?", NotifKindTaskInterrupted); after != before {
 		t.Fatalf("普通聊天续跑多了通知：%d → %d", before, after)
 	}
 }
@@ -1468,129 +1251,3 @@ func TestKeepDeliveryReadOnlyTools(t *testing.T) {
 	}
 }
 
-// TestAgentTaskInterruptedDeliveryConsumed 钉住单任务事件交付的收口（2026-11-10 活体抓过：
-// ReconcileDeliveryRun 只按组的 delivery_run_id 反查，task_interrupted 的交付没写它，
-// 协调 run complete 后通知永远停在 claimed）：complete 即 consumed 且幂等；
-// error 的通知留 claimed——run 走显式恢复，组交付状态不动。
-func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
-	s := newTestStore(t, testLease, testTTL)
-	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
-		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "中断交付的件", Agent: "researcher",
-	}, planEnv{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := claimOne(t, s, resp.OrchestrationID)
-	mkNotif := func(key string) string {
-		t.Helper()
-		if err := s.insertNotificationTx(s.db, AgentNotification{
-			TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID, TaskID: c.TaskID,
-			ReceiverSessionID: sessID,
-			Kind:              notifKindTaskInterrupted, DedupKey: "task_interrupted:t:" + key,
-			Status: notifStatusPending,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		var n AgentNotification
-		if err := s.db.Where("dedup_key = ?", "task_interrupted:t:"+key).Take(&n).Error; err != nil {
-			t.Fatal(err)
-		}
-		return n.ID
-	}
-
-	// complete 的交付 run：认领 → 翻 run 终态 → 对账收 consumed，重复对账幂等。
-	n1 := mkNotif("c1")
-	ts := &TaskScheduler{store: s}
-	l1 := ts.claimNotification(ctx, n1)
-	if l1 == nil {
-		t.Fatalf("认领失败（来源会话应空闲）")
-	}
-	setRunStatus(t, s, l1.RunID, "complete")
-	if err := s.ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := notifStatus(t, s, n1); st != notifStatusConsumed {
-		t.Fatalf("complete 后通知 = %s, want consumed", st)
-	}
-	if err := s.ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.count(t, &AgentNotification{}, "id = ?", n1); got != 1 {
-		t.Fatalf("重复对账多出了行 = %d, want 1", got)
-	}
-
-	// error 的交付 run：通知 claimed→failed（机器原因 delivery_run_error），只等用户显式
-	// 重新处理；非整组通知不碰组交付状态，所以组没有 delivery_run_id 可写。
-	n2 := mkNotif("e1")
-	l2 := ts.claimNotification(ctx, n2)
-	if l2 == nil {
-		t.Fatalf("第二条认领失败")
-	}
-	setRunStatus(t, s, l2.RunID, "error")
-	if err := s.ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := notifStatus(t, s, n2); st != notifStatusFailed {
-		t.Fatalf("error 后通知 = %s, want failed（留给用户显式重试）", st)
-	}
-	if code := notifConsumeCode(t, s, n2); code != deliveryErrRunError {
-		t.Fatalf("error 后 consume_error_code = %q, want %q", code, deliveryErrRunError)
-	}
-	var g AgentOrchestration
-	if err := s.db.Where("id = ?", resp.OrchestrationID).Take(&g).Error; err != nil {
-		t.Fatal(err)
-	}
-	if g.DeliveryStatus != "" || g.DeliveryRunID != "" {
-		t.Fatalf("非整组通知改了组交付：%s/%s", g.DeliveryStatus, g.DeliveryRunID)
-	}
-	// 重复对账幂等：仍是一行 failed，不重复写 failed_at。
-	firstFailed := notifFailedAt(t, s, n2)
-	if err := s.ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := notifStatus(t, s, n2); st != notifStatusFailed {
-		t.Fatalf("重复对账后通知 = %s, want failed", st)
-	}
-	if again := notifFailedAt(t, s, n2); !again.Equal(firstFailed) {
-		t.Fatalf("重复对账改写了 failed_at：%v → %v", firstFailed, again)
-	}
-
-	// stopped 的交付 run：同样是 failed + delivery_stopped。
-	n3 := mkNotif("s1")
-	l3 := ts.claimNotification(ctx, n3)
-	if l3 == nil {
-		t.Fatalf("第三条认领失败")
-	}
-	setRunStatus(t, s, l3.RunID, "stopped")
-	if err := s.ReconcileDeliveryRun(ctx, l3.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := notifStatus(t, s, n3); st != notifStatusFailed {
-		t.Fatalf("stopped 后通知 = %s, want failed", st)
-	}
-	if code := notifConsumeCode(t, s, n3); code != deliveryErrStopped {
-		t.Fatalf("stopped 后 consume_error_code = %q, want %q", code, deliveryErrStopped)
-	}
-}
-
-func notifConsumeCode(t *testing.T, s *Store, id string) string {
-	t.Helper()
-	var code string
-	if err := s.db.Raw(`SELECT consume_error_code FROM agent_notifications WHERE id = ?`, id).
-		Scan(&code).Error; err != nil {
-		t.Fatalf("read consume_error_code: %v", err)
-	}
-	return code
-}
-
-func notifFailedAt(t *testing.T, s *Store, id string) time.Time {
-	t.Helper()
-	var at time.Time
-	if err := s.db.Raw(`SELECT failed_at FROM agent_notifications WHERE id = ?`, id).
-		Scan(&at).Error; err != nil {
-		t.Fatalf("read failed_at: %v", err)
-	}
-	return at
-}

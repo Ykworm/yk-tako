@@ -65,7 +65,7 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 		t.Fatalf("A 取锁失败: %v", err)
 	}
 	// flock 锁目录必须落在租户目录下（身份来自组行，不是 ctx）。
-	if _, err := os.Stat(filepath.Join(tenantStorageRoot(root, o.TenantID), ".tako", "locks")); err != nil {
+	if _, err := os.Stat(filepath.Join(TenantStorageRoot(root, o.TenantID), ".tako", "locks")); err != nil {
 		t.Fatalf("组锁的 flock 目录应在租户目录下: %v", err)
 	}
 
@@ -75,10 +75,10 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runCtx := withWorkspace(ctx, WorkspaceRef{
+	runCtx := WithWorkspace(ctx, WorkspaceRef{
 		TenantID:   o.TenantID,
 		Root:       gB.ProjectRoot,
-		TenantRoot: tenantStorageRoot(root, o.TenantID),
+		TenantRoot: TenantStorageRoot(root, o.TenantID),
 	})
 	got := make(chan error, 1)
 	go func() {
@@ -125,10 +125,10 @@ func TestPublicationWaitsForGroupLockAcrossCtxPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runCtx := withWorkspace(ctx, WorkspaceRef{
+	runCtx := WithWorkspace(ctx, WorkspaceRef{
 		TenantID:   o.TenantID,
 		Root:       projDir,
-		TenantRoot: tenantStorageRoot(s.workspaceRoot, o.TenantID),
+		TenantRoot: TenantStorageRoot(s.workspaceRoot, o.TenantID),
 	})
 	fast := make(chan error, 1)
 	go func() { fast <- s.ReconcileRun(ctx, c.RunID) }() // 快路径：run 对账后当场发布

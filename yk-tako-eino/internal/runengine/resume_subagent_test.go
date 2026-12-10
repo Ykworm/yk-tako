@@ -190,7 +190,7 @@ func TestResumeRejectsDoNotOpenWireOrTakeGate(t *testing.T) {
 	sem <- struct{}{} // 满闸。拒绝路径若去占闸，下面的超时会先到。
 	h := &agentSpecHandler{sem: sem}
 	tool := newResumeSubagentTool(h)
-	ctx, cancel := context.WithTimeout(withWorkspace(context.Background(), ref), time.Second)
+	ctx, cancel := context.WithTimeout(WithWorkspace(context.Background(), ref), time.Second)
 	defer cancel()
 	ctx = withSubagentAssembly(ctx, &subagentAssembly{specs: []AgentSpec{{Name: "researcher-fix", Description: "d", Prompt: "p"}}})
 
@@ -238,8 +238,8 @@ func TestResumeChainWritesResumedFrom(t *testing.T) {
 		Root:       filepath.Join(root, "tenants", tenant, "workspaces", "w_1"),
 		TenantRoot: filepath.Join(root, "tenants", tenant),
 	}
-	ctx := withWorkspace(context.Background(), ref)
-	ctx = withJournalTarget(ctx, journalTarget{runID: "r_chain", epoch: 1})
+	ctx := WithWorkspace(context.Background(), ref)
+	ctx = withJournalTarget(ctx, JournalTarget{RunID: "r_chain", Epoch: 1})
 	table := newAgentModelTable("deepseek/flash", nil)
 	table.set("researcher-fix", agentModelEntry{ref: "deepseek/flash"})
 	ctx = withAgentModelTable(ctx, table)

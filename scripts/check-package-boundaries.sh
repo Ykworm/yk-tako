@@ -83,7 +83,9 @@ fi
 
 # app 允许 memory／modelconfig／calllog（doc/109：装配根注入内核）。迁出途中是 internal/memory；
 # M3 之后走 github.com/Ykworm/yk-tako-mem/...，不再出现在 module_imports 的 yk-tako-eino/ 列表里。
-bad=$(module_imports ./internal/app | grep -vE '^internal/(runengine|dialogue|httpapi|config|observability|memory)$' || true)
+# doc/113 拆包：app 是组合根，flow 族 schema 的 ensure 责任在 app（core 不得 import flow，
+# 方向单向是单向规则要禁的那一侧），所以 app import flow 是设计要的，允许。
+bad=$(module_imports ./internal/app | grep -vE '^internal/(runengine|dialogue|httpapi|config|observability|memory|flow)$' || true)
 if [ -n "$bad" ]; then
   echo "FAIL: app 依赖越界:"
   echo "$bad"
@@ -96,6 +98,15 @@ if rg -l '^package runengine$' internal/runengine --glob '*_test.go' 2>/dev/null
   echo "FAIL: runengine 包内 _test.go（非 external test）import dialogue"
   rg -l '^package runengine$' internal/runengine --glob '*_test.go' 2>/dev/null \
     | xargs rg -l '"yk-tako-eino/internal/dialogue"' 2>/dev/null
+  fail=1
+fi
+
+# ── 2b. runengine（含 _test.go）不得 import internal/flow ─────────────────
+# doc/113 拆包：core 不得反向依赖 flow（flow 单向属于同一家，边界检查放在这条脚本里）。
+flow_bad=$(rg -l '"yk-tako-eino/internal/flow"' internal/runengine --glob '*.go' 2>/dev/null || true)
+if [ -n "$flow_bad" ]; then
+  echo "FAIL: runengine（含 _test.go）import 了 internal/flow（core 不得反向依赖 flow）"
+  echo "$flow_bad"
   fail=1
 fi
 

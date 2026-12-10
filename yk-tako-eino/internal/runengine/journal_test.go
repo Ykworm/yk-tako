@@ -50,7 +50,7 @@ func TestJournalWrapHandlerCoversRunPool(t *testing.T) {
 	}
 
 	// root 调用（journalTarget 在 ctx、无调用方标记）：先 intent 后 result。
-	rootCtx := withJournalTarget(ctx, journalTarget{runID: rid, epoch: 1})
+	rootCtx := withJournalTarget(ctx, JournalTarget{RunID: rid, Epoch: 1})
 	out, err := got.Tools[0].(tool.InvokableTool).InvokableRun(rootCtx, `{"tz":"UTC"}`)
 	if err != nil || out != "2026-10-18" {
 		t.Fatalf("root InvokableRun = (%q, %v)", out, err)
@@ -109,7 +109,7 @@ func TestJournalToolResultInvalidUTF8Sanitized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeforeAgent: %v", err)
 	}
-	rootCtx := withJournalTarget(ctx, journalTarget{runID: rid, epoch: 1})
+	rootCtx := withJournalTarget(ctx, JournalTarget{RunID: rid, Epoch: 1})
 	out, err := got.Tools[0].(tool.InvokableTool).InvokableRun(rootCtx, `{}`)
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)

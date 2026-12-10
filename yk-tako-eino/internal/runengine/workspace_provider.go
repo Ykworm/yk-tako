@@ -235,7 +235,7 @@ func ensureGroupState(ctx context.Context, g *GroupHandle, provider string) erro
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.statePath(), b, 0o644)
+	return AtomicWriteFile(g.statePath(), b, 0o644)
 }
 
 // detectWorkspaceProvider 按真实项目形态选 Provider：有 .git（目录或文件）= Git，否则 Directory。

@@ -219,14 +219,14 @@ func (s *Server) devPiiCheck(c *gin.Context) {
 		Text string `json:"text"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	masked, hits := MaskPII(req.Text)
 	if hits == nil {
 		hits = []PIIHit{}
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", struct {
+	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
 		Masked string   `json:"masked"`
 		Hits   []PIIHit `json:"hits"`
 	}{Masked: masked, Hits: hits})

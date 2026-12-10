@@ -165,34 +165,34 @@ func (s *Server) getRunChangedFiles(c *gin.Context) {
 	empty := runChangedFilesData{RunID: runID, Files: []runChangedFile{}}
 	wid, err := s.store.SessionWorkspaceID(c.Request.Context(), v.SID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if wid == "" || s.mediaRoot == "" {
-		writeEnvelope(c, http.StatusOK, codeOK, "", empty)
+		WriteEnvelope(c, http.StatusOK, codeOK, "", empty)
 		return
 	}
 	needs, err := projectLayoutNeedsMigration(s.mediaRoot, v.P.TenantID, wid)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if needs {
 		writeLayoutUnmigrated(c)
 		return
 	}
-	contentDir, _, err := ensureProjectLayout(s.mediaRoot, v.P.TenantID, wid)
+	contentDir, _, err := EnsureProjectLayout(s.mediaRoot, v.P.TenantID, wid)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	entries, err := s.store.RunToolCalls(c.Request.Context(), runID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	files := pruneMissingChangedFiles(contentDir, changedFilesFromEntries(entries, firstPartyFileEffects, contentDir))
-	writeEnvelope(c, http.StatusOK, codeOK, "", runChangedFilesData{RunID: runID, Files: files})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", runChangedFilesData{RunID: runID, Files: files})
 }
 
 // getRunTasks = GET /api/runs/{runId}/tasks（doc/78 §4.2）：这场 run 的看板。
@@ -209,13 +209,13 @@ func (s *Server) getRunTasks(c *gin.Context) {
 	if denyRunRead(c, v) {
 		return
 	}
-	if sqliteDB(s.store.db) {
-		writeEnvelope(c, http.StatusOK, codeOK, "", runTasksData{RunID: runID, Rows: []runTaskRow{}})
+	if SqliteDB(s.store.db) {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", runTasksData{RunID: runID, Rows: []runTaskRow{}})
 		return
 	}
 	rows, err := s.store.ListTasks(c.Request.Context(), runID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out := make([]runTaskRow, 0, len(rows))
@@ -234,7 +234,7 @@ func (s *Server) getRunTasks(c *gin.Context) {
 			UpdatedAt:   r.UpdatedAt,
 		})
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", runTasksData{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", runTasksData{
 		RunID: runID,
 		Rows:  out,
 		Total: len(out),

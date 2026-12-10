@@ -53,8 +53,9 @@ func TestCallLogSinkWritesRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openVerifyDB(t, dsn)
+	// doc/109 后 model_call_logs 在 tm schema（组合根 memorySchema）：核对查询要跟产品写同一张表。
 	var rows []calllog.Record
-	if err := db.Where("tenant_id = ? AND run_id = ?", "t1", "r1").Find(&rows).Error; err != nil {
+	if err := db.Table("tm.model_call_logs").Where("tenant_id = ? AND run_id = ?", "t1", "r1").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 {
@@ -87,9 +88,9 @@ func TestCallLogSinkFailureDoesNotBreakModelCall(t *testing.T) {
 	if rt == nil {
 		t.Fatal("模型调用日志没装配上")
 	}
-	// 把表删掉：写入一定会失败。
+	// 把表删掉：写入一定会失败。doc/109 后产品表在 tm schema——删 public 同名表测不到失败路径。
 	db := openVerifyDB(t, dsn)
-	if err := db.Exec(`DROP TABLE IF EXISTS model_call_logs`).Error; err != nil {
+	if err := db.Exec(`DROP TABLE IF EXISTS tm.model_call_logs`).Error; err != nil {
 		t.Fatal(err)
 	}
 	// 引擎那一侧的落库口已经被指过来了（ComposeCallLog 装的）。

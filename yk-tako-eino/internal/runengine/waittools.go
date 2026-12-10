@@ -64,11 +64,11 @@ func openWaitRow(ctx context.Context, store *Store, kind, toolName string, paylo
 	if box == nil {
 		return RunQuestion{}, fmt.Errorf("%s 不可用（没有 run 身份）", toolName)
 	}
-	target, ok := journalTargetFrom(ctx)
+	target, ok := JournalTargetFrom(ctx)
 	if !ok {
 		return RunQuestion{}, fmt.Errorf("%s 不可用（没有 run 账本坐标）", toolName)
 	}
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if !ok {
 		return RunQuestion{}, fmt.Errorf("%s 不可用（没有租户身份）", toolName)
 	}
@@ -96,7 +96,7 @@ func openWaitRow(ctx context.Context, store *Store, kind, toolName string, paylo
 		return RunQuestion{}, fmt.Errorf("问题落库失败: %w", err)
 	}
 	agent, _ := callerNameFrom(ctx)
-	if err := emitQuestionFrame(ctx, store, box.run, target.epoch, agent, row); err != nil {
+	if err := emitQuestionFrame(ctx, store, box.run, target.Epoch, agent, row); err != nil {
 		return RunQuestion{}, err
 	}
 	// 问题落库并成功发帧后按 Task 通知页面（doc/72 §7.1）：事件不带正文、答案、数量或截止时间。
@@ -156,7 +156,7 @@ func newSubmitPlanTool(store *Store) (tool.BaseTool, error) {
 				return "", fmt.Errorf("submit_plan 的 plan 不能为空")
 			}
 			gate := planGateFrom(ctx)
-			target, ok := journalTargetFrom(ctx)
+			target, ok := JournalTargetFrom(ctx)
 			if gate == nil || !ok {
 				return "", fmt.Errorf("submit_plan 不可用（没有 run 状态）")
 			}
@@ -173,7 +173,7 @@ func newSubmitPlanTool(store *Store) (tool.BaseTool, error) {
 				return planRevisionText(answered.Answer), nil
 			}
 			// 先写 PG 真源再松进程内快照：写失败 = 不能声称已批准（守卫保持关闭）。
-			if err := store.SetPlanMode(ctx, target.runID, target.epoch, false); err != nil {
+			if err := store.SetPlanMode(ctx, target.RunID, target.Epoch, false); err != nil {
 				return "", fmt.Errorf("批准后解除计划模式失败: %w", err)
 			}
 			gate.on.Store(false)

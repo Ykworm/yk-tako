@@ -227,7 +227,7 @@ func TestGetMediaReadsRuntimePrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, runtimeDir, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	_, runtimeDir, err := EnsureProjectLayout(root, testOwner.TenantID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

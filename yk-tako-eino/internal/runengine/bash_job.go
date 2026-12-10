@@ -280,9 +280,9 @@ func (s *Store) finishBashJob(ctx context.Context, jobID string, epoch int, stat
 			return nil // 旧代或已终态：不覆盖
 		}
 		if job.StopRequested {
-			status, exitCode = jobStatusStopped, nil
+			status, exitCode = JobStatusStopped, nil
 		}
-		now := nowUTC()
+		now := NowUTC()
 		res := tx.Model(&BackgroundJob{}).
 			Where("id = ? AND epoch = ?", jobID, epoch).
 			Updates(map[string]any{"status": status, "exit_code": exitCode, "ended_at": &now, "updated_at": now})
@@ -309,8 +309,8 @@ func (s *Store) insertJobNotificationTx(tx *gorm.DB, job BackgroundJob) error {
 		TenantID:          job.TenantID,
 		BackgroundJobID:   &bid,
 		ReceiverSessionID: SessionID(job.SourceSessionID),
-		Kind:              notifKindBashJobFinished,
-		DedupKey:          fmt.Sprintf("%s:%s:%d", notifKindBashJobFinished, job.ID, job.Epoch),
+		Kind:              NotifKindBashJobFinished,
+		DedupKey:          fmt.Sprintf("%s:%s:%d", NotifKindBashJobFinished, job.ID, job.Epoch),
 		Status:            notifStatusPending,
 	})
 }
@@ -325,7 +325,7 @@ func (s *Store) insertJobNotificationTx(tx *gorm.DB, job BackgroundJob) error {
 // 转后台由 markJobBackgrounded 事后翻。StartedAt 留空，等 cmd.Start() 成功、拿到进程组号再写。
 func (s *Store) registerBashJob(ctx context.Context, workspace, command string, backgrounded bool) (BackgroundJob, bool, error) {
 	box := taskBoxFrom(ctx)
-	p, ok := principalFromCtx(ctx)
+	p, ok := PrincipalFromCtx(ctx)
 	if box == nil || !ok {
 		return BackgroundJob{}, false, nil
 	}
@@ -350,7 +350,7 @@ func (s *Store) registerBashJob(ctx context.Context, workspace, command string, 
 	} else if found {
 		return j, true, nil
 	}
-	id, err := newRowID("bj_")
+	id, err := NewRowID("bj_")
 	if err != nil {
 		return BackgroundJob{}, false, err
 	}
@@ -372,7 +372,7 @@ func (s *Store) registerBashJob(ctx context.Context, workspace, command string, 
 		return BackgroundJob{}, false, err
 	}
 	stdoutRel, stderrRel := jobOutputRelPaths(ctx, workspace, id)
-	now := nowUTC()
+	now := NowUTC()
 	job := BackgroundJob{
 		ID:                    id,
 		TenantID:              p.TenantID,
@@ -404,7 +404,7 @@ func (s *Store) registerBashJob(ctx context.Context, workspace, command string, 
 
 // markJobStarted 记下启动确认：进程组号（= 子进程 pid）与启动时刻。带 epoch 条件——只认本代 owner。
 func (s *Store) markJobStarted(ctx context.Context, jobID string, epoch int, pgid int64) error {
-	now := nowUTC()
+	now := NowUTC()
 	return s.db.WithContext(ctx).Model(&BackgroundJob{}).
 		Where("id = ? AND epoch = ?", jobID, epoch).
 		Updates(map[string]any{"process_group_id": pgid, "started_at": &now, "updated_at": now}).Error
@@ -413,7 +413,7 @@ func (s *Store) markJobStarted(ctx context.Context, jobID string, epoch int, pgi
 // markJobBackgrounded 把一条已登记的命令翻成「以后台身份返回过」（前台超时转后台或显式后台）。
 // 只有它才写 bash_job_finished 通知、才进默认命令列表（§6.5）。
 func (s *Store) markJobBackgrounded(ctx context.Context, jobID string, epoch int) error {
-	now := nowUTC()
+	now := NowUTC()
 	return s.db.WithContext(ctx).Model(&BackgroundJob{}).
 		Where("id = ? AND epoch = ?", jobID, epoch).
 		Updates(map[string]any{"backgrounded": true, "updated_at": now}).Error
@@ -440,7 +440,7 @@ func (s *Store) jobLeaseLost(ctx context.Context, jobID string, epoch int) bool 
 	res := s.db.WithContext(ctx).Exec(
 		`UPDATE background_jobs SET lease_until = ?, updated_at = ?
 		  WHERE id = ? AND epoch = ? AND status IN ?`,
-		nowUTC().Add(jobLeaseTTL), nowUTC(), jobID, epoch,
+		NowUTC().Add(jobLeaseTTL), NowUTC(), jobID, epoch,
 		[]string{jobStatusRunning, jobStatusStopping})
 	if res.Error != nil {
 		log.Printf("bash job %s: lease renew write failed (retry next tick): %v", jobID, res.Error)
@@ -470,17 +470,17 @@ func runBashJob(ctx context.Context, store *Store, fallbackWorkspace string, in 
 	procCtx := context.WithoutCancel(ctx)
 	// 有登记行 → job 固定目录（jobs/<bj>/，固定文件名），从首字节落盘，供 /output 直接读；
 	// 无登记行（旁路调用）→ 沿用 run 级落盘，字节与位置都不变。
-	var spill *bashSpill
+	var spill *BashSpill
 	if hasRow {
 		spill = newJobSpill(procCtx, workspace, job.ID)
 	} else {
 		spill = newBashSpill(procCtx, workspace)
 	}
-	stdout := &tailCollector{cap: bashOutputCap, spill: spill, ext: "out"}
-	stderr := &tailCollector{cap: bashOutputCap, spill: spill, ext: "err"}
+	stdout := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "out"}
+	stderr := &TailCollector{Cap: bashOutputCap, Spill: spill, Ext: "err"}
 	if hasRow {
 		stdout.fileName, stderr.fileName = jobStdoutFileName, jobStderrFileName
-		stdout.force, stderr.force = true, true
+		stdout.Force, stderr.Force = true, true
 	}
 	// timeout=0：命令不设进程寿命上限；前台窗口由下面的 select 计时器管。
 	cmd, cleanup, _, _, err := startBash(procCtx, workspace, in.Command, 0, true)
@@ -490,7 +490,7 @@ func runBashJob(ctx context.Context, store *Store, fallbackWorkspace string, in 
 		}
 		return "", err
 	}
-	cmd.Env = append(cmd.Env, "PATH="+subprocessPath(workspace, toolsRootFor(procCtx, workspace)))
+	cmd.Env = append(cmd.Env, "PATH="+SubprocessPath(workspace, ToolsRootFor(procCtx, workspace)))
 	for _, k := range bashEnvWhitelist {
 		if v, ok := os.LookupEnv(k); ok {
 			cmd.Env = append(cmd.Env, k+"="+v)
@@ -521,8 +521,8 @@ func runBashJob(ctx context.Context, store *Store, fallbackWorkspace string, in 
 	go func() {
 		werr := watchBashProcess(procCtx, store, hasRow, job, pgid, cmd)
 		cleanup()
-		stdout.closeSpill()
-		stderr.closeSpill()
+		stdout.CloseSpill()
+		stderr.CloseSpill()
 		done <- werr
 	}()
 
@@ -568,7 +568,7 @@ func backgroundAck(jobID, reason string) string {
 
 // bashForegroundResult 渲染「前台窗口内完成」的结果文本，与旧 runBashJob 逐字同形（§13 字节不变）。
 // runErr 非退出错误（启动失败之外）罕见；退出错误按退出码渲染。
-func bashForegroundResult(runErr error, stdout, stderr *tailCollector, workspace string) (string, error) {
+func bashForegroundResult(runErr error, stdout, stderr *TailCollector, workspace string) (string, error) {
 	code := 0
 	if runErr != nil {
 		ee, ok := runErr.(*exec.ExitError)
@@ -577,7 +577,7 @@ func bashForegroundResult(runErr error, stdout, stderr *tailCollector, workspace
 		}
 		code = ee.ExitCode()
 	}
-	out := fmt.Sprintf("退出码：%d\n%s", code, outputSections(stdout, stderr))
+	out := fmt.Sprintf("退出码：%d\n%s", code, OutputSections(stdout, stderr))
 	if strings.Contains(out, "Operation not permitted") || strings.Contains(out, "not permitted") {
 		out += fmt.Sprintf("\n（沙箱围栏：只能在项目目录 %s 内读写；越出这个范围的路径已被拒绝——请改用项目内的路径。）", workspace)
 	}
@@ -631,11 +631,11 @@ func watchBashProcess(ctx context.Context, store *Store, hasRow bool, job Backgr
 				// 租约确定已换手（被对账接管成 interrupted / 行已终态）：杀本地进程组停更，
 				// 终态由对账收口；这里不再写（epoch 条件也会挡住）。
 				// DB 写失败不算——归属未知不杀，下一 tick 重试续租。
-				killProcessGroup(pgid)
+				KillProcessGroup(pgid)
 			}
 		case <-stopPoll.C:
 			if store.jobStopRequested(ctx, job.ID) {
-				killProcessGroup(pgid)
+				KillProcessGroup(pgid)
 			}
 		}
 	}
@@ -752,9 +752,9 @@ func readTailFile(path string, capBytes int) (string, error) {
 
 // listWorkspaceJobs = GET /api/workspaces/:id/jobs?sessionId=…（施工包 §6.3）。
 func (s *Server) listWorkspaceJobs(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	views, err := s.store.ListWorkspaceJobs(c.Request.Context(), p, c.Param("id"), c.Query("sessionId"))
@@ -762,17 +762,17 @@ func (s *Server) listWorkspaceJobs(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"jobs": views})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"jobs": views})
 }
 
 // getJob = GET /api/jobs/:id（施工包 §6.3）。
 func (s *Server) getJob(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetJob(c.Request.Context(), p, c.Param("id"))
@@ -780,17 +780,17 @@ func (s *Server) getJob(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // getJobOutput = GET /api/jobs/:id/output（施工包 §6.3，与 bash_output 同形同序）。
 func (s *Server) getJobOutput(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetJob(c.Request.Context(), p, c.Param("id"))
@@ -798,22 +798,22 @@ func (s *Server) getJobOutput(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	out, err := s.store.jobOutput(view, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", out)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", out)
 }
 
 // stopJob = POST /api/jobs/:id/stop（施工包 §6.3；写面挂 RequireTenantRole("member")）。
 func (s *Server) stopJob(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	status, stopRequested, err := s.store.StopJob(c.Request.Context(), p, c.Param("id"))
@@ -821,10 +821,10 @@ func (s *Server) stopJob(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", jobStopView{
+	WriteEnvelope(c, http.StatusOK, codeOK, "", jobStopView{
 		JobID: c.Param("id"), Status: status, StopRequested: stopRequested,
 	})
 }

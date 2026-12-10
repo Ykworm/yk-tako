@@ -73,14 +73,14 @@ func TestLoadAgentSpecs(t *testing.T) {
 
 func TestResolveToolPool(t *testing.T) {
 	ctx := context.Background()
-	gt, err := newGetTimeTool()
+	gt, err := NewGetTimeTool()
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := make([]tool.BaseTool, 1, 4)
 	base[0] = gt
 
-	inherit, err := resolveToolPool(ctx, AgentSpec{Name: "i"}, base)
+	inherit, err := ResolveToolPool(ctx, AgentSpec{Name: "i"}, base)
 	if err != nil || len(inherit) != 1 || inherit[0] != gt {
 		t.Fatalf("缺席应继承父池单工具: %v %v", inherit, err)
 	}
@@ -89,17 +89,17 @@ func TestResolveToolPool(t *testing.T) {
 	}
 
 	empty := []string{}
-	if pool, err := resolveToolPool(ctx, AgentSpec{Tools: &empty}, base); err != nil || len(pool) != 0 {
+	if pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &empty}, base); err != nil || len(pool) != 0 {
 		t.Fatalf("空集档应为 len 0: %v %v", pool, err)
 	}
 
 	list := []string{"get_time"}
-	if pool, err := resolveToolPool(ctx, AgentSpec{Tools: &list}, base); err != nil || len(pool) != 1 || pool[0] != gt {
+	if pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &list}, base); err != nil || len(pool) != 1 || pool[0] != gt {
 		t.Fatalf("名单应映射到 get_time: %v %v", pool, err)
 	}
 
 	unknown := []string{"nope"}
-	if _, err := resolveToolPool(ctx, AgentSpec{Tools: &unknown}, base); err == nil || !strings.Contains(err.Error(), "nope") {
+	if _, err := ResolveToolPool(ctx, AgentSpec{Tools: &unknown}, base); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Fatalf("未知名应拒载并报出名字，实得: %v", err)
 	}
 }
@@ -131,7 +131,7 @@ func TestResolveToolPoolExclude(t *testing.T) {
 	}
 
 	drop := []string{"b"}
-	pool, err := resolveToolPool(ctx, AgentSpec{ExcludeTools: &drop}, base)
+	pool, err := ResolveToolPool(ctx, AgentSpec{ExcludeTools: &drop}, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestResolveToolPoolExclude(t *testing.T) {
 	}
 
 	reversed := []string{"c", "a"}
-	pool, err = resolveToolPool(ctx, AgentSpec{ExcludeTools: &reversed}, base)
+	pool, err = ResolveToolPool(ctx, AgentSpec{ExcludeTools: &reversed}, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,11 +152,11 @@ func TestResolveToolPoolExclude(t *testing.T) {
 	}
 
 	zero := []string{}
-	inherited, err := resolveToolPool(ctx, AgentSpec{}, base)
+	inherited, err := ResolveToolPool(ctx, AgentSpec{}, base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool, err = resolveToolPool(ctx, AgentSpec{ExcludeTools: &zero}, base)
+	pool, err = ResolveToolPool(ctx, AgentSpec{ExcludeTools: &zero}, base)
 	if err != nil {
 		t.Fatalf("exclude_tools: [] 应与不写同结果、不报错，实得 %v", err)
 	}
@@ -168,7 +168,7 @@ func TestResolveToolPoolExclude(t *testing.T) {
 	}
 
 	typo := []string{"bashh"}
-	if _, err := resolveToolPool(ctx, AgentSpec{ExcludeTools: &typo}, base); err == nil || !strings.Contains(err.Error(), "bashh") {
+	if _, err := ResolveToolPool(ctx, AgentSpec{ExcludeTools: &typo}, base); err == nil || !strings.Contains(err.Error(), "bashh") {
 		t.Fatalf("排除未知名应拒载并报出名字，实得: %v", err)
 	}
 }
@@ -324,7 +324,7 @@ func TestShippedAgentSpecToolGuards(t *testing.T) {
 		if spec.Tools == nil && spec.ExcludeTools == nil && !inheritOK[spec.Name] {
 			t.Errorf("出厂规格 %q 两行都不写 = 整份继承父池（doc/26 §2 的通道）——写 tools:/exclude_tools: 之一，或在 inheritOK 里显式放行", spec.Name)
 		}
-		pool, err := resolveToolPool(context.Background(), spec, base)
+		pool, err := ResolveToolPool(context.Background(), spec, base)
 		if err != nil {
 			t.Errorf("规格 %q 的有效名单解析失败（运行时整条规格会拒载、这场 run 里没有这个子代理）: %v", spec.Name, err)
 			continue
@@ -358,7 +358,7 @@ func TestSubagentPoolKeepsRealSearchHistory(t *testing.T) {
 	store := newTestStore(t, time.Minute, time.Minute)
 
 	// 造一行「上一场已提交」的历史：词模式真实查询的靶（属于 s_h4、不属于本场 r_cur）。
-	rowID, err := newRowID("rl")
+	rowID, err := NewRowID("rl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,18 +373,18 @@ func TestSubagentPoolKeepsRealSearchHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gt, err := newGetTimeTool()
+	gt, err := NewGetTimeTool()
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := []tool.BaseTool{gt, sh}
 
-	inherit, err := resolveToolPool(ctx, AgentSpec{Name: "researcher"}, base)
+	inherit, err := ResolveToolPool(ctx, AgentSpec{Name: "researcher"}, base)
 	if err != nil || len(inherit) != 2 || inherit[1] != sh {
 		t.Fatalf("继承路应原样带出父池两件（search_history 同对象）: %v %v", inherit, err)
 	}
 	whitelist := []string{"search_history"}
-	listed, err := resolveToolPool(ctx, AgentSpec{Name: "researcher", Tools: &whitelist}, base)
+	listed, err := ResolveToolPool(ctx, AgentSpec{Name: "researcher", Tools: &whitelist}, base)
 	if err != nil || len(listed) != 1 || listed[0] != sh {
 		t.Fatalf("白名单路应只挑出 search_history 且同对象: %v %v", listed, err)
 	}
@@ -410,7 +410,7 @@ func TestSubagentPoolKeepsRealSearchHistory(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: search_history 应实现 InvokableTool（真工具），实得 %T", route, got)
 		}
-		out, err := inv.InvokableRun(withNoteBox(ctx, newNoteBox("s_h4", "r_cur", 0)), `{"query":"E_DECK_17"}`)
+		out, err := inv.InvokableRun(WithNoteBox(ctx, NewNoteBox("s_h4", "r_cur", 0)), `{"query":"E_DECK_17"}`)
 		if err != nil {
 			t.Fatalf("%s: 真查应成功，实得错误: %v", route, err)
 		}
@@ -466,7 +466,7 @@ func TestAgentSpecModelBranches(t *testing.T) {
 		fail: map[string]error{"nope/x": errors.New("模型 nope/x 不在已配置厂商的目录里")},
 		ok:   map[string]ModelInstance{"gpt-x": {Chat: sub, Ref: "prov/gpt-x", Protocol: "openai"}},
 	}
-	gt, err := newGetTimeTool()
+	gt, err := NewGetTimeTool()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +659,7 @@ func TestSubagentShellLoadsAndRuns(t *testing.T) {
 	resolver := &fakeResolver{
 		ok: map[string]ModelInstance{"gpt-x": {Chat: sub, Ref: "prov/gpt-x", Protocol: "openai"}},
 	}
-	gt, err := newGetTimeTool()
+	gt, err := NewGetTimeTool()
 	if err != nil {
 		t.Fatal(err)
 	}

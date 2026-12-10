@@ -18,7 +18,7 @@ func TestDeleteWorkspaceRemovesWholeContainerAndKeepsTenantAssets(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, runtimeDir, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	content, runtimeDir, err := EnsureProjectLayout(root, testOwner.TenantID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDeleteWorkspaceRemovesWholeContainerAndKeepsTenantAssets(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	tenantRoot := tenantStorageRoot(root, testOwner.TenantID)
+	tenantRoot := TenantStorageRoot(root, testOwner.TenantID)
 	writeFile(filepath.Join(tenantRoot, "skills", "foo", "SKILL.md"), "技能")
 	writeFile(filepath.Join(tenantRoot, "tools", "bar.md"), "工具")
 	userHome, err := userDir(root, testOwner.TenantID, testOwner.UserID)
@@ -74,7 +74,7 @@ func TestDeleteWorkspaceRemovesWholeContainerAndKeepsTenantAssets(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherContent, _, err := ensureProjectLayout(root, testOwner.TenantID, other.ID)
+	otherContent, _, err := EnsureProjectLayout(root, testOwner.TenantID, other.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestProjectCleanupPendingAndCompensation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _, err := ensureProjectLayout(root, testOwner.TenantID, ws.ID)
+	content, _, err := EnsureProjectLayout(root, testOwner.TenantID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ type skillDependency struct {
 // 工具根（`<tenantRoot>/tools/*/bin`）排在宿主 PATH 前面，所以管理员上传的 `ffmpeg`
 // 能被找到；其余围栏读不到的宿主段仍是丢掉（D39）。检查与 bash 是同一把尺。
 func skillDependencies(names []string, tenantRoot string) []skillDependency {
-	return dependenciesInPath(names, subprocessPath(tenantRoot, toolsDirFor(tenantRoot)))
+	return dependenciesInPath(names, SubprocessPath(tenantRoot, toolsDirFor(tenantRoot)))
 }
 
 // dependenciesInPath 是纯函数核：单测喂固定的 PATH 串，不去读宿主环境。

@@ -225,9 +225,9 @@ func (r *projectMigrationRunner) migrateOne(ctx context.Context, p projectMigrat
 		return fail(err)
 	}
 	// 组工作现场与 markdown 项目记忆的写者也走同一套文件锁（跨副本 + 本机）。
-	lockCtx := withWorkspace(ctx, WorkspaceRef{
+	lockCtx := WithWorkspace(ctx, WorkspaceRef{
 		TenantID:   p.TenantID,
-		TenantRoot: tenantStorageRoot(r.root, p.TenantID),
+		TenantRoot: TenantStorageRoot(r.root, p.TenantID),
 	})
 	keys := []string{"workspace:" + p.ID}
 	for _, id := range orchIDs {
@@ -274,7 +274,7 @@ func (r *projectMigrationRunner) migrateOne(ctx context.Context, p projectMigrat
 		return fail(err)
 	}
 	if len(entries) == 0 {
-		if _, _, err := ensureProjectLayout(r.root, p.TenantID, p.ID); err != nil {
+		if _, _, err := EnsureProjectLayout(r.root, p.TenantID, p.ID); err != nil {
 			return fail(err)
 		}
 		if res.Status == "" {
@@ -506,7 +506,7 @@ func (r *projectMigrationRunner) migrateContainer(ctx context.Context, p project
 	}
 
 	// 2) 编排组工作现场：租户级 .tako/orchestrations/<orchID>/workspace → 本项目 runtime/orchestrations/。
-	tenantRoot := tenantStorageRoot(r.root, p.TenantID)
+	tenantRoot := TenantStorageRoot(r.root, p.TenantID)
 	for _, orchID := range orchIDs {
 		src := filepath.Join(tenantRoot, ".tako", "orchestrations", orchID, "workspace")
 		if !dirExists(src) {
@@ -822,7 +822,7 @@ func writeProjectMigrationManifest(container string, m *projectMigrationManifest
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(filepath.Join(container, projectMigrationManifestName), b, 0o644)
+	return AtomicWriteFile(filepath.Join(container, projectMigrationManifestName), b, 0o644)
 }
 
 func readProjectMigrationManifest(container string) (*projectMigrationManifest, error) {
@@ -845,7 +845,7 @@ func writeMigrationMarker(dir string, m projectMigrationMarker) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(filepath.Join(dir, projectMigrationMarkerName), b, 0o644)
+	return AtomicWriteFile(filepath.Join(dir, projectMigrationMarkerName), b, 0o644)
 }
 
 func readMigrationMarker(dir string) (*projectMigrationMarker, error) {

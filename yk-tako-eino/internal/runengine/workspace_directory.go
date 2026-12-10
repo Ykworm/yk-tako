@@ -272,7 +272,7 @@ func (p *directoryProvider) PrepareGroup(ctx context.Context, g *GroupHandle) er
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.baselinePath(), b, 0o644)
+	return AtomicWriteFile(g.baselinePath(), b, 0o644)
 }
 
 // ── PrepareTask / RecoverTaskWork：工作现场 ──────────────────────────────────
@@ -508,7 +508,7 @@ func (p *directoryProvider) saveConflicts(g *GroupHandle, taskID string, conflic
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(g.conflictsPath(taskID), b, 0o644)
+	return AtomicWriteFile(g.conflictsPath(taskID), b, 0o644)
 }
 
 func (p *directoryProvider) loadConflicts(g *GroupHandle, taskID string) ([]directoryConflict, error) {
@@ -784,7 +784,7 @@ func writePublicationRecord(g *GroupHandle, path string, pub *directoryPublicati
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(path, b, 0o644)
+	return AtomicWriteFile(path, b, 0o644)
 }
 
 func readPublicationRecord(g *GroupHandle, epoch int64) (*directoryPublication, error) {
@@ -958,7 +958,7 @@ func (p *directoryProvider) applyPubEntry(g *GroupHandle, artRoot string, e *dir
 		if err := os.MkdirAll(filepath.Dir(projectPath), 0o755); err != nil {
 			return dirPubConflict, taskErrPublicationRecovery
 		}
-		if err := atomicWriteFile(projectPath, content, os.FileMode(e.Mode)); err != nil {
+		if err := AtomicWriteFile(projectPath, content, os.FileMode(e.Mode)); err != nil {
 			return dirPubConflict, taskErrPublicationRecovery
 		}
 		if err := os.Chmod(projectPath, os.FileMode(e.Mode)); err != nil {

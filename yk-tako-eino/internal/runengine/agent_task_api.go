@@ -27,7 +27,7 @@ func (s *Server) taskPlanEnv(ctx context.Context, p principal) (planEnv, error) 
 	if err != nil {
 		return planEnv{}, err
 	}
-	secrets, err := unsealSecretMap(cfg.Secrets)
+	secrets, err := UnsealSecretMap(cfg.Secrets)
 	if err != nil {
 		log.Printf("taskPlanEnv unseal tenant=%s: %v", p.TenantID, err)
 		return planEnv{}, err
@@ -46,45 +46,45 @@ func taskStoreErr(c *gin.Context, err error) bool {
 	var se *successorError
 	switch {
 	case errors.As(err, &pe):
-		writeEnvelope(c, http.StatusBadRequest, codePlanInvalid, "任务计划不合法", gin.H{"reason": pe.reason})
+		WriteEnvelope(c, http.StatusBadRequest, codePlanInvalid, "任务计划不合法", gin.H{"reason": pe.reason})
 	case errors.As(err, &wce):
-		writeEnvelope(c, http.StatusBadRequest, codeWorkspaceConfigInvalid, "工作区配置不合法", gin.H{"reason": wce.reason})
+		WriteEnvelope(c, http.StatusBadRequest, codeWorkspaceConfigInvalid, "工作区配置不合法", gin.H{"reason": wce.reason})
 	case errors.As(err, &se):
-		writeEnvelope(c, http.StatusBadRequest, codeSuccessorInvalid, "继任方案不合法", gin.H{"reason": se.reason})
+		WriteEnvelope(c, http.StatusBadRequest, codeSuccessorInvalid, "继任方案不合法", gin.H{"reason": se.reason})
 	case errors.Is(err, errPlanConflict):
-		writeEnvelope(c, http.StatusConflict, codePlanConflict, "这个创建键已经用于另一份计划", nil)
+		WriteEnvelope(c, http.StatusConflict, codePlanConflict, "这个创建键已经用于另一份计划", nil)
 	case errors.Is(err, errSuccessorRefused):
-		writeEnvelope(c, http.StatusConflict, codeSuccessorNotAllowed, "这个编排组现在不能创建继任组", nil)
+		WriteEnvelope(c, http.StatusConflict, codeSuccessorNotAllowed, "这个编排组现在不能创建继任组", nil)
 	case errors.Is(err, errHandoffMissing):
-		writeEnvelope(c, http.StatusNotFound, codeHandoffMissing, "找不到这次重规划交接", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeHandoffMissing, "找不到这次重规划交接", nil)
 	case errors.Is(err, errProjectLayoutUnmigrated):
-		writeEnvelope(c, http.StatusConflict, codeLayoutUnmigrated, "这个项目还需要迁移目录后才能使用", nil)
+		WriteEnvelope(c, http.StatusConflict, codeLayoutUnmigrated, "这个项目还需要迁移目录后才能使用", nil)
 	case errors.Is(err, errCreateSource):
-		writeEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeSessionMissing, "找不到这场会话", nil)
 	case errors.Is(err, errCreateWorkspace), errors.Is(err, ErrWorkspaceNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeWorkspaceMissing, "找不到这个项目", nil)
 	case errors.Is(err, errCreateAgent):
-		writeEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到执行者规格", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeAgentMissing, "找不到执行者规格", nil)
 	case errors.Is(err, errCreateModel):
-		writeEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
+		WriteEnvelope(c, http.StatusConflict, codeModelUnavailable, "这个工作区的模型还不可用", nil)
 	case errors.Is(err, errTaskNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeTaskMissing, "找不到这件任务", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeTaskMissing, "找不到这件任务", nil)
 	case errors.Is(err, errOrchNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeOrchMissing, "找不到这个编排组", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeOrchMissing, "找不到这个编排组", nil)
 	case errors.Is(err, errTaskNotStoppable):
-		writeEnvelope(c, http.StatusConflict, codeTaskFinished, "这件任务已经结束，不能停止", nil)
+		WriteEnvelope(c, http.StatusConflict, codeTaskFinished, "这件任务已经结束，不能停止", nil)
 	case errors.Is(err, errOrchNotStoppable):
-		writeEnvelope(c, http.StatusConflict, codeOrchFinished, "这个编排组已经结束，不能停止", nil)
+		WriteEnvelope(c, http.StatusConflict, codeOrchFinished, "这个编排组已经结束，不能停止", nil)
 	case errors.Is(err, errJobNotFound):
-		writeEnvelope(c, http.StatusNotFound, codeJobMissing, "找不到这条命令", nil)
+		WriteEnvelope(c, http.StatusNotFound, codeJobMissing, "找不到这条命令", nil)
 	case errors.Is(err, errJobNotStoppable):
-		writeEnvelope(c, http.StatusConflict, codeJobNotStoppable, "这条命令正在停止中，不能重复请求", nil)
+		WriteEnvelope(c, http.StatusConflict, codeJobNotStoppable, "这条命令正在停止中，不能重复请求", nil)
 	case errors.Is(err, errArtifactUnreadable):
-		writeEnvelope(c, http.StatusConflict, codeArtifactInvalid, "结果产物已不可读取", nil)
+		WriteEnvelope(c, http.StatusConflict, codeArtifactInvalid, "结果产物已不可读取", nil)
 	case errors.Is(err, errTaskNotRepublishable):
-		writeEnvelope(c, http.StatusConflict, codeTaskNotRepublishable, "这件任务现在不能重新发布", nil)
+		WriteEnvelope(c, http.StatusConflict, codeTaskNotRepublishable, "这件任务现在不能重新发布", nil)
 	case errors.Is(err, errTenantFull):
-		writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "同时在跑的任务已达上限，请稍后再试", nil)
+		WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "同时在跑的任务已达上限，请稍后再试", nil)
 	default:
 		return false
 	}
@@ -99,9 +99,9 @@ func taskStoreErr(c *gin.Context, err error) bool {
 //
 // 必填项在这里先判（111002），形状规则（长度、key 词法）归统一创建服务——只有一份校验。
 func (s *Server) postAgentTask(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
@@ -116,12 +116,12 @@ func (s *Server) postAgentTask(c *gin.Context) {
 		VerifyCommand   string `json:"verifyCommand"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if req.IdempotencyKey == "" || req.WorkspaceID == "" || req.SourceSessionID == "" ||
 		req.Content == "" || req.Agent == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、workspaceId、sourceSessionId、content、agent 都是必填", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、workspaceId、sourceSessionId、content、agent 都是必填", nil)
 		return
 	}
 	if s.rejectUnmigratedWorkspace(c, p, req.WorkspaceID) {
@@ -132,7 +132,7 @@ func (s *Server) postAgentTask(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	resp, err := s.store.CreateAgentTask(c.Request.Context(), p, CreateTaskCommand{
@@ -150,18 +150,18 @@ func (s *Server) postAgentTask(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", resp)
 }
 
 // postAgentOrchestration 创建固定 DAG 编排组（施工包 §4.2）。形状校验全在创建服务的
 // normalizeOrchestrationPlan（1–32 节点、key 词法、防环、恰好一个最终节点），handler 只拆请求体。
 func (s *Server) postAgentOrchestration(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
@@ -175,11 +175,11 @@ func (s *Server) postAgentOrchestration(c *gin.Context) {
 		VerifyCommand   string     `json:"verifyCommand"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if req.IdempotencyKey == "" || req.WorkspaceID == "" || req.SourceSessionID == "" || req.Goal == "" {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、workspaceId、sourceSessionId、goal 都是必填", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、workspaceId、sourceSessionId、goal 都是必填", nil)
 		return
 	}
 	if s.rejectUnmigratedWorkspace(c, p, req.WorkspaceID) {
@@ -190,7 +190,7 @@ func (s *Server) postAgentOrchestration(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	resp, err := s.store.CreateAgentOrchestration(c.Request.Context(), p, CreateOrchestrationCommand{
@@ -207,17 +207,17 @@ func (s *Server) postAgentOrchestration(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", resp)
 }
 
 // getAgentTask 读一件完整 Task（施工包 §4.3）。interrupted 在 store 层读侧派生。
 func (s *Server) getAgentTask(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetAgentTask(c.Request.Context(), p, c.Param("id"))
@@ -225,21 +225,21 @@ func (s *Server) getAgentTask(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // listWorkspaceAgentTasks 列本人项目下的 Task（施工包 §4.3：createdAt/id 倒序，V1 无游标）。
 func (s *Server) listWorkspaceAgentTasks(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
-	if sqliteDB(s.store.db) {
-		writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tasks": []any{}})
+	if SqliteDB(s.store.db) {
+		WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tasks": []any{}})
 		return
 	}
 	// sessionId 可选：非空时只看「本会话派发的」Task（doc/80）；空串 = 不限定。
@@ -248,17 +248,17 @@ func (s *Server) listWorkspaceAgentTasks(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tasks": views})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tasks": views})
 }
 
 // getAgentOrchestration 读组、节点、边与最终交付状态（施工包 §4.3）。
 func (s *Server) getAgentOrchestration(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetAgentOrchestration(c.Request.Context(), p, c.Param("id"))
@@ -266,10 +266,10 @@ func (s *Server) getAgentOrchestration(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }
 
 // stopTaskRun 是 task/group stop 落库后的收尾半：复用 run 停止链路（条件 UPDATE + 进程内取消）。
@@ -297,9 +297,9 @@ func (s *Server) stopTaskRun(ctx context.Context, runID RunID) {
 // 存储事务先翻任务行（submit 立即失效），提交后再 StopRun + 进程内取消；running 之外的
 // 状态没有 run 可停。
 func (s *Server) stopAgentTask(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	status, runID, err := s.store.StopAgentTask(c.Request.Context(), p, c.Param("id"))
@@ -307,13 +307,13 @@ func (s *Server) stopAgentTask(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if runID != "" {
 		s.stopTaskRun(c.Request.Context(), runID)
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"taskId": c.Param("id"), "status": status})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"taskId": c.Param("id"), "status": status})
 }
 
 // stopAgentOrchestration 停整组（施工包 §8.4）。
@@ -324,9 +324,9 @@ func (s *Server) stopAgentTask(c *gin.Context) {
 // 组内全部终态时当场落 cancelled（响应就是 cancelled）；还有 running 节点时回 cancelling，
 // running 的 run 在这里收尾（StopRun + 进程内取消），组状态由调度轮在收完后翻 cancelled。
 func (s *Server) stopAgentOrchestration(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	status, runIDs, err := s.store.StopAgentOrchestration(c.Request.Context(), p, c.Param("id"))
@@ -334,13 +334,13 @@ func (s *Server) stopAgentOrchestration(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	for _, runID := range runIDs {
 		s.stopTaskRun(c.Request.Context(), runID)
 	}
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", gin.H{"orchestrationId": c.Param("id"), "status": status})
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", gin.H{"orchestrationId": c.Param("id"), "status": status})
 }
 
 // postOrchestrationSuccessor 为一个原组创建继任编排组（doc/75 §4.1；施工包 §4.1/§7.2）。
@@ -353,9 +353,9 @@ func (s *Server) stopAgentOrchestration(c *gin.Context) {
 // 校验只有一份：形状、可行性、复用、预算与 DAG 全在 store 的创建服务里；handler 只判必填。
 // 原组未终态时 store 已持久化停止请求，running 节点的 run 在这里收尾（与停整组同一条链路）。
 func (s *Server) postOrchestrationSuccessor(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	var req struct {
@@ -376,11 +376,11 @@ func (s *Server) postOrchestrationSuccessor(c *gin.Context) {
 		Links         []planLink `json:"links"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadJSON, "请求格式不对", nil)
 		return
 	}
 	if req.IdempotencyKey == "" || req.Goal == "" || len(req.Tasks) == 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、goal、tasks 都是必填", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeBadInput, "idempotencyKey、goal、tasks 都是必填", nil)
 		return
 	}
 	env, err := s.taskPlanEnv(c.Request.Context(), p)
@@ -388,7 +388,7 @@ func (s *Server) postOrchestrationSuccessor(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	cmd := SuccessorCommand{
@@ -412,10 +412,10 @@ func (s *Server) postOrchestrationSuccessor(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusAccepted, codeOK, "", resp)
+	WriteEnvelope(c, http.StatusAccepted, codeOK, "", resp)
 }
 
 // getOrchestrationHandoff 读继任组的交接文件（施工包 §4.3）。
@@ -423,9 +423,9 @@ func (s *Server) postOrchestrationSuccessor(c *gin.Context) {
 //	200 {"code":0,"message":"","data":{"orchestrationId":"or_…","replanOf":"or_原组","replanDepth":1,"reuse":[…],"body":"…"}}
 //	404 117002 组不存在/不可见；404 117004 组在但没有重规划交接
 func (s *Server) getOrchestrationHandoff(c *gin.Context) {
-	p, ok := principalFrom(c)
+	p, ok := PrincipalFrom(c)
 	if !ok {
-		writeEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
+		WriteEnvelope(c, http.StatusUnauthorized, codeMissingToken, "请先登录", nil)
 		return
 	}
 	view, err := s.store.GetOrchestrationHandoff(c.Request.Context(), p, c.Param("id"))
@@ -433,8 +433,8 @@ func (s *Server) getOrchestrationHandoff(c *gin.Context) {
 		if taskStoreErr(c, err) {
 			return
 		}
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
-	writeEnvelope(c, http.StatusOK, codeOK, "", view)
+	WriteEnvelope(c, http.StatusOK, codeOK, "", view)
 }

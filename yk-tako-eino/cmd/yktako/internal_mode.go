@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/flow"
 )
 
 const (
@@ -21,10 +21,10 @@ const (
 
 // flowDriverStartup 与 launcher 共用 runengine 的类型和严格 parser，避免同一份
 // 启动身份在两个包里各自实现后产生校验差异。
-type flowDriverStartup = runengine.FlowRuntimeDriverStartup
+type flowDriverStartup = flow.FlowRuntimeDriverStartup
 
 func decodeFlowDriverStartup(r io.Reader) (flowDriverStartup, error) {
-	return runengine.ReadFlowRuntimeDriverStartup(r)
+	return flow.ReadFlowRuntimeDriverStartup(r)
 }
 
 // minimalInternalEnvironment 不复制 os.Environ。PATH/LANG/LC_ALL 固定，普通引擎
@@ -40,7 +40,7 @@ func minimalInternalEnvironment(mode string, source map[string]string) (map[stri
 	case flowHostMode:
 		return out, nil
 	case flowDriverMode:
-		for key, value := range runengine.FlowDriverBirthEnvironment(source) {
+		for key, value := range flow.FlowDriverBirthEnvironment(source) {
 			out[key] = value
 		}
 		for _, key := range []string{"TAKO_BUILD_ID", "TAKO_FLOW_ROLE_ADMIN_DSN", "TAKO_FLOW_WORKSPACE_ROOT"} {
@@ -132,7 +132,7 @@ func runInternalMode(
 	defer stop()
 	switch mode {
 	case flowHostMode:
-		err = runengine.RunFlowHost(stdin, stdout, stderr)
+		err = flow.RunFlowHost(stdin, stdout, stderr)
 	case flowDriverMode:
 		err = driver(ctx, startup)
 	case flowAgentMode:

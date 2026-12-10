@@ -511,7 +511,7 @@ func mediaLine(ref mediaRef, suffix string) string {
 // profileVision 读这场 run 装配进 ctx 的模型能力。
 // 没有 profile（启动自检、单测旁路）时用装配默认值 false：没标 vision 就不发图。
 func profileVision(ctx context.Context) bool {
-	p := profileFrom(ctx)
+	p := ProfileFrom(ctx)
 	if p == nil {
 		return false
 	}
@@ -562,7 +562,7 @@ func annotateMediaTokens(ctx context.Context, rows []ModelMessage, box *foldBox,
 	for i := range rows {
 		rows[i].MediaTokens = 0
 	}
-	p := profileFrom(ctx)
+	p := ProfileFrom(ctx)
 	if p == nil || !p.Vision || p.Provider != "deepseek" || resolve == nil {
 		return
 	}

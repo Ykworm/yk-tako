@@ -633,7 +633,7 @@ func installSkillCandidates(ctx context.Context, store *Store, mediaRoot, tenant
 			}
 			installed = append(installed, skillInstallEntry{
 				Name:         cand.Name,
-				Dependencies: skillDependencies(cand.Requires, tenantStorageRoot(mediaRoot, tenantID)),
+				Dependencies: skillDependencies(cand.Requires, TenantStorageRoot(mediaRoot, tenantID)),
 				Warnings:     []string{},
 			})
 		}
@@ -658,9 +658,9 @@ func (s *Server) installFromMultipart(c *gin.Context, p principal, target string
 
 	root := tenantSkillsRoot(s.mediaRoot, p.TenantID)
 	stageRoot := filepath.Join(root, ".staging")
-	stagingID, err := newRowID("")
+	stagingID, err := NewRowID("")
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	staging := filepath.Join(stageRoot, stagingID)
@@ -673,7 +673,7 @@ func (s *Server) installFromMultipart(c *gin.Context, p principal, target string
 	}
 	counter, err := NewCl100kCounter()
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	cands, err := findSkillCandidates(staging, counter, true, false)
@@ -689,7 +689,7 @@ func (s *Server) installFromMultipart(c *gin.Context, p principal, target string
 			}
 		}
 		if len(keep) == 0 {
-			writeEnvelope(c, http.StatusBadRequest, codeSkillPackageEmpty,
+			WriteEnvelope(c, http.StatusBadRequest, codeSkillPackageEmpty,
 				fmt.Sprintf("包里没有名为 %q 的技能", target), nil)
 			return
 		}
@@ -705,15 +705,15 @@ func (s *Server) installFromMultipart(c *gin.Context, p principal, target string
 		// 在这一步先判一次是给一个干净的错误；锁内还会再按同一口径查一遍（并发窗口）。
 		row, found, rerr := s.store.GetSkill(ctx, p.TenantID, target)
 		if rerr != nil {
-			internal(c, rerr)
+			InternalError(c, rerr)
 			return
 		}
 		if !found {
-			writeEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
+			WriteEnvelope(c, http.StatusNotFound, codeSkillMissing, "找不到这个技能", nil)
 			return
 		}
 		if row.Scope != "tenant" {
-			writeEnvelope(c, http.StatusConflict, codeSkillConflict, "系统技能只读，请复制到团队层再改", nil)
+			WriteEnvelope(c, http.StatusConflict, codeSkillConflict, "系统技能只读，请复制到团队层再改", nil)
 			return
 		}
 	}
@@ -727,7 +727,7 @@ func (s *Server) installFromMultipart(c *gin.Context, p principal, target string
 		status = http.StatusOK
 	}
 	s.publishSkillEvents(c.Request.Context(), p.TenantID, installed)
-	writeEnvelope(c, status, codeOK, "", skillInstallData{Installed: installed, Warnings: []string{}})
+	WriteEnvelope(c, status, codeOK, "", skillInstallData{Installed: installed, Warnings: []string{}})
 }
 
 // readSkillUpload 读 multipart 里的 file=*.zip / *.tar.gz，最多 10MB。
@@ -780,10 +780,10 @@ func formBool(c *gin.Context, key string) bool {
 func writeSkillWriteError(c *gin.Context, err error) {
 	var werr *skillWriteErr
 	if errors.As(err, &werr) {
-		writeEnvelope(c, werr.status, werr.code, werr.msg, werr.data)
+		WriteEnvelope(c, werr.status, werr.code, werr.msg, werr.data)
 		return
 	}
-	internal(c, err)
+	InternalError(c, err)
 }
 
 // postSkillsInstall 是 POST /api/skills/install（§6.1 / §6.5）：三种输入共用这一个端点。
@@ -850,7 +850,7 @@ func (s *Server) postSkillDelete(c *gin.Context) {
 		return
 	}
 	s.publishEvent(c.Request.Context(), p.TenantID, eventSkillsChanged, name)
-	writeEnvelope(c, http.StatusOK, codeOK, "", skillDeleteData{Status: "deleted"})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", skillDeleteData{Status: "deleted"})
 }
 
 // publishSkillEvents 给一批装好的技能各发一条 skills_changed（doc/52 D24）。

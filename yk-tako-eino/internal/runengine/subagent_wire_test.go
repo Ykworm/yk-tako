@@ -159,8 +159,8 @@ func TestDelegationToolWritesWireUnderSessionDir(t *testing.T) {
 		Root:       filepath.Join(root, "tenants", tenant, "workspaces", "w_1"),
 		TenantRoot: filepath.Join(root, "tenants", tenant),
 	}
-	ctx := withWorkspace(context.Background(), ref)
-	ctx = withJournalTarget(ctx, journalTarget{runID: "r_wire", epoch: 1})
+	ctx := WithWorkspace(context.Background(), ref)
+	ctx = withJournalTarget(ctx, JournalTarget{RunID: "r_wire", Epoch: 1})
 	table := newAgentModelTable("deepseek/flash", nil)
 	table.set("researcher-fix", agentModelEntry{ref: "deepseek/flash"})
 	ctx = withAgentModelTable(ctx, table)
@@ -209,7 +209,7 @@ func TestDelegationToolWritesWireUnderSessionDir(t *testing.T) {
 func TestDelegationToolInterruptSkipsTerminal(t *testing.T) {
 	root := t.TempDir()
 	tenant := "ten_1"
-	ctx := withWorkspace(context.Background(), WorkspaceRef{
+	ctx := WithWorkspace(context.Background(), WorkspaceRef{
 		TenantID: tenant, SessionID: "s_half",
 		Root:       filepath.Join(root, "tenants", tenant, "sessions", "s_half"),
 		TenantRoot: filepath.Join(root, "tenants", tenant),
@@ -234,7 +234,7 @@ func TestDelegationToolInterruptSkipsTerminal(t *testing.T) {
 func TestDelegationToolErrorTextWritesTerminal(t *testing.T) {
 	root := t.TempDir()
 	tenant := "ten_1"
-	ctx := withWorkspace(context.Background(), WorkspaceRef{
+	ctx := WithWorkspace(context.Background(), WorkspaceRef{
 		TenantID: tenant, SessionID: "s_err",
 		Root:       filepath.Join(root, "tenants", tenant, "sessions", "s_err"),
 		TenantRoot: filepath.Join(root, "tenants", tenant),

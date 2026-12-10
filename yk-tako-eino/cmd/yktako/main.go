@@ -18,6 +18,7 @@ import (
 
 	"github.com/Ykworm/yk-tako-mem/calllog"
 	"github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/components/tool"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -25,6 +26,7 @@ import (
 	"yk-tako-eino/internal/app"
 	"yk-tako-eino/internal/config"
 	"yk-tako-eino/internal/dialogue"
+	"yk-tako-eino/internal/flow"
 	"yk-tako-eino/internal/observability"
 	"yk-tako-eino/internal/runengine"
 )
@@ -70,12 +72,12 @@ func (a modelRegistryResolver) Build(ctx context.Context, cacheKey, ref string, 
 	}, nil
 }
 
-func (a modelRegistryResolver) ResolveFlowRoute(env map[string]string, ref string) (runengine.FlowResolvedModel, error) {
+func (a modelRegistryResolver) ResolveFlowRoute(env map[string]string, ref string) (flow.FlowResolvedModel, error) {
 	resolved, err := config.ResolveFlowModelWithRef(config.Env(env), ref)
 	if err != nil {
-		return runengine.FlowResolvedModel{}, err
+		return flow.FlowResolvedModel{}, err
 	}
-	return runengine.FlowResolvedModel{
+	return flow.FlowResolvedModel{
 		Ref: resolved.Ref, ModelID: resolved.ModelID, Protocol: string(resolved.Provider.Protocol),
 		BaseURL: resolved.Provider.BaseURL, APIKey: resolved.Provider.APIKey,
 	}, nil
@@ -216,7 +218,7 @@ func main() {
 	migrateProjectLayout := flag.Bool("migrate-project-layout", false, "offline project container layout migration: content/ + runtime/ split (doc/76 §8); stop all engine replicas first; does not start HTTP/worker/consumer")
 	migrateProjectID := flag.String("migrate-project-id", "", "with -migrate-project-layout, migrate only this workspace id (default: every project, at most 32 per run)")
 	flowMigrateV2 := flag.Bool("flow-migrate-v2", false, "offline Flow v2 schema migration; stop every engine replica first; does not load models or connect Redis")
-	flowConfirmDiscard := flag.Bool(runengine.FlowV2ConfirmDiscardFlag, false, "with -flow-migrate-v2, explicitly discard nonempty v1 Flow tables after dependency checks")
+	flowConfirmDiscard := flag.Bool(flow.FlowV2ConfirmDiscardFlag, false, "with -flow-migrate-v2, explicitly discard nonempty v1 Flow tables after dependency checks")
 	flowAttestExecution := flag.String("flow-attest-host-cleared", "", "offline operator command: attest that this execution's foreign host process tree is empty")
 	flowAttestHost := flag.String("host", "", "persisted host_id of the foreign Driver instance")
 	flowAttestBoot := flag.String("boot", "", "persisted boot_id of the foreign Driver instance")
@@ -244,7 +246,7 @@ func main() {
 	// 离线 Flow schema 迁移与普通引擎装配完全分离：只连 PG，不加载模型、不连
 	// Redis、不起 Worker/HTTP。非空 v1 数据必须由操作者显式确认丢弃。
 	if *flowConfirmDiscard && !*flowMigrateV2 {
-		fmt.Fprintf(os.Stderr, "-%s 只能和 -flow-migrate-v2 一起用\n", runengine.FlowV2ConfirmDiscardFlag)
+		fmt.Fprintf(os.Stderr, "-%s 只能和 -flow-migrate-v2 一起用\n", flow.FlowV2ConfirmDiscardFlag)
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -258,7 +260,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := runengine.RunFlowV2HostClearanceCommand(ctx, *pgDSN, os.Getenv("TAKO_FLOW_ROLE_ADMIN_DSN"), wsAbs, *flowAttestExecution, *flowAttestHost, *flowAttestBoot, *flowAttestPGID, *flowClearanceReason, *flowConfirmClearance); err != nil {
+		if err := flow.RunFlowV2HostClearanceCommand(ctx, *pgDSN, os.Getenv("TAKO_FLOW_ROLE_ADMIN_DSN"), wsAbs, *flowAttestExecution, *flowAttestHost, *flowAttestBoot, *flowAttestPGID, *flowClearanceReason, *flowConfirmClearance); err != nil {
 			log.Fatalf("Flow host clearance: %v", err)
 		}
 		fmt.Printf("Flow execution %s Driver death and host clearance recorded\n", *flowAttestExecution)
@@ -352,7 +354,7 @@ func main() {
 		if err := sqlDB.PingContext(context.Background()); err != nil {
 			log.Fatalf("rebuild-dialogue-retrieval pg ping: %v", err)
 		}
-		if err := runengine.MigrateSchema(context.Background(), db, hooks); err != nil {
+		if err := app.Migrate(context.Background(), db, hooks); err != nil {
 			log.Fatalf("rebuild-dialogue-retrieval migrate: %v", err)
 		}
 		if err := dialogue.RunDialogueRebuild(context.Background(), db, cfg); err != nil {
@@ -696,8 +698,10 @@ func main() {
 		app.WireDialogueHTTP(srv, store, dialogueStore)
 	}
 	srv.SetTaskInputTimeout(*taskInputTimeout)
+	// ts 提到外层：拆包第 1 拆后 flow 装配段（同在 !durable 下）要给它挂 flow 对账钩子。
+	var ts *runengine.TaskScheduler
 	if !*durable {
-		ts := runengine.NewTaskScheduler(store, worker, *taskInterval)
+		ts = runengine.NewTaskScheduler(store, worker, *taskInterval)
 		srv.AttachTaskScheduler(ts)
 		if *taskInterval > 0 {
 			stopTask := ts.Start(ctx)
@@ -726,7 +730,7 @@ func main() {
 	// Dynamic Workflow / Flow v2（doc/92 施工包 §11/§14）：真实 PG Store、进程
 	// adapter、sandbox、build identity 与启动对账在监听前完成。任何依赖缺失都
 	// fail closed，不能留下一个声称支持 Flow、实际只会积压 queued 行的 HTTP 进程。
-	var flowRuntime *runengine.FlowV2Runtime
+	var flowRuntime *flow.FlowV2Runtime
 	var cancelFlow context.CancelFunc
 	var stopFlow func()
 	var flowCtx context.Context
@@ -741,7 +745,12 @@ func main() {
 				log.Fatalf("TAKO_FLOW_WORKSPACE_ROOT must match -workspace (%s)", wsAbs)
 			}
 		}
-		flowRuntime, err = assembleFlowRuntime(store, flowRuntimeOptions{
+		// 拆包第 1 拆：flow 的 Store/Handlers 在此装配（SetFlowStopGrace 须在 NewStore
+		// 动态读生效前对 core Store 调用；Attach* 把 flow 实现注入 core 的钩子）。
+		store.SetFlowStopGrace(*flowStopGrace)
+		flowStore := flow.NewStore(store)
+		ts.AttachFlowReconcile(flowStore.ReconcilePendingResultPublish)
+		flowRuntime, err = assembleFlowRuntime(flowStore, flowRuntimeOptions{
 			Interval: *flowInterval, MaxDrivers: *flowMaxDrivers, Heartbeat: *flowHeartbeat,
 			Lease: *flowLease, DrainTimeout: *flowDrainTimeout, StopGrace: *flowStopGrace,
 			CallStorageBytes: *flowCallStorage, ExecutionStorageBytes: *flowExecutionStorage,
@@ -761,15 +770,20 @@ func main() {
 		if err := flowRuntime.ReconcileStartup(ctx); err != nil {
 			log.Fatalf("flow startup reconciliation: %v", err)
 		}
-		if err := attachFlowRuntime(srv, flowRuntime); err != nil {
-			log.Fatalf("flow HTTP attachment: %v", err)
-		}
+		flowHandlers := flow.NewHandlers(flowStore, store, flowRuntime, tenantModels)
+		srv.AttachFlowPlanning(flowHandlers.EnsureFlowRuntime, flowHandlers.AssembleFlowPlanningRun,
+			flowStore.FlowRepairStartFlowReceipts, flow.WriteFlowErr)
+		srv.AttachFlowMounts(flowHandlers.AssembleFlowMounts,
+			func() (tool.BaseTool, error) { return flow.NewStartFlowTool(flowHandlers) },
+			func() (tool.BaseTool, error) { return flow.NewReadFlowTool(flowHandlers) })
+		srv.AttachFlowRoutes(flowHandlers.RegisterRoutes)
+		srv.AttachFlowAcceptance(flow.FlowAcceptanceConfigured)
 		// Flow 联网审批 SSE 旁路（95-flow-net-hitl）：Driver 是 PG-only，引擎轮询 pending
 		// 行转 Redis 事件流，前端才能弹审批卡。终态收口器同形态并列：run 收场/行缺失的
 		// pending 审批删行并补发 resolved(flow_ended)，前端掉卡。
-		stopNetRelay := store.RunFlowNetApprovalRelay(ctx)
+		stopNetRelay := flowStore.RunFlowNetApprovalRelay(ctx)
 		_ = stopNetRelay
-		stopNetFinalizer := store.RunFlowNetApprovalFinalizer(ctx)
+		stopNetFinalizer := flowStore.RunFlowNetApprovalFinalizer(ctx)
 		_ = stopNetFinalizer
 		flowCtx, cancelFlow = context.WithCancel(context.Background())
 	} else {
@@ -815,7 +829,7 @@ func main() {
 	case <-ctx.Done():
 		// 收到信号先异步启动 Drain，并等到 Claim 准入关闭，再停 HTTP。若先
 		// Shutdown，排空开始前仍可能继续 Claim，旧 build 会拿到新任务。
-		var drainReports <-chan runengine.FlowDrainReport
+		var drainReports <-chan flow.FlowDrainReport
 		var claimStopped <-chan struct{}
 		if flowRuntime != nil {
 			drainReports, claimStopped = beginFlowDrain(flowRuntime, *flowDrainTimeout+2*(*flowStopGrace)+15*time.Second)

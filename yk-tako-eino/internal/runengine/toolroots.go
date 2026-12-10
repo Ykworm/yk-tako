@@ -43,7 +43,7 @@ var reservedToolNames = map[string]bool{"bash": true, "sh": true, "env": true}
 
 // tenantToolsRoot 是工具根：`<workspace>/tenants/<tid>/tools`。
 func tenantToolsRoot(workspaceRoot, tenantID string) string {
-	return filepath.Join(tenantStorageRoot(workspaceRoot, tenantID), "tools")
+	return filepath.Join(TenantStorageRoot(workspaceRoot, tenantID), "tools")
 }
 
 // toolBody 是列表与上传响应里的一行。字段序是契约（doc/52 §6.1）：
@@ -129,7 +129,7 @@ func (s *Server) getTools(c *gin.Context) {
 		return
 	}
 	root := tenantToolsRoot(s.mediaRoot, p.TenantID)
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tools": listTools(root)})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tools": listTools(root)})
 }
 
 // postTools 是 POST /api/tools：multipart `name` + `file`，同名即覆盖。
@@ -147,77 +147,77 @@ func (s *Server) postTools(c *gin.Context) {
 	fh, err := c.FormFile("file")
 	if err != nil {
 		if strings.Contains(err.Error(), "too large") {
-			writeEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
+			WriteEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
 				fmt.Sprintf("工具文件超过上限（%d 字节）", toolMaxBytes), nil)
 			return
 		}
-		writeEnvelope(c, http.StatusBadRequest, codeToolBadInput, "请用 multipart 上传 name 与 file", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeToolBadInput, "请用 multipart 上传 name 与 file", nil)
 		return
 	}
 	name := strings.TrimSpace(c.PostForm("name"))
 	if msg := toolNameProblem(name); msg != "" {
-		writeEnvelope(c, http.StatusBadRequest, codeToolBadInput, msg, nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeToolBadInput, msg, nil)
 		return
 	}
 	if fh.Size > toolMaxBytes {
-		writeEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
+		WriteEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
 			fmt.Sprintf("工具文件超过上限（%d 字节）", toolMaxBytes), nil)
 		return
 	}
 	f, err := fh.Open()
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(f, toolMaxBytes+1))
 	_ = f.Close()
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	if len(data) > toolMaxBytes {
-		writeEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
+		WriteEnvelope(c, http.StatusRequestEntityTooLarge, codeToolTooLarge,
 			fmt.Sprintf("工具文件超过上限（%d 字节）", toolMaxBytes), nil)
 		return
 	}
 	if len(data) == 0 {
-		writeEnvelope(c, http.StatusBadRequest, codeToolBadInput, "上传的文件是空的", nil)
+		WriteEnvelope(c, http.StatusBadRequest, codeToolBadInput, "上传的文件是空的", nil)
 		return
 	}
 	_, _, _, maxBytes, err := s.store.TenantQuota(ctx, p.TenantID)
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	release, err := s.store.ReserveStorage(ctx, p.TenantID, int64(len(data)), maxBytes, func() int64 {
-		return directoryBytes(tenantStorageRoot(s.mediaRoot, p.TenantID))
+		return directoryBytes(TenantStorageRoot(s.mediaRoot, p.TenantID))
 	})
 	if errors.Is(err, errStorageQuota) {
-		writeEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
+		WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 		return
 	}
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	defer release()
 
 	// 落 staging：直接写目标目录 = 某场 run 可能 exec 到写了一半的文件。
 	root := tenantToolsRoot(s.mediaRoot, p.TenantID)
-	stageID, err := newRowID("")
+	stageID, err := NewRowID("")
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	stage := filepath.Join(root, ".staging", stageID)
 	execPath := filepath.Join(stage, "bin", name)
 	if err := os.MkdirAll(filepath.Dir(execPath), 0o755); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	defer os.RemoveAll(stage)
 	if err := os.WriteFile(execPath, data, 0o755); err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	// 锁内只搬目录：旧前缀进 `.trash/<name>-<ts>`，再把 staging rename 到位。
@@ -231,12 +231,12 @@ func (s *Server) postTools(c *gin.Context) {
 		return os.Rename(stage, filepath.Join(root, name))
 	})
 	if err != nil {
-		internal(c, err)
+		InternalError(c, err)
 		return
 	}
 	s.publishEvent(ctx, p.TenantID, eventToolsChanged, name)
 	body, _ := readToolEntry(root, name)
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tool": body})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"tool": body})
 }
 
 // deleteTool 是 DELETE /api/tools/:name：前缀目录移进 `.trash`。
@@ -267,5 +267,5 @@ func (s *Server) deleteTool(c *gin.Context) {
 		return
 	}
 	s.publishEvent(ctx, p.TenantID, eventToolsChanged, name)
-	writeEnvelope(c, http.StatusOK, codeOK, "", gin.H{"status": "deleted"})
+	WriteEnvelope(c, http.StatusOK, codeOK, "", gin.H{"status": "deleted"})
 }

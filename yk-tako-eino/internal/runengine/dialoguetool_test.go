@@ -107,7 +107,7 @@ func TestSearchDialogueToolReplies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wrapped := wrapToolErrors(tl)
+		wrapped := WrapToolErrors(tl)
 		got := invokeTool(t, wrapped, `{"query":"发布窗口"}`)
 		if !strings.HasPrefix(got, "错误：") {
 			t.Fatalf("错误回注应带「错误：」前缀: %q", got)

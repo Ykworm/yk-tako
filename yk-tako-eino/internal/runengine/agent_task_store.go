@@ -22,7 +22,7 @@ import (
 )
 
 // nowUTC 是终态时间戳的统一取法（UTC，与 PG now() 同轴）。
-func nowUTC() time.Time { return time.Now().UTC() }
+func NowUTC() time.Time { return time.Now().UTC() }
 
 // planEnv 是创建服务的环境注入：模型 ref 校验需要租户模型注册表，而 Store 不持有它——
 // HTTP 侧从 RuntimeConfigRecord 现读组装，工具侧从 RunProfile.Resolver 走，各自封成闭包传入。
@@ -106,7 +106,7 @@ func (s *Store) CreateAgentOrchestration(ctx context.Context, p principal, cmd C
 	}
 	for _, t := range plan.Tasks {
 		ref := strings.TrimSpace(t.ModelRef)
-		if ref == "" || isInheritRef(ref) || env.resolveModel == nil {
+		if ref == "" || IsInheritRef(ref) || env.resolveModel == nil {
 			continue
 		}
 		if err := env.resolveModel(ctx, ref); err != nil {
@@ -162,14 +162,14 @@ func (s *Store) CreateAgentOrchestration(ctx context.Context, p principal, cmd C
 			return qerr
 		}
 
-		orchID, err := newRowID("or_")
+		orchID, err := NewRowID("or_")
 		if err != nil {
 			return err
 		}
 		taskIDs := make(map[string]string, len(plan.Tasks))
 		rows := make([]AgentTask, 0, len(plan.Tasks))
 		for _, t := range plan.Tasks {
-			id, err := newRowID("at_")
+			id, err := NewRowID("at_")
 			if err != nil {
 				return err
 			}
@@ -194,7 +194,7 @@ func (s *Store) CreateAgentOrchestration(ctx context.Context, p principal, cmd C
 			WorkspaceMode: plan.storageMode(), VerifyCommand: plan.VerifyCommand,
 		}
 		if err := tx.Create(&orch).Error; err != nil {
-			if isUniqueViolation(err) {
+			if IsUniqueViolation(err) {
 				// 并发同键：唯一索引只留一个胜者。败者回读胜者行比对计划——同计划 = 幂等成功。
 				var winner AgentOrchestration
 				if rerr := tx.Where("tenant_id = ? AND source_session_id = ? AND idempotency_key = ?",
@@ -281,7 +281,7 @@ func taskViewFrom(t AgentTask, alive map[string]bool, ws *taskWorkspaceView) age
 		Content: t.Content, Agent: t.AgentName, ModelRef: t.ModelRef,
 		PlanCheckpoint: t.PlanCheckpoint, CreatedRevision: t.CreatedRevision,
 		WorkspaceID: t.WorkspaceID, Status: t.Status,
-		Result:         parseTaskResult(t.Result),
+		Result:         ParseTaskResult(t.Result),
 		ResultRevision: t.ResultRevision,
 		CreatedAt:      t.CreatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt, UpdatedAt: t.UpdatedAt,
 		Workspace: ws,
@@ -498,7 +498,7 @@ func (s *Store) StopAgentTask(ctx context.Context, p principal, id string) (stri
 			return nil
 		case agentTaskStatusPending, agentTaskStatusReady, agentTaskStatusBlocked, agentTaskStatusPublishing:
 			if err := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", id, t.Status).
-				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": nowUTC()}).Error; err != nil {
+				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": NowUTC()}).Error; err != nil {
 				return err
 			}
 			status = agentTaskStatusCancelled
@@ -508,7 +508,7 @@ func (s *Store) StopAgentTask(ctx context.Context, p principal, id string) (stri
 				runID = RunID(*t.CurrentRunID)
 			}
 			if err := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", id, agentTaskStatusRunning).
-				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": nowUTC()}).Error; err != nil {
+				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": NowUTC()}).Error; err != nil {
 				return err
 			}
 			status = agentTaskStatusCancelled
@@ -553,14 +553,14 @@ func (s *Store) stopOrchestrationCore(ctx context.Context, id string) (string, [
 		}
 		tenantID = o.TenantID
 		switch o.Status {
-		case orchStatusSucceeded, orchStatusFailed, orchStatusCancelled:
+		case OrchStatusSucceeded, orchStatusFailed, orchStatusCancelled:
 			return errOrchNotStoppable
 		}
 		if o.Status == orchStatusActive || o.Status == orchStatusPreparing || o.Status == orchStatusWaitingPrevious {
 			if err := tx.Model(&AgentTask{}).
 				Where("orchestration_id = ? AND status IN ?", id,
 					[]string{agentTaskStatusPending, agentTaskStatusReady, agentTaskStatusBlocked, agentTaskStatusPublishing}).
-				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": nowUTC()}).Error; err != nil {
+				Updates(map[string]any{"status": agentTaskStatusCancelled, "finished_at": NowUTC()}).Error; err != nil {
 				return err
 			}
 		}

@@ -230,7 +230,7 @@ func (s *Store) SeedAgentDefaults(ctx context.Context, dir string) error {
 			return err
 		}
 		if len(found) == 0 {
-			id, err := newRowID("ad_")
+			id, err := NewRowID("ad_")
 			if err != nil {
 				return err
 			}
@@ -284,7 +284,7 @@ func (s *Store) ListEffectiveAgents(ctx context.Context, tenantID, userID, kind 
 		if _, ok := byName[row.Name]; !ok {
 			names = append(names, row.Name)
 		}
-		byName[row.Name] = effectiveFromTenant(row)
+		byName[row.Name] = EffectiveFromTenant(row)
 	}
 	sort.Strings(names)
 	out := make([]EffectiveAgent, 0, len(names))
@@ -294,7 +294,7 @@ func (s *Store) ListEffectiveAgents(ctx context.Context, tenantID, userID, kind 
 	return out, nil
 }
 
-func effectiveFromTenant(row TenantAgent) EffectiveAgent {
+func EffectiveFromTenant(row TenantAgent) EffectiveAgent {
 	source := row.Source
 	if source == "" {
 		if row.DefaultID != "" {
@@ -394,7 +394,7 @@ func (s *Store) ResolveRunAgent(ctx context.Context, tenantID, userID, id string
 	if err == nil {
 		if row, nerr := s.TenantAgentByName(ctx, tenantID, def.Name); nerr == nil {
 			if row.Visibility == "tenant" || row.CreatedBy == userID {
-				return effectiveFromTenant(row), nil
+				return EffectiveFromTenant(row), nil
 			}
 		} else if !errors.Is(nerr, ErrAgentNotFound) {
 			return EffectiveAgent{}, nerr
@@ -412,7 +412,7 @@ func (s *Store) ResolveRunAgent(ctx context.Context, tenantID, userID, id string
 	if err != nil {
 		return EffectiveAgent{}, err
 	}
-	return effectiveFromTenant(row), nil
+	return EffectiveFromTenant(row), nil
 }
 
 // EffectiveSubagentSpecs 把有效子代理收成装载器认得的四态规格。没配策略就是继承。
@@ -423,12 +423,12 @@ func (s *Store) EffectiveSubagentSpecs(ctx context.Context, tenantID, userID str
 	}
 	out := make([]AgentSpec, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, specFromEffective(row))
+		out = append(out, SpecFromEffective(row))
 	}
 	return out, nil
 }
 
-func specFromEffective(row EffectiveAgent) AgentSpec {
+func SpecFromEffective(row EffectiveAgent) AgentSpec {
 	spec := AgentSpec{
 		Name: row.Name, Description: row.Description, Model: row.ModelRef, Prompt: row.Spec,
 	}
@@ -474,7 +474,7 @@ func (s *Store) ListAgents(ctx context.Context, tenantID, userID string) ([]Tena
 }
 
 func (s *Store) CreateAgent(ctx context.Context, row TenantAgent) (TenantAgent, error) {
-	id, err := newRowID("ag_")
+	id, err := NewRowID("ag_")
 	if err != nil {
 		return TenantAgent{}, err
 	}
@@ -484,7 +484,7 @@ func (s *Store) CreateAgent(ctx context.Context, row TenantAgent) (TenantAgent, 
 		row.Visibility = "private"
 	}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
-		if isUniqueViolation(err) {
+		if IsUniqueViolation(err) {
 			return TenantAgent{}, ErrAgentExists
 		}
 		return TenantAgent{}, err
@@ -495,7 +495,7 @@ func (s *Store) CreateAgent(ctx context.Context, row TenantAgent) (TenantAgent, 
 func (s *Store) InsertAgents(ctx context.Context, rows []TenantAgent) ([]TenantAgent, error) {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for i := range rows {
-			id, err := newRowID("ag_")
+			id, err := NewRowID("ag_")
 			if err != nil {
 				return err
 			}
@@ -505,7 +505,7 @@ func (s *Store) InsertAgents(ctx context.Context, rows []TenantAgent) ([]TenantA
 				rows[i].Visibility = "private"
 			}
 			if err := tx.Create(&rows[i]).Error; err != nil {
-				if isUniqueViolation(err) {
+				if IsUniqueViolation(err) {
 					return ErrAgentExists
 				}
 				return err
@@ -527,7 +527,7 @@ func (s *Store) UpdateAgent(ctx context.Context, row TenantAgent) error {
 			"skill_policy": row.SkillPolicy,
 			"visibility":   row.Visibility, "source": row.Source, "default_id": row.DefaultID,
 		})
-	if isUniqueViolation(res.Error) {
+	if IsUniqueViolation(res.Error) {
 		return ErrAgentExists
 	}
 	if res.Error != nil {
@@ -571,11 +571,11 @@ func (s *Store) TenantTeamInstructions(ctx context.Context, tenantID string) (st
 // teamInstructionsFor 取当前上下文的租户团队规范（拼进系统提示用）。
 //
 // 空串 = 这段上下文没有租户身份（旁路调用）或该租户没配团队规范。
-func (s *Store) teamInstructionsFor(ctx context.Context) string {
+func (s *Store) TeamInstructionsFor(ctx context.Context) string {
 	tenantID := ""
 	if ref, ok := workspaceFrom(ctx); ok && ref.TenantID != "" {
 		tenantID = ref.TenantID
-	} else if p, ok := principalFromCtx(ctx); ok && p.TenantID != "" {
+	} else if p, ok := PrincipalFromCtx(ctx); ok && p.TenantID != "" {
 		tenantID = p.TenantID
 	}
 	if tenantID == "" {
@@ -593,7 +593,7 @@ func (s *Store) teamInstructionsFor(ctx context.Context) string {
 //
 // 形态：标题 + 正文 + 空行。**明确标成「租户规范」而不是「记忆」**——它是管理员配的
 // 租户系统提示材料，与 user/workspace 两值记忆轴无关（doc/65 §6.1）。
-func teamInstructionsSection(text string) string {
+func TeamInstructionsSection(text string) string {
 	if text == "" {
 		return ""
 	}
@@ -671,7 +671,7 @@ SELECT COUNT(*) FROM users u
 			return tx.Model(&TenantInvitation{}).Where("id = ?", inv.ID).
 				Updates(map[string]any{"role": role, "token_hash": hash, "expires_at": inv.ExpiresAt}).Error
 		}
-		id, err := newRowID("in_")
+		id, err := NewRowID("in_")
 		if err != nil {
 			return err
 		}
@@ -797,11 +797,11 @@ func (s *Store) RegisterByInvite(ctx context.Context, email, hash, invID string)
 		if inv.Status != "pending" || inv.Email != email || time.Now().After(inv.ExpiresAt) {
 			return ErrInviteInvalid
 		}
-		uid, err := newRowID("u_")
+		uid, err := NewRowID("u_")
 		if err != nil {
 			return err
 		}
-		tid, err := newRowID("t_")
+		tid, err := NewRowID("t_")
 		if err != nil {
 			return err
 		}
@@ -812,7 +812,7 @@ func (s *Store) RegisterByInvite(ctx context.Context, email, hash, invID string)
 		}
 		user = User{ID: uid, Email: email, PasswordHash: hash, CreatedAt: now}
 		if err := tx.Create(&user).Error; err != nil {
-			if isUniqueViolation(err) {
+			if IsUniqueViolation(err) {
 				return ErrEmailTaken
 			}
 			return err

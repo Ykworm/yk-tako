@@ -109,7 +109,7 @@ type searchHistoryInput struct {
 // workspace 是截断落盘的作业根（H3，doc/21 §3.2「截断落盘」）：两模式出口共用同一落盘助手。
 func newSearchHistoryTool(store *Store, workspace string) (tool.BaseTool, error) {
 	return utils.InferTool("search_history", searchHistoryDesc, func(ctx context.Context, in searchHistoryInput) (string, error) {
-		box := noteBoxFrom(ctx)
+		box := NoteBoxFrom(ctx)
 		if box == nil {
 			return "", errors.New("search_history 工具缺 run 上下文（noteBox 无 session/run）")
 		}
@@ -162,7 +162,7 @@ func newSearchHistoryTool(store *Store, workspace string) (tool.BaseTool, error)
 		for i, w := range words {
 			patterns[i] = ilikePattern(w)
 		}
-		hits, err := store.searchRunlog(ctx, box.session, box.run, roles, patterns, limit)
+		hits, err := store.searchRunlog(ctx, box.session, box.Run, roles, patterns, limit)
 		if err != nil {
 			return "", err
 		}
@@ -199,7 +199,7 @@ func spillSearchResult(ctx context.Context, workspace string, box *noteBox, full
 func spillNote(ctx context.Context, workspace string, box *noteBox, subdir, full string) (string, bool) {
 	kind := strings.TrimPrefix(subdir, ".tako/")
 	physDir, relDir := runtimeOutputDir(ctx, workspace, kind)
-	name := fmt.Sprintf("%s_%d.md", box.run, box.tickSpill())
+	name := fmt.Sprintf("%s_%d.md", box.Run, box.tickSpill())
 	fullPath, err := resolveInWorkspace(physDir, name)
 	if err != nil {
 		log.Printf("spillNote: resolve %s/%s: %v", relDir, name, err)
