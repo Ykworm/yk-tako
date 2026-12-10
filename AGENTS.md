@@ -271,6 +271,7 @@ npm run build                     # vue-tsc -b && vite build
 
 - 单元测试不打模型，不需要 API Key。
 - 大任务交付前跑 `go test ./internal/runengine` + `go vet ./internal/runengine` + 子仓库 `go test ./...`；改前端再加 `npm run typecheck` 与 `npm run build`。
+- 收尾还要跑 `scripts/check-package-size.sh`（行数机械闸：单文件 ≤1200 行、全仓非测试净增 ≤400，豁免清单 `scripts/package-size-exemptions.tsv`），与 `scripts/check-master-plan.sh` / `scripts/check-doc-layout.sh` 并列。
 - **改了契约字节**（端点的请求/响应/帧格式/业务码）→ 额外跑活体验收：
   ```bash
   # 起一个隔离引擎（别拿开发库当靶子），起法见 scripts/acceptance/README.md

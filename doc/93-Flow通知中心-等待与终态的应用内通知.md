@@ -6,7 +6,7 @@
 > 2026-11-26 按 doc/92 恢复翻案重写销账：不再有引擎内 `continue`，也不再有 Flow 级预算 `failed`／`flow_failed`。等待通知在 **abandon／接手**（看板 Task 关联，或 `start_flow(recoveryOf=…)` 成功）的受理事务里机械 resolved；「去会话处理」只跳来源会话，不销账。本期挂钩只发 `waiting_user`／`succeeded`。
 > 前置真源：[doc/92](92-动态工作流Flow-项目进程与用户触发恢复.md) 的状态词表与单写者规则、[doc/40](40-响应信封统一.md) 的信封与业务码规则、[doc/46](46-变更同步与事件通道.md) 的租户级事件流。
 > 与 doc/92 的关系：doc/92 定义「状态怎么翻转、谁写」，本文定义「翻转时怎么告诉用户」。通知行与状态翻转**同一笔 PG 事务**写入。doc/92 的施工包已包含本文后端挂钩；通知中心前端的最终收口仍按另一 chat 的所有权单独确认。
-> 代码落点：`yk-tako-eino/internal/runengine/flow_v2_store.go`（通知存储与同事务挂钩）、`flow_api.go`（通知端点）、`flow_v2_runtime.go`／`flow_v2_store.go`（接手与放弃销账）、`web/src/FlowNotifications.vue`、`web/src/App.vue`、`web/src/flowApi.ts`、`web/src/mutation.ts`、`scripts/acceptance/flow_notifications_live.sh`。详见第 8 节。
+> 代码落点：`yk-tako-eino/internal/flow/flow_v2_store.go`（通知存储与同事务挂钩）、`internal/flow/flow_api.go`（通知端点）、`internal/flow/flow_v2_runtime.go`／`flow_v2_store.go`（接手与放弃销账）、`web/src/FlowNotifications.vue`、`web/src/App.vue`、`web/src/flowApi.ts`、`web/src/mutation.ts`、`scripts/acceptance/flow_notifications_live.sh`。详见第 8 节。
 > 本文不自行宣布服务版本号，也不把示例 JSON 当作已验收字节。
 
 ## 0. 一句话
