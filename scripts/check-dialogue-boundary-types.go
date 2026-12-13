@@ -1,10 +1,14 @@
 //go:build ignore
 
-// 批次 1（doc/104 §4.8）：用 go/types 扫 internal/dialogue 的生产代码与测试，
+// 批次 1（doc/104 §4.8）：用 go/types 扫域包的生产代码与测试，
 // 禁止 runengine.Store / Server / Worker 出现在任何类型位置（参数、返回值、结构体
 // 字段、变量、别名——go/types 解析后的真实类型，AST 文本匹配抓不到的别名/嵌入也逃不掉）。
 //
-// 做法：`go list -export -json -test` 拿到 dialogue 包（含测试变体）全部依赖的导出
+// 用法：`go run scripts/check-dialogue-boundary-types.go [域目录名...]`
+// （相对 yk-tako-eino/internal 的目录名；不给参数 = 只扫 dialogue，与文件名同源的旧行为）。
+// runengine 结构重组第 1 步起，check-package-boundaries.sh 传 `dialogue media` 两个域。
+//
+// 做法：`go list -export -json -test` 拿到目标包（含测试变体）全部依赖的导出
 // 数据文件，用 go/importer 的 gc 导出数据查找器喂给 go/types 做完整类型检查，
 // 再遍历类型图找 banned 具名类型。只依赖标准库，离线可跑。
 package main
@@ -25,7 +29,13 @@ import (
 	"strings"
 )
 
-const dialoguePkgPath = "yk-tako-eino/internal/dialogue"
+// targetPkgs 是本次要扫的域（相对 internal 的目录名）；命令行参数覆盖默认的 dialogue。
+func targetPkgs() []string {
+	if len(os.Args) > 1 {
+		return os.Args[1:]
+	}
+	return []string{"dialogue"}
+}
 
 var bannedPattern = regexp.MustCompile(`\brunengine\.(Store|Server|Worker)\b`)
 
@@ -48,8 +58,16 @@ func main() {
 		einoRoot = "."
 	}
 
-	// 1. go list -export -json -test -deps：本包（含测试变体）与全部依赖的导出数据。
-	cmd := exec.Command("go", "list", "-export", "-json", "-test", "-deps", "./internal/dialogue")
+	// 1. go list -export -json -test -deps：目标包（含测试变体）与全部依赖的导出数据。
+	pkgs := targetPkgs()
+	patterns := make([]string, 0, len(pkgs))
+	wanted := map[string]bool{}
+	for _, name := range pkgs {
+		patterns = append(patterns, "./internal/"+name)
+		wanted["yk-tako-eino/internal/"+name] = true
+	}
+	listArgs := append([]string{"list", "-export", "-json", "-test", "-deps"}, patterns...)
+	cmd := exec.Command("go", listArgs...)
 	cmd.Dir = einoRoot
 	out, err := cmd.Output()
 	if err != nil {
@@ -76,12 +94,12 @@ func main() {
 		}
 		// 测试增强变体的 ImportPath 带「 […test]」后缀；`.test` 主程序不扫。
 		base := strings.SplitN(entry.ImportPath, " ", 2)[0]
-		if base == dialoguePkgPath && !strings.HasSuffix(entry.ImportPath, ".test") {
+		if wanted[base] && !strings.HasSuffix(entry.ImportPath, ".test") {
 			variants = append(variants, &entry)
 		}
 	}
 	if len(variants) == 0 {
-		fmt.Fprintln(os.Stderr, "找不到 dialogue 包（go list -test 无结果）")
+		fmt.Fprintf(os.Stderr, "找不到目标包（go list -test 无结果）: %s\n", strings.Join(pkgs, " "))
 		os.Exit(2)
 	}
 
@@ -101,10 +119,10 @@ func main() {
 		fail += checkVariant(einoRoot, v, imp)
 	}
 	if fail > 0 {
-		fmt.Fprintf(os.Stderr, "FAIL: dialogue 出现 banned 具名类型 %d 处\n", fail)
+		fmt.Fprintf(os.Stderr, "FAIL: %s 出现 banned 具名类型 %d 处\n", strings.Join(pkgs, " / "), fail)
 		os.Exit(1)
 	}
-	fmt.Println("OK: go/types 扫描 dialogue 生产代码与测试，无 *Store/*Server/*Worker")
+	fmt.Printf("OK: go/types 扫描 %s 生产代码与测试，无 *Store/*Server/*Worker\n", strings.Join(pkgs, " / "))
 }
 
 func checkVariant(root string, v *listEntry, imp types.Importer) int {

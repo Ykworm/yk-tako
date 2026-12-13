@@ -38,7 +38,7 @@ func TestBashFenceSkillRoots(t *testing.T) {
 
 	// ② use_skill 登记后：读成功
 	ctx := withSkillBox(context.Background(), newSkillBox())
-	skillBoxFrom(ctx).add("demo", skillDir)
+	skillBoxFrom(ctx).Add("demo", skillDir)
 	out2, _ := runBash(ctx, root, "cat "+main, 10*time.Second, true)
 	if !strings.Contains(out2, "DEMO-BODY-MARKER-42") {
 		t.Fatalf("登记过的技能根应能读，得到 %q", out2)
@@ -69,45 +69,3 @@ func TestBashFenceSkillRoots(t *testing.T) {
 	}
 }
 
-// 出站开、入站不开（D37）；extra 根按真实路径写进 profile，且只挂 file-read*。
-func TestSandboxProfileNetworkAndExtraRoots(t *testing.T) {
-	skillDir, err := os.MkdirTemp("/tmp", "tako-prof-")
-	if err != nil {
-		t.Skipf("造不出 /tmp 下的技能目录：%v", err)
-	}
-	defer os.RemoveAll(skillDir)
-	realSkill, err := filepath.EvalSymlinks(skillDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	profile := sandboxProfile("/tmp/tako-root", []string{skillDir}, nil)
-	if !strings.Contains(profile, "(allow network-outbound)\n") {
-		t.Error("profile 缺 network-outbound")
-	}
-	if strings.Contains(profile, "network-inbound") {
-		t.Error("profile 不该开 network-inbound")
-	}
-	if !strings.Contains(profile, `(allow file-read* (subpath "/private/etc/ssl"))`) {
-		t.Error("profile 缺 /private/etc/ssl（curl 起手要读 openssl.cnf 与 CA 包）")
-	}
-	if !strings.Contains(profile, `(allow file-read* (subpath "`+realSkill+`"))`) {
-		t.Errorf("技能根没按真实路径写进 profile:\n%s", profile)
-	}
-	if strings.Contains(profile, `file-write* (subpath "`+realSkill+`")`) {
-		t.Error("技能根不该带写权限")
-	}
-}
-
-// skillReadRoots：没盒子 = 空；有盒子 = 逐条根。
-func TestSkillReadRoots(t *testing.T) {
-	if got := skillReadRoots(context.Background()); got != nil {
-		t.Errorf("无盒 ctx 得到 %v", got)
-	}
-	ctx := withSkillBox(context.Background(), newSkillBox())
-	skillBoxFrom(ctx).add("demo", "/ws/skills/demo")
-	got := skillReadRoots(ctx)
-	if len(got) != 1 || got[0] != "/ws/skills/demo" {
-		t.Errorf("got %v", got)
-	}
-}

@@ -39,8 +39,9 @@ func TestTaskToolSurfaces(t *testing.T) {
 
 	s := newTestStore(t, testLease, testTTL)
 	w := &Worker{store: s, tools: all}
-	execTools := w.agentTaskExecutorBase(ctx, nil)
-	if st := w.agentTaskSubmitTool(); st != nil {
+	orch := &Orchestration{store: s, worker: w}
+	execTools := orch.agentTaskExecutorBase(ctx, nil)
+	if st := orch.agentTaskSubmitTool(); st != nil {
 		execTools = append(execTools, st)
 	}
 	exec := gotNames(execTools)
@@ -63,14 +64,14 @@ func TestTaskToolSurfaces(t *testing.T) {
 	// 白名单档不裁交付口：coder 就是 tools: 白名单，submit_task_result 若留在基座里会被
 	// resolveToolPool 裁掉，执行者永远交不出结果（result_not_submitted）。保留名跳过 + 装配后补。
 	listed := []string{"read_text_file", taskSubmitToolName}
-	pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &listed}, w.agentTaskExecutorBase(ctx, nil))
+	pool, err := ResolveToolPool(ctx, AgentSpec{Tools: &listed}, orch.agentTaskExecutorBase(ctx, nil))
 	if err != nil {
 		t.Fatalf("白名单写了保留名 submit_task_result 不该报未知名: %v", err)
 	}
 	if len(pool) != 1 {
 		t.Fatalf("白名单过滤后只该剩 read_text_file（submit 由装配追加），got %d", len(pool))
 	}
-	pool = append(pool, w.agentTaskSubmitTool())
+	pool = append(pool, orch.agentTaskSubmitTool())
 	if !gotNames(pool)["submit_task_result"] {
 		t.Fatal("白名单规格的最终池里没有 submit_task_result")
 	}
@@ -106,9 +107,9 @@ func TestTaskToolSurfaces(t *testing.T) {
 func TestSubmitTaskResultErrorAsResult(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
-	w := &Worker{store: s}
+	orch := &Orchestration{store: s, worker: &Worker{store: s}}
 	var submit tool.InvokableTool
-	if st := w.agentTaskSubmitTool(); st != nil {
+	if st := orch.agentTaskSubmitTool(); st != nil {
 		info, err := st.Info(ctx)
 		if err != nil {
 			t.Fatalf("Info: %v", err)

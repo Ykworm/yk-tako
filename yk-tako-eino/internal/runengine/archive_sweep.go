@@ -6,7 +6,6 @@ package runengine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -260,33 +259,6 @@ func sweepSubagentFiles(root string, ttl time.Duration, now time.Time) int64 {
 	return n
 }
 
-func subagentWireExpired(path string, ttl time.Duration, now time.Time) (bool, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return false, err
-	}
-	lines := dropPartialTail(splitJSONL(b))
-	if len(lines) == 0 {
-		return false, nil
-	}
-	var term wireTerminal
-	if json.Unmarshal(lines[len(lines)-1], &term) == nil && term.Type == "terminal" {
-		finished, err := parseWireTime(term.FinishedAt)
-		if err != nil {
-			return false, nil
-		}
-		return finished.Add(ttl).Before(now), nil
-	}
-	var meta wireMetadata
-	if json.Unmarshal(lines[0], &meta) != nil || meta.Type != "metadata" {
-		return false, nil
-	}
-	created, err := parseWireTime(meta.CreatedAt)
-	if err != nil {
-		return false, nil
-	}
-	return created.Add(ttl).Before(now), nil
-}
 
 func (w *Worker) startArchiveSweeper() {
 	if w == nil || w.store == nil || w.archiveTTL <= 0 {

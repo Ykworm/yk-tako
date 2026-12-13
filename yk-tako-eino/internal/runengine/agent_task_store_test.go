@@ -12,6 +12,7 @@
 package runengine
 
 import (
+	"time"
 	"context"
 	"errors"
 	"fmt"
@@ -87,7 +88,7 @@ func mkTwoLayerCmd(wsID string, sessID SessionID, key string) CreateOrchestratio
 // claimOne 领取组里恰一件 ready Task（断言恰好一件）。
 func claimOne(t *testing.T, s *Store, orchID string) agentTaskClaim {
 	t.Helper()
-	claims, err := s.ClaimReadyInGroup(context.Background(), orchID)
+	claims, err := s.Orch().ClaimReadyInGroup(context.Background(), orchID)
 	if err != nil {
 		t.Fatalf("ClaimReadyInGroup: %v", err)
 	}
@@ -100,7 +101,7 @@ func claimOne(t *testing.T, s *Store, orchID string) agentTaskClaim {
 // claimAll 领取组里所有能领的 ready Task（组容量内）。
 func claimAll(t *testing.T, s *Store, orchID string) []agentTaskClaim {
 	t.Helper()
-	claims, err := s.ClaimReadyInGroup(context.Background(), orchID)
+	claims, err := s.Orch().ClaimReadyInGroup(context.Background(), orchID)
 	if err != nil {
 		t.Fatalf("ClaimReadyInGroup: %v", err)
 	}
@@ -147,11 +148,11 @@ func setRunStatus(t *testing.T, s *Store, runID RunID, status string) {
 func submitOK(t *testing.T, s *Store, taskID string, runID RunID, epoch int64) int {
 	t.Helper()
 	ctx := context.Background()
-	work, _, err := s.prepareTaskWork(ctx, taskID)
+	work, _, err := s.Orch().PrepareTaskWork(ctx, taskID)
 	if err != nil {
 		t.Fatalf("prepareTaskWork: %v", err)
 	}
-	rev, err := s.SubmitTaskResult(ctx, taskID, runID, epoch, TaskResult{Summary: "完成"}, work.Root)
+	rev, err := s.Orch().SubmitTaskResult(ctx, taskID, runID, epoch, TaskResult{Summary: "完成"}, work.Root)
 	if err != nil {
 		t.Fatalf("SubmitTaskResult: %v", err)
 	}
@@ -168,14 +169,14 @@ func TestAgentTaskCreateIdempotency(t *testing.T) {
 
 	cmd := CreateTaskCommand{IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "写一份摘要", Agent: "researcher"}
-	r1, err := s.CreateAgentTask(ctx, testOwner, cmd, planEnv{})
+	r1, err := s.Orch().CreateAgentTask(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("CreateAgentTask: %v", err)
 	}
 	if r1.Status != agentTaskStatusReady || r1.CurrentRunID != "" {
 		t.Fatalf("初始状态 = %+v，要 ready + 空 run", r1)
 	}
-	r2, err := s.CreateAgentTask(ctx, testOwner, cmd, planEnv{})
+	r2, err := s.Orch().CreateAgentTask(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("同键同计划重试失败: %v", err)
 	}
@@ -191,7 +192,7 @@ func TestAgentTaskCreateIdempotency(t *testing.T) {
 
 	other := cmd
 	other.Content = "改主意了，写另一份"
-	if _, err := s.CreateAgentTask(ctx, testOwner, other, planEnv{}); !errors.Is(err, errPlanConflict) {
+	if _, err := s.Orch().CreateAgentTask(ctx, testOwner, other, planEnv{}); !errors.Is(err, errPlanConflict) {
 		t.Fatalf("同键不同计划 err = %v, want errPlanConflict", err)
 	}
 }
@@ -204,7 +205,7 @@ func TestAgentTaskCreatePublishesEvents(t *testing.T) {
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
 
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -254,13 +255,13 @@ func TestAgentTaskCreateValidation(t *testing.T) {
 
 	badAgent := CreateTaskCommand{IdempotencyKey: "k", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "x", Agent: "ghost"}
-	if _, err := s.CreateAgentTask(ctx, testOwner, badAgent, planEnv{}); !errors.Is(err, errCreateAgent) {
+	if _, err := s.Orch().CreateAgentTask(ctx, testOwner, badAgent, planEnv{}); !errors.Is(err, errCreateAgent) {
 		t.Fatalf("未知执行者 err = %v, want errCreateAgent", err)
 	}
 
 	badWS := CreateTaskCommand{IdempotencyKey: "k", WorkspaceID: "ws_别的", SourceSessionID: sessID,
 		Content: "x", Agent: "researcher"}
-	if _, err := s.CreateAgentTask(ctx, testOwner, badWS, planEnv{}); !errors.Is(err, errCreateWorkspace) {
+	if _, err := s.Orch().CreateAgentTask(ctx, testOwner, badWS, planEnv{}); !errors.Is(err, errCreateWorkspace) {
 		t.Fatalf("项目不符 err = %v, want errCreateWorkspace", err)
 	}
 
@@ -271,7 +272,7 @@ func TestAgentTaskCreateValidation(t *testing.T) {
 	}
 	deleted := CreateTaskCommand{IdempotencyKey: "k", WorkspaceID: other, SourceSessionID: otherSess,
 		Content: "x", Agent: "researcher"}
-	if _, err := s.CreateAgentTask(ctx, testOwner, deleted, planEnv{}); !errors.Is(err, errCreateSource) {
+	if _, err := s.Orch().CreateAgentTask(ctx, testOwner, deleted, planEnv{}); !errors.Is(err, errCreateSource) {
 		t.Fatalf("已删会话 err = %v, want errCreateSource", err)
 	}
 }
@@ -283,7 +284,7 @@ func TestAgentTaskPromoteBlockAdvance(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -315,7 +316,7 @@ func TestAgentTaskPromoteBlockAdvance(t *testing.T) {
 	}
 	submitOK(t, s, claimA.TaskID, claimA.RunID, claimA.Epoch)
 	setRunStatus(t, s, claimA.RunID, "complete")
-	if err := s.ReconcileRun(ctx, claimA.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, claimA.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := taskStatus(t, s, byKey["A"].ID); st != agentTaskStatusSucceeded {
@@ -329,7 +330,7 @@ func TestAgentTaskPromoteBlockAdvance(t *testing.T) {
 	// B 失败（run error → 对账 → failed + task_failed 通知）。
 	claimB := pickClaim(t, claims, "B")
 	setRunStatus(t, s, claimB.RunID, "error")
-	if err := s.ReconcileRun(ctx, claimB.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, claimB.RunID); err != nil {
 		t.Fatal(err)
 	}
 	stB, codeB := taskStatus(t, s, byKey["B"].ID)
@@ -337,7 +338,7 @@ func TestAgentTaskPromoteBlockAdvance(t *testing.T) {
 		t.Fatalf("B = %s/%s, want failed/run_error", stB, codeB)
 	}
 	// blocked 传播：C 是 B 的直接后代 → blocked/dependency_failed。
-	n, err := s.PropagateBlockedTasks(ctx)
+	n, err := s.Orch().PropagateBlockedTasks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +377,7 @@ func TestAgentTaskPromoteAfterAllParentsSucceed(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,11 +395,11 @@ func TestAgentTaskPromoteAfterAllParentsSucceed(t *testing.T) {
 		c := pickClaim(t, claims, key)
 		submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
 		setRunStatus(t, s, c.RunID, "complete")
-		if err := s.ReconcileRun(ctx, c.RunID); err != nil {
+		if err := s.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, err := s.PromoteReadyTasks(ctx); err != nil || n != 1 {
+	if n, err := s.Orch().PromoteReadyTasks(ctx); err != nil || n != 1 {
 		t.Fatalf("promote n=%d err=%v, want 1", n, err)
 	}
 	if st, _ := taskStatus(t, s, byKey["C"].ID); st != agentTaskStatusReady {
@@ -429,11 +430,11 @@ func TestAgentTaskGroupCap(t *testing.T) {
 		cmd.Links = append(cmd.Links, planLink{Parent: fmt.Sprintf("t%d", i), Child: "final"})
 	}
 	cmd.Tasks = append(cmd.Tasks, planTask{Key: "final", Content: "汇总", Agent: "researcher"})
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	first, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +442,7 @@ func TestAgentTaskGroupCap(t *testing.T) {
 		t.Fatalf("第一轮领 %d 件, want %d", len(first), orchestrationConcurrencyIsolated)
 	}
 	// 活数未降：再领为空。
-	more, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	more, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,10 +452,10 @@ func TestAgentTaskGroupCap(t *testing.T) {
 	// 一件成功收尾：活数 1 → budget 1。
 	submitOK(t, s, first[0].TaskID, first[0].RunID, first[0].Epoch)
 	setRunStatus(t, s, first[0].RunID, "complete")
-	if err := s.ReconcileRun(ctx, first[0].RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, first[0].RunID); err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	second, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,11 +476,11 @@ func TestAgentTaskSharedGroupSerial(t *testing.T) {
 		cmd.Links = append(cmd.Links, planLink{Parent: fmt.Sprintf("t%d", i), Child: "final"})
 	}
 	cmd.Tasks = append(cmd.Tasks, planTask{Key: "final", Content: "汇总", Agent: "researcher"})
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	first, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +488,7 @@ func TestAgentTaskSharedGroupSerial(t *testing.T) {
 		t.Fatalf("shared 组首轮领 %d 件, want %d", len(first), orchestrationConcurrencyShared)
 	}
 	// 活数未降：再领为空。
-	more, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	more, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,10 +498,10 @@ func TestAgentTaskSharedGroupSerial(t *testing.T) {
 	// 一件收尾：budget 回到 1。
 	submitOK(t, s, first[0].TaskID, first[0].RunID, first[0].Epoch)
 	setRunStatus(t, s, first[0].RunID, "complete")
-	if err := s.ReconcileRun(ctx, first[0].RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, first[0].RunID); err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+	second, err := s.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +523,7 @@ func TestAgentTaskClaimRaceTwoStores(t *testing.T) {
 		cmd.Links = append(cmd.Links, planLink{Parent: fmt.Sprintf("t%d", i), Child: "final"})
 	}
 	cmd.Tasks = append(cmd.Tasks, planTask{Key: "final", Content: "汇总", Agent: "researcher"})
-	orch, err := s1.CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
+	orch, err := s1.Orch().CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +535,7 @@ func TestAgentTaskClaimRaceTwoStores(t *testing.T) {
 		wg.Add(1)
 		go func(st *Store) {
 			defer wg.Done()
-			claims, err := st.ClaimReadyInGroup(ctx, orch.OrchestrationID)
+			claims, err := st.Orch().ClaimReadyInGroup(ctx, orch.OrchestrationID)
 			if err != nil {
 				t.Errorf("claim: %v", err)
 				return
@@ -567,7 +568,7 @@ func TestAgentTaskSubmitValidation(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "写报告", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -575,7 +576,7 @@ func TestAgentTaskSubmitValidation(t *testing.T) {
 	}
 	c := claimOne(t, s, resp.OrchestrationID)
 	// 真实执行链在领取后准备工作现场；提交校验与固化都在这个现场里。
-	work, _, err := s.prepareTaskWork(ctx, c.TaskID)
+	work, _, err := s.Orch().PrepareTaskWork(ctx, c.TaskID)
 	if err != nil {
 		t.Fatalf("prepareTaskWork: %v", err)
 	}
@@ -587,7 +588,7 @@ func TestAgentTaskSubmitValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "  "}, root); !errors.Is(err, errSubmitBad) {
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "  "}, root); !errors.Is(err, errSubmitBad) {
 		t.Fatalf("空 summary err = %v, want errSubmitBad", err)
 	}
 	bad := []TaskArtifact{
@@ -597,12 +598,12 @@ func TestAgentTaskSubmitValidation(t *testing.T) {
 		{Path: "out", Kind: "x"}, // 目录不行
 	}
 	for _, a := range bad {
-		_, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "s", Artifacts: []TaskArtifact{a}}, root)
+		_, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "s", Artifacts: []TaskArtifact{a}}, root)
 		if !errors.Is(err, errArtifactBad) {
 			t.Fatalf("artifact %q err = %v, want errArtifactBad", a.Path, err)
 		}
 	}
-	rev1, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
+	rev1, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
 		TaskResult{Summary: "好了", Artifacts: []TaskArtifact{{Path: "out/report.md", Kind: "report"}}}, root)
 	if err != nil {
 		t.Fatalf("合法提交失败: %v", err)
@@ -611,30 +612,30 @@ func TestAgentTaskSubmitValidation(t *testing.T) {
 		t.Fatalf("首次 revision = %d, want 1", rev1)
 	}
 	// 同代同字节重提：幂等回原 revision。
-	rev1b, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
+	rev1b, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
 		TaskResult{Summary: "好了", Artifacts: []TaskArtifact{{Path: "out/report.md", Kind: "report"}}}, root)
 	if err != nil || rev1b != rev1 {
 		t.Fatalf("幂等重提 = %d, %v; want %d, nil", rev1b, err, rev1)
 	}
 	// 改字节 → revision 2。
-	rev2, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "改好了"}, root)
+	rev2, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "改好了"}, root)
 	if err != nil || rev2 != 2 {
 		t.Fatalf("改字节重提 = %d, %v; want 2", rev2, err)
 	}
 	// 旧 epoch（接管令牌落后）拒绝。
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch+1, TaskResult{Summary: "未来代"}, root); !errors.Is(err, errSubmitStale) {
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch+1, TaskResult{Summary: "未来代"}, root); !errors.Is(err, errSubmitStale) {
 		t.Fatalf("未来 epoch err = %v, want errSubmitStale", err)
 	}
 	// run 已定稿（complete）后再提交 → stale。
 	setRunStatus(t, s, c.RunID, "complete")
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "迟到的提交"}, root); !errors.Is(err, errSubmitStale) {
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "迟到的提交"}, root); !errors.Is(err, errSubmitStale) {
 		t.Fatalf("run 定稿后提交 err = %v, want errSubmitStale", err)
 	}
 	// Task 已 cancelled 后提交 → not_running。
-	if _, _, err := s.StopAgentTask(ctx, testOwner, c.TaskID); err != nil {
+	if _, _, err := s.Orch().StopAgentTask(ctx, testOwner, c.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "x"}, root); !errors.Is(err, errSubmitNotRunning) {
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch, TaskResult{Summary: "x"}, root); !errors.Is(err, errSubmitNotRunning) {
 		t.Fatalf("取消后提交 err = %v, want errSubmitNotRunning", err)
 	}
 }
@@ -648,7 +649,7 @@ func TestAgentTaskReconcileVerdicts(t *testing.T) {
 	ctx := context.Background()
 
 	mkTask := func(key string) (string, RunID) {
-		resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+		resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 			IdempotencyKey: key, WorkspaceID: wsID, SourceSessionID: sessID, Content: "件 " + key, Agent: "researcher",
 		}, planEnv{})
 		if err != nil {
@@ -661,7 +662,7 @@ func TestAgentTaskReconcileVerdicts(t *testing.T) {
 	// complete + 无提交。
 	taskID, runID := mkTask("k1")
 	setRunStatus(t, s, runID, "complete")
-	if err := s.ReconcileRun(ctx, runID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, runID); err != nil {
 		t.Fatal(err)
 	}
 	if st, code := taskStatus(t, s, taskID); st != agentTaskStatusFailed || code != taskErrResultNotSubmit {
@@ -671,7 +672,7 @@ func TestAgentTaskReconcileVerdicts(t *testing.T) {
 		t.Fatalf("task_failed 通知 = %d, want 1", got)
 	}
 	// 重复对账同一 run：幂等，通知不重复。
-	if err := s.ReconcileRun(ctx, runID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, runID); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.count(t, &AgentNotification{}, "task_id = ?", taskID); got != 1 {
@@ -681,7 +682,7 @@ func TestAgentTaskReconcileVerdicts(t *testing.T) {
 	// stopped → cancelled（取消不写通知）。
 	taskID2, runID2 := mkTask("k2")
 	setRunStatus(t, s, runID2, "stopped")
-	if err := s.ReconcileRun(ctx, runID2); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, runID2); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := taskStatus(t, s, taskID2); st != agentTaskStatusCancelled {
@@ -693,12 +694,12 @@ func TestAgentTaskReconcileVerdicts(t *testing.T) {
 
 	// running（租约未过）不动。
 	_, runID3 := mkTask("k3")
-	if err := s.ReconcileRun(ctx, runID3); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, runID3); err != nil {
 		t.Fatal(err)
 	}
 
 	// 普通聊天 run（不是 Task）对账是 no-op。
-	if err := s.ReconcileRun(ctx, "r_不存在的run"); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, "r_不存在的run"); err != nil {
 		t.Fatalf("非 Task run 对账报错: %v", err)
 	}
 }
@@ -710,7 +711,7 @@ func TestAgentTaskMissedEndRunReconcile(t *testing.T) {
 	s1, dsn := newTestStoreWithDSN(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s1, "researcher")
 	ctx := context.Background()
-	resp, err := s1.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s1.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "跨进程收尾", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -722,14 +723,14 @@ func TestAgentTaskMissedEndRunReconcile(t *testing.T) {
 	// s1 没有 ReconcileRun——崩溃点。
 
 	s2 := secondStore(t, dsn, s1.workspaceRoot)
-	if err := s2.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s2.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := taskStatus(t, s2, c.TaskID); st != agentTaskStatusSucceeded {
 		t.Fatalf("B 进程对账后 = %s, want succeeded", st)
 	}
 	// 失败路径的补偿：另一组，run error 后由 B 对账，通知恰好一条（重复对账也不加）。
-	resp2, err := s1.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp2, err := s1.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k2", WorkspaceID: wsID, SourceSessionID: sessID, Content: "跨进程失败", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -737,10 +738,10 @@ func TestAgentTaskMissedEndRunReconcile(t *testing.T) {
 	}
 	c2 := claimOne(t, s1, resp2.OrchestrationID)
 	setRunStatus(t, s1, c2.RunID, "error")
-	if err := s2.ReconcileRun(ctx, c2.RunID); err != nil {
+	if err := s2.Orch().ReconcileRun(ctx, c2.RunID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s2.ReconcileRun(ctx, c2.RunID); err != nil {
+	if err := s2.Orch().ReconcileRun(ctx, c2.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if got := s2.count(t, &AgentNotification{}, "task_id = ?", c2.TaskID); got != 1 {
@@ -756,14 +757,14 @@ func TestAgentTaskFailClaimedRun(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "装配会失败的一件", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := claimOne(t, s, resp.OrchestrationID)
-	if err := s.FailClaimedTaskRun(ctx, c.RunID, "执行者规格不存在"); err != nil {
+	if err := s.Orch().FailClaimedTaskRun(ctx, c.RunID, "执行者规格不存在"); err != nil {
 		t.Fatal(err)
 	}
 	if st, code := taskStatus(t, s, c.TaskID); st != agentTaskStatusFailed || code != taskErrAssemblyFailed {
@@ -783,7 +784,7 @@ func TestAgentTaskFailClaimedRun(t *testing.T) {
 	if got := s.count(t, &AgentNotification{}, "task_id = ?", c.TaskID); got != 1 {
 		t.Fatalf("task_failed 通知 = %d, want 1", got)
 	}
-	if err := s.FailClaimedTaskRun(ctx, c.RunID, "重复收尾"); err != nil {
+	if err := s.Orch().FailClaimedTaskRun(ctx, c.RunID, "重复收尾"); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.count(t, &AgentNotification{}, "task_id = ?", c.TaskID); got != 1 {
@@ -798,7 +799,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, idleSess := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: idleSess, Content: "交付一件", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -820,7 +821,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	}
 	mk := func(key string, sess SessionID) string {
 		t.Helper()
-		if err := s.insertNotificationTx(s.db, AgentNotification{
+		if err := s.Orch().InsertNotificationTx(s.db, AgentNotification{
 			TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
 			ReceiverSessionID: sess, Kind: NotifKindTaskFailed, DedupKey: "task_failed:starve:" + key,
 			Status: notifStatusPending,
@@ -838,7 +839,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	}
 	idleID := mk("idle", idleSess)
 	// 已终止的复核通知（组 active 但 plan_hold=false）与会话忙无关：它进来只为被标 consumed。
-	if err := s.insertNotificationTx(s.db, AgentNotification{
+	if err := s.Orch().InsertNotificationTx(s.db, AgentNotification{
 		TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
 		ReceiverSessionID: busySess, Kind: NotifKindPlanReviewRequired,
 		DedupKey: "plan_review_required:starve", Status: notifStatusPending,
@@ -850,8 +851,8 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ts := &TaskScheduler{store: s}
-	ids := ts.pendingNotificationIDs(ctx)
+	ts := NewTaskScheduler(s, nil, time.Hour)
+	ids := ts.PendingNotificationIDs(ctx)
 	if len(ids) != 2 {
 		t.Fatalf("候选 = %v, want 空闲会话的通知 + 已终止的复核", ids)
 	}
@@ -862,7 +863,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	if !got[idleID] || !got[review.ID] {
 		t.Fatalf("候选 = %v, want 含 %s 与 %s", ids, idleID, review.ID)
 	}
-	if launch := ts.claimNotification(ctx, review.ID); launch != nil {
+	if launch := ts.ClaimNotification(ctx, review.ID); launch != nil {
 		t.Fatalf("已终止的复核还被认领成 run")
 	}
 	if st, _ := notifStatus(t, s, review.ID); st != notifStatusConsumed {
@@ -870,7 +871,7 @@ func TestAgentTaskNotificationBusyNoStarvation(t *testing.T) {
 	}
 	// 忙会话释放后回到候选里；仍按 created_at 取前 8 条，不丢行。
 	setRunStatus(t, s, "r_starve_busy", "complete")
-	ids = ts.pendingNotificationIDs(ctx)
+	ids = ts.PendingNotificationIDs(ctx)
 	if len(ids) != 8 {
 		t.Fatalf("释放后候选 = %d 条, want 8（上限）", len(ids))
 	}
@@ -886,7 +887,7 @@ func TestAgentTaskOrchFinishedFailedGroupConsumed(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "失败组", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -896,7 +897,7 @@ func TestAgentTaskOrchFinishedFailedGroupConsumed(t *testing.T) {
 		orchStatusFailed, resp.OrchestrationID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := s.insertNotificationTx(s.db, AgentNotification{
+	if err := s.Orch().InsertNotificationTx(s.db, AgentNotification{
 		TenantID: testOwner.TenantID, OrchestrationID: resp.OrchestrationID,
 		ReceiverSessionID: sessID, Kind: NotifKindOrchFinished,
 		DedupKey: "orchestration_finished:failed", Status: notifStatusPending,
@@ -907,8 +908,8 @@ func TestAgentTaskOrchFinishedFailedGroupConsumed(t *testing.T) {
 	if err := s.db.Where("dedup_key = ?", "orchestration_finished:failed").Take(&n).Error; err != nil {
 		t.Fatal(err)
 	}
-	ts := &TaskScheduler{store: s}
-	if launch := ts.claimNotification(ctx, n.ID); launch != nil {
+	ts := NewTaskScheduler(s, nil, time.Hour)
+	if launch := ts.ClaimNotification(ctx, n.ID); launch != nil {
 		t.Fatalf("失败组还被认领成交付")
 	}
 	if st, _ := notifStatus(t, s, n.ID); st != notifStatusConsumed {
@@ -940,7 +941,7 @@ func TestAgentTaskHiddenSessionAndRunlog(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "看得见看不见", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -981,7 +982,7 @@ func TestAgentTaskDeleteProtection(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -992,7 +993,7 @@ func TestAgentTaskDeleteProtection(t *testing.T) {
 		t.Fatalf("有活跃组时删项目 err = %v, want ErrWorkspaceBusy", err)
 	}
 	// 取消整组 → 组 cancelled → 删除放行。
-	status, _, err := s.StopAgentOrchestration(ctx, testOwner, orch.OrchestrationID)
+	status, _, err := s.Orch().StopAgentOrchestration(ctx, testOwner, orch.OrchestrationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +1004,7 @@ func TestAgentTaskDeleteProtection(t *testing.T) {
 		t.Fatalf("取消后删会话: %v", err)
 	}
 	// 已删的会话再创建 → errCreateSource（可见性链把已删会话当不存在）。
-	if _, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k2"), planEnv{}); !errors.Is(err, errCreateSource) {
+	if _, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k2"), planEnv{}); !errors.Is(err, errCreateSource) {
 		t.Fatalf("已删会话再建组 err = %v, want errCreateSource", err)
 	}
 }
@@ -1015,14 +1016,14 @@ func TestAgentTaskStopRunningTask(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "停我", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := claimOne(t, s, resp.OrchestrationID)
-	status, runID, err := s.StopAgentTask(ctx, testOwner, c.TaskID)
+	status, runID, err := s.Orch().StopAgentTask(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1033,14 +1034,14 @@ func TestAgentTaskStopRunningTask(t *testing.T) {
 		t.Fatalf("stop 后 Task = %s, want cancelled", st)
 	}
 	setRunStatus(t, s, c.RunID, "stopped")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := taskStatus(t, s, c.TaskID); st != agentTaskStatusCancelled {
 		t.Fatalf("对账后 = %s, want cancelled（不被 stopped 覆盖）", st)
 	}
 	// 重复停止幂等。
-	if status2, _, err := s.StopAgentTask(ctx, testOwner, c.TaskID); err != nil || status2 != agentTaskStatusCancelled {
+	if status2, _, err := s.Orch().StopAgentTask(ctx, testOwner, c.TaskID); err != nil || status2 != agentTaskStatusCancelled {
 		t.Fatalf("重复停止 = %s, %v", status2, err)
 	}
 }
@@ -1051,17 +1052,17 @@ func TestAgentTaskVisibilityIsolation(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "我的任务", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stranger := principal{UserID: "u_other", TenantID: testOwner.TenantID, Role: "member"}
-	if _, err := s.GetAgentTask(ctx, stranger, resp.TaskID); !errors.Is(err, errTaskNotFound) {
+	if _, err := s.Orch().GetAgentTask(ctx, stranger, resp.TaskID); !errors.Is(err, errTaskNotFound) {
 		t.Fatalf("外人读 Task err = %v, want errTaskNotFound", err)
 	}
-	if _, err := s.GetAgentOrchestration(ctx, stranger, resp.OrchestrationID); !errors.Is(err, errOrchNotFound) {
+	if _, err := s.Orch().GetAgentOrchestration(ctx, stranger, resp.OrchestrationID); !errors.Is(err, errOrchNotFound) {
 		t.Fatalf("外人读组 err = %v, want errOrchNotFound", err)
 	}
 }
@@ -1073,7 +1074,7 @@ func TestAgentTaskResultArtifactsNormalized(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "只交摘要", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -1091,7 +1092,7 @@ func TestAgentTaskResultArtifactsNormalized(t *testing.T) {
 		t.Fatalf("落库字节 = %s, want 原样保留 null", stored)
 	}
 
-	view, err := s.GetAgentTask(ctx, testOwner, c.TaskID)
+	view, err := s.Orch().GetAgentTask(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1107,7 +1108,7 @@ func TestAgentTaskDetectInterrupted(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "失联件", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -1119,12 +1120,12 @@ func TestAgentTaskDetectInterrupted(t *testing.T) {
 		Error; err != nil {
 		t.Fatal(err)
 	}
-	ts := &TaskScheduler{store: s}
-	ts.detectInterruptedTasks(ctx)
+	ts := NewTaskScheduler(s, nil, time.Hour)
+	ts.DetectInterruptedTasks(ctx)
 	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, NotifKindTaskInterrupted); got != 1 {
 		t.Fatalf("中断通知 = %d, want 1", got)
 	}
-	ts.detectInterruptedTasks(ctx)
+	ts.DetectInterruptedTasks(ctx)
 	if got := s.count(t, &AgentNotification{}, "task_id = ? AND kind = ?", c.TaskID, NotifKindTaskInterrupted); got != 1 {
 		t.Fatalf("重复检测后通知 = %d, want 1（dedup）", got)
 	}
@@ -1133,7 +1134,7 @@ func TestAgentTaskDetectInterrupted(t *testing.T) {
 		t.Fatalf("中断后存储状态 = %s, want running（读侧派生）", st)
 	}
 	// 读侧派生：视图翻 interrupted。
-	view, err := s.GetAgentTask(ctx, testOwner, c.TaskID)
+	view, err := s.Orch().GetAgentTask(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1163,7 +1164,7 @@ func TestAgentTaskResumeNotifiesInterrupted(t *testing.T) {
 	}
 
 	// 调度器先到：先写通知，resume 接管同一代——dedup 保证不重。
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "调度器先到的件", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {
@@ -1171,7 +1172,7 @@ func TestAgentTaskResumeNotifiesInterrupted(t *testing.T) {
 	}
 	c := claimOne(t, s, resp.OrchestrationID)
 	expireLease(c.RunID)
-	(&TaskScheduler{store: s}).detectInterruptedTasks(ctx)
+	(NewTaskScheduler(s, nil, time.Hour)).DetectInterruptedTasks(ctx)
 	if got := countNotif(c.TaskID); got != 1 {
 		t.Fatalf("调度器先写通知 = %d, want 1", got)
 	}
@@ -1183,7 +1184,7 @@ func TestAgentTaskResumeNotifiesInterrupted(t *testing.T) {
 	}
 
 	// resume 先到：调度器还没 tick，接管事务补写通知。
-	resp2, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp2, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k2", WorkspaceID: wsID, SourceSessionID: sessID, Content: "resume 先到的件", Agent: "researcher",
 	}, planEnv{})
 	if err != nil {

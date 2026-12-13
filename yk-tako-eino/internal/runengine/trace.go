@@ -82,6 +82,11 @@ func historyResumeFrom(ctx context.Context) bool {
 }
 
 func startStep(ctx context.Context, name string) (context.Context, trace.Span) {
+	return StartInternalSpan(ctx, name)
+}
+
+// StartInternalSpan 给域包起内部 span（不直 import observability）。
+func StartInternalSpan(ctx context.Context, name string) (context.Context, trace.Span) {
 	return observability.Tracer().Start(ctx, name, trace.WithSpanKind(trace.SpanKindInternal))
 }
 

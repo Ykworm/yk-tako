@@ -72,7 +72,7 @@ func newBashSpill(ctx context.Context, workspace string) *BashSpill {
 		seq = int(atomic.AddInt64(&bashLocalSeq, 1))
 	}
 	runID = SanitizePathSegment(runID)
-	physDir, relDir := runtimeOutputDir(ctx, workspace, "bash")
+	physDir, relDir := RuntimeOutputDir(ctx, workspace, "bash")
 	return &BashSpill{
 		DirRel: relDir + "/" + runID,
 		DirAbs: filepath.Join(physDir, runID),
@@ -87,7 +87,7 @@ func newBashSpill(ctx context.Context, workspace string) *BashSpill {
 // stdoutPath/stderrPath 在登记那一刻就能算出来，前端与模型不必等文件出现。
 // kind 根仍走 runtimeOutputDir 的既有分支：有项目 → runtime/tmp/bash，无项目 → .tako/bash。
 func newJobSpill(ctx context.Context, workspace, jobID string) *BashSpill {
-	physDir, relDir := runtimeOutputDir(ctx, workspace, "bash")
+	physDir, relDir := RuntimeOutputDir(ctx, workspace, "bash")
 	seg := SanitizePathSegment(jobID)
 	return &BashSpill{
 		DirRel: relDir + "/jobs/" + seg,

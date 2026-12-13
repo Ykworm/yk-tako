@@ -125,6 +125,22 @@ func NewNoteBox(session SessionID, run RunID, userSeq int64) *noteBox {
 	return &noteBox{session: session, Run: run, userSeq: userSeq}
 }
 
+// Session 是本场 noteBox 绑定的会话。
+func (b *noteBox) Session() SessionID {
+	if b == nil {
+		return ""
+	}
+	return b.session
+}
+
+// UserSeq 是本 run user 行的 runlog seq。
+func (b *noteBox) UserSeq() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.userSeq
+}
+
 // tickFailure 记一次写入失败并返回劝停句（空串 = 还没到第 4 次）。只失败调用 tick：
 // 成功的调用不加也不清（计数语义 = 本 run 累计失败数），第 4 次起每次失败都带劝停句。
 func (b *noteBox) tickFailure() string {
@@ -139,7 +155,7 @@ func (b *noteBox) tickFailure() string {
 
 // tickSpill 记一次截断落盘、返回本 run 内的顺编号（从 1 起）。主代理与子代理共用同一份
 // noteBox（ctx 流到整棵执行树）= 同序列顺编、天然不撞（doc/21 §3.2「截断落盘」）。
-func (b *noteBox) tickSpill() int {
+func (b *noteBox) TickSpill() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.spills++

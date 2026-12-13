@@ -61,6 +61,7 @@ func openAppStore(t *testing.T) (*runengine.Store, string) {
 	if err != nil {
 		t.Fatalf("app.OpenStore: %v", err)
 	}
+	app.WireTenantIdentity(store)
 	store.SetWorkspaceRoot(t.TempDir())
 	t.Cleanup(func() { store.Close() })
 	return store, dsn
@@ -85,11 +86,15 @@ func openVerifyDB(t *testing.T, dsn string) *gorm.DB {
 func newAppServer(t *testing.T, store *runengine.Store) *runengine.Server {
 	t.Helper()
 	t.Setenv("TAKO_JWT_SECRET", "dev-only-jwt-secret-change-me-32bytes")
-	auth, err := runengine.NewAuth(store, true)
+	auth, err := runengine.NewAuth(runengine.AuthIdentity, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return runengine.NewServer(store, 200, true, nil, 3, auth, "")
+	srv := runengine.NewServer(store, 200, true, nil, 3, auth, "")
+	app.WireSandbox(store, srv)
+	slots, push := app.WireModelHost(store, srv)
+	app.WireTenant(store, srv, slots, push)
+	return srv
 }
 
 // seedAppMemory 往记忆库插一行（BM25 召回断言用）。

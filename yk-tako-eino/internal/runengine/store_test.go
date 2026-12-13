@@ -64,7 +64,7 @@ func attachFakeDialoguePorts(t *testing.T, s *Store) {
 // 的忙保护），表不在时那两处查询直接报 SQL 错，行为与真引擎不同。
 //
 // 按 flow 族的 DDL 真源建表，不另抄一份 schema：读 ../flow/flow_v2_schema.sql
-//（flow 包用 go:embed 嵌进二进制的那同一个文件）。
+// （flow 包用 go:embed 嵌进二进制的那同一个文件）。
 func ensureFlowTestSchema(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "flow", "flow_v2_schema.sql"))
@@ -106,6 +106,14 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	store, err := OpenStore(ctx, testRedisURL, dsn, ttl, leaseTTL)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
+	}
+	if OpenAuthIdentity != nil {
+		id := OpenAuthIdentity(store.Postgres())
+		AuthIdentity = id
+		store.UseAuthIdentity(id)
+	}
+	if OpenSkillsCatalog != nil {
+		BindSkillsCatalog(OpenSkillsCatalog(store.Postgres()))
 	}
 	// flow 族表：core 不建（core 不得 import flow），测试库自己按 DDL 真源补上。
 	ensureFlowTestSchema(t, store.Postgres())

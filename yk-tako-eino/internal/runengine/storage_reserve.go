@@ -2,9 +2,15 @@ package runengine
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 )
+
+// errStorageQuota 是租户存储上限用完。postRuns 把它收成 429，不建 run。
+// 媒体域迁出后这个错误变量留在内核：ReserveStorage 造它，postRuns / read_media_file /
+// 工具根三处按 errors.Is 认它（导出别名 ErrStorageQuota）。
+var errStorageQuota = errors.New("storage quota")
 
 // TenantStorage 是一场写入还没落盘时占住的字节。配额判断在这一行的锁里做，
 // 两个并发上传不能都拿着同一份目录大小通过。

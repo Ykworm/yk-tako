@@ -54,7 +54,7 @@ func seedTaskEnv(t *testing.T, s *Store, name string) (string, runengine.Session
 }
 
 // insertNotification 落一条协调通知（core 原件 internal/runengine/agent_task_scheduler.go:236
-// 的 Store.insertNotificationTx）：那个是 core 的未导出方法，flow 侧照抄同一条 INSERT
+// 的 Store.Orch().insertNotificationTx）：那个是 core 的未导出方法，flow 侧照抄同一条 INSERT
 // （dedup_key 唯一索引 + ON CONFLICT DO NOTHING），ID 用 core 导出的 runengine.NewRowID("an_")。
 func insertNotification(t *testing.T, s *Store, n runengine.AgentNotification) {
 	t.Helper()
@@ -74,7 +74,7 @@ func insertNotification(t *testing.T, s *Store, n runengine.AgentNotification) {
 }
 
 // revertDeliveryClaim 把一次启动失败的认领退回 pending（core 原件
-// internal/runengine/agent_task_delivery.go:369 的 Store.revertDeliveryClaim）：那个是 core
+// internal/runengine/agent_task_delivery.go:369 的 Store.Orch().revertDeliveryClaim）：那个是 core
 // 的未导出方法，flow 侧照抄同一段事务：通知回 pending、清认领坐标；整组交付的
 // delivery_status 回 pending、清 delivery_run_id（条件更新：只在 delivering 时退）。
 //
@@ -142,7 +142,7 @@ func TestNotificationAttemptNumbering(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+	resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 		IdempotencyKey: "attempt-num", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "失败一件", Agent: "researcher",
 	}, runengine.PlanEnv{})
@@ -186,7 +186,7 @@ func TestNotificationAttemptNumbering(t *testing.T) {
 	if got := notifClaimRun(t, s, notif.ID); got != string(l1.RunID) {
 		t.Fatalf("resume 换了认领 run：%s, want %s", got, l1.RunID)
 	}
-	view, err := s.core.GetAgentNotification(ctx, testOwner, notif.ID)
+	view, err := s.core.Orch().GetAgentNotification(ctx, testOwner, notif.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestNotificationAttemptNumbering(t *testing.T) {
 	}
 
 	// 装配失败：run 收 error、认领退回 pending；重新认领编号 +1。
-	if _, ok, err := s.core.EndRunErrorOnly(ctx, l1.SessionID, l1.RunID); err != nil || !ok {
+	if _, ok, err := s.core.Orch().EndRunErrorOnly(ctx, l1.SessionID, l1.RunID); err != nil || !ok {
 		t.Fatalf("EndRunErrorOnly = %v/%v", ok, err)
 	}
 	revertDeliveryClaim(t, s, l1)

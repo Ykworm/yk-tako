@@ -9,7 +9,50 @@
 # D 小于声明值时打 WARN（清单偏大／文件缩小了），但不判红。
 #
 # 首版内容见 doc/113 拆包施工包 §2.3（M5-3 size 机械闸）。
-internal/app/app.go	22	D-G 组合根接线：app.Migrate（core→flow 顺序）＋ OpenStore 建 flow 族 schema（修 P0）
-internal/runengine/export_aliases.go	20	M5-1 迁测试后新增的 9 条别名与其注释（PlanEnv/PlanTask/PlanLink/AgentTaskClaim/WorkspaceModeIsolated/4 个 error 变量）
-internal/runengine/agent_task_recovery.go	6	D-C 协调钩子 nil 加固（flow 未装配时 fail closed，不空指针）
-internal/runengine/workspace_engine.go	4	转发包装 PrepareTaskWork：flow 侧测试要按真实执行链提交 Task 结果
+#
+# ── 2026-12-12：基线换到 bc0746c（runengine 结构重组开工前）后，下列几行的净增已归零，
+#    保留备查但不再计入（flow 拆包那笔账在新基线之前，不该压本次重组的预算）：
+#      internal/app/app.go                 22  D-G 组合根接线（flow 拆包那笔）
+#      internal/runengine/agent_task_recovery.go   6  D-C 协调钩子 nil 加固（flow 拆包那笔）
+#      internal/runengine/workspace_engine.go      4  转发包装 PrepareTaskWork（flow 拆包那笔）
+#
+# ── 2026-12-12 追加（runengine 结构重组）：接缝胶水按文件具名豁免。
+#    判定口径：这类文件**不承载业务**，只为「域 ↔ 内核」能对上而存在——
+#    内核侧的注入点声明、组合根的接线、跨包访问用的导出别名。
+#    **搬过去的业务代码不豁免**（比如 tenant_models.go 的 4 个行模型、
+#    webkeys.go 的网络工具密钥三件套）——它们是从被删文件里搬出来的，
+#    总账里与删除的部分相抵，再豁免就是重复让利。
+#    声明值是上限：下一个域搬完若别名又多了，把 export_aliases.go 的数字调大。
+internal/runengine/export_aliases.go	84	跨包访问的导出别名机制：域→内核的常量/变量/纯传递类型（媒体 + 租户 + 模型宿主 + 沙箱 + 技能码 + NoteBox/WebKeyResolver；码值真源仍在 auth.go）
+internal/runengine/media_ports.go	94	结构重组胶水：媒体域（internal/media）的 5 个注入点 + MediaSendBox + 3 个测试薄封装
+internal/runengine/tenant_ports.go	88	结构重组胶水：租户域的注入点（密钥面 + 身份面 + 控制面 RegisterProduct* + AuthStore）
+internal/runengine/product_exports.go	174	结构重组胶水：控制面跨包抬升（业务码/事件/类型/薄封装）
+internal/app/product_host.go	155	结构重组胶水：组合根 ProductHost 适配 + OpenProduct* 装配
+internal/app/tenant.go	56	结构重组胶水：组合根装配租户域（WireTenantIdentity + WireTenant + 控制面）
+internal/runengine/modelhost_ports.go	61	结构重组胶水：模型宿主域的注入点（路由注册口 + OpenModelRoutes + BuildModelConfig + 组织格读写 + WriteSlotError）
+internal/runengine/sandbox_ports.go	220	结构重组胶水：沙箱域的注入点（围栏/PATH/PII 薄封装 + ToolRoutes；MCP 用 SandboxWrap/CommandInsideRoot 导出）
+internal/runengine/skills_ports.go	224	结构重组胶水：技能域的注入点（盒子/工具/作用域/路由/恢复/安装收尾 + SkillCatalog）
+internal/runengine/orchestration_ports.go	206	结构重组胶水：编排域的 10 条消费侧接口声明（批次 3a，只声明、无实现者无调用者）
+internal/app/media.go	21	结构重组胶水：组合根装配媒体域的 5 个注入点
+internal/app/modelhost.go	74	结构重组胶水：组合根装配模型宿主（WireModelHost + init 注入点）
+internal/app/sandbox.go	100	结构重组胶水：组合根装配沙箱域（WireSandbox + init 注入点）
+internal/app/skills.go	108	结构重组胶水：组合根装配技能域（WireSkillsTools 早期装配 + WireSkills + init 注入点；早期装配是起引擎修复：NewWorker 装配期就要技能工具）
+internal/runengine/agents_ports.go	89	结构重组胶水：子代理域的注入点（装载 handler / 档案列表 / 清扫过期）
+internal/runengine/agents_exports.go	121	结构重组胶水：子代理域要用的内核导出薄封装（含 AgentModelLookupStrict）
+internal/app/agents.go	82	结构重组胶水：组合根装配子代理域（WireAgents + init 注入点）
+internal/runengine/project_ports.go	58	结构重组胶水：项目目录域的注入点（清理 / 补偿 / 离线迁移）
+internal/runengine/project_exports.go	61	结构重组胶水：项目目录域要用的内核导出薄封装
+internal/app/project.go	27	结构重组胶水：组合根装配项目目录域（WireProject + init）
+internal/runengine/filetools_ports.go	350	结构重组胶水：文件围栏域的注入点（原子写 / 路径牢笼 / 锁 / 指纹 / F 工具）
+internal/runengine/filetools_exports.go	31	结构重组胶水：文件围栏域要用的内核导出薄封装
+internal/app/filetools.go	82	结构重组胶水：组合根装配文件围栏域（WireFiletools + init）
+internal/runengine/memoryhost_ports.go	41	结构重组胶水：记忆宿主域的注入点（宿主 helpers + MemoryRoutes）
+internal/runengine/memoryhost_exports.go	54	结构重组胶水：记忆宿主域要用的内核导出薄封装
+internal/app/memoryhost.go	65	结构重组胶水：组合根装配记忆宿主域（WireMemoryHost + init）
+internal/runengine/mcp_ports.go	107	结构重组胶水：MCP 域的注入点（连接/配置/中间件）
+internal/app/mcp.go	44	结构重组胶水：组合根装配 MCP 域（WireMCP + init）
+internal/runengine/nettools_ports.go	119	结构重组胶水：联网工具域的注入点（工具工厂 / SearchExecute / ClipRunes）
+internal/app/nettools.go	42	结构重组胶水：组合根装配联网工具域（WireNettools + init）
+internal/runengine/orch_store.go	84	结构重组胶水：编排自有存储面 OrchStore + OrchReverse 反向接缝 + Orch/Bind（第 13 步）
+internal/app/orchestration.go	19	结构重组胶水：组合根装配编排域（WireOrchestration）
+

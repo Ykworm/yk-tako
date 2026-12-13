@@ -275,3 +275,8 @@ func (s *Store) releaseSubagentSlot(ctx context.Context) {
 	}
 	_ = s.rdb.Decr(ctx, "tk:subagents:"+p.TenantID).Err()
 }
+
+// UserDir 算用户目录（markdown 记忆 USER.md 落点）。
+func UserDir(root, tenantID, userID string) (string, error) {
+	return userDir(root, tenantID, userID)
+}

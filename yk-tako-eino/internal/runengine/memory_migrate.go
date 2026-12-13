@@ -45,15 +45,6 @@ import (
 // memoryMigrateLockKey 是迁移锁的逻辑键（哈希后进 PG advisory lock）。
 const memoryMigrateLockKey = "tako-memory-migrate"
 
-// 文件名和容量与内核 markdown 工具同一套。改一边要改另一边。
-const (
-	memoryUserCap           = 1375
-	memoryWorkspaceCap      = 2200
-	memoryUserFileName      = "USER.md"
-	memoryWorkspaceFileName = "MEMORY.md"
-	memoryEntrySep          = "\n§\n"
-)
-
 // migResident 是迁移工具读当前形态 resident 行用的扫描结构。
 type migResident struct {
 	ID           string
@@ -486,11 +477,6 @@ func (s *Store) dropLegacyMemorySchema(ctx context.Context) error {
 // 行存在 = 那笔事务已提交（批次与状态变化同事务插入）。
 
 // 互切方向（flag 取值）。
-const (
-	MemoryMigrateToMarkdown = "markdown"
-	MemoryMigrateToPipeline = "pipeline"
-)
-
 // memoryMigrationBatchTable 的 DDL：行存在即完成（与状态变化同事务插入，无中间态）。
 const memoryMigrationBatchDDL = `
 CREATE TABLE IF NOT EXISTS memory_migration_batches (

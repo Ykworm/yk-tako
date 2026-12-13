@@ -335,7 +335,7 @@ func (s *Store) BuildCoordinationInput(ctx context.Context, tx *gorm.DB, n runen
 				"（判断「不得重放的动作」时参考：这些工具可能已产生外部副作用）"
 		}
 		// 重规划链：本组已是第几代、前代是谁。候选复用条目只能用这些组里的成功结果。
-		if chain, err := s.core.ReplanChain(ctx, o); err != nil {
+		if chain, err := s.core.Orch().ReplanChain(ctx, o); err != nil {
 			return "", err
 		} else if len(chain) > 1 {
 			ids := make([]string, 0, len(chain)-1)

@@ -88,7 +88,7 @@ func TestOrchestrationJourneyAssembly(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "journey"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "journey"), planEnv{})
 	if err != nil {
 		t.Fatalf("建组: %v", err)
 	}
@@ -100,12 +100,12 @@ func TestOrchestrationJourneyAssembly(t *testing.T) {
 	}
 
 	// 两次被接受的修订：rev1 取消 B；rev2 新增 D 挂到 C 之前（D→C，不换最终）。
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
 		IdempotencyKey: "j-rev1", Reason: "不需要 B", CancelTasks: []string{"B"},
 	}, planEnv{}); err != nil {
 		t.Fatalf("rev1: %v", err)
 	}
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
 		IdempotencyKey: "j-rev2", BaseRevision: 1, Reason: "补充 D",
 		AddTasks: []planTask{{Key: "D", Content: "整理数据", Agent: "researcher"}},
 		AddLinks: []planLink{{Parent: "D", Child: "C"}},
@@ -122,28 +122,28 @@ func TestOrchestrationJourneyAssembly(t *testing.T) {
 		agentTaskStatusFailed, taskErrRunError, cID)
 
 	// 组容器：handoff（前代 or_prev_1 + 复用 A）+ successor（继任组 or_succ_1）。
-	container, err := s.groupContainerDir(o)
+	container, err := s.Orch().GroupContainerDir(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := renderHandoff(handoffDoc{
-		Kind: handoffKind, OrchestrationID: orchID, ReplanOf: "or_prev_1", ReplanDepth: 1,
-		Reuse: []handoffReuseEntry{{TaskID: aID, ResultRevision: 1}},
+	body, err := s.Orch().RenderHandoff(HandoffDoc{
+		Kind: HandoffKind, OrchestrationID: orchID, ReplanOf: "or_prev_1", ReplanDepth: 1,
+		Reuse: []HandoffReuseEntry{{TaskID: aID, ResultRevision: 1}},
 	}, "上一组做法不适配", "换一组继续", "本地数据足够", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeHandoff(container, body); err != nil {
+	if err := s.Orch().WriteHandoff(container, body); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSuccessorMark(container, successorMark{
+	if err := s.Orch().WriteSuccessorMark(container, SuccessorMarkView{
 		OrchestrationID: orchID, SuccessorOrchestrationID: "or_succ_1",
 		CreationKey: "j-succ", CreatedAt: o.CreatedAt.Add(5 * time.Minute),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	view, err := s.GetOrchestrationJourney(ctx, testOwner, orchID)
+	view, err := s.Orch().GetOrchestrationJourney(ctx, testOwner, orchID)
 	if err != nil {
 		t.Fatalf("GetOrchestrationJourney: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestOrchestrationJourneyAssembly(t *testing.T) {
 	}
 
 	// 刷新／换副本读到的账本必须相同：只依赖 PG 行与组容器，不含进程内状态。
-	again, err := s.GetOrchestrationJourney(ctx, testOwner, orchID)
+	again, err := s.Orch().GetOrchestrationJourney(ctx, testOwner, orchID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,15 +270,15 @@ func TestOrchestrationJourneyVisibility(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "journey-vis"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "journey-vis"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stranger := principal{UserID: "u_other", TenantID: testOwner.TenantID, Role: "member"}
-	if _, err := s.GetOrchestrationJourney(ctx, stranger, resp.OrchestrationID); !errors.Is(err, errOrchNotFound) {
+	if _, err := s.Orch().GetOrchestrationJourney(ctx, stranger, resp.OrchestrationID); !errors.Is(err, errOrchNotFound) {
 		t.Fatalf("外人读组 err = %v, want errOrchNotFound", err)
 	}
-	if _, err := s.GetOrchestrationJourney(ctx, testOwner, "or_ghost"); !errors.Is(err, errOrchNotFound) {
+	if _, err := s.Orch().GetOrchestrationJourney(ctx, testOwner, "or_ghost"); !errors.Is(err, errOrchNotFound) {
 		t.Fatalf("未知组 err = %v, want errOrchNotFound", err)
 	}
 }

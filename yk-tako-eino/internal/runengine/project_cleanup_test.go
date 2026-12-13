@@ -169,8 +169,12 @@ func TestProjectCleanupPendingAndCompensation(t *testing.T) {
 		t.Fatalf("清理失败时容器不该消失: %v", err)
 	}
 
-	ts := &TaskScheduler{store: s}
-	ts.compensateProjectCleanups(ctx)
+	if CompensateProjectCleanupsAt == nil {
+		t.Fatal("项目清理补偿未装配")
+	}
+	CompensateProjectCleanupsAt(ctx, s.db, root, func(ctx context.Context, tenantID, event, id string) {
+		s.PublishEvent(ctx, tenantID, event, id)
+	})
 	if err := s.db.WithContext(ctx).Where("workspace_id = ?", ws.ID).First(&row).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +191,7 @@ func TestDeleteWorkspaceBlocksPreparingSuccessorGroup(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k_prep"), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "k_prep"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}

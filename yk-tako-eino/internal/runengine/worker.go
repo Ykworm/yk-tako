@@ -337,37 +337,12 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 	// 子代理入口快照剔掉（agents.go dropAgentOrchestrationTools），Task 执行者装配也不给
 	// （agent_task_runner.go）。交付 run 的装配另行剔掉 revise/continue。
 	// submit_task_result 不在这里：它只在 Task 执行 run 的装配里出现。
-	for _, mk := range []func(*Store) (tool.BaseTool, error){
-		newDelegateTaskTool, newCreateOrchestrationTool,
-		newReviseOrchestrationTool, newContinueOrchestrationTool,
-		newCreateSuccessorOrchestrationTool,
-	} {
-		t, err := mk(store)
+	if AppendOrchPoolToolsAt != nil {
+		pool, err = AppendOrchPoolToolsAt(store, pool)
 		if err != nil {
 			return nil, err
 		}
-		pool = append(pool, WrapToolErrors(t))
 	}
-	// 后台命令的读取与停止（doc/82 §6.2；施工包 §4-10）：进基座与根池——来源会话按命令号读/停
-	// 自己启动的后台命令；执行者也要能读停自己 Task 名下的命令（所以不进 agentTaskNoTools）。
-	// 子代理可见性由规格决定：coder 白名单显式列入、researcher exclude_tools 显式排除。
-	bashOut, err := newBashOutputTool(store)
-	if err != nil {
-		return nil, err
-	}
-	pool = append(pool, WrapToolErrors(bashOut))
-	stopBash, err := newStopBashTool(store)
-	if err != nil {
-		return nil, err
-	}
-	pool = append(pool, WrapToolErrors(stopBash))
-	// wait_task（doc/82 §6.2）：进根池；子代理入口快照与 Task 执行者都剔掉（dropAgentOrchestrationTools
-	// 的 reserved 集合 + agentTaskNoTools）——按任务号等待是来源会话的能力。
-	waitTask, err := newWaitTaskTool(store)
-	if err != nil {
-		return nil, err
-	}
-	pool = append(pool, WrapToolErrors(waitTask))
 	// 摘要器在 agent 装配前构造（A4，planning 裁定 9）：midfoldHandler 要拿它的 summarize 方法值——
 	// mid-run 折叠与 prepareInput 的 Run fold 共用同一个摘要器、同一道上限（C5-A7 分档）。
 	compactLimit := CompactLimitFor(compactWindow)
@@ -380,7 +355,7 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 		&callerStampMiddleware{BaseChatModelAgentMiddleware: &adk.BaseChatModelAgentMiddleware{}, name: ""},
 		// MCP 工具入池（doc/33 §4.2/§5）：run 起手扫 mcp.json、逐 server 拉起、append runCtx.Tools；
 		// 无配置/连不上 = 本 run 无此类工具照跑，不当致命。
-		&mcpToolHandler{BaseChatModelAgentMiddleware: &adk.BaseChatModelAgentMiddleware{}, confPath: defaultMcpConfPath},
+		newMcpToolHandler(defaultMcpConfPath),
 		newAgentSpecHandler(agentsDir, store, workspace, chat, modelRef, translate, resolver,
 			make(chan struct{}, subagentConcurrency), subagentReturnCap,
 			counter, compactWindow, compactLimit, sum.summarize, firstPartyFileEffects, archiveTTL),
@@ -432,12 +407,13 @@ func NewWorker(store *Store, chat model.BaseChatModel, translate Translator, sys
 }
 
 // withMediaRestore 在 guard 之后、崩溃账本之前挂媒体包壳。mediaSend 为 false 时原样返回，
-// 模型看到的输入与没做发送侧时逐字节相同。
+// 模型看到的输入与没做发送侧时逐字节相同。包壳由媒体域造（注入点 NewMediaRestoreHandler；
+// nil = 未装配，按不挂处理）；路径闸用内核的 readMediaPathResolver，与 read_media_file 同一把。
 func withMediaRestore(handlers []adk.ChatModelAgentMiddleware, mediaSend bool, store *Store, workspace string) []adk.ChatModelAgentMiddleware {
-	if !mediaSend {
+	if !mediaSend || NewMediaRestoreHandler == nil {
 		return handlers
 	}
-	return append(handlers, newMediaRestoreHandler(store, workspace))
+	return append(handlers, NewMediaRestoreHandler(readMediaPathResolver(store, workspace, workspace)))
 }
 
 // runInstructionKey 把这一场 run 已经定下来的系统提示放进 ctx。
@@ -788,11 +764,13 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 			// 状态。两条对各自的 run 形状幂等，非本行的 run 空转——调度循环每秒跑同一批函数作为
 			// 崩溃补偿，谁先到谁生效。
 			finCtx := context.WithoutCancel(finCtx)
-			if rerr := w.store.ReconcileRun(finCtx, runID); rerr != nil {
-				log.Printf("task reconcile %s: %v", runID, rerr)
-			}
-			if rerr := w.store.ReconcileDeliveryRun(finCtx, runID); rerr != nil {
-				log.Printf("task delivery reconcile %s: %v", runID, rerr)
+			if rev := w.store.reverse(); rev != nil {
+				if rerr := rev.ReconcileRun(finCtx, runID); rerr != nil {
+					log.Printf("task reconcile %s: %v", runID, rerr)
+				}
+				if rerr := rev.ReconcileDeliveryRun(finCtx, runID); rerr != nil {
+					log.Printf("task delivery reconcile %s: %v", runID, rerr)
+				}
 			}
 		}
 	}()
@@ -973,12 +951,12 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				if msg := PublicFailureMessage(event.Err); msg != "" {
 					agentName := event.AgentName
 					entry := table.entryFor(agentName)
-					if accepted, ferr := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "delta", Agent: agentName, Model: entry.ref, Text: msg}); ferr != nil {
+					if accepted, ferr := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "delta", Agent: agentName, Model: entry.Ref, Text: msg}); ferr != nil {
 						log.Printf("frame %s/%s: %v", sessionID, runID, ferr)
 					} else if accepted {
 						box.addFrames(1)
 					}
-					turn = append(turn, TurnEntry{Role: "assistant", Agent: agentName, Text: msg, Model: entry.ref})
+					turn = append(turn, TurnEntry{Role: "assistant", Agent: agentName, Text: msg, Model: entry.Ref})
 				}
 				status = "error"
 				return
@@ -1002,8 +980,8 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 						}
 					}
 					// T3-2：子代理条目也收（root 的委派回传事件 agent 为空——它属于 root 的循环）。
-					turn = append(turn, TurnEntry{Role: "tool", Agent: agent, Text: out, ToolCallID: callID, ToolName: name, Model: entry.ref})
-					accepted, err := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "tool_result", Agent: agent, Model: entry.ref, Name: name, Output: out, ToolCallID: callID})
+					turn = append(turn, TurnEntry{Role: "tool", Agent: agent, Text: out, ToolCallID: callID, ToolName: name, Model: entry.Ref})
+					accepted, err := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "tool_result", Agent: agent, Model: entry.Ref, Name: name, Output: out, ToolCallID: callID})
 					if err != nil {
 						log.Printf("frame %s/%s: %v", sessionID, runID, err)
 						status = "error"
@@ -1016,7 +994,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 					// 看板写操作后补一条 task 帧（C2，doc/41 §5.2）：结构态给前端渲染看板，
 					// 不必让前端去解析自然语言回执（换个提示词措辞就渲染错）。
 					if name == "TaskCreate" || name == "TaskUpdate" {
-						w.emitTaskFrame(ctx, runID, epoch, name, entry.ref)
+						w.emitTaskFrame(ctx, runID, epoch, name, entry.Ref)
 					}
 				}
 				continue
@@ -1043,7 +1021,7 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 			if agent == "" {
 				// 媒体发送确认（doc/32 A3-2/A3-3）：只有 root 的成功回复才把本枪附过的 user 图和 tool 图记为已发。
 				// 失败/取消/零帧的枪走不到这里，pending 留到下一枪重试。Stream 的提交点只在这里。
-				box.commitMediaSend()
+				box.CommitMediaSend()
 				if hit := detectTruncation(merged.ResponseMeta, w.compactWindow); hit != nil {
 					suffix := ""
 					if hit.subB {
@@ -1070,14 +1048,14 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 				if billOK {
 					billed = bill
 				}
-				if err := writeJournalAssistant(ctx, w.store, merged, entry.ref, billed); err != nil {
+				if err := writeJournalAssistant(ctx, w.store, merged, entry.Ref, billed); err != nil {
 					log.Printf("journal assistant %s/%s: %v", sessionID, runID, err)
 					status = "error"
 					return
 				}
 			}
 			if billOK {
-				accepted, err := w.store.AppendFrame(ctx, runID, epoch, usageFrame(bill, agent, entry.ref))
+				accepted, err := w.store.AppendFrame(ctx, runID, epoch, usageFrame(bill, agent, entry.Ref))
 				if err != nil {
 					log.Printf("frame %s/%s: %v", sessionID, runID, err)
 					status = "error"
@@ -1090,9 +1068,9 @@ func (w *Worker) run(ctx context.Context, sessionID SessionID, runID RunID, epoc
 			}
 			// 本轮合并全文进 turn（assistant 轮，root 与子代理都收——T3-2 起按 Agent 分拣归 EndRun）；
 			// ToolCalls 逐条压 tool_call 帧，args 取模型原始 JSON 原文。
-			turn = append(turn, TurnEntry{Role: "assistant", Agent: agent, Text: merged.Content, ToolCalls: merged.ToolCalls, Model: entry.ref, Usage: bill})
+			turn = append(turn, TurnEntry{Role: "assistant", Agent: agent, Text: merged.Content, ToolCalls: merged.ToolCalls, Model: entry.Ref, Usage: bill})
 			for _, tc := range merged.ToolCalls {
-				accepted, err := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "tool_call", Agent: agent, Model: entry.ref, Name: tc.Function.Name, Args: tc.Function.Arguments, ToolCallID: tc.ID})
+				accepted, err := w.store.AppendFrame(ctx, runID, epoch, Frame{Kind: "tool_call", Agent: agent, Model: entry.Ref, Name: tc.Function.Name, Args: tc.Function.Arguments, ToolCallID: tc.ID})
 				if err != nil {
 					log.Printf("frame %s/%s: %v", sessionID, runID, err)
 					status = "error"
@@ -1293,13 +1271,13 @@ func (w *Worker) drain(ctx context.Context, runID RunID, epoch int64, agent stri
 			return nil, false, err
 		}
 		chunks = append(chunks, chunk)
-		if content, reasoning, ok := entry.translate(chunk); ok {
+		if content, reasoning, ok := entry.Translate(chunk); ok {
 			if content != "" {
 				// root 与子代理的正文走同一个写口：Agent 字段区分两者——root 为空串，
 				// 收口锚「Σ root delta」只认空 Agent 的那些（worker.go 顶层注释 T3 帧路由）。
 				var accepted bool
 				accepted, err = w.store.AppendFrame(ctx, runID, epoch,
-					Frame{Kind: "delta", Agent: agent, Model: entry.ref, Text: content})
+					Frame{Kind: "delta", Agent: agent, Model: entry.Ref, Text: content})
 				if err != nil {
 					return nil, false, err
 				}
@@ -1315,7 +1293,7 @@ func (w *Worker) drain(ctx context.Context, runID RunID, epoch int64, agent stri
 				// 计入会把纯推理模型「还没正文就先超线」的场景从「不救」翻成「救」，是与本次无关的行为翻转。
 				var accepted bool
 				accepted, err = w.store.AppendFrame(ctx, runID, epoch,
-					Frame{Kind: "reasoning", Agent: agent, Model: entry.ref, Text: reasoning})
+					Frame{Kind: "reasoning", Agent: agent, Model: entry.Ref, Text: reasoning})
 				if err != nil {
 					return nil, false, err
 				}
@@ -1544,7 +1522,9 @@ func (w *Worker) prepareInputFrom(ctx context.Context, sessionID SessionID, runI
 				resolve = r
 			}
 		}
-		annotateMediaTokens(ctx, history, box, resolve)
+		if AnnotateMediaTokens != nil {
+			AnnotateMediaTokens(ctx, history, MediaSendBoxOf(box), resolve)
+		}
 		total := countInput(w.counter, sys, history)
 		if box != nil {
 			box.setBaseCount(total)

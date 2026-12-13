@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -178,11 +179,32 @@ func TestMemoryModelUnconfiguredWithoutOrgModelRefMatchesTodayFormula(t *testing
 // slotRouter 起一套带模型配置真源的路由。
 func slotRouter(t *testing.T) (*gin.Engine, *Store, string, string) {
 	t.Helper()
-	r, s := newCookieAuthRouter(t)
-	email, tenantID := seedCookieUser(t, s, "model-slots@example.com")
+	s := newTestStore(t, testLease, testTTL)
+	t.Setenv("TAKO_JWT_SECRET", "contract-test-jwt-secret-32bytes-ok!")
 	models := NewTenantModels(&fakeModelSource{}, []string{"TAKO_MODEL=deepseek/deepseek-chat"}, "deepseek/deepseek-chat")
 	s.SetTenantModels(models)
 	newModelConfigForTest(t, s, models)
+	// 模型格 7 条在域包：RouterFor 前装上，否则 404。
+	if OpenModelRoutes == nil {
+		t.Fatal("OpenModelRoutes 未装配（modelhost_link_test 的 init 应装上）")
+	}
+	oldRoutes := ModelRoutes
+	ModelRoutes = OpenModelRoutes(s)
+	t.Cleanup(func() { ModelRoutes = oldRoutes })
+	a, err := NewAuth(s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(s, 200, false, nil, 3, a, "")
+	// 控制面（runtime-config 等）在租户域：RouterFor 前装上，否则 404。
+	if OpenProductRoutes == nil {
+		t.Fatal("OpenProductRoutes 未装配（product_link_test 的 init 应装上）")
+	}
+	oldTenant := TenantRoutes
+	TenantRoutes = OpenProductRoutes(s, srv)
+	t.Cleanup(func() { TenantRoutes = oldTenant })
+	r := srv.RouterFor()
+	email, tenantID := seedCookieUser(t, s, "model-slots@example.com")
 	return r, s, email, tenantID
 }
 
@@ -344,7 +366,7 @@ func TestModelSlotErrorCodes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := slotRequest(t, r, cookie, http.MethodPut, tc.path, tc.body)
-			if !strings.Contains(w.Body.String(), `"code":`+itoa(tc.code)) {
+			if !strings.Contains(w.Body.String(), `"code":`+strconv.Itoa(tc.code)) {
 				t.Fatalf("响应 = %s, want code %d", w.Body.String(), tc.code)
 			}
 			if !strings.Contains(w.Body.String(), `"data":null`) {

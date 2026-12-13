@@ -25,8 +25,8 @@ func TestJournalWrapHandlerCoversRunPool(t *testing.T) {
 
 	firstParty := &fakeInvokableTool{info: &schema.ToolInfo{Name: "get_time"}, out: "2026-10-18"}
 	mcpTool := &fakeInvokableTool{info: &schema.ToolInfo{Name: "mcp__x__y"}, out: "mcp-out"}
-	subInner := &fakeInvokableTool{info: &schema.ToolInfo{Name: "researcher"}, out: "报告"}
-	delegation := &delegationTool{inner: subInner, sem: make(chan struct{}, 1), capBytes: 0, name: "researcher"}
+	// 委派工具已迁到 agents 域；这里只需要一个叫 researcher 的可调用工具钉账本包壳。
+	delegation := &fakeInvokableTool{info: &schema.ToolInfo{Name: "researcher"}, out: "报告"}
 
 	runCtx := &adk.ChatModelAgentContext{Tools: []tool.BaseTool{firstParty, mcpTool, delegation}}
 	h := &journalWrapHandler{BaseChatModelAgentMiddleware: &adk.BaseChatModelAgentMiddleware{}, store: s}
@@ -84,8 +84,8 @@ func TestJournalWrapHandlerCoversRunPool(t *testing.T) {
 
 	// 无 journalTarget：纯透传（未进入 run 装配的单测/工具直调路径不落账）。
 	out, err = got.Tools[2].(tool.InvokableTool).InvokableRun(ctx, `{"request":"q"}`)
-	if err != nil || out != "报告" || subInner.calls != 1 {
-		t.Fatalf("无 target 调用 = (%q, %v, calls=%d), want (报告, nil, 1)", out, err, subInner.calls)
+	if err != nil || out != "报告" || delegation.calls != 1 {
+		t.Fatalf("无 target 调用 = (%q, %v, calls=%d), want (报告, nil, 1)", out, err, delegation.calls)
 	}
 	if rows, err = s.JournalRows(ctx, rid); err != nil || len(rows) != 2 {
 		t.Fatalf("无 target 调用后账本 = %d 行 (err=%v), want 仍 2 行", len(rows), err)

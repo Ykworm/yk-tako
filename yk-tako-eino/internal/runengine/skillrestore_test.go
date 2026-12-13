@@ -36,12 +36,15 @@ func TestRestoreSkillRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if AttachSkillsToServer != nil {
+		AttachSkillsToServer(s, &Server{store: s, mediaRoot: t.TempDir()})
+	}
 	w := &Worker{store: s}
 	box := newSkillBox()
 	rctx := withSkillBox(withScope(ctx, dataScope{TenantID: tenant, Scope: "tenant"}), box)
 	w.restoreSkillRoots(rctx, session, cur, false)
 
-	got := box.list()
+	got := box.List()
 	if len(got) != 1 || got[0].Name != "demo" || got[0].Root != root {
 		t.Fatalf("恢复后盒子 = %+v, want demo@%s", got, root)
 	}
@@ -52,8 +55,8 @@ func TestRestoreSkillRoots(t *testing.T) {
 	}
 	box2 := newSkillBox()
 	w.restoreSkillRoots(withSkillBox(withScope(ctx, dataScope{TenantID: tenant, Scope: "tenant"}), box2), session, cur, false)
-	if len(box2.list()) != 0 {
-		t.Fatalf("禁用后仍补了 %+v", box2.list())
+	if len(box2.List()) != 0 {
+		t.Fatalf("禁用后仍补了 %+v", box2.List())
 	}
 
 	// 盘上目录没了 → 跳过、装配不失败（row 还在）。
@@ -65,7 +68,7 @@ func TestRestoreSkillRoots(t *testing.T) {
 	}
 	box3 := newSkillBox()
 	w.restoreSkillRoots(withSkillBox(withScope(ctx, dataScope{TenantID: tenant, Scope: "tenant"}), box3), session, cur, false)
-	if len(box3.list()) != 0 {
-		t.Fatalf("目录没了仍补了 %+v", box3.list())
+	if len(box3.List()) != 0 {
+		t.Fatalf("目录没了仍补了 %+v", box3.List())
 	}
 }

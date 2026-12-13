@@ -154,9 +154,9 @@ func TestCustomMCPFailureClosesEarlierConn(t *testing.T) {
 	sys := &flagCloser{}
 	s := &Server{
 		mcpConfPath: path,
-		mcpConnect: func(_ context.Context, name string, _ McpServerConfig, _ string) (*mcpServerConn, error) {
+		mcpConnect: func(_ context.Context, name string, _ McpServerConfig, _ string) (*McpServerConn, error) {
 			if name == "aaa" {
-				return &mcpServerConn{name: name, session: sys}, nil
+				return &McpServerConn{Name: name, Session: sys}, nil
 			}
 			return nil, errors.New("down")
 		},
@@ -183,7 +183,7 @@ func TestSystemMCPFailureDegrades(t *testing.T) {
 	}
 	s := &Server{
 		mcpConfPath: path,
-		mcpConnect: func(context.Context, string, McpServerConfig, string) (*mcpServerConn, error) {
+		mcpConnect: func(context.Context, string, McpServerConfig, string) (*McpServerConn, error) {
 			return nil, errors.New("down")
 		},
 	}
@@ -198,7 +198,7 @@ func TestSystemMCPFailureDegrades(t *testing.T) {
 
 func TestProfileCloseDropsConn(t *testing.T) {
 	c := &flagCloser{}
-	p := &RunProfile{conns: []*mcpServerConn{{session: c}}}
+	p := &RunProfile{conns: []*McpServerConn{{Session: c}}}
 	p.Close()
 	p.Close()
 	if !c.closed.Load() {

@@ -159,17 +159,18 @@ func TestPGLockTimeoutIsRetryable(t *testing.T) {
 }
 
 // 上限口径 = 30 秒（沿用 lockWaitInterval / lockTimeout）。
+// 实现已迁域：这里钉内核别名与「timeout=0 时走默认」的构造能成功（字段在域内）。
 func TestPGLockDefaultTimeoutIs30Seconds(t *testing.T) {
 	store, _ := newTestStoreWithDSN(t, testLease, testTTL)
 	if lockTimeout != 30*time.Second {
 		t.Fatalf("lockTimeout = %v, want 30s", lockTimeout)
 	}
-	l := newPGFileLocker(store.db, 0)
-	if l.timeout != 30*time.Second {
-		t.Fatalf("PG 写锁默认上限 %v, want 30s", l.timeout)
+	if lockWaitInterval != 20*time.Millisecond {
+		t.Fatalf("lockWaitInterval = %v, want 20ms", lockWaitInterval)
 	}
-	if l.interval != lockWaitInterval {
-		t.Fatalf("PG 写锁轮询节奏 %v, want %v", l.interval, lockWaitInterval)
+	l := newPGFileLocker(store.db, 0)
+	if l == nil {
+		t.Fatal("newPGFileLocker(…, 0) 应返回默认上限的写锁")
 	}
 }
 

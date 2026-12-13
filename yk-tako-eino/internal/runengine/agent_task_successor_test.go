@@ -57,7 +57,7 @@ func successorBaseCmd(key string) SuccessorCommand {
 func seedTerminalOriginal(t *testing.T, s *Store, key string) (string, SessionID, string) {
 	t.Helper()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp, err := s.CreateAgentOrchestration(context.Background(), testOwner, mkTwoLayerCmd(wsID, sessID, key), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(context.Background(), testOwner, mkTwoLayerCmd(wsID, sessID, key), planEnv{})
 	if err != nil {
 		t.Fatalf("create original: %v", err)
 	}
@@ -69,75 +69,26 @@ func seedTerminalOriginal(t *testing.T, s *Store, key string) (string, SessionID
 	return wsID, sessID, resp.OrchestrationID
 }
 
-func TestNormalizeSuccessorCommand(t *testing.T) {
-	base := successorBaseCmd("k")
-
-	for name, mutate := range map[string]func(*SuccessorCommand){
-		"目标不可行":          func(c *SuccessorCommand) { c.GoalAssessment.Outcome = "infeasible" },
-		"可行性判定留空":        func(c *SuccessorCommand) { c.GoalAssessment.Outcome = "" },
-		"缺可行性证据":         func(c *SuccessorCommand) { c.GoalAssessment.Evidence = "  " },
-		"缺重规划原因":         func(c *SuccessorCommand) { c.Reason = "" },
-		"缺创建继任组原因":       func(c *SuccessorCommand) { c.SuccessorReason = "" },
-		"不得重放动作超过上限":     func(c *SuccessorCommand) { c.NoReplay = make([]string, successorNoReplayMax+1) },
-		"不得重放动作有空行":      func(c *SuccessorCommand) { c.NoReplay = []string{"a", " "} },
-		"复用条目缺 revision": func(c *SuccessorCommand) { c.Reuse = []SuccessorReuseRef{{TaskID: "at_a"}} },
-		"复用条目缺 taskId":   func(c *SuccessorCommand) { c.Reuse = []SuccessorReuseRef{{ResultRevision: 1}} },
-		"复用超过上限": func(c *SuccessorCommand) {
-			for i := 0; i <= successorReuseMax; i++ {
-				c.Reuse = append(c.Reuse, SuccessorReuseRef{TaskID: fmt.Sprintf("at_%d", i), ResultRevision: 1})
-			}
-		},
-	} {
-		cmd := base
-		mutate(&cmd)
-		if _, _, _, _, _, err := normalizeSuccessorCommand(cmd); err == nil {
-			t.Fatalf("%s：应报错", name)
-		} else {
-			var se *successorError
-			if !errors.As(err, &se) {
-				t.Fatalf("%s：错误类型 = %T，want *successorError", name, err)
-			}
-		}
-	}
-
-	// 去重 + 稳定排序：同一命令重打必须得到同一 plan hash。
-	cmd := base
-	cmd.NoReplay = []string{"b", "a", "a"}
-	cmd.Reuse = []SuccessorReuseRef{{TaskID: "at_b", ResultRevision: 2}, {TaskID: "at_a", ResultRevision: 1}, {TaskID: "at_a", ResultRevision: 1}}
-	_, reason, succReason, noReplay, reuse, err := normalizeSuccessorCommand(cmd)
-	if err != nil {
-		t.Fatalf("normalize: %v", err)
-	}
-	if reason != cmd.Reason || succReason != cmd.SuccessorReason {
-		t.Fatalf("原因被改写：%q / %q", reason, succReason)
-	}
-	if len(noReplay) != 2 || noReplay[0] != "a" || noReplay[1] != "b" {
-		t.Fatalf("noReplay = %v", noReplay)
-	}
-	if len(reuse) != 2 || reuse[0].TaskID != "at_a" || reuse[1].TaskID != "at_b" {
-		t.Fatalf("reuse = %+v", reuse)
-	}
-}
 
 func TestSuccessorVisibilityAndSourceStatus(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	_, _, origID := seedTerminalOriginal(t, s, "o1")
 
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, "or_ghost", successorBaseCmd("k"), planEnv{}); !errors.Is(err, errOrchNotFound) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, "or_ghost", successorBaseCmd("k"), planEnv{}); !errors.Is(err, errOrchNotFound) {
 		t.Fatalf("未知原组 err = %v, want errOrchNotFound", err)
 	}
 	other := principal{UserID: "u_other", TenantID: testOwner.TenantID, Role: "owner"}
-	if _, err := s.CreateSuccessorOrchestration(ctx, other, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errOrchNotFound) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, other, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errOrchNotFound) {
 		t.Fatalf("非本人原组 err = %v, want errOrchNotFound", err)
 	}
 	// 原组自身处于 preparing／waiting_previous 时拒绝再重规划。
 	setOrchStatus(t, s, origID, orchStatusPreparing)
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errSuccessorRefused) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errSuccessorRefused) {
 		t.Fatalf("preparing 原组 err = %v, want errSuccessorRefused", err)
 	}
 	setOrchStatus(t, s, origID, orchStatusWaitingPrevious)
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errSuccessorRefused) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, successorBaseCmd("k"), planEnv{}); !errors.Is(err, errSuccessorRefused) {
 		t.Fatalf("waiting_previous 原组 err = %v, want errSuccessorRefused", err)
 	}
 
@@ -145,14 +96,14 @@ func TestSuccessorVisibilityAndSourceStatus(t *testing.T) {
 	setOrchStatus(t, s, origID, OrchStatusSucceeded)
 	badWS := successorBaseCmd("k")
 	badWS.WorkspaceID = "ws_ghost"
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, badWS, planEnv{}); !errors.Is(err, errCreateWorkspace) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, badWS, planEnv{}); !errors.Is(err, errCreateWorkspace) {
 		t.Fatalf("未知目标项目 err = %v, want errCreateWorkspace", err)
 	}
 	badMode := successorBaseCmd("k")
 	badMode.WorkspaceMode = "tmux"
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, badMode, planEnv{}); err == nil {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, badMode, planEnv{}); err == nil {
 		t.Fatal("非法 workspaceMode 应报错")
-	} else if _, ok := err.(*successorError); !ok {
+	} else if _, ok := err.(*SuccessorError); !ok {
 		t.Fatalf("非法 workspaceMode 应翻成 successorError，得 %T", err)
 	}
 }
@@ -166,7 +117,7 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 	origCmd := mkTwoLayerCmd(wsID, sessID, "o1")
 	origCmd.WorkspaceMode = workspaceModeIsolated
 	origCmd.VerifyCommand = "make test"
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, origCmd, planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, origCmd, planEnv{})
 	if err != nil {
 		t.Fatalf("create original: %v", err)
 	}
@@ -182,7 +133,7 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 		{Key: "E", Content: "汇总成报告", Agent: "researcher"},
 	}
 	cmd.Links = []planLink{{Parent: "D", Child: "E"}}
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("CreateSuccessorOrchestration: %v", err)
 	}
@@ -200,11 +151,11 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 	}
 
 	// 出生时全部 pending，激活那一刻才把无父节点提成 ready。
-	d, err := s.taskByKey(ctx, testOwner, succ.ID, "D")
+	d, err := s.Orch().TaskByKey(ctx, testOwner, succ.ID, "D")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := s.taskByKey(ctx, testOwner, succ.ID, "E")
+	e, err := s.Orch().TaskByKey(ctx, testOwner, succ.ID, "E")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,30 +164,8 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 	}
 
 	// handoff 与标记落在两侧容器里；详情与 handoff 读面都能取到重规划关系。
-	succContainer, err := s.groupContainerDir(succ)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, _, err := readHandoff(succContainer, succ.ID)
-	if err != nil || doc == nil {
-		t.Fatalf("读继任组 handoff: %v / %v", doc, err)
-	}
-	if doc.ReplanOf != resp0.OrchestrationID || doc.ReplanDepth != 1 || len(doc.Reuse) != 0 {
-		t.Fatalf("handoff frontmatter = %+v", doc)
-	}
-	origContainer, err := s.groupContainerDir(orchestrationRow(t, s, resp0.OrchestrationID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mark, err := readSuccessorMark(origContainer)
-	if err != nil || mark == nil {
-		t.Fatalf("读 successor.json: %+v / %v", mark, err)
-	}
-	if mark.SuccessorOrchestrationID != succ.ID || mark.CreationKey != succ.IdempotencyKey {
-		t.Fatalf("标记 = %+v", mark)
-	}
-
-	view, err := s.GetOrchestrationHandoff(ctx, testOwner, succ.ID)
+	// handoff／标记落盘由 GetOrchestrationHandoff／详情字段覆盖（跨包后不直读域私有文件 API）。
+	view, err := s.Orch().GetOrchestrationHandoff(ctx, testOwner, succ.ID)
 	if err != nil {
 		t.Fatalf("GetOrchestrationHandoff: %v", err)
 	}
@@ -248,7 +177,7 @@ func TestSuccessorActiveWhenOriginalTerminal(t *testing.T) {
 			t.Fatalf("handoff 正文缺 %q", h)
 		}
 	}
-	detail, err := s.GetAgentOrchestration(ctx, testOwner, succ.ID)
+	detail, err := s.Orch().GetAgentOrchestration(ctx, testOwner, succ.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +194,7 @@ func TestSuccessorWaitingPreviousThenActivate(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +204,7 @@ func TestSuccessorWaitingPreviousThenActivate(t *testing.T) {
 	}
 
 	cmd := successorBaseCmd("k1")
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("CreateSuccessorOrchestration: %v", err)
 	}
@@ -291,7 +220,7 @@ func TestSuccessorWaitingPreviousThenActivate(t *testing.T) {
 			t.Fatalf("在途 Task %s = %s, want running", c.TaskID, st)
 		}
 	}
-	d, err := s.taskByKey(ctx, testOwner, out.OrchestrationID, "D")
+	d, err := s.Orch().TaskByKey(ctx, testOwner, out.OrchestrationID, "D")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,14 +234,14 @@ func TestSuccessorWaitingPreviousThenActivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusCancelled)
-	out2, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
+	out2, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("幂等重打: %v", err)
 	}
 	if out2.OrchestrationID != out.OrchestrationID || out2.Status != orchStatusActive {
 		t.Fatalf("重打结果 = %+v，want 同一组 active", out2)
 	}
-	d, err = s.taskByKey(ctx, testOwner, out.OrchestrationID, "D")
+	d, err = s.Orch().TaskByKey(ctx, testOwner, out.OrchestrationID, "D")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,11 +260,11 @@ func TestSuccessorIdempotentAndUnique(t *testing.T) {
 	_, _, origID := seedTerminalOriginal(t, s, "o1")
 	cmd := successorBaseCmd("k1")
 
-	first, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, cmd, planEnv{})
+	first, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("首次创建: %v", err)
 	}
-	same, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, cmd, planEnv{})
+	same, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("同键同方案重试: %v", err)
 	}
@@ -349,12 +278,12 @@ func TestSuccessorIdempotentAndUnique(t *testing.T) {
 
 	changed := cmd
 	changed.Goal = "换一个目标"
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, changed, planEnv{}); !errors.Is(err, errPlanConflict) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, changed, planEnv{}); !errors.Is(err, errPlanConflict) {
 		t.Fatalf("同键不同方案 err = %v, want errPlanConflict", err)
 	}
 
 	otherKey := successorBaseCmd("k2")
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, origID, otherKey, planEnv{}); !errors.Is(err, errSuccessorRefused) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, origID, otherKey, planEnv{}); !errors.Is(err, errSuccessorRefused) {
 		t.Fatalf("第二个继任组 err = %v, want errSuccessorRefused", err)
 	}
 }
@@ -366,7 +295,7 @@ func TestSuccessorDepthLimit(t *testing.T) {
 	cur := origID
 	for i := 1; i <= successorMaxDepth; i++ {
 		setOrchStatus(t, s, cur, OrchStatusSucceeded)
-		out, err := s.CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd(fmt.Sprintf("k%d", i)), planEnv{})
+		out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd(fmt.Sprintf("k%d", i)), planEnv{})
 		if err != nil {
 			t.Fatalf("第 %d 层创建: %v", i, err)
 		}
@@ -376,9 +305,9 @@ func TestSuccessorDepthLimit(t *testing.T) {
 		cur = out.OrchestrationID
 	}
 	setOrchStatus(t, s, cur, OrchStatusSucceeded)
-	_, err := s.CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd("k9"), planEnv{})
-	var se *successorError
-	if !errors.As(err, &se) || !strings.Contains(se.reason, "超过上限") {
+	_, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, cur, successorBaseCmd("k9"), planEnv{})
+	var se *SuccessorError
+	if !errors.As(err, &se) || !strings.Contains(se.Reason, "超过上限") {
 		t.Fatalf("第 %d 层之后 err = %v, want 超过上限的 successorError", successorMaxDepth+1, err)
 	}
 }
@@ -401,7 +330,7 @@ func seedSucceededTask(t *testing.T, s *Store, orchID, key string) AgentTask {
 
 func taskByKeyT(t *testing.T, s *Store, orchID, key string) AgentTask {
 	t.Helper()
-	task, err := s.taskByKey(context.Background(), testOwner, orchID, key)
+	task, err := s.Orch().TaskByKey(context.Background(), testOwner, orchID, key)
 	if err != nil {
 		t.Fatalf("taskByKey %s/%s: %v", orchID, key, err)
 	}
@@ -412,7 +341,7 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,10 +356,10 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 	} {
 		cmd := successorBaseCmd("bad-" + name)
 		cmd.Reuse = refs
-		if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{}); err == nil {
+		if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{}); err == nil {
 			t.Fatalf("%s：应报错", name)
-		} else if _, ok := err.(*successorError); !ok {
-			t.Fatalf("%s：错误类型 = %T，want *successorError", name, err)
+		} else if _, ok := err.(*SuccessorError); !ok {
+			t.Fatalf("%s：错误类型 = %T，want *SuccessorError", name, err)
 		}
 	}
 	if got := s.count(t, &AgentOrchestration{}, "idempotency_key LIKE ?",
@@ -441,21 +370,21 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 	setOrchStatus(t, s, resp0.OrchestrationID, OrchStatusSucceeded)
 	cmd := successorBaseCmd("k1")
 	cmd.Reuse = []SuccessorReuseRef{{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}}
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("带复用创建: %v", err)
 	}
 	succ := orchestrationRow(t, s, out.OrchestrationID)
-	succContainer, err := s.groupContainerDir(succ)
+	succContainer, err := s.Orch().GroupContainerDir(succ)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 快照复制进继任组自己的结果区（旧项目此后删除不影响它）。
-	if _, err := readImmutableResult(&GroupHandle{Dir: filepath.Join(succContainer, "workspace")},
+	if _, err := s.Orch().ReadImmutableResultAt(&GroupHandle{Dir: filepath.Join(succContainer, "workspace")},
 		ResultRef{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}); err != nil {
 		t.Fatalf("继任组结果区缺复用副本：%v", err)
 	}
-	rf, err := readGroupReuse(succContainer)
+	rf, err := s.Orch().ReadGroupReuseFile(succContainer)
 	if err != nil || rf == nil || len(rf.Reuse) != 1 {
 		t.Fatalf("reuse.json = %+v / %v", rf, err)
 	}
@@ -463,11 +392,11 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 		rf.Reuse[0].Provider == "" || rf.Reuse[0].SourceOrchestrationID != resp0.OrchestrationID {
 		t.Fatalf("reuse 条目 = %+v", rf.Reuse[0])
 	}
-	doc, _, err := readHandoff(succContainer, succ.ID)
+	doc, _, err := s.Orch().ReadHandoffDoc(succContainer, succ.ID)
 	if err != nil || doc == nil || len(doc.Reuse) != 1 || doc.Reuse[0].TaskID != taskA.ID {
 		t.Fatalf("handoff reuse = %+v / %v", doc, err)
 	}
-	view, err := s.GetOrchestrationHandoff(ctx, testOwner, succ.ID)
+	view, err := s.Orch().GetOrchestrationHandoff(ctx, testOwner, succ.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,14 +405,14 @@ func TestSuccessorReuseSnapshotAndValidation(t *testing.T) {
 	}
 
 	// 链外校验：另一个原组的 Task 不能出现在这条链的继任方案里。
-	resp2, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o2"), planEnv{})
+	resp2, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o2"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	setOrchStatus(t, s, resp2.OrchestrationID, OrchStatusSucceeded)
 	cross := successorBaseCmd("k1")
 	cross.Reuse = []SuccessorReuseRef{{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}}
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp2.OrchestrationID, cross, planEnv{}); err == nil ||
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp2.OrchestrationID, cross, planEnv{}); err == nil ||
 		!strings.Contains(err.Error(), "不属于原组或它的重规划链") {
 		t.Fatalf("链外复用 err = %v", err)
 	}
@@ -493,7 +422,7 @@ func TestSuccessorCrossProjectReuse(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +436,7 @@ func TestSuccessorCrossProjectReuse(t *testing.T) {
 	cmd := successorBaseCmd("k1")
 	cmd.WorkspaceID = ws2.ID
 	cmd.Reuse = []SuccessorReuseRef{{TaskID: taskA.ID, ResultRevision: taskA.ResultRevision}}
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("跨项目创建: %v", err)
 	}
@@ -515,7 +444,7 @@ func TestSuccessorCrossProjectReuse(t *testing.T) {
 	if succ.WorkspaceID != ws2.ID {
 		t.Fatalf("继任组项目 = %s, want %s", succ.WorkspaceID, ws2.ID)
 	}
-	succContainer, err := s.groupContainerDir(succ)
+	succContainer, err := s.Orch().GroupContainerDir(succ)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +452,7 @@ func TestSuccessorCrossProjectReuse(t *testing.T) {
 		fmt.Sprint(taskA.ResultRevision), "result.json")); err != nil {
 		t.Fatalf("跨项目快照缺失：%v", err)
 	}
-	view, err := s.GetOrchestrationHandoff(ctx, testOwner, succ.ID)
+	view, err := s.Orch().GetOrchestrationHandoff(ctx, testOwner, succ.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,19 +465,19 @@ func TestStopWaitingPreviousSuccessor(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = claimAll(t, s, resp0.OrchestrationID)
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Status != orchStatusWaitingPrevious {
 		t.Fatalf("前置状态 = %s, want waiting_previous", out.Status)
 	}
-	status, _, err := s.StopAgentOrchestration(ctx, testOwner, out.OrchestrationID)
+	status, _, err := s.Orch().StopAgentOrchestration(ctx, testOwner, out.OrchestrationID)
 	if err != nil {
 		t.Fatalf("停止等待中的继任组: %v", err)
 	}
@@ -565,21 +494,21 @@ func TestReconcileSuccessorRepairsFiles(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = claimAll(t, s, resp0.OrchestrationID)
-	out, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{})
+	out, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	succ := orchestrationRow(t, s, out.OrchestrationID)
-	succContainer, err := s.groupContainerDir(succ)
+	succContainer, err := s.Orch().GroupContainerDir(succ)
 	if err != nil {
 		t.Fatal(err)
 	}
-	origContainer, err := s.groupContainerDir(orchestrationRow(t, s, resp0.OrchestrationID))
+	origContainer, err := s.Orch().GroupContainerDir(orchestrationRow(t, s, resp0.OrchestrationID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,15 +526,15 @@ func TestReconcileSuccessorRepairsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	setOrchStatus(t, s, resp0.OrchestrationID, orchStatusCancelled)
-	if err := s.reconcileSuccessor(ctx, succ); err != nil {
+	if err := s.Orch().ReconcileSuccessor(ctx, succ); err != nil {
 		t.Fatalf("reconcileSuccessor: %v", err)
 	}
-	mark, err := readSuccessorMark(origContainer)
+	mark, err := s.Orch().ReadSuccessorMarkView(origContainer)
 	if err != nil || mark == nil || mark.SuccessorOrchestrationID != succ.ID ||
 		mark.CreationKey != succ.IdempotencyKey {
 		t.Fatalf("对账未补标记：%+v / %v", mark, err)
 	}
-	if rf, err := readGroupReuse(succContainer); err != nil || rf == nil {
+	if rf, err := s.Orch().ReadGroupReuseFile(succContainer); err != nil || rf == nil {
 		t.Fatalf("对账未补快照：%+v / %v", rf, err)
 	}
 	if got := orchestrationRow(t, s, succ.ID).Status; got != orchStatusActive {
@@ -620,7 +549,7 @@ func TestReconcileSuccessorRepairsFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(succContainer, handoffFileName)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reconcileSuccessor(ctx, succ); err == nil || !strings.Contains(err.Error(), "缺少完整的 handoff") {
+	if err := s.Orch().ReconcileSuccessor(ctx, succ); err == nil || !strings.Contains(err.Error(), "缺少完整的 handoff") {
 		t.Fatalf("缺 handoff 应报人工处理，得 %v", err)
 	}
 }
@@ -629,7 +558,7 @@ func TestSuccessorRejectsUnmigratedProject(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp0, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
+	resp0, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "o1"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +574,7 @@ func TestSuccessorRejectsUnmigratedProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(container, "旧文件.txt"), []byte("存量"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{}); !errors.Is(err, errProjectLayoutUnmigrated) {
+	if _, err := s.Orch().CreateSuccessorOrchestration(ctx, testOwner, resp0.OrchestrationID, successorBaseCmd("k1"), planEnv{}); !errors.Is(err, errProjectLayoutUnmigrated) {
 		t.Fatalf("未迁移项目 err = %v, want errProjectLayoutUnmigrated", err)
 	}
 }

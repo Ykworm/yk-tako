@@ -10,22 +10,6 @@ import (
 
 // TestWakeBatch 钉住唤醒合并（施工包 §11.1 第 12 条）：一次 XRead 读到的多条事件
 // 只算一次唤醒，位置推进到最后一条；空批次既不唤醒也不推进。
-func TestWakeBatch(t *testing.T) {
-	if lastID, triggered := wakeBatch(nil, "0-0"); triggered || lastID != "0-0" {
-		t.Fatalf("空批次 = %q/%v, want 0-0/false", lastID, triggered)
-	}
-	streams := []redis.XStream{
-		{Stream: keyTaskWake, Messages: []redis.XMessage{{ID: "1-0"}, {ID: "1-1"}}},
-		{Stream: keyTaskWake, Messages: []redis.XMessage{{ID: "1-2"}}},
-	}
-	lastID, triggered := wakeBatch(streams, "0-0")
-	if !triggered || lastID != "1-2" {
-		t.Fatalf("三条事件 = %q/%v, want 1-2/true（合并成一轮，位置取最后）", lastID, triggered)
-	}
-	if lastID, triggered = wakeBatch([]redis.XStream{{Stream: keyTaskWake}}, lastID); triggered || lastID != "1-2" {
-		t.Fatalf("空流 = %q/%v, want 1-2/false", lastID, triggered)
-	}
-}
 
 // TestTaskSchedulerStartupReconcileAndWake 钉住启动对账与事件唤醒（施工包 §11.1 第 12 条）：
 //   - interval 设成 1h：循环自己不会走到下一轮，启动那一轮必须领走已有 ready；
@@ -39,7 +23,7 @@ func TestTaskSchedulerStartupReconcileAndWake(t *testing.T) {
 
 	create := func(key string) string {
 		t.Helper()
-		resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+		resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 			IdempotencyKey: key, WorkspaceID: wsID, SourceSessionID: sessID,
 			Content: "唤醒测试 " + key, Agent: "researcher",
 		}, planEnv{})
@@ -54,7 +38,7 @@ func TestTaskSchedulerStartupReconcileAndWake(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ts := &TaskScheduler{store: s, interval: time.Hour}
+	ts := NewTaskScheduler(s, nil, time.Hour)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -98,7 +82,7 @@ func TestTaskSchedulerRedisErrorBackoff(t *testing.T) {
 	t.Cleanup(func() { _ = bad.Close() })
 
 	ctx, cancel := context.WithCancel(context.Background())
-	ts := &TaskScheduler{store: s, interval: time.Hour}
+	ts := NewTaskScheduler(s, nil, time.Hour)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -124,7 +108,7 @@ func TestTaskSchedulerRunOnceOrder(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "order"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "order"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +121,7 @@ func TestTaskSchedulerRunOnceOrder(t *testing.T) {
 		setRunStatus(t, s, c.RunID, "complete")
 	}
 
-	(&TaskScheduler{store: s, interval: time.Hour}).RunOnce(ctx)
+	(NewTaskScheduler(s, nil, time.Hour)).RunOnce(ctx)
 
 	for _, c := range claims {
 		if st, code := taskStatus(t, s, c.TaskID); st != agentTaskStatusSucceeded {

@@ -68,9 +68,9 @@ func TestMcpFenceRootByCustom(t *testing.T) {
 func TestMcpConnCacheKeyIncludesFenceRoot(t *testing.T) {
 	s := &Server{mcpConfPath: filepath.Join(t.TempDir(), "none.json")}
 	calls := 0
-	s.mcpConnect = func(_ context.Context, name string, sc McpServerConfig, root string) (*mcpServerConn, error) {
+	s.mcpConnect = func(_ context.Context, name string, sc McpServerConfig, root string) (*McpServerConn, error) {
 		calls++
-		return &mcpServerConn{name: name, conf: sc, root: root, session: &flagCloser{}}, nil
+		return &McpServerConn{Name: name, Conf: sc, Root: root, Session: &flagCloser{}}, nil
 	}
 	sc := McpServerConfig{Command: "/bin/true"}
 	if _, err := s.ensureMcpConn("fs", sc, "/tmp/tenants/t_1"); err != nil {

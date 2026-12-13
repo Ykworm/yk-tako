@@ -396,7 +396,7 @@ func TestSearchRunlogScope(t *testing.T) {
 	seedSearchRow(t, store, "s_q", 5, "r_cur", "user", "本场 user 行 E_DECK_17 不该入选")
 	seedSearchRow(t, store, "s_other", 1, "r_prev", "user", "别的会话也有 E_DECK_17")
 
-	rows, err := store.searchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("E_DECK_17")}, 10)
+	rows, err := store.SearchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("E_DECK_17")}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestSearchRunlogScope(t *testing.T) {
 		}
 	}
 
-	rows, err = store.searchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("e_deck_17")}, 10)
+	rows, err = store.SearchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("e_deck_17")}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestSearchRunlogScope(t *testing.T) {
 		t.Fatalf("小写词应同样命中 3 行（ILIKE 面），实得 %d", len(rows))
 	}
 
-	rows, err = store.searchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("50%")}, 10)
+	rows, err = store.SearchRunlog(ctx, "s_q", "r_cur", searchDefaultRoles, []string{ilikePattern("50%")}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

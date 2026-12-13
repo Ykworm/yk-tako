@@ -65,7 +65,7 @@ func mkChatSession(t *testing.T, s *Store, wsID, title string) runengine.Session
 func seedFailedDelivery(t *testing.T, s *Store, wsID string, sessID runengine.SessionID, key string) deliverySeed {
 	t.Helper()
 	ctx := context.Background()
-	resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+	resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 		IdempotencyKey: "delivery-" + key, WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "交付一件", Agent: "researcher",
 	}, runengine.PlanEnv{})
@@ -140,7 +140,7 @@ func notifFailedAt(t *testing.T, s *Store, id string) time.Time {
 // flow 侧用 core 导出的 AgentTaskClaim 别名。
 func claimOne(t *testing.T, s *Store, orchID string) runengine.AgentTaskClaim {
 	t.Helper()
-	claims, err := s.core.ClaimReadyInGroup(context.Background(), orchID)
+	claims, err := s.core.Orch().ClaimReadyInGroup(context.Background(), orchID)
 	if err != nil {
 		t.Fatalf("ClaimReadyInGroup: %v", err)
 	}
@@ -166,11 +166,11 @@ func setRunStatus(t *testing.T, s *Store, runID runengine.RunID, status string) 
 func submitOK(t *testing.T, s *Store, taskID string, runID runengine.RunID, epoch int64) int {
 	t.Helper()
 	ctx := context.Background()
-	work, _, err := s.core.PrepareTaskWork(ctx, taskID)
+	work, _, err := s.core.Orch().PrepareTaskWork(ctx, taskID)
 	if err != nil {
 		t.Fatalf("PrepareTaskWork: %v", err)
 	}
-	rev, err := s.core.SubmitTaskResult(ctx, taskID, runID, epoch, runengine.TaskResult{Summary: "完成"}, work.Root)
+	rev, err := s.core.Orch().SubmitTaskResult(ctx, taskID, runID, epoch, runengine.TaskResult{Summary: "完成"}, work.Root)
 	if err != nil {
 		t.Fatalf("SubmitTaskResult: %v", err)
 	}
@@ -225,15 +225,15 @@ func TestNotificationRetryAdmission(t *testing.T) {
 	wsID, baseSess := seedTaskEnv(t, s, "researcher")
 	seed := seedFailedDelivery(t, s, wsID, baseSess, "admit")
 
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, "an_nope", root); !errors.Is(err, runengine.ErrNotifNotFound) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, "an_nope", root); !errors.Is(err, runengine.ErrNotifNotFound) {
 		t.Fatalf("未知通知 err = %v, want errNotifNotFound", err)
 	}
 	other := runengine.Principal{UserID: "u_other", TenantID: "t_other", Role: "owner"}
-	if _, _, err := s.core.RetryAgentNotification(ctx, other, seed.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, other, seed.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
 		t.Fatalf("跨租户 err = %v, want errNotifNotFound", err)
 	}
 	viewer := runengine.Principal{UserID: "u_viewer", TenantID: testOwner.TenantID, Role: "viewer"}
-	if _, _, err := s.core.RetryAgentNotification(ctx, viewer, seed.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, viewer, seed.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
 		t.Fatalf("同租户非本人 err = %v, want errNotifNotFound", err)
 	}
 
@@ -247,7 +247,7 @@ func TestNotificationRetryAdmission(t *testing.T) {
 	if err := s.db.Where("dedup_key = ?", "task_failed:admit-pending").Take(&pendingNotif).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root); !errors.Is(err, runengine.ErrNotifNotRetryable) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root); !errors.Is(err, runengine.ErrNotifNotRetryable) {
 		t.Fatalf("pending err = %v, want errNotifNotRetryable", err)
 	}
 
@@ -257,7 +257,7 @@ func TestNotificationRetryAdmission(t *testing.T) {
 	if claim == nil {
 		t.Fatalf("pending 认领失败")
 	}
-	view, launch, err := s.core.RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root)
+	view, launch, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root)
 	if err != nil || launch != nil {
 		t.Fatalf("claimed+在跑 = %v/%v, want nil launch, nil err", launch, err)
 	}
@@ -270,7 +270,7 @@ func TestNotificationRetryAdmission(t *testing.T) {
 
 	// claimed 但 run 已终态：矛盾态，等对账收口，不允许人工从这里跳过。
 	setRunStatus(t, s, claim.RunID, "error")
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root); !errors.Is(err, runengine.ErrNotifNotRetryable) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, pendingNotif.ID, root); !errors.Is(err, runengine.ErrNotifNotRetryable) {
 		t.Fatalf("claimed+终态 err = %v, want errNotifNotRetryable", err)
 	}
 
@@ -286,7 +286,7 @@ func TestNotificationRetryAdmission(t *testing.T) {
 	        now() - interval '1 minute', now() - interval '1 minute')`,
 		testOwner.TenantID, seed.orchID, seed.taskID, busySess, runengine.NotifKindTaskFailed,
 		seed.claimRun, "delivery_run_error")
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, "an_admit_busy", root); !errors.Is(err, runengine.ErrSessionBusy) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, "an_admit_busy", root); !errors.Is(err, runengine.ErrSessionBusy) {
 		t.Fatalf("忙会话 err = %v, want ErrSessionBusy", err)
 	}
 
@@ -296,21 +296,21 @@ func TestNotificationRetryAdmission(t *testing.T) {
 	SET result = '{"summary":"有产物","artifacts":[{"path":"nope/missing.txt","kind":"file"}],"metadata":{}}',
 	    result_revision = 1
 	WHERE id = ?`, missing.taskID)
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, missing.notifID, root); !errors.Is(err, runengine.ErrNotifArtifactInvalid) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, missing.notifID, root); !errors.Is(err, runengine.ErrNotifArtifactInvalid) {
 		t.Fatalf("产物缺失 err = %v, want errNotifArtifactInvalid", err)
 	}
 
 	// 来源会话已删：整条归零，与不存在同形。
 	mustExec(t, s, `UPDATE sessions SET deleted_at = now() WHERE id = ?`, missing.sessID)
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, missing.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, missing.notifID, root); !errors.Is(err, runengine.ErrNotifNotFound) {
 		t.Fatalf("来源会话已删 err = %v, want errNotifNotFound", err)
 	}
-	if _, err := s.core.GetAgentNotification(ctx, testOwner, missing.notifID); !errors.Is(err, runengine.ErrNotifNotFound) {
+	if _, err := s.core.Orch().GetAgentNotification(ctx, testOwner, missing.notifID); !errors.Is(err, runengine.ErrNotifNotFound) {
 		t.Fatalf("来源会话已删详情 err = %v, want errNotifNotFound", err)
 	}
 
 	// 成功：failed + 当前 run error → 新 run，attempt=2，组转 delivering。
-	view, launch, err = s.core.RetryAgentNotification(ctx, testOwner, seed.notifID, root)
+	view, launch, err = s.core.Orch().RetryAgentNotification(ctx, testOwner, seed.notifID, root)
 	if err != nil || launch == nil {
 		t.Fatalf("成功重试 = %v/%v", launch, err)
 	}
@@ -332,7 +332,7 @@ func TestNotificationRetryAdmission(t *testing.T) {
 			VALUES (?, ?, 'running', 1, now() + interval '1 hour', ?, now())`, "r_quota_"+sid[2:], sid, wsID)
 	}
 	quota := seedFailedDelivery(t, s, wsID, mkChatSession(t, s, wsID, "配额通知"), "admit-quota")
-	if _, _, err := s.core.RetryAgentNotification(ctx, testOwner, quota.notifID, root); !errors.Is(err, runengine.ErrTenantFull) {
+	if _, _, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, quota.notifID, root); !errors.Is(err, runengine.ErrTenantFull) {
 		t.Fatalf("配额满 err = %v, want errTenantFull", err)
 	}
 }
@@ -357,7 +357,7 @@ func TestNotificationRetryTwoStoresSingleLaunch(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, launch, err := st.RetryAgentNotification(ctx, testOwner, seed.notifID, root)
+			_, launch, err := st.Orch().RetryAgentNotification(ctx, testOwner, seed.notifID, root)
 			mu.Lock()
 			defer mu.Unlock()
 			launches = append(launches, launch)
@@ -396,14 +396,14 @@ func TestDeliveryReconcileOnlyCurrentClaim(t *testing.T) {
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	seed := seedFailedDelivery(t, s, wsID, sessID, "stale")
 	root := t.TempDir()
-	_, launch, err := s.core.RetryAgentNotification(ctx, testOwner, seed.notifID, root)
+	_, launch, err := s.core.Orch().RetryAgentNotification(ctx, testOwner, seed.notifID, root)
 	if err != nil || launch == nil {
 		t.Fatalf("重试失败: %v", err)
 	}
 
 	// 旧 run 补成 complete：不消费、不改组交付。
 	setRunStatus(t, s, runengine.RunID(seed.claimRun), "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
 		t.Fatal(err)
 	}
 	if st, run := notifStatus(t, s, seed.notifID); st != runengine.NotifStatusClaimed || run != string(launch.RunID) {
@@ -414,24 +414,24 @@ func TestDeliveryReconcileOnlyCurrentClaim(t *testing.T) {
 	}
 
 	// 协调身份：旧 run 查不到 claim 且判 stale；新 run 是当前 claim、不 stale。
-	if cc, err := s.core.CoordinationClaimForRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
+	if cc, err := s.core.Orch().CoordinationClaimForRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
 		t.Fatal(err)
 	} else if cc != nil {
 		t.Fatalf("旧 run 仍被当成协调认领：%+v", cc)
 	}
-	if stale, err := s.core.IsStaleCoordinationAttempt(ctx, runengine.RunID(seed.claimRun)); err != nil {
+	if stale, err := s.core.Orch().IsStaleCoordinationAttempt(ctx, runengine.RunID(seed.claimRun)); err != nil {
 		t.Fatal(err)
 	} else if !stale {
 		t.Fatalf("旧 attempt 没被判 stale")
 	}
-	cc, err := s.core.CoordinationClaimForRun(ctx, launch.RunID)
+	cc, err := s.core.Orch().CoordinationClaimForRun(ctx, launch.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cc == nil || cc.Attempt != 2 || cc.NotificationID != seed.notifID {
 		t.Fatalf("当前 claim 反查 = %+v", cc)
 	}
-	if stale, err := s.core.IsStaleCoordinationAttempt(ctx, launch.RunID); err != nil {
+	if stale, err := s.core.Orch().IsStaleCoordinationAttempt(ctx, launch.RunID); err != nil {
 		t.Fatal(err)
 	} else if stale {
 		t.Fatalf("当前 claim 被判 stale")
@@ -439,7 +439,7 @@ func TestDeliveryReconcileOnlyCurrentClaim(t *testing.T) {
 
 	// 当前 run complete → consumed + delivered；此后旧 run 的 error 仍不能改写。
 	setRunStatus(t, s, launch.RunID, "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, launch.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, launch.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, seed.notifID); st != "consumed" {
@@ -449,7 +449,7 @@ func TestDeliveryReconcileOnlyCurrentClaim(t *testing.T) {
 		t.Fatalf("当前 run complete 后组交付 = %s, want delivered", status)
 	}
 	setRunStatus(t, s, runengine.RunID(seed.claimRun), "error")
-	if err := s.core.ReconcileDeliveryRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, runengine.RunID(seed.claimRun)); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, seed.notifID); st != "consumed" {
@@ -467,7 +467,7 @@ func TestPlanReviewClaim(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.core.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "pr-claim"), runengine.PlanEnv{})
+	resp, err := s.core.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "pr-claim"), runengine.PlanEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestPlanReviewClaim(t *testing.T) {
 	}
 	// complete → 只消费通知，不动组交付状态；plan_hold 仍由 continue/revision 清。
 	setRunStatus(t, s, launch.RunID, "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, launch.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, launch.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, n1.ID); st != "consumed" {
@@ -554,7 +554,7 @@ func TestAgentTaskNotificationBusyReceiver(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+	resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付一件", Agent: "researcher",
 	}, runengine.PlanEnv{})
 	if err != nil {
@@ -563,10 +563,10 @@ func TestAgentTaskNotificationBusyReceiver(t *testing.T) {
 	c := claimOne(t, s, resp.OrchestrationID)
 	submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
 	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.core.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.core.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.core.AdvanceOrchestrations(ctx); err != nil {
+	if _, err := s.core.Orch().AdvanceOrchestrations(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var notif runengine.AgentNotification
@@ -628,7 +628,7 @@ func TestAgentTaskNotificationExpiredReceiverRunReclaimed(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+	resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付一件", Agent: "researcher",
 	}, runengine.PlanEnv{})
 	if err != nil {
@@ -637,10 +637,10 @@ func TestAgentTaskNotificationExpiredReceiverRunReclaimed(t *testing.T) {
 	c := claimOne(t, s, resp.OrchestrationID)
 	submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
 	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.core.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.core.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.core.AdvanceOrchestrations(ctx); err != nil {
+	if _, err := s.core.Orch().AdvanceOrchestrations(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var notif runengine.AgentNotification
@@ -692,7 +692,7 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 	ctx := context.Background()
 
 	getToDelivering := func(key string) (orchID, deliveryRunID string) {
-		resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+		resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 			IdempotencyKey: key, WorkspaceID: wsID, SourceSessionID: sessID, Content: "交付 " + key, Agent: "researcher",
 		}, runengine.PlanEnv{})
 		if err != nil {
@@ -701,10 +701,10 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 		c := claimOne(t, s, resp.OrchestrationID)
 		submitOK(t, s, c.TaskID, c.RunID, c.Epoch)
 		setRunStatus(t, s, c.RunID, "complete")
-		if err := s.core.ReconcileRun(ctx, c.RunID); err != nil {
+		if err := s.core.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.core.AdvanceOrchestrations(ctx); err != nil {
+		if _, err := s.core.Orch().AdvanceOrchestrations(ctx); err != nil {
 			t.Fatal(err)
 		}
 		var notif runengine.AgentNotification
@@ -723,7 +723,7 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 	// complete → delivered。
 	orchID, deliveryRun := getToDelivering("k1")
 	setRunStatus(t, s, runengine.RunID(deliveryRun), "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun)); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun)); err != nil {
 		t.Fatal(err)
 	}
 	var o runengine.AgentOrchestration
@@ -737,7 +737,7 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 		t.Fatalf("consumed 通知 = %d, want 1", got)
 	}
 	// 幂等：再对账一次不报错、不变化。
-	if err := s.core.ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun)); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun)); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.count(t, &runengine.AgentNotification{}, "orchestration_id = ?", orchID); got != 1 {
@@ -747,7 +747,7 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 	// error → failed。
 	orchID2, deliveryRun2 := getToDelivering("k2")
 	setRunStatus(t, s, runengine.RunID(deliveryRun2), "error")
-	if err := s.core.ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun2)); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, runengine.RunID(deliveryRun2)); err != nil {
 		t.Fatal(err)
 	}
 	var o2 runengine.AgentOrchestration
@@ -758,7 +758,7 @@ func TestAgentTaskDeliveryReconcile(t *testing.T) {
 
 	// 非协调 run：no-op。
 	setRunStatus(t, s, runengine.RunID(deliveryRun), "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, "r_无关run"); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, "r_无关run"); err != nil {
 		t.Fatalf("非协调 run 对账报错: %v", err)
 	}
 }
@@ -770,7 +770,7 @@ func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.core.CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
+	resp, err := s.core.Orch().CreateAgentTask(ctx, testOwner, runengine.CreateTaskCommand{
 		IdempotencyKey: "k1", WorkspaceID: wsID, SourceSessionID: sessID, Content: "中断交付的件", Agent: "researcher",
 	}, runengine.PlanEnv{})
 	if err != nil {
@@ -800,13 +800,13 @@ func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
 		t.Fatalf("认领失败（来源会话应空闲）")
 	}
 	setRunStatus(t, s, l1.RunID, "complete")
-	if err := s.core.ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, n1); st != "consumed" {
 		t.Fatalf("complete 后通知 = %s, want consumed", st)
 	}
-	if err := s.core.ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, l1.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.count(t, &runengine.AgentNotification{}, "id = ?", n1); got != 1 {
@@ -821,7 +821,7 @@ func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
 		t.Fatalf("第二条认领失败")
 	}
 	setRunStatus(t, s, l2.RunID, "error")
-	if err := s.core.ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, n2); st != "failed" {
@@ -839,7 +839,7 @@ func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
 	}
 	// 重复对账幂等：仍是一行 failed，不重复写 failed_at。
 	firstFailed := notifFailedAt(t, s, n2)
-	if err := s.core.ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, l2.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, n2); st != "failed" {
@@ -856,7 +856,7 @@ func TestAgentTaskInterruptedDeliveryConsumed(t *testing.T) {
 		t.Fatalf("第三条认领失败")
 	}
 	setRunStatus(t, s, l3.RunID, "stopped")
-	if err := s.core.ReconcileDeliveryRun(ctx, l3.RunID); err != nil {
+	if err := s.core.Orch().ReconcileDeliveryRun(ctx, l3.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := notifStatus(t, s, n3); st != "failed" {

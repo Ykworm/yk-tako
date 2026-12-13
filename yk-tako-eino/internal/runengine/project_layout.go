@@ -265,7 +265,7 @@ func projectLayoutNeedsMigration(root, tenantID, workspaceID string) (bool, erro
 // 纯会话（没有项目容器）→ 物理 <会话根>/.tako/<kind>，逻辑 .tako/<kind>（旧布局不迁移）。
 // 逻辑路径要进工具回执并落进永久历史，所以必须与物理布局解耦：历史消息里的旧路径由
 // resolveRuntimeReadPath 映射回新位置。
-func runtimeOutputDir(ctx context.Context, fallbackRoot, kind string) (physDir, relDir string) {
+func RuntimeOutputDir(ctx context.Context, fallbackRoot, kind string) (physDir, relDir string) {
 	if ref, ok := workspaceFrom(ctx); ok && ref.CallSpillRoot != "" {
 		physDir = filepath.Join(ref.CallSpillRoot, ".tako", kind)
 		if ref.RuntimeRoot != "" {

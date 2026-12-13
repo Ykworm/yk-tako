@@ -21,6 +21,7 @@ import (
 	"gorm.io/gorm"
 
 	"yk-tako-eino/internal/runengine"
+	"yk-tako-eino/internal/tenant"
 )
 
 // callLogSchema 是 PG 形态的 schema 前缀（tm 第二包 M2：模型调用日志随记忆产品搬进 tm schema，
@@ -61,8 +62,8 @@ func ComposeCallLog(store *runengine.Store, durable bool) *CallLogRuntime {
 	runengine.ModelCallSink = rt.Sink
 	// 对账右表（doc/112 M4）：本地 model_call_logs 按 key_fp 聚合。SQL 直查——
 	// 表在 tm schema（durable 裸表名），schema 知识只在这一层。
-	runengine.ModelCallUsageByKeyFP = func(ctx context.Context, tenantID string, keyFPs []string, from, to string) (map[string]runengine.GatewayLocalUsage, error) {
-		out := map[string]runengine.GatewayLocalUsage{}
+	tenant.ModelCallUsageByKeyFP = func(ctx context.Context, tenantID string, keyFPs []string, from, to string) (map[string]tenant.GatewayLocalUsage, error) {
+		out := map[string]tenant.GatewayLocalUsage{}
 		if len(keyFPs) == 0 {
 			return out, nil
 		}
@@ -92,7 +93,7 @@ func ComposeCallLog(store *runengine.Store, durable bool) *CallLogRuntime {
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var fp string
-			var u runengine.GatewayLocalUsage
+			var u tenant.GatewayLocalUsage
 			if err := rows.Scan(&fp, &u.Prompt, &u.Completion, &u.Total, &u.Calls); err != nil {
 				return nil, err
 			}

@@ -11,46 +11,12 @@ package runengine
 
 import (
 	"context"
-	"errors"
-	"log"
 	"strings"
 
 	"github.com/Ykworm/yk-tako-mem/modelconfig"
-	"gorm.io/gorm"
 
 	"yk-tako-eino/internal/config"
 )
-
-// errMemoryVectorUnwired 表示记忆内核的向量臂没有装配（app 没指过来）。
-var errMemoryVectorUnwired = errors.New("记忆向量臂没有装配")
-
-// EmbeddingPlan 是一次 embedding 解析的成品。
-//
-// 两组东西：**客户端**（向量真正算出来时用的地址、密钥、模型）与
-// **空间身份**（SpaceRef + SpaceBaseURL 一起决定空间号，见 modelconfig.SpaceID）。
-type EmbeddingPlan struct {
-	// ClientBaseURL 是向量真正算出来时用的地址。
-	ClientBaseURL string
-	// APIKey 是密钥明文（只在内存里）。
-	APIKey string
-	// Model 是模型 id（不含厂商前缀）。
-	Model string
-	// SpaceRef 是这一格的模型引用（"厂商/模型"）。
-	SpaceRef string
-	// SpaceBaseURL 是这一格自己填的地址（留空 = 厂商目录里的默认地址）。
-	SpaceBaseURL string
-	// Level 是生效级别（user / org / instance）。
-	Level string
-	// KeyFP 是密钥指纹。
-	KeyFP string
-}
-
-// EmbeddingSpace 是「某个模型 + 某个地址」对应的那张向量表。
-type EmbeddingSpace struct {
-	SpaceID string
-	Ref     string
-	BaseURL string
-}
 
 // ResolveEmbeddingPlan 解析一位用户此刻生效的 embedding。
 //
@@ -210,38 +176,3 @@ func ListUserWorkspaces(ctx context.Context, store *Store, tenantID, userID stri
 	return out, nil
 }
 
-// ===== 索引空间钩子 =====
-
-// hostSpaceEnsurer 是索引空间的钩子（**真实现**，不是占位）。
-//
-// 它把「这一格（引用 + 地址 + 维度）」变成一个真的索引空间：建表、建 HNSW 索引、写登记表，
-// 一步做完、幂等（doc/109 §9.3；施工包 M6 §4.2）。
-//
-// 空间号由 modelconfig.SpaceID 决定——宿主与内核算出的是同一个值
-// （内核与宿主都调那一个纯函数，不许两边各写一份 sha256）。
-type hostSpaceEnsurer struct{ store *Store }
-
-// EnsureSpace 保证这个空间存在，返回空间号。
-//
-// 顺带登记一条补算任务：用户第一次配 embedding、或换模型时，把这位用户看得见的 active 记忆
-// 补到这个空间（键 reembed:<租户>:<用户>:<空间>，已有一条在排队就不重复登记）。
-func (h hostSpaceEnsurer) EnsureSpace(ctx context.Context, in modelconfig.EnsureSpaceInput) (string, error) {
-	if ApplyMemoryEnsureSpace == nil {
-		return "", errMemoryVectorUnwired
-	}
-	db := (*gorm.DB)(nil)
-	if h.store != nil {
-		db = h.store.Postgres()
-	}
-	spaceID, err := ApplyMemoryEnsureSpace(ctx, db, in)
-	if err != nil {
-		return "", err
-	}
-	if in.UserID != "" && h.store != nil && h.store.memPorts.RegisterReembed != nil {
-		if err := h.store.memPorts.RegisterReembed(ctx, in.TenantID, in.UserID, spaceID); err != nil {
-			log.Printf("modelconfig: 登记补算任务失败（租户 %s 用户 %s 空间 %s）：%v",
-				in.TenantID, in.UserID, spaceID, err)
-		}
-	}
-	return spaceID, nil
-}

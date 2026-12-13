@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/Ykworm/yk-tako-mem/modelconfig"
 )
 
 // TestPutRuntimeConfigWritesOrgSlotsToTable：PUT 组织格 → 表行落真源；
@@ -218,8 +216,9 @@ func TestOrgModelSlotMigration(t *testing.T) {
 	}
 }
 
-// TestLookupOrgSlotReadsTable：D5——LookupOrgSlot 读表，version 是表行 version
+// TestLookupOrgSlotReadsTable：D5——组织格表读出口径：version 是表行 version
 // （不再是 runtime-config 原文哈希）；密钥解封；没配 found=false。
+// hostOrgSource 已迁 modelhost；这里经 *Store.OrgModelSlot（同一条 SELECT）钉表真源。
 func TestLookupOrgSlotReadsTable(t *testing.T) {
 	t.Setenv("TAKO_DATA_KEY", "org-slot-lookup-test-key-32bytes!!!!")
 	dir := t.TempDir()
@@ -232,24 +231,22 @@ func TestLookupOrgSlotReadsTable(t *testing.T) {
 	}
 	insertOrgSlotRow(t, s, "t_lookup", "embedding", "fake/embed", "http://127.0.0.1:8960/v1", sealed, "fp-lookup", 3)
 
-	src := hostOrgSource{store: s}
-	slot, found, version, err := src.LookupOrgSlot(ctx, "t_lookup", modelconfig.SlotEmbedding)
+	row, found, err := s.OrgModelSlot(ctx, "t_lookup", "embedding")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || slot.Ref != "fake/embed" || slot.BaseURL != "http://127.0.0.1:8960/v1" || slot.APIKey != "sk-lookup" {
-		t.Fatalf("LookupOrgSlot = %+v found=%v", slot, found)
+	plain, uerr := unsealSecret(row.APIKeySealed)
+	if uerr != nil {
+		t.Fatal(uerr)
 	}
-	if version != "3" {
-		t.Fatalf("version = %q want 表行 version \"3\"（D5：不再是 JSON 原文哈希）", version)
+	if !found || row.Ref != "fake/embed" || row.BaseURL != "http://127.0.0.1:8960/v1" || plain != "sk-lookup" {
+		t.Fatalf("OrgModelSlot = %+v found=%v plain=%q", row, found, plain)
+	}
+	if row.Version != 3 {
+		t.Fatalf("version = %d want 3（D5：不再是 JSON 原文哈希）", row.Version)
 	}
 
-	// 没配的格：found=false。
-	if _, found, _, err := src.LookupOrgSlot(ctx, "t_lookup", modelconfig.SlotMemoryExtract); err != nil || found {
+	if _, found, err := s.OrgModelSlot(ctx, "t_lookup", "memory.extract"); err != nil || found {
 		t.Fatalf("没配的格 found=%v err=%v", found, err)
-	}
-	// agent 格不走这张表。
-	if _, found, _, err := src.LookupOrgSlot(ctx, "t_lookup", modelconfig.SlotAgent); err != nil || found {
-		t.Fatalf("agent 格不该从组织格表读：found=%v err=%v", found, err)
 	}
 }

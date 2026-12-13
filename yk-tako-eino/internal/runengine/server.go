@@ -40,8 +40,8 @@ type Server struct {
 	mcpConfPath string
 	// mcp 连接缓存与互斥（mcp.go ensureMcpConn）；mcpConnect 可注入替身，单测不真拉子进程。
 	mcpMu      sync.Mutex
-	mcpConns   map[string]*mcpServerConn
-	mcpConnect func(ctx context.Context, name string, sc McpServerConfig, root string) (*mcpServerConn, error)
+	mcpConns   map[string]*McpServerConn
+	mcpConnect func(ctx context.Context, name string, sc McpServerConfig, root string) (*McpServerConn, error)
 	// resumeMax 是单场 run 的续跑上限（-resume-max，doc/30 A1）：GET /api/runs/{id} 的
 	// resumable = interrupted && resumeCount < resumeMax。A1 只读侧用它，A4a 的 claim 同值裁决。
 	resumeMax int
@@ -56,7 +56,9 @@ type Server struct {
 	taskInputTimeout time.Duration
 	// tasks 是持久 Task 调度器（AttachTaskScheduler 注入）：人工重新处理要复用它的
 	// 协调装配口与启动函数（doc/73 §8.2）。未挂调度器时重试端点回内部错误。
-	tasks *TaskScheduler
+	tasks TaskSchedulerHandle
+	// orch 是编排 HTTP / 装配面（第 13 步包内自有类型；ensureOrch 懒建）。
+	orch *Orchestration
 	// flow 族注入点（拆包第 1 拆；app 装配 flow 实现，M2 过渡期为 core 现有方法自挂）：
 	// flowEnsureRuntime = Flow 创建前的平台沙箱预检；flowAssemblePlanningRun = Flow 规划 run
 	// 的装配；flowRepairReceipts = 规划 run 恢复时的回执补写。
@@ -207,7 +209,9 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.PATCH("/api/sessions/:id/icon", authn, s.patchSessionIcon)
 	r.PATCH("/api/sessions/:id", authn, s.patchSessionWorkspace)
 	r.GET("/api/sessions/:id", authn, s.getSession)
-	r.DELETE("/api/sessions/:id", authn, s.deleteSession)
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductSession(r, authn)
+	}
 	r.GET("/api/sessions/:id/subagents", authn, s.getSessionSubagents)
 	r.GET("/api/events", authn, s.getEvents)
 	r.GET("/api/runs/:runId/frames", authn, s.getFrames)
@@ -224,155 +228,107 @@ func (s *Server) RouterFor() *gin.Engine {
 	r.GET("/api/memory/jobs", authn, s.getMemoryJobs)
 	r.GET("/api/memory/dialogue", authn, s.getMemoryDialogue)
 	r.GET("/api/memory/recall", authn, s.getMemoryRecall)
-	r.POST("/api/memory/remember", authn, s.postMemoryRemember)
-	r.POST("/api/memory/batch", authn, s.postMemoryBatch)
-	r.POST("/api/memory/clear", authn, s.postMemoryClear)
-	// 技能目录（doc/52 §6.1）。租户从 principal 取——端点没有 :tenantId 路径参数，
-	// 租户只能来自 token，否则就是个越权面。列表/详情：租户内所有成员可读。
-	r.GET("/api/skills", authn, s.getSkills)
-	// 详情（doc/52 §6.1 A4）：名字按租户视界解析；查不到与「别人的技能」同回 404 116001。
-	r.GET("/api/skills/:name", authn, s.getSkill)
-	r.GET("/api/skills/:name/check", authn, s.getSkillCheck)
-	r.PATCH("/api/skills/:name", authn, s.auth.RequireTenantRole("admin"), s.patchSkill)
-	// 重扫（doc/52 §6.1）：同一个端点两条路——系统管理员走全量（系统根 + 所有租户根），
-	// 租户 owner/admin 走本租户。系统管理员**不必**是某个租户的成员，所以这里不挂
-	// RequireTenantRole（它会把运维账号挡在外面）；角色判定在 handler 里按身份分支。
-	r.POST("/api/skills/rescan", authn, s.postSkillsRescan)
-	// 来源预览（doc/52 §6.1 / §6.5 C2）：只解析不写盘，任何成员可用——
-	// 它不产生任何持久状态，拦在读面只会让普通成员的「先看看要装什么」多一道门。
-	r.POST("/api/skills/preview", authn, s.postSkillsPreview)
-	// 安装 / 更新 / 删除（doc/52 §6.1 C1）：写面只给租户 owner/admin。
-	// 系统技能只读——系统根由发布流程同步，租户装不上也删不掉（handler 回 116106）。
-	r.POST("/api/skills/install", authn, s.auth.RequireTenantRole("admin"), s.postSkillsInstall)
-	r.POST("/api/skills/:name/update", authn, s.auth.RequireTenantRole("admin"), s.postSkillUpdate)
-	r.DELETE("/api/skills/:name", authn, s.auth.RequireTenantRole("admin"), s.postSkillDelete)
+	// 评测三 POST：由记忆宿主域经 MemoryRoutes 注入（nil = 未装配：这 3 条不注册）。
+	if MemoryRoutes != nil {
+		MemoryRoutes.RegisterMemory(r, authn)
+	}
+	// 技能目录 / 安装 / 预览 / 重扫（doc/52 §6.1）：由技能域经 SkillRoutes 注入
+	// （nil = 未装配：这 9 条不注册）。注册顺序与门槛保持原位。
+	if SkillRoutes != nil {
+		SkillRoutes.RegisterSkills(r, authn, s.auth.RequireTenantRole("admin"))
+	}
 	// 工具写面（doc/52 §6.1、D36 F1）：工具根不进表，列表就是扫盘。
 	// 所有成员可读；上传/删除只给 owner/admin（viewer 403 111203）。
-	r.GET("/api/tools", authn, s.getTools)
-	r.POST("/api/tools", authn, s.auth.RequireTenantRole("admin"), s.postTools)
-	r.DELETE("/api/tools/:name", authn, s.auth.RequireTenantRole("admin"), s.deleteTool)
-	r.POST("/api/tenants", authn, s.createTenant)
-	r.POST("/api/workspaces", authn, s.postWorkspaces)
-	r.GET("/api/workspaces", authn, s.listWorkspaces)
-	// 项目目录里的文件清单（doc/48 B1）：agent 写出的文件落在项目目录，字节出口 GET /api/media
-	// 今天就能读，缺的只有「列目录」这一半。
-	r.GET("/api/workspaces/:id/files", authn, s.listWorkspaceFiles)
-	r.PATCH("/api/workspaces/:id", authn, s.patchWorkspace)
-	r.PATCH("/api/workspaces/:id/icon", authn, s.patchWorkspaceIcon)
-	r.PATCH("/api/workspaces/:id/visibility", authn, s.patchWorkspaceVisibility)
-	r.DELETE("/api/workspaces/:id", authn, s.deleteWorkspace)
-	// 持久 Task 与编排（doc/70）：写面 member，读面 authn + store 层可见性 JOIN。
-	// resume 在 agent_task_runner.go（要复用执行装配），runner 落地后注册。
-	r.POST("/api/tasks", authn, s.auth.RequireTenantRole("member"), s.postAgentTask)
-	r.POST("/api/orchestrations", authn, s.auth.RequireTenantRole("member"), s.postAgentOrchestration)
-	r.GET("/api/tasks/:id", authn, s.getAgentTask)
-	r.GET("/api/workspaces/:id/tasks", authn, s.listWorkspaceAgentTasks)
-	r.GET("/api/orchestrations/:id", authn, s.getAgentOrchestration)
-	// Task 提问与「需要我处理」聚合（doc/72 §4.5/§4.6）：读面只挂 authn，可见性在 store 层 JOIN。
-	r.GET("/api/tasks/:id/questions", authn, s.listTaskQuestions)
-	r.GET("/api/workspaces/:id/task-attention", authn, s.getTaskAttention)
-	// 计划修订与继续（doc/72 §4.2–§4.4）：写面 member，读面 authn + 属主链。
-	r.POST("/api/orchestrations/:id/revisions", authn, s.auth.RequireTenantRole("member"), s.postOrchestrationRevision)
-	r.POST("/api/orchestrations/:id/continue", authn, s.auth.RequireTenantRole("member"), s.postOrchestrationContinue)
-	r.GET("/api/orchestrations/:id/revisions", authn, s.getOrchestrationRevisions)
-	r.POST("/api/tasks/:id/stop", authn, s.auth.RequireTenantRole("member"), s.stopAgentTask)
-	r.POST("/api/orchestrations/:id/stop", authn, s.auth.RequireTenantRole("member"), s.stopAgentOrchestration)
-	// 目标重规划与继任组（doc/75 §4）：写面 member，读面 authn + 属主链。
-	r.POST("/api/orchestrations/:id/successors", traceIngress(), authn, s.auth.RequireTenantRole("member"), s.postOrchestrationSuccessor)
-	r.GET("/api/orchestrations/:id/handoff", authn, s.getOrchestrationHandoff)
-	// 路径账本（doc/82 §10.3）：只读投影，读面 authn + 属主链（跨租户/不可见 404 117002）。
-	r.GET("/api/orchestrations/:id/journey", authn, s.getOrchestrationJourney)
-	// 任务级恢复（doc/70 §10.1）：复用 ClaimResume / 账本重放 / Redis seed，装配口换执行者。
-	r.POST("/api/tasks/:id/resume", traceIngress(), authn, s.resumeAgentTask)
-	// 隔离结果产物与人工重新发布（doc/74 §4.4/§4.5）：产物读面 authn + 属主链，写面 member。
-	r.GET("/api/tasks/:id/artifact", authn, s.getTaskArtifact)
-	r.POST("/api/tasks/:id/retry-publication", traceIngress(), authn, s.auth.RequireTenantRole("member"), s.retryTaskPublication)
-	// 协调通知的读面与人工重新处理（doc/73 §4.1/§4.2）：读面 authn + 属主链，写面 member。
-	r.GET("/api/notifications/:id", authn, s.getAgentNotification)
-	r.POST("/api/notifications/:id/retry", traceIngress(), authn, s.auth.RequireTenantRole("member"), s.retryAgentNotification)
-	// 后台命令（doc/82 §6.3）：读面 authn + 属主链（不可见统一 404 117117）；
-	// 停止是写面，挂 RequireTenantRole("member")（viewer 403 111203，中间件直接给）。
-	r.GET("/api/workspaces/:id/jobs", authn, s.listWorkspaceJobs)
-	r.GET("/api/jobs/:id", authn, s.getJob)
-	r.GET("/api/jobs/:id/output", authn, s.getJobOutput)
-	r.POST("/api/jobs/:id/stop", authn, s.auth.RequireTenantRole("member"), s.stopJob)
-	r.GET("/api/tenants", authn, s.listTenants)
-	r.GET("/api/me/invitations", authn, s.myInvitations)
-	r.POST("/api/me/invitations/:id/accept", authn, s.acceptInvitation)
-	r.POST("/api/me/invitations/:id/decline", authn, s.declineInvitation)
-	// 模型配置面（doc/109 第一包 M4）：用户自己的三格。
-	r.GET("/api/me/model-slots", authn, s.getMyModelSlots)
-	r.GET("/api/me/model-slots/effective", authn, s.getMyEffectiveModelSlots)
-	r.PUT("/api/me/model-slots/:slot", authn, s.putMyModelSlot)
-	r.DELETE("/api/me/model-slots/:slot", authn, s.deleteMyModelSlot)
+	// 路由由沙箱域经 ToolRoutes 注入（nil = 未装配：这 3 条不注册）。
+	if ToolRoutes != nil {
+		ToolRoutes.RegisterTools(r, authn, s.auth.RequireTenantRole("admin"))
+	}
+	// 控制面：建租户 + 工作区 7 条（原 product_api；租户域保序注入）。
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductTenants(r, authn)
+	}
+	// 持久 Task 与编排（doc/70）：经 OrchestrationRoutes 注入（跨包域）。
+	if OrchestrationRoutes != nil {
+		OrchestrationRoutes.RegisterOrchestration(r, authn, s.auth.RequireTenantRole("member"))
+	}
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductInvitesMe(r, authn)
+	}
+	// 模型配置面（doc/109 第一包 M4）：用户自己的三格——在模型宿主域，原位注册。
+	if ModelRoutes != nil {
+		ModelRoutes.RegisterMeSlots(r, authn)
+	}
 	// 模型供应商页（doc/111）：目录登录即可（只读无密钥）；配置是 admin。
-	r.GET("/api/providers/catalog", authn, s.getProviderCatalog)
-	r.GET("/api/invitations/:token", s.lookupInvitation)
-	r.POST("/api/auth/register-by-invite", s.registerByInvite)
+	// 密钥面 12 条路由在租户域（internal/tenant）：四个原位各调一次注册口，注册顺序逐条不变。
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterCatalog(r, authn)
+	}
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductInvitePublic(r)
+	}
 	ten := r.Group("/api/tenants/:id", authn, s.auth.PathTenantMatch())
-	ten.GET("/members", s.auth.RequireTenantRole("viewer"), s.listMembers)
-	ten.POST("/members", s.auth.RequireTenantRole("owner"), s.addMember)
-	ten.PUT("/members/:user_id", s.auth.RequireTenantRole("owner"), s.updateMember)
-	ten.DELETE("/members/:user_id", s.auth.RequireTenantRole("owner"), s.removeMember)
+	// 身份面 7 条在租户域。成员四条与 leave / transfer / audit 原来夹着模型格路由，
+	// 这里一次注册：模型格改在这 7 条之后。路径与每条自己的角色门槛不变。
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterMembers(ten,
+			s.auth.RequireTenantRole("viewer"),
+			s.auth.RequireTenantRole("owner"),
+			s.auth.RequireTenantRole("admin"),
+		)
+	}
 	// 管理员代配模型（doc/109 M4）：写进被代配那位**用户级**的表，updated_by 记管理员。
-	ten.GET("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.getMemberModelSlot)
-	ten.PUT("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.putMemberModelSlot)
-	ten.DELETE("/members/:user_id/model-slots/:slot", s.auth.RequireTenantRole("admin"), s.deleteMemberModelSlot)
-	ten.POST("/leave", s.auth.RequireTenantRole("viewer"), s.leaveTenant)
-	ten.POST("/transfer-owner", s.auth.RequireTenantRole("owner"), s.transferOwner)
-	ten.GET("/audit-log", s.auth.RequireTenantRole("admin"), s.tenantAudit)
-	r.GET("/api/tenants/:id", authn, s.auth.PathTenantMatch(), s.auth.RequireTenantRole("viewer"), s.getTenant)
-	r.PUT("/api/tenants/:id", authn, s.auth.PathTenantMatch(), s.auth.RequireTenantRole("owner"), s.putTenant)
-	r.DELETE("/api/tenants/:id", authn, s.auth.PathTenantMatch(), s.auth.RequireTenantRole("owner"), s.deleteTenant)
-	ten.GET("/agents", s.auth.RequireTenantRole("viewer"), s.listAgents)
-	ten.POST("/agents", s.auth.RequireTenantRole("member"), s.createAgent)
-	ten.POST("/agents/import", s.auth.RequireTenantRole("member"), s.importAgents)
-	ten.PUT("/agents/:agent_id", s.auth.RequireTenantRole("member"), s.updateAgent)
-	ten.DELETE("/agents/:agent_id", s.auth.RequireTenantRole("member"), s.deleteAgent)
-	ten.GET("/usage", s.auth.RequireTenantRole("admin"), s.tenantUsage)
-	ten.GET("/runtime-config", s.auth.RequireTenantRole("viewer"), s.getRuntimeConfig)
-	ten.PUT("/runtime-config", s.auth.RequireTenantRole("admin"), s.putRuntimeConfig)
+	if ModelRoutes != nil {
+		ModelRoutes.RegisterMemberSlots(ten, s.auth.RequireTenantRole("admin"))
+	}
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductTenantAdmin(r, ten, authn,
+			s.auth.PathTenantMatch(),
+			s.auth.RequireTenantRole("viewer"),
+			s.auth.RequireTenantRole("member"),
+			s.auth.RequireTenantRole("owner"),
+			s.auth.RequireTenantRole("admin"),
+		)
+	}
 	// 租户供应商配置与网络工具（doc/111 M2/M5）：admin-only，密钥三态同槽位契约。
-	ten.GET("/providers", s.auth.RequireTenantRole("admin"), s.listTenantProviders)
-	ten.PUT("/providers/:providerId", s.auth.RequireTenantRole("admin"), s.putTenantProvider)
-	ten.DELETE("/providers/:providerId", s.auth.RequireTenantRole("admin"), s.deleteTenantProvider)
-	ten.GET("/web-tools", s.auth.RequireTenantRole("admin"), s.getWebTools)
-	ten.PUT("/web-tools", s.auth.RequireTenantRole("admin"), s.putWebTools)
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProviders(ten, s.auth.RequireTenantRole("admin"))
+		TenantRoutes.RegisterWebTools(ten, s.auth.RequireTenantRole("admin"))
+	}
 	// LLM 网关（doc/112）：连接配置、代配开 VK、keys 列表与用量对账，全 admin。
-	ten.GET("/gateway", s.auth.RequireTenantRole("admin"), s.getGateway)
-	ten.PUT("/gateway", s.auth.RequireTenantRole("admin"), s.putGateway)
-	ten.POST("/members/:user_id/gateway-slot", s.auth.RequireTenantRole("admin"), s.postMemberGatewaySlot)
-	ten.GET("/gateway/keys", s.auth.RequireTenantRole("admin"), s.listGatewayKeys)
-	ten.PUT("/gateway/keys/:userId", s.auth.RequireTenantRole("admin"), s.putGatewayKey)
-	ten.GET("/gateway/usage", s.auth.RequireTenantRole("admin"), s.getGatewayUsage)
-	ten.GET("/model-resolve", s.auth.RequireTenantRole("viewer"), s.getModelResolve)
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterGateway(ten, s.auth.RequireTenantRole("admin"))
+	}
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductModelResolve(ten, s.auth.RequireTenantRole("viewer"))
+	}
 	ten.GET("/mcp-status", s.auth.RequireTenantRole("admin"), s.getMcpStatus)
-	ten.POST("/invitations", s.auth.RequireTenantRole("owner"), s.createInvitation)
-	ten.GET("/invitations", s.auth.RequireTenantRole("viewer"), s.listInvitations)
-	ten.DELETE("/invitations/:inv_id", s.auth.RequireTenantRole("owner"), s.revokeInvitation)
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterProductTenantInvites(ten,
+			s.auth.RequireTenantRole("viewer"),
+			s.auth.RequireTenantRole("owner"),
+		)
+	}
 	sysg := r.Group("/api/system/admin", authn, sys)
-	sysg.GET("/tenants", s.listAdminTenants)
-	sysg.GET("/users", s.listAdminUsers)
-	sysg.POST("/users", s.createAdminUser)
-	sysg.POST("/promote", s.promoteAdmin)
-	sysg.POST("/revoke", s.revokeAdmin)
-	sysg.GET("/audit-log", s.systemAudit)
+	// 身份面系统管理员 6 条。组上已经挂了登录与系统管理员校验。
+	if TenantRoutes != nil {
+		TenantRoutes.RegisterSystemAdmin(sysg)
+	}
 	if s.dev {
 		if !sqlite {
 			r.DELETE("/api/dev/reset", s.devReset)
 		}
 		r.GET("/api/dev/runs/:runId/journal", s.devJournal)
-		r.POST("/api/dev/memory", authn, s.postDevMemory)
-		r.GET("/api/dev/memory-file", authn, s.getDevMemoryFile)
+		if TenantRoutes != nil {
+			TenantRoutes.RegisterProductDevMemory(r, authn)
+		}
 		r.GET("/api/dev/memory/items", authn, s.devMemoryItems)
 		r.POST("/api/dev/memory/items/delete", authn, s.devMemoryItemsDelete)
-		r.POST("/api/dev/workspace/file", authn, s.postDevFile)
-		r.GET("/api/dev/workspace/file", authn, s.getDevFile)
-		r.POST("/api/dev/workspace/bash", authn, s.postDevBash)
-		r.POST("/api/dev/workspace/read", authn, s.postDevRead)
-		r.POST("/api/dev/file-fingerprint", authn, s.devFileFingerprint)
-		r.POST("/api/dev/file-lock-check", authn, s.devFileLockCheck)
-		r.POST("/api/dev/pii-check", authn, s.devPiiCheck)
+		if TenantRoutes != nil {
+			TenantRoutes.RegisterProductDevWorkspace(r, authn)
+		}
+		if ToolRoutes != nil {
+			ToolRoutes.RegisterDevPii(r, authn)
+		}
 		r.POST("/api/dev/dialogue-retrieval/query", authn, s.devDialogueRetrievalQuery)
 		r.GET("/api/dev/dialogue-retrieval/status", authn, s.devDialogueRetrievalStatus)
 		r.GET("/api/dev/dialogue-retrieval/project", authn, s.devDialogueRetrievalProject)
@@ -684,7 +640,11 @@ func (s *Server) postRuns(c *gin.Context) {
 				})
 			}
 		}
-		ph, err := ingestImagesAt(mediaDir, req.Images, seqStart, prefix, quota)
+		if IngestImagesAt == nil {
+			InternalError(c, errors.New("媒体域未装配"))
+			return
+		}
+		ph, err := IngestImagesAt(mediaDir, req.Images, seqStart, prefix, quota)
 		if errors.Is(err, errStorageQuota) {
 			WriteEnvelope(c, http.StatusTooManyRequests, codeQuota, "这个工作区的额度用完了", nil)
 			return
@@ -944,18 +904,20 @@ func (s *Server) resumeRun(c *gin.Context) {
 	// 协调 run 的身份必须在 ClaimResume 之前定下来（doc/73 §6.4）：通知当前 claim 指向这场
 	// run 且仍 claimed 才是合法恢复；只是历史 attempt（通知已被人工新尝试接手）按既有 112102
 	// 拒绝，不执行认领——旧交付不得借恢复复活。
-	var coord *coordinationClaim
-	if cc, cerr := s.store.CoordinationClaimForRun(ctx, runID); cerr != nil {
-		InternalError(c, cerr)
-		return
-	} else if cc != nil {
-		coord = cc
-	} else if stale, serr := s.store.IsStaleCoordinationAttempt(ctx, runID); serr != nil {
-		InternalError(c, serr)
-		return
-	} else if stale {
-		WriteEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
-		return
+	var coord *CoordinationClaim
+	if rev := s.store.reverse(); rev != nil {
+		if cc, cerr := rev.CoordinationClaimForRun(ctx, runID); cerr != nil {
+			InternalError(c, cerr)
+			return
+		} else if cc != nil {
+			coord = cc
+		} else if stale, serr := rev.IsStaleCoordinationAttempt(ctx, runID); serr != nil {
+			InternalError(c, serr)
+			return
+		} else if stale {
+			WriteEnvelope(c, http.StatusConflict, codeNotResumable, "这场 run 已经定稿，没有可续的", nil)
+			return
+		}
 	}
 	claim, err := s.store.ClaimResume(ctx, runID, s.resumeMax)
 	switch {
@@ -1055,25 +1017,27 @@ func (s *Server) resumeRun(c *gin.Context) {
 	// Task 执行 run 也要以执行者身份醒来（doc/70 §10.1）：普通装配会给它管理员的池子——
 	// 旧 worker 不得借普通续跑拿回 delegate_task 等执行者没有的面。执行 session 与 Task 行
 	// 同事务出生，按 session 反查即得；查到就换执行者装配，不走下面的普通分支。
-	if t, found, terr := s.store.agentTaskByExecutionSession(ctx, claim.SessionID); terr != nil {
-		_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-		InternalError(c, terr)
-		return
-	} else if found {
-		p, _ := PrincipalFrom(c)
-		prof, aerr := s.assembleAgentTaskRun(ctx, p, t.ID)
-		if aerr != nil {
+	if rev := s.store.reverse(); rev != nil {
+		if t, found, terr := rev.AgentTaskByExecutionSession(ctx, claim.SessionID); terr != nil {
 			_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
-			WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+			InternalError(c, terr)
+			return
+		} else if found {
+			p, _ := PrincipalFrom(c)
+			prof, aerr := s.ensureOrch().assembleAgentTaskRun(ctx, p, t.ID)
+			if aerr != nil {
+				_ = s.store.AbandonClaim(context.WithoutCancel(ctx), runID, claim.Epoch)
+				WriteEnvelope(c, aerr.Status, aerr.Code, aerr.Message, nil)
+				return
+			}
+			bg := withAgentTaskRunBox(launchContext(c.Request.Context()),
+				&agentTaskRunBox{TaskID: t.ID, OrchestrationID: t.OrchestrationID,
+					InputTimeout: s.taskInputTimeout})
+			bg = withPrincipal(bg, p)
+			go s.worker.RunResume(withRunProfile(bg, prof), claim.SessionID, runID, claim.Epoch, replay)
+			WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
 			return
 		}
-		bg := withAgentTaskRunBox(launchContext(c.Request.Context()),
-			&agentTaskRunBox{TaskID: t.ID, OrchestrationID: t.OrchestrationID,
-				InputTimeout: s.taskInputTimeout})
-		bg = withPrincipal(bg, p)
-		go s.worker.RunResume(withRunProfile(bg, prof), claim.SessionID, runID, claim.Epoch, replay)
-		WriteEnvelope(c, http.StatusAccepted, codeOK, "", resumeResponse{RunID: runID, Status: "running", ResumeCount: int(claim.Epoch - 1)})
-		return
 	}
 	// 与 POST 同一条纪律：run 的生命周期不属于这个请求。
 	// 续跑也要重新装配租户模型。装配失败就放弃这次认领，不拿进程里的平台密钥接着跑。
@@ -1203,7 +1167,7 @@ func (s *Server) getSessionSubagents(c *gin.Context) {
 		return
 	}
 	WriteEnvelope(c, http.StatusOK, codeOK, "", struct {
-		Subagents []subagentListItem `json:"subagents"`
+		Subagents []SubagentListItem `json:"subagents"`
 	}{Subagents: items})
 }
 
@@ -1886,7 +1850,11 @@ func (s *Server) getMedia(c *gin.Context) {
 	root := s.mediaRoot
 	rel := p
 	if who, ok := PrincipalFrom(c); ok && who.TenantID != "" {
-		wid, inside, okPath := parseSessionMediaPath(p)
+		var wid, inside string
+		var okPath bool
+		if ParseSessionMediaPath != nil {
+			wid, inside, okPath = ParseSessionMediaPath(p)
+		}
 		if !okPath {
 			WriteEnvelope(c, http.StatusNotFound, codeMediaPathBad, "媒体路径不对", nil)
 			return

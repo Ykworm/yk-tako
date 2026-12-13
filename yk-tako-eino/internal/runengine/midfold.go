@@ -200,11 +200,12 @@ func (b *foldBox) takeAdopted() ([]ModelMessage, int) {
 	return rows, n
 }
 
-// toolMediaSent / noteToolMediaPending、userMediaSent / noteUserMediaPending、commitMediaSend
+// ToolMediaSent / NoteToolMediaPending、UserMediaSent / NoteUserMediaPending、CommitMediaSend
 // 是媒体发送记账的唯一读写口（doc/32 A3-2/A3-3）。没有 call id 的工具消息无法去重：不查、不记。
-// userMediaSent 只看已确认发过的标志。本枪附过但还没成功的 pending 不算已发——guard 重试和
-// 失败后的下一枪都要再还原。
-func (b *foldBox) toolMediaSent(id string) bool {
+// UserMediaSent 只看已确认发过的标志。本枪附过但还没成功的 pending 不算已发——guard 重试和
+// 失败后的下一枪都要再还原。媒体域（internal/media）经 MediaSendBox 接口调这组方法，
+// 所以它们是导出的；内核自己只在 worker 的 drain 分支调 CommitMediaSend。
+func (b *foldBox) ToolMediaSent(id string) bool {
 	if id == "" {
 		return false
 	}
@@ -214,7 +215,7 @@ func (b *foldBox) toolMediaSent(id string) bool {
 	return ok
 }
 
-func (b *foldBox) noteToolMediaPending(id string) {
+func (b *foldBox) NoteToolMediaPending(id string) {
 	if id == "" {
 		return
 	}
@@ -228,22 +229,22 @@ func (b *foldBox) noteToolMediaPending(id string) {
 	b.mediaPendingTools = append(b.mediaPendingTools, id)
 }
 
-func (b *foldBox) userMediaSent() bool {
+func (b *foldBox) UserMediaSent() bool {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.mediaSentUser
 }
 
-func (b *foldBox) noteUserMediaPending() {
+func (b *foldBox) NoteUserMediaPending() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.mediaPendingUser = true
 }
 
-// commitMediaSend 在 root 成功回复后调用：本枪附过的 user 图与工具图转为已发送。
+// CommitMediaSend 在 root 成功回复后调用：本枪附过的 user 图与工具图转为已发送。
 // 失败/取消的枪不调用，pending 留到下一枪重试。没有 user 图的成功回复不会把 user 标志置上，
 // 这样读盘失败的首枪之后还有机会再还原。已发送集合跨枪保留。
-func (b *foldBox) commitMediaSend() {
+func (b *foldBox) CommitMediaSend() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.mediaPendingUser {
@@ -280,7 +281,7 @@ func (b *foldBox) mediaResolver() func(context.Context, string) (string, error) 
 	return b.mediaResolve
 }
 
-func (b *foldBox) cachedMediaTokens(path, sha string) (int, bool) {
+func (b *foldBox) CachedMediaTokens(path, sha string) (int, bool) {
 	if b == nil {
 		return 0, false
 	}
@@ -290,7 +291,7 @@ func (b *foldBox) cachedMediaTokens(path, sha string) (int, bool) {
 	return n, ok
 }
 
-func (b *foldBox) rememberMediaTokens(path, sha string, n int) {
+func (b *foldBox) RememberMediaTokens(path, sha string, n int) {
 	if b == nil {
 		return
 	}
@@ -496,7 +497,9 @@ func usageBasedInput(ctx context.Context, counter TokenCounter, currentRun RunID
 	if box != nil {
 		resolve = box.mediaResolver()
 	}
-	annotateMediaTokens(ctx, rows, box, resolve)
+	if AnnotateMediaTokens != nil {
+		AnnotateMediaTokens(ctx, rows, MediaSendBoxOf(box), resolve)
+	}
 	delta := countInput(counter, "", rows)
 	return usageEstimate{baseline: u.PromptTokens, visible: visible, delta: delta,
 		total: u.PromptTokens + visible + delta}, true
@@ -572,7 +575,9 @@ func (h *midfoldHandler) BeforeModelRewriteState(ctx context.Context, state *adk
 	}
 	// 先标价再数。有账单时 total 只含锚点后的新图；没账单时 countInput 看到全文上的图。
 	// 超线后 foldInput 用的是这份 history，图片成本跟着进去。
-	annotateMediaTokens(ctx, history, box, box.mediaResolver())
+	if AnnotateMediaTokens != nil {
+		AnnotateMediaTokens(ctx, history, MediaSendBoxOf(box), box.mediaResolver())
+	}
 	var total int
 	if est, ok := usageBasedInput(ctx, h.counter, box.run, state.Messages); ok {
 		// 账单在读的地方（原始 state）只数锚点之后的新行，整份历史不再重数一次。
@@ -698,7 +703,9 @@ func (h *agentFoldHandler) BeforeModelRewriteState(ctx context.Context, state *a
 	}
 	// 与 root 同一条标价，避免 usage 分支和全量分支一个算图、一个不算。
 	// 子代理链不还原像素；这里多出来的只是折叠压力。
-	annotateMediaTokens(ctx, history, box, box.mediaResolver())
+	if AnnotateMediaTokens != nil {
+		AnnotateMediaTokens(ctx, history, MediaSendBoxOf(box), box.mediaResolver())
+	}
 	var total int
 	if est, ok := usageBasedInput(ctx, h.counter, box.run, state.Messages); ok {
 		total = est.total
