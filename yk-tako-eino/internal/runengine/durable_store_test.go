@@ -87,6 +87,12 @@ func openDurableForTest(t *testing.T, state, ws string) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 播种会 Signup。身份面在域里，没绑上就落到上一个测试留下的连接（往往已经关掉）。
+	if OpenAuthIdentity != nil {
+		id := OpenAuthIdentity(s.Postgres())
+		AuthIdentity = id
+		s.UseAuthIdentity(id)
+	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }

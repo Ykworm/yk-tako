@@ -39,6 +39,9 @@ var ErrMemoryModeUnsupported = errors.New(memoryModeUnsupportedText)
 // ErrMemoryFileID 是记忆文件路径算不出来。
 var ErrMemoryFileID = errors.New(memoryFileIDText)
 
+// MemoryBatchMaxItems 是 batch 口一次最多条数（域 HTTP 用）。
+const MemoryBatchMaxItems = memoryBatchMaxItems
+
 // PostrunJob 是 run 定稿时要登记的那条兜底抽取任务。
 type PostrunJob struct {
 	RunID         RunID
@@ -158,6 +161,9 @@ type batchMemoryResult struct {
 	Rejected int `json:"rejected"`
 }
 
+// BatchMemoryResult 是 batch 口响应体（域 HTTP 用）。
+type BatchMemoryResult = batchMemoryResult
+
 type RememberMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -180,6 +186,9 @@ type rememberResult struct {
 	ItemsWritten int `json:"itemsWritten"`
 	Actions      int `json:"actions"`
 }
+
+// RememberResult 是 remember 口响应体（域 HTTP 用）。
+type RememberResult = rememberResult
 
 // ApplyMemorySchema / ApplyMemoryViews 由 app 在 init 里指到内核的迁移函数。
 // 引擎自己的 AutoMigrate 在原来的位置调用它们，不 import 内核。

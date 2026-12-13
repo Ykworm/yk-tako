@@ -77,6 +77,25 @@ func (m *TenantModels) RootRef() string {
 	return m.rootRef
 }
 
+// PlatformEnv 是进程环境底噪（KEY=VALUE）。模型配置真源装配（域包）叠组织 Secrets 时用。
+func (m *TenantModels) PlatformEnv() []string {
+	if m == nil {
+		return nil
+	}
+	return append([]string{}, m.platform...)
+}
+
+// KeepsPlatformKeys 报告解析是否保留进程环境里的 *_API_KEY（durable 形态）。
+func (m *TenantModels) KeepsPlatformKeys() bool {
+	return m != nil && m.keepPlatformKeys
+}
+
+// TenantEnvPairs 丢掉平台进程里的全部 *_API_KEY，再叠上租户自己的 secrets。
+// 模型宿主域装配底噪环境时走这一份，与包内 tenantEnvPairs 同实现。
+func TenantEnvPairs(platform []string, secrets map[string]string, keepPlatformKeys bool) []string {
+	return tenantEnvPairs(platform, secrets, keepPlatformKeys)
+}
+
 // modelPlan 是一次模型解析的成品：给解析器的引用、环境变量对、客户端缓存键。
 //
 // 三个样是「同一份客户端」的身份：引用说调哪家哪个模型，环境变量对说拿哪把密钥走哪个地址，
@@ -225,6 +244,9 @@ func (m *TenantModels) resolveEffective(ctx context.Context, tenantID, userID st
 func isAPIKeyEnv(name string) bool {
 	return strings.HasSuffix(strings.ToUpper(name), "_API_KEY")
 }
+
+// IsAPIKeyEnv 报告这个环境变量名是不是 *_API_KEY。身份面把进程环境同步进租户密钥时用同一条规则。
+func IsAPIKeyEnv(name string) bool { return isAPIKeyEnv(name) }
 
 func hasKey(keys map[string]struct{}, key string) bool {
 	_, ok := keys[key]

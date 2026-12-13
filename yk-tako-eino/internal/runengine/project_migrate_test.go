@@ -8,12 +8,23 @@ package runengine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+
+func gitMust(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := RunGit(context.Background(), dir, args...)
+	if err != nil {
+		t.Fatalf("git %v：%v", args, err)
+	}
+	return strings.TrimSpace(out)
+}
 
 func writeMigFile(t *testing.T, path, body string) {
 	t.Helper()
@@ -39,7 +50,7 @@ func migContainer(t *testing.T, root, workspaceID string) string {
 func seedClosedOrchestration(t *testing.T, s *Store, wsID string, sessID SessionID, key string) string {
 	t.Helper()
 	ctx := context.Background()
-	orch, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, key), planEnv{})
+	orch, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, key), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,10 +101,10 @@ func TestProjectLayoutMigrationMovesLegacyContainer(t *testing.T) {
 		t.Fatalf("结果 = %+v（files=%d orches=%d）", res, res.Files, res.Orches)
 	}
 
-	content := filepath.Join(container, projectContentDirName)
-	runtimeDir := filepath.Join(container, projectRuntimeDirName)
+	content := filepath.Join(container, ProjectContentDirName)
+	runtimeDir := filepath.Join(container, ProjectRuntimeDirName)
 	for _, want := range []string{
-		filepath.Join(container, projectLayoutFileName),
+		filepath.Join(container, ProjectLayoutFileName),
 		filepath.Join(content, "report.md"),
 		filepath.Join(content, "notes", "a.txt"),
 		filepath.Join(runtimeDir, "media", "pic.png"),
@@ -112,17 +123,25 @@ func TestProjectLayoutMigrationMovesLegacyContainer(t *testing.T) {
 		filepath.Join(container, ".tako"),
 		filepath.Join(container, "MEMORY.md"),
 		filepath.Join(container, "report.md"),
-		container + projectStagingSuffix,
-		container + projectBackupSuffix,
+		container + ".migrating",
+		container + ".migrate-backup",
 		filepath.Join(tenantRoot, ".tako", "orchestrations", orchID),
 	} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Fatalf("应已不存在：%s（err=%v）", gone, err)
 		}
 	}
-	manifest, err := readProjectMigrationManifest(container)
-	if err != nil || manifest == nil {
-		t.Fatalf("清单 = %v, %v", manifest, err)
+	raw, err := os.ReadFile(filepath.Join(container, "migration.json"))
+	if err != nil {
+		t.Fatalf("清单: %v", err)
+	}
+	var manifest struct {
+		Phase      string  `json:"phase"`
+		Files      []any   `json:"files"`
+		FinishedAt *string `json:"finishedAt"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("清单 JSON: %v", err)
 	}
 	if manifest.Phase != "switched" || len(manifest.Files) != 8 || manifest.FinishedAt == nil {
 		t.Fatalf("清单未收尾：phase=%q files=%d", manifest.Phase, len(manifest.Files))
@@ -153,7 +172,7 @@ func TestProjectLayoutMigrationSkipsMigratedProject(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(content, "keep.md")); err != nil {
 		t.Fatalf("内容被动过：%v", err)
 	}
-	if _, err := os.Stat(migContainer(t, root, ws.ID) + projectStagingSuffix); !os.IsNotExist(err) {
+	if _, err := os.Stat(migContainer(t, root, ws.ID) + ".migrating"); !os.IsNotExist(err) {
 		t.Fatal("幂等运行不该留下 staging")
 	}
 }
@@ -189,7 +208,7 @@ func TestProjectLayoutMigrationRefusesUnknownRuntimeDir(t *testing.T) {
 			t.Fatalf("旧容器被动过：%s", want)
 		}
 	}
-	for _, gone := range []string{container + projectStagingSuffix, container + projectBackupSuffix} {
+	for _, gone := range []string{container + ".migrating", container + ".migrate-backup"} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Fatalf("不该留下 %s", gone)
 		}
@@ -197,126 +216,6 @@ func TestProjectLayoutMigrationRefusesUnknownRuntimeDir(t *testing.T) {
 }
 
 // 崩溃对账：只处理认得出身份的 staging／backup；认不出的一律报错、不删。
-func TestProjectLayoutMigrationReconcile(t *testing.T) {
-	ctx := context.Background()
-	s := newTestStore(t, testLease, testTTL)
-	root := s.workspaceRoot
-	ws, err := s.CreateWorkspace(ctx, testOwner.TenantID, testOwner.UserID, "对账")
-	if err != nil {
-		t.Fatal(err)
-	}
-	container := migContainer(t, root, ws.ID)
-	containerRel, err := relToRoot(root, container)
-	if err != nil {
-		t.Fatal(err)
-	}
-	staging, backup := container+projectStagingSuffix, container+projectBackupSuffix
-	runner := &projectMigrationRunner{root: root}
-	row := projectMigrationRow{ID: ws.ID, TenantID: testOwner.TenantID}
-	ownMarker := projectMigrationMarker{
-		FormatVersion: projectMigrationFormat,
-		Kind:          projectMigrationMarkerKind,
-		WorkspaceID:   ws.ID,
-		TenantID:      testOwner.TenantID,
-		Container:     containerRel,
-	}
-
-	t.Run("半截 staging（无清单）清掉重来", func(t *testing.T) {
-		writeMigFile(t, filepath.Join(container, "old.md"), "旧")
-		if err := os.MkdirAll(staging, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeMigrationMarker(staging, ownMarker); err != nil {
-			t.Fatal(err)
-		}
-		recovered, err := runner.reconcile(row, container, staging, backup)
-		if err != nil || recovered {
-			t.Fatalf("reconcile = %v, %v", recovered, err)
-		}
-		if _, err := os.Stat(staging); !os.IsNotExist(err) {
-			t.Fatal("半截 staging 应被清掉")
-		}
-	})
-
-	t.Run("陌生 staging 不删只报错", func(t *testing.T) {
-		foreign := ownMarker
-		foreign.WorkspaceID = "ws_other"
-		if err := os.MkdirAll(staging, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeMigrationMarker(staging, foreign); err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(staging)
-		if _, err := runner.reconcile(row, container, staging, backup); err == nil {
-			t.Fatal("陌生 staging 应报错")
-		}
-		if _, err := os.Stat(staging); err != nil {
-			t.Fatal("陌生 staging 不该被删")
-		}
-	})
-
-	t.Run("清单就绪但正式容器与 backup 都不在", func(t *testing.T) {
-		if err := os.MkdirAll(staging, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeMigrationMarker(staging, ownMarker); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeProjectMigrationManifest(staging, &projectMigrationManifest{
-			FormatVersion: projectMigrationFormat, Phase: "copied",
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.RemoveAll(container); err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			os.RemoveAll(staging)
-			os.MkdirAll(container, 0o755)
-		}()
-		if _, err := runner.reconcile(row, container, staging, backup); err == nil {
-			t.Fatal("状态无法解释时应报错")
-		}
-	})
-
-	t.Run("backup 已改名但正式容器不在：恢复旧容器", func(t *testing.T) {
-		writeMigFile(t, filepath.Join(backup, "old.md"), "旧")
-		if err := writeMigrationMarker(backup, ownMarker); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.RemoveAll(container); err != nil {
-			t.Fatal(err)
-		}
-		recovered, err := runner.reconcile(row, container, staging, backup)
-		if err != nil || recovered {
-			t.Fatalf("reconcile = %v, %v", recovered, err)
-		}
-		if _, err := os.Stat(filepath.Join(container, "old.md")); err != nil {
-			t.Fatal("旧容器未恢复")
-		}
-		if _, err := os.Stat(backup); !os.IsNotExist(err) {
-			t.Fatal("backup 未清掉")
-		}
-	})
-
-	t.Run("切换完成后的 backup 按身份清掉", func(t *testing.T) {
-		writeMigFile(t, filepath.Join(container, "new.md"), "新")
-		writeMigFile(t, filepath.Join(backup, "old.md"), "旧")
-		if err := writeMigrationMarker(backup, ownMarker); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := runner.reconcile(row, container, staging, backup); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(backup); !os.IsNotExist(err) {
-			t.Fatal("backup 应被清掉")
-		}
-		if _, err := os.Stat(filepath.Join(container, "new.md")); err != nil {
-			t.Fatal("正式容器被动过")
-		}
-	})
-}
 
 func TestProjectLayoutMigrationOnlyIDNotFound(t *testing.T) {
 	s, dsn := newTestStoreWithDSN(t, testLease, testTTL)
@@ -329,7 +228,7 @@ func TestProjectLayoutMigrationOnlyIDNotFound(t *testing.T) {
 func TestProjectLayoutMigrationBatchLimit(t *testing.T) {
 	ctx := context.Background()
 	s, dsn := newTestStoreWithDSN(t, testLease, testTTL)
-	for i := 0; i < projectMigrateBatchLimit+1; i++ {
+	for i := 0; i < 32+1; i++ {
 		if err := s.db.WithContext(ctx).Create(&Workspace{
 			ID: fmt.Sprintf("ws_batch_%02d", i), TenantID: testOwner.TenantID,
 			UserID: testOwner.UserID, Name: "批量",
@@ -341,8 +240,8 @@ func TestProjectLayoutMigrationBatchLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Results) != projectMigrateBatchLimit {
-		t.Fatalf("本批处理 %d 个项目，上限 %d", len(report.Results), projectMigrateBatchLimit)
+	if len(report.Results) != 32 {
+		t.Fatalf("本批处理 %d 个项目，上限 %d", len(report.Results), 32)
 	}
 }
 
@@ -407,7 +306,7 @@ func TestProjectLayoutMigrationRepairsGitWorktrees(t *testing.T) {
 		t.Fatalf("worktree 修复应成功，warnings = %v", report.Results[0].Warnings)
 	}
 
-	newGroup := filepath.Join(container, projectRuntimeDirName, "orchestrations", orchID, "workspace")
+	newGroup := filepath.Join(container, ProjectRuntimeDirName, "orchestrations", orchID, "workspace")
 	newRepo := filepath.Join(newGroup, "provider", "repo.git")
 	newWork := filepath.Join(newGroup, "work", "shared")
 	top := gitMust(t, newWork, "rev-parse", "--show-toplevel")

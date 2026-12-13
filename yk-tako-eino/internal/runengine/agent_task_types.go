@@ -176,6 +176,12 @@ func orchestrationModeConcurrency(mode string) int {
 	return orchestrationConcurrencyIsolated
 }
 
+// OrchestrationModeConcurrency 导出给编排域。
+func OrchestrationModeConcurrency(mode string) int {
+	return orchestrationModeConcurrency(mode)
+}
+
+
 // 机器错误码（error_code 列 / API error.code）。展示文案与机器原因分开（doc/70 §4.3）。
 const (
 	taskErrDependencyFailed = "dependency_failed"
@@ -403,17 +409,17 @@ type TaskResult struct {
 	Metadata  map[string]any `json:"metadata"`
 }
 
-// taskError 是 API 视图里的错误形状：机器原因与展示文案分开。
-type taskError struct {
+// TaskError 是 API 视图里的错误形状：机器原因与展示文案分开。
+type TaskError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-// agentTaskView 是 GET 返回的完整 Task 视图。字段序 = 施工包 §4.3 的契约字节序：
+// AgentTaskView 是 GET 返回的完整 Task 视图。字段序 = 施工包 §4.3 的契约字节序：
 // taskId → orchestrationId → key → content → agent → modelRef → workspaceId → status
 // → currentRunId → result → error → resultRevision → createdAt → startedAt → finishedAt → updatedAt。
 // Status 带 interrupted 派生：running + 当前 run 租约过期 → interrupted（存储仍是 running）。
-type agentTaskView struct {
+type AgentTaskView struct {
 	TaskID          string `json:"taskId"`
 	OrchestrationID string `json:"orchestrationId"`
 	Key             string `json:"key"`
@@ -427,7 +433,7 @@ type agentTaskView struct {
 	Status          string      `json:"status"`
 	CurrentRunID    string      `json:"currentRunId"`
 	Result          *TaskResult `json:"result"`
-	Error           *taskError  `json:"error"`
+	Error           *TaskError  `json:"error"`
 	ResultRevision  int         `json:"resultRevision"`
 	CreatedAt       time.Time   `json:"createdAt"`
 	StartedAt       *time.Time  `json:"startedAt"`
@@ -435,39 +441,39 @@ type agentTaskView struct {
 	UpdatedAt       time.Time   `json:"updatedAt"`
 	// Workspace 是隔离组的通用工作区摘要（doc/74 §4.3），追加在视图末尾；
 	// shared 响应不出现这个键（omitempty + nil）。
-	Workspace *taskWorkspaceView `json:"workspace,omitempty"`
+	Workspace *TaskWorkspaceView `json:"workspace,omitempty"`
 }
 
-// taskWorkspaceView 是隔离组详情的 workspace 读面（doc/74 §4.3）。
+// TaskWorkspaceView 是隔离组详情的 workspace 读面（doc/74 §4.3）。
 // 键序固定：mode → provider → verification → publication。
 // provider 从组目录现读；verification 证据在共享卷；publication 来自通用 PG 状态。
-type taskWorkspaceView struct {
+type TaskWorkspaceView struct {
 	Mode         string                    `json:"mode"`
 	Provider     string                    `json:"provider"`
-	Verification workspaceVerificationView `json:"verification"`
-	Publication  workspacePublicationView  `json:"publication"`
+	Verification WorkspaceVerificationView `json:"verification"`
+	Publication  WorkspacePublicationView  `json:"publication"`
 }
 
-// workspaceVerificationView 键序：configured → status（→ exitCode → outputPath）。
+// WorkspaceVerificationView 键序：configured → status（→ exitCode → outputPath）。
 // status：""/running/passed/failed。exitCode／outputPath 只在证据已收尾（passed/failed）
 // 时追加，供发布面板展示退出状态与输出位置（施工包 §11.2）；未运行/running 不出现这两键，
 // 无证据时的字节与既有契约完全一致。
-type workspaceVerificationView struct {
+type WorkspaceVerificationView struct {
 	Configured bool   `json:"configured"`
 	Status     string `json:"status"`
 	ExitCode   *int   `json:"exitCode,omitempty"`
 	OutputPath string `json:"outputPath,omitempty"`
 }
 
-// workspacePublicationView 键序：status → errorCode → epoch。
-type workspacePublicationView struct {
+// WorkspacePublicationView 键序：status → errorCode → epoch。
+type WorkspacePublicationView struct {
 	Status    string `json:"status"`
 	ErrorCode string `json:"errorCode"`
 	Epoch     int64  `json:"epoch"`
 }
 
-// orchestrationBody 是编排组视图的组半。
-type orchestrationBody struct {
+// OrchestrationBody 是编排组视图的组半。
+type OrchestrationBody struct {
 	OrchestrationID string `json:"orchestrationId"`
 	Goal            string `json:"goal"`
 	WorkspaceID     string `json:"workspaceId"`
@@ -486,26 +492,26 @@ type orchestrationBody struct {
 	FinishedAt        *time.Time `json:"finishedAt"`
 	DeliveredAt       *time.Time `json:"deliveredAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
-	// Workspace 与 agentTaskView 同一形状（doc/74 §4.3），追加在组半末尾；shared 不出现。
+	// Workspace 与 AgentTaskView 同一形状（doc/74 §4.3），追加在组半末尾；shared 不出现。
 	// 组摘要的验证状态取最终 Task 的证据文件。
-	Workspace *taskWorkspaceView `json:"workspace,omitempty"`
+	Workspace *TaskWorkspaceView `json:"workspace,omitempty"`
 	// 重规划关系（doc/75 §4.4）：只有继任组出现这两个键，追加在末尾；非继任组字节不变。
 	// replanOf／replanDepth 从 handoff 现读，PG 不存这两列。
 	ReplanOf    string `json:"replanOf,omitempty"`
 	ReplanDepth int    `json:"replanDepth,omitempty"`
 }
 
-// taskLinkView 是依赖边视图：parent → child。
-type taskLinkView struct {
+// TaskLinkView 是依赖边视图：parent → child。
+type TaskLinkView struct {
 	ParentTaskID string `json:"parentTaskId"`
 	ChildTaskID  string `json:"childTaskId"`
 }
 
-// orchestrationView 是 GET /api/orchestrations/:id 的 data：组、节点、边。
-type orchestrationView struct {
-	Orchestration orchestrationBody `json:"orchestration"`
-	Tasks         []agentTaskView   `json:"tasks"`
-	Links         []taskLinkView    `json:"links"`
+// OrchestrationView 是 GET /api/orchestrations/:id 的 data：组、节点、边。
+type OrchestrationView struct {
+	Orchestration OrchestrationBody `json:"orchestration"`
+	Tasks         []AgentTaskView   `json:"tasks"`
+	Links         []TaskLinkView    `json:"links"`
 }
 
 // ParseTaskResult 把 result 列的 JSON 解回形状；空串 / 坏 JSON = 未提交（nil）。
@@ -523,4 +529,22 @@ func ParseTaskResult(raw string) *TaskResult {
 		r.Artifacts = []TaskArtifact{}
 	}
 	return &r
+}
+
+// 小写别名：同包旧代码 / 测试过渡期用。
+type taskError = TaskError
+type agentTaskView = AgentTaskView
+type taskWorkspaceView = TaskWorkspaceView
+type workspaceVerificationView = WorkspaceVerificationView
+type workspacePublicationView = WorkspacePublicationView
+type orchestrationBody = OrchestrationBody
+type taskLinkView = TaskLinkView
+type orchestrationView = OrchestrationView
+
+// CurrentRunIDStr 把 CurrentRunID 指针收成字符串（无 run = ""）。
+func (t AgentTask) CurrentRunIDStr() string {
+	if t.CurrentRunID == nil {
+		return ""
+	}
+	return string(*t.CurrentRunID)
 }

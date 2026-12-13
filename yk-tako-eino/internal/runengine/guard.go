@@ -132,7 +132,9 @@ func (m *guardModel) rescueFold(ctx context.Context, box *foldBox, input []*sche
 	if err != nil {
 		return nil, false
 	}
-	annotateMediaTokens(ctx, history, box, box.mediaResolver())
+	if AnnotateMediaTokens != nil {
+		AnnotateMediaTokens(ctx, history, MediaSendBoxOf(box), box.mediaResolver())
+	}
 	cRej := countInput(m.counter, sys, history)
 	window, hasWindow := extractWindow(cause)
 	folded, staged, err := foldInput(withCompactTrigger(ctx, "rescue"), sys, history, box.run, rescueLimit(cRej, window, hasWindow), window,

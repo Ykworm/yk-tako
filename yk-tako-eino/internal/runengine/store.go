@@ -55,10 +55,14 @@ var (
 //   - leaseTTL：闸租约期限（A7，dev 取 30s）：runs.lease_until 与 runlive/runepoch 两键 TTL 出生即带、watchdog 续回；
 //     进程死亡后没人续，三处同生同灭、会话自动解锁。同为回收参数：30s/5s = 连续 6 次续约全失败才误放。
 type Store struct {
-	db       *gorm.DB
-	rdb      *redis.Client
-	ttl      time.Duration
-	leaseTTL time.Duration
+	db *gorm.DB
+	// authIdentity 是这套库的身份面实现（internal/tenant）。薄封装优先用它；
+	// nil 时回落包级 AuthIdentity。组合根与测试在打开这套库时绑上，
+	// 这样同一进程里先后打开的多套库不会互相盖掉。
+	authIdentity AuthStore
+	rdb          *redis.Client
+	ttl          time.Duration
+	leaseTTL     time.Duration
 	// memPorts 是记忆内核的口。app 装配；没装时记忆写路径跳过。
 	memPorts MemoryPorts
 	// memoryRecall 是每回合 BM25 召回开关（TAKO_MEMORY_RECALL）。和 rag 一样钉在 Store 上。
@@ -99,6 +103,10 @@ type Store struct {
 	// （拆包第 1 拆注入点；app 装配 flow 实现，现实现为 Store 的同名导出方法）。
 	flowCoordinationCreate func(ctx context.Context, tx *gorm.DB, n *AgentNotification, o *AgentOrchestration, rp CoordinationRecovery, input string) (*CoordLaunch, error)
 	flowCoordinationBuild  func(ctx context.Context, tx *gorm.DB, n AgentNotification, o AgentOrchestration, rp CoordinationRecovery) (string, error)
+	// orchStore 是编排自有存储面（迁出过渡）；Orch() 懒建。跨包后改走 OrchFace。
+	orchStore any
+	// orchReverse 是内核 → 编排的反向接缝（Resume / EndRun / ClaimResume）；Orch() / BindOrchReverse 装上。
+	orchReverse OrchReverse
 }
 
 // dialogueRetrievalCfg 是混合检索的运行配置（批次 1 后由 DialogueStore 持有）。
@@ -127,7 +135,8 @@ type SessionMovedPort interface {
 	OnSessionMoved(ctx context.Context, tx *gorm.DB, sessionID SessionID, workspaceID string) error
 }
 
-// SetWorkspaceRoot 注入作业根（NewServer 装配时调用一次，之后只读）。
+// SetWorkspaceRoot 注入作业根（之后只读）。main 在 NewWorker 前先设一次——编排 Store
+// 首次打开要读它；NewServer 装配时用 worker.Workspace() 再设同一个值。
 func (s *Store) SetWorkspaceRoot(root string) {
 	if s != nil {
 		s.workspaceRoot = root
@@ -180,6 +189,9 @@ func (s *Store) AttachFlowHandoff(prepare func(tx *gorm.DB, tenantID string, run
 func (s *Store) AttachFlowCoordination(create func(ctx context.Context, tx *gorm.DB, n *AgentNotification, o *AgentOrchestration, rp CoordinationRecovery, input string) (*CoordLaunch, error), build func(ctx context.Context, tx *gorm.DB, n AgentNotification, o AgentOrchestration, rp CoordinationRecovery) (string, error)) {
 	s.flowCoordinationCreate = create
 	s.flowCoordinationBuild = build
+	if SyncOrchFlowCoordinationAt != nil {
+		SyncOrchFlowCoordinationAt(s, create, build)
+	}
 }
 
 func (s *Store) SetFlowStopGrace(grace time.Duration) {
@@ -1188,8 +1200,10 @@ SELECT session_id, status, lease_epoch,
 		// 接管即告知：被接管的这一代（row.LeaseEpoch）按契约要有一条 task_interrupted 通知。
 		// 与调度器的中断检测互为先后时 dedup 只留一条；普通聊天 run 的 session 不是
 		// agent_task，SELECT 落空就不插。
-		if err := s.insertInterruptedOnClaimTx(tx, runID, row.LeaseEpoch); err != nil {
-			return err
+		if rev := s.reverse(); rev != nil {
+			if err := rev.InsertInterruptedOnClaimTx(tx, runID, row.LeaseEpoch); err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("run_id = ?", runID).Order("seq").Find(&claim.Rows).Error; err != nil {
 			return err

@@ -51,7 +51,10 @@ func newBashTool(store *Store, workspace string) (tool.BaseTool, error) {
 	return utils.InferTool("bash", "在 workspace 根目录下执行一条 bash 命令并返回退出码与 stdout/stderr。"+
 		"前台最多等待 30 秒；超时命令继续运行并返回命令号。输出超过 64000 字节时只保留尾部，完整输出落盘并给出路径（用 read_file 分页读它）。",
 		func(ctx context.Context, in bashIn) (string, error) {
-			return runBashJob(ctx, store, workspace, in)
+			if RunBashJobAt == nil {
+				return "", errors.New("编排 bash 作业未装配")
+			}
+			return RunBashJobAt(ctx, store, workspace, in)
 		})
 }
 

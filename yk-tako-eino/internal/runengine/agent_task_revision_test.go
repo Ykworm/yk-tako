@@ -12,61 +12,6 @@ import (
 	"time"
 )
 
-// TestRevisionCommandNormalize 钉住修订命令的纯校验与哈希：空命令拒绝、顺序不影响哈希、
-// 取消与新增互斥、key 词法。
-func TestRevisionCommandNormalize(t *testing.T) {
-	base := RevisionCommand{
-		IdempotencyKey: "rev-1", BaseRevision: 0, Reason: "补充 D",
-		AddTasks: []planTask{
-			{Key: "D", Content: "补充调研 D", Agent: "researcher"},
-			{Key: "E", Content: "补充调研 E", Agent: "researcher"},
-		},
-		AddLinks: []planLink{{Parent: "D", Child: "C"}, {Parent: "E", Child: "C"}},
-	}
-	n1, err := normalizeRevisionCommand(base)
-	if err != nil {
-		t.Fatalf("合法修订被拒：%v", err)
-	}
-	h1, err := n1.hash()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reversed := RevisionCommand{
-		IdempotencyKey: base.IdempotencyKey, BaseRevision: base.BaseRevision, Reason: base.Reason,
-		AddTasks: []planTask{base.AddTasks[1], base.AddTasks[0]},
-		AddLinks: []planLink{base.AddLinks[1], base.AddLinks[0]},
-	}
-	n2, err := normalizeRevisionCommand(reversed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h2, _ := n2.hash(); h2 != h1 {
-		t.Fatalf("输入顺序改变后哈希变了")
-	}
-
-	cases := []struct {
-		name string
-		mut  func(*RevisionCommand)
-		want string
-	}{
-		{"空修订", func(c *RevisionCommand) { c.AddTasks, c.AddLinks = nil, nil }, "修订命令为空"},
-		{"缺原因", func(c *RevisionCommand) { c.Reason = " " }, "修订原因必填"},
-		{"新增与取消同 key", func(c *RevisionCommand) { c.CancelTasks = []string{"D"} }, "既新增又取消"},
-		{"key 词法", func(c *RevisionCommand) { c.AddTasks[0].Key = "1 D" }, "key 只允许"},
-		{"重复 key", func(c *RevisionCommand) { c.AddTasks[1].Key = "D" }, "新增 Task key 重复"},
-		{"自依赖", func(c *RevisionCommand) { c.AddLinks = []planLink{{Parent: "D", Child: "D"}} }, "自依赖"},
-		{"空执行者", func(c *RevisionCommand) { c.AddTasks[0].Agent = "" }, "执行者必填"},
-	}
-	for _, tc := range cases {
-		c := base
-		c.AddTasks = append([]planTask(nil), base.AddTasks...)
-		c.AddLinks = append([]planLink(nil), base.AddLinks...)
-		tc.mut(&c)
-		if _, err := normalizeRevisionCommand(c); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Fatalf("%s: err = %v, want 含 %q", tc.name, err, tc.want)
-		}
-	}
-}
 
 // TestCreatePlanRevision 钉住修订事务（施工包 §6.2）：接受后图与版本、暂停解除、审计行、
 // 幂等重打、同键不同命令、过期 baseRevision。
@@ -74,7 +19,7 @@ func TestCreatePlanRevision(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "rev-core"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "rev-core"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +33,7 @@ func TestCreatePlanRevision(t *testing.T) {
 		AddTasks: []planTask{{Key: "D", Content: "补充调研 D", Agent: "researcher"}},
 		AddLinks: []planLink{{Parent: "D", Child: "C"}},
 	}
-	rev, err := s.CreatePlanRevision(ctx, testOwner, orchID, cmd, planEnv{})
+	rev, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, cmd, planEnv{})
 	if err != nil {
 		t.Fatalf("接受修订：%v", err)
 	}
@@ -112,13 +57,13 @@ func TestCreatePlanRevision(t *testing.T) {
 	}
 
 	// 幂等重打：同键同命令返回原修订；同键不同命令 117108。
-	again, err := s.CreatePlanRevision(ctx, testOwner, orchID, cmd, planEnv{})
+	again, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, cmd, planEnv{})
 	if err != nil || again.RevisionID != rev.RevisionID || again.Revision != 1 {
 		t.Fatalf("幂等重打 = %+v err=%v", again, err)
 	}
 	changed := cmd
 	changed.Reason = "另一份命令"
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, changed, planEnv{}); !errors.Is(err, errRevisionConflict) {
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, changed, planEnv{}); !errors.Is(err, errRevisionConflict) {
 		t.Fatalf("同键不同命令 err = %v, want conflict", err)
 	}
 	// 过期 baseRevision。
@@ -126,7 +71,7 @@ func TestCreatePlanRevision(t *testing.T) {
 		IdempotencyKey: "rev-stale", BaseRevision: 0, Reason: "基于旧版本",
 		AddTasks: []planTask{{Key: "E", Content: "补充 E", Agent: "researcher"}},
 	}
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, stale, planEnv{}); !errors.Is(err, errRevisionStale) {
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, stale, planEnv{}); !errors.Is(err, errRevisionStale) {
 		t.Fatalf("过期 baseRevision err = %v, want stale", err)
 	}
 }
@@ -137,21 +82,21 @@ func TestCreatePlanRevisionCancelAndFinal(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "rev-cancel"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "rev-cancel"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	orchID := resp.OrchestrationID
 
 	// 取消最终 C 却不给新最终 → 400 形状错。
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
 		IdempotencyKey: "rev-c1", Reason: "取消 C", CancelTasks: []string{"C"},
 	}, planEnv{}); err == nil || !strings.Contains(err.Error(), "必须指定新的最终节点") {
 		t.Fatalf("取消最终不给新最终 err = %v", err)
 	}
 
 	// 取消 B，最终仍是 C：A→C 仍在，A 可达 C，合法。
-	rev, err := s.CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
+	rev, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
 		IdempotencyKey: "rev-c2", BaseRevision: 0, Reason: "不需要 B", CancelTasks: []string{"B"},
 	}, planEnv{})
 	if err != nil {
@@ -170,7 +115,7 @@ func TestCreatePlanRevisionCancelAndFinal(t *testing.T) {
 
 	// 已有 Task 不能作为「新最终」除非 pending/ready——C 已不存在（它是最终，仍 pending），
 	// 这里换最终到 A 并取消 C：A 没有下游、C 被取消，A 可达自己，合法。
-	if _, err := s.CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
+	if _, err := s.Orch().CreatePlanRevision(ctx, testOwner, orchID, RevisionCommand{
 		IdempotencyKey: "rev-c3", BaseRevision: 1, Reason: "A 直接交付",
 		CancelTasks: []string{"C"}, FinalTaskKey: "A",
 	}, planEnv{}); err != nil {
@@ -195,7 +140,7 @@ func TestContinueOrchestration(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "cont"), planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "cont"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,10 +148,10 @@ func TestContinueOrchestration(t *testing.T) {
 	if err := s.db.Exec(`UPDATE agent_orchestrations SET plan_hold = true WHERE id = ?`, orchID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ContinueOrchestration(ctx, testOwner, orchID, 1); !errors.Is(err, errRevisionStale) {
+	if _, err := s.Orch().ContinueOrchestration(ctx, testOwner, orchID, 1); !errors.Is(err, errRevisionStale) {
 		t.Fatalf("错版本 continue err = %v, want stale", err)
 	}
-	got, err := s.ContinueOrchestration(ctx, testOwner, orchID, 0)
+	got, err := s.Orch().ContinueOrchestration(ctx, testOwner, orchID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +165,7 @@ func TestContinueOrchestration(t *testing.T) {
 	if o.PlanHold {
 		t.Fatalf("continue 后仍暂停")
 	}
-	if _, err := s.ContinueOrchestration(ctx, testOwner, orchID, 0); err != nil {
+	if _, err := s.Orch().ContinueOrchestration(ctx, testOwner, orchID, 0); err != nil {
 		t.Fatalf("重复 continue 应成功空转：%v", err)
 	}
 	// 检查点可能就是最终 Task 本身：最终已经开始时，继续仍须能解除暂停（该边界只属于修订）。
@@ -232,7 +177,7 @@ func TestContinueOrchestration(t *testing.T) {
 		orchID, orchID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.ContinueOrchestration(ctx, testOwner, orchID, 0); err != nil || got.PlanHold {
+	if got, err := s.Orch().ContinueOrchestration(ctx, testOwner, orchID, 0); err != nil || got.PlanHold {
 		t.Fatalf("最终 Task 已开始时的 continue = %+v err=%v, want 成功解除", got, err)
 	}
 }
@@ -243,7 +188,7 @@ func TestExpireTaskInputs(t *testing.T) {
 	s := newTestStore(t, testLease, testTTL)
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "hitl", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "问一句再答", Agent: "researcher",
 	}, planEnv{})
@@ -270,7 +215,7 @@ func TestExpireTaskInputs(t *testing.T) {
 	if err := s.AnswerQuestion(ctx, q1.ID, "红", ""); !errors.Is(err, ErrQuestionExpired) {
 		t.Fatalf("回答过期问题 err = %v, want ErrQuestionExpired", err)
 	}
-	expired, err := s.expireTaskInputsForTask(ctx, c.TaskID)
+	expired, err := s.Orch().ExpireTaskInputsForTask(ctx, c.TaskID)
 	if err != nil || !expired {
 		t.Fatalf("expire = %v err=%v", expired, err)
 	}
@@ -295,7 +240,7 @@ func TestExpireTaskInputs(t *testing.T) {
 		t.Fatalf("超时收口后回答 err = %v, want ErrQuestionExpired", err)
 	}
 	// 第二次：Task 已终态，幂等空转。
-	if again, err := s.expireTaskInputsForTask(ctx, c.TaskID); err != nil || again {
+	if again, err := s.Orch().ExpireTaskInputsForTask(ctx, c.TaskID); err != nil || again {
 		t.Fatalf("重复 expire = %v err=%v", again, err)
 	}
 }
@@ -308,7 +253,7 @@ func TestTaskAttention(t *testing.T) {
 	ctx := context.Background()
 
 	// question：领取一件 Task，落两条 pending 问题（不带截止时间）。
-	qTask, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	qTask, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "att-q", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "等待回答", Agent: "researcher",
 	}, planEnv{})
@@ -326,7 +271,7 @@ func TestTaskAttention(t *testing.T) {
 	}
 
 	// plan_review：另一个组暂停。
-	pr, err := s.CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "att-plan"), planEnv{})
+	pr, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, mkTwoLayerCmd(wsID, sessID, "att-plan"), planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +280,7 @@ func TestTaskAttention(t *testing.T) {
 	}
 
 	// delivery_failed：第三个组交付失败。
-	df, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	df, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "att-df", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "交付失败", Agent: "researcher",
 	}, planEnv{})
@@ -348,7 +293,7 @@ func TestTaskAttention(t *testing.T) {
 	}
 
 	// interrupted：第四件 Task 的 run 租约过期。
-	in, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	in, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "att-in", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "失联", Agent: "researcher",
 	}, planEnv{})
@@ -360,7 +305,7 @@ func TestTaskAttention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, err := s.TaskAttention(ctx, testOwner, wsID)
+	items, err := s.Orch().TaskAttention(ctx, testOwner, wsID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +342,7 @@ func TestTaskAttention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items, err = s.TaskAttention(ctx, testOwner, wsID)
+	items, err = s.Orch().TaskAttention(ctx, testOwner, wsID)
 	if err != nil {
 		t.Fatal(err)
 	}

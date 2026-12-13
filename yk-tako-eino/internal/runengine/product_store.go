@@ -872,7 +872,7 @@ type runtimeConfig struct {
 	// agent 那一格沿用上面的 ModelRef + Secrets，不换形状——组织级只加这两格。
 	// 密钥封存在 APIKeySealed 里，另存 KeyFP 供读接口回显；**明文永不回显**。
 	MemoryExtract *runtimeSlot `json:"memoryExtract"`
-	Embedding    *runtimeSlot `json:"embedding"`
+	Embedding     *runtimeSlot `json:"embedding"`
 }
 
 // runtimeSlot 是组织级一格的落库形状（存在 tenant_settings 的 JSON 列里）。
@@ -1003,30 +1003,7 @@ func validateRuntime(cfg runtimeConfig) error {
 }
 
 func (s *Store) GetRuntimeConfig(ctx context.Context, tenantID string) (runtimeConfig, error) {
-	var row TenantSetting
-	err := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return normalizeRuntime(runtimeConfig{}), nil
-	}
-	if err != nil {
-		return runtimeConfig{}, err
-	}
-	var cfg runtimeConfig
-	if err := json.Unmarshal([]byte(row.Config), &cfg); err != nil {
-		return runtimeConfig{}, err
-	}
-	cfg = normalizeRuntime(cfg)
-	// 存量明文在读到时封存回库。运行时另走 RuntimeConfigRecord，读的是封存后的那一串。
-	if secretsNeedSeal(cfg.Secrets) {
-		sealed, serr := sealSecrets(cfg.Secrets, nil)
-		if serr == nil {
-			cfg.Secrets = sealed
-			if b, merr := json.Marshal(cfg); merr == nil {
-				_ = s.db.WithContext(ctx).Model(&TenantSetting{}).Where("tenant_id = ?", tenantID).Update("config", string(b)).Error
-			}
-		}
-	}
-	return cfg, nil
+	return loadRuntimeConfig(ctx, s.db, tenantID)
 }
 
 func (s *Store) PutRuntimeConfig(ctx context.Context, tenantID, userID string, cfg runtimeConfig) error {

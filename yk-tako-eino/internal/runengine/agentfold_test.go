@@ -2,13 +2,10 @@ package runengine
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/cloudwego/eino/adk"
-	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -98,59 +95,6 @@ func TestAgentFoldHandler(t *testing.T) {
 		}
 		if state.Messages[2].ReasoningContent != "" {
 			t.Fatalf("休眠门下仍应滤思考：%q", state.Messages[2].ReasoningContent)
-		}
-	})
-}
-
-// ---- A2：委派失败路径——折叠链错误与厂商溢出转错误文本，父 run 保持 complete（planning D2）----
-
-type stubInvokeTool struct {
-	err error
-}
-
-func (s *stubInvokeTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{Name: "stub"}, nil
-}
-func (s *stubInvokeTool) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
-	return "", s.err
-}
-
-func newStubDelegation(name string, err error) *delegationTool {
-	return &delegationTool{inner: &stubInvokeTool{err: err}, sem: make(chan struct{}, 1),
-		capBytes: 0, name: name}
-}
-
-func TestDelegationToolConvertsFoldFailures(t *testing.T) {
-	t.Run("折叠链错误 → 错误文本，err 为 nil", func(t *testing.T) {
-		d := newStubDelegation("researcher", fmt.Errorf("%s 摘要失败: boom", foldChainErrorMark))
-		out, err := d.InvokableRun(context.Background(), "{}")
-		if err != nil {
-			t.Fatalf("不该上抛：%v", err)
-		}
-		if !strings.HasPrefix(out, "错误：子代理 researcher 上下文折叠失败：") || !strings.Contains(out, "boom") {
-			t.Fatalf("文本形状违例：%q", out)
-		}
-	})
-	t.Run("graph 层 [NodeRunError] 壳不影响判定", func(t *testing.T) {
-		wrapped := fmt.Errorf("[NodeRunError] %s 摘要失败（验货拒收）: x", foldChainErrorMark)
-		d := newStubDelegation("researcher", wrapped)
-		out, err := d.InvokableRun(context.Background(), "{}")
-		if err != nil || !strings.HasPrefix(out, "错误：子代理 researcher 上下文折叠失败：") {
-			t.Fatalf("应转文本：out=%q err=%v", out, err)
-		}
-	})
-	t.Run("厂商溢出拒收 → 窗口溢出文本", func(t *testing.T) {
-		d := newStubDelegation("researcher", errors.New(
-			"This model's maximum context length is 4096 tokens. However, you requested 9000 tokens"))
-		out, err := d.InvokableRun(context.Background(), "{}")
-		if err != nil || !strings.HasPrefix(out, "错误：子代理 researcher 上下文窗口溢出：") {
-			t.Fatalf("应转溢出文本：out=%q err=%v", out, err)
-		}
-	})
-	t.Run("其他错误维持裸上抛", func(t *testing.T) {
-		d := newStubDelegation("researcher", errors.New("网络炸了"))
-		if out, err := d.InvokableRun(context.Background(), "{}"); err == nil || out != "" {
-			t.Fatalf("应裸上抛：out=%q err=%v", out, err)
 		}
 	})
 }

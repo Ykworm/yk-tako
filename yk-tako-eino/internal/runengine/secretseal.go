@@ -154,3 +154,9 @@ func secretsNeedSeal(m map[string]string) bool {
 	}
 	return false
 }
+
+// SealSecret / UnsealSecret 是给迁出域（internal/tenant）用的薄封装：封存格式、密钥来源
+// （TAKO_DATA_KEY 优先，回落 TAKO_JWT_SECRET）与轮换退路只有这一份，域不复制。
+func SealSecret(plain string) (string, error) { return sealSecret(plain) }
+
+func UnsealSecret(stored string) (string, error) { return unsealSecret(stored) }

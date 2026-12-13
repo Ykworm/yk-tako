@@ -18,11 +18,11 @@ import (
 // publicationAllDone 断言 Directory 发布记录的每条路径都已 done（记录形状 = 逐路径进度）。
 func publicationAllDone(t *testing.T, g *GroupHandle, epoch int64) {
 	t.Helper()
-	b, err := os.ReadFile(g.publicationPath(epoch))
+	b, err := os.ReadFile(g.PublicationPath(epoch))
 	if err != nil {
 		t.Fatalf("读发布记录: %v", err)
 	}
-	var rec directoryPublication
+	var rec DirectoryPublication
 	if err := json.Unmarshal(b, &rec); err != nil {
 		t.Fatalf("发布记录损坏: %v", err)
 	}
@@ -30,7 +30,7 @@ func publicationAllDone(t *testing.T, g *GroupHandle, epoch int64) {
 		t.Fatal("发布记录没有路径条目")
 	}
 	for _, e := range rec.Entries {
-		if e.Status != dirPubDone {
+		if e.Status != DirPubDone {
 			t.Fatalf("发布记录路径 %s = %s, want done", e.Path, e.Status)
 		}
 	}
@@ -44,7 +44,7 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 	s.SetWorkspaceRoot(root)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k-lock-ctx", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "锁键一致性", Agent: "researcher", WorkspaceMode: "isolated",
 	}, planEnv{})
@@ -56,11 +56,11 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gA, err := s.workspaceGroupHandle(o)
+	gA, err := s.Orch().WorkspaceGroupHandle(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	relA, err := gA.Locker.Lock(ctx, []string{gA.groupLockKey()}) // 调度路径：裸 ctx
+	relA, err := gA.Locker.Lock(ctx, []string{gA.GroupLockKey()}) // 调度路径：裸 ctx
 	if err != nil {
 		t.Fatalf("A 取锁失败: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 
 	s2 := secondStoreOn(t, dsn) // 另一个副本
 	s2.SetWorkspaceRoot(root)
-	gB, err := s2.workspaceGroupHandle(o)
+	gB, err := s2.Orch().WorkspaceGroupHandle(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestGroupLockSameKeyAcrossCtxPaths(t *testing.T) {
 	})
 	got := make(chan error, 1)
 	go func() {
-		relB, err := gB.Locker.Lock(runCtx, []string{gB.groupLockKey()})
+		relB, err := gB.Locker.Lock(runCtx, []string{gB.GroupLockKey()})
 		if err == nil {
 			relB()
 		}
@@ -116,11 +116,11 @@ func TestPublicationWaitsForGroupLockAcrossCtxPaths(t *testing.T) {
 	if err := s.db.Where("id = ?", c.OrchestrationID).Take(&o).Error; err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.workspaceGroupHandle(o)
+	g, err := s.Orch().WorkspaceGroupHandle(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel, err := g.Locker.Lock(ctx, []string{g.groupLockKey()}) // 第三个写者持锁
+	rel, err := g.Locker.Lock(ctx, []string{g.GroupLockKey()}) // 第三个写者持锁
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestPublicationWaitsForGroupLockAcrossCtxPaths(t *testing.T) {
 		TenantRoot: TenantStorageRoot(s.workspaceRoot, o.TenantID),
 	})
 	fast := make(chan error, 1)
-	go func() { fast <- s.ReconcileRun(ctx, c.RunID) }() // 快路径：run 对账后当场发布
+	go func() { fast <- s.Orch().ReconcileRun(ctx, c.RunID) }() // 快路径：run 对账后当场发布
 	// 等准入事务落 publishing 再放慢路径进来（否则慢路径读到 '' 直接 no-op，钉不住竞争）。
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -145,11 +145,11 @@ func TestPublicationWaitsForGroupLockAcrossCtxPaths(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	slow := make(chan error, 1)
-	go func() { slow <- s.reconcileOrchestrationPublication(runCtx, o.ID) }() // 慢路径：带租户 ctx
+	go func() { slow <- s.Orch().ReconcileOrchestrationPublication(runCtx, o.ID) }() // 慢路径：带租户 ctx
 
 	// 持锁窗口内：准入可以落 publishing（PG 事务不取文件锁），但 Provider 半不得动项目。
 	time.Sleep(700 * time.Millisecond)
-	if _, err := os.Stat(g.publicationPath(1)); err == nil {
+	if _, err := os.Stat(g.PublicationPath(1)); err == nil {
 		rel()
 		t.Fatal("组锁被别的写者持有，发布却已落进度记录——两路锁键不一致")
 	}

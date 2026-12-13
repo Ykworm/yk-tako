@@ -24,7 +24,7 @@ import (
 // stampCtx 造带调用方标记与身份表的 ctx（callerStampMiddleware 在活体里干的事，这里手工等价）。
 func stampCtx(ctx context.Context, name, ref string) context.Context {
 	table := newAgentModelTable("deepseek/deepseek-v4-flash", nil)
-	table.set(name, agentModelEntry{ref: ref})
+	table.set(name, agentModelEntry{Ref: ref})
 	ctx = context.WithValue(ctx, callerNameKey{}, name)
 	return withAgentModelTable(ctx, table)
 }

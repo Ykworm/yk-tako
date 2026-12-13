@@ -26,7 +26,7 @@ type deliverySeed struct {
 func seedFailedDelivery(t *testing.T, s *Store, wsID string, sessID SessionID, key string) deliverySeed {
 	t.Helper()
 	ctx := context.Background()
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "delivery-" + key, WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "交付一件", Agent: "researcher",
 	}, planEnv{})
@@ -92,7 +92,7 @@ func TestNotificationDetailShape(t *testing.T) {
 	 error_code, created_at, updated_at)
 	VALUES (?, ?, ?, ?, ?, ?, 'task_failed:detail-pending', 'pending', 'task_failed', now(), now())`,
 		taskFailedID, testOwner.TenantID, seed.orchID, seed.taskID, seed.sessID, NotifKindTaskFailed)
-	view, err := s.GetAgentNotification(ctx, testOwner, taskFailedID)
+	view, err := s.Orch().GetAgentNotification(ctx, testOwner, taskFailedID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestNotificationDetailShape(t *testing.T) {
 	(id, tenant_id, notification_id, attempt, run_id, created_at)
 	VALUES ('ana_detail_claimed', ?, ?, 1, ?, now() - interval '2 minutes')`,
 		testOwner.TenantID, taskFailedClaimedID, claimedRun)
-	view, err = s.GetAgentNotification(ctx, testOwner, taskFailedClaimedID)
+	view, err = s.Orch().GetAgentNotification(ctx, testOwner, taskFailedClaimedID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestNotificationMigrationBackfillIdempotent(t *testing.T) {
 	s, dsn := newTestStoreWithDSN(t, testLease, testTTL)
 	ctx := context.Background()
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "backfill", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "存量件", Agent: "researcher",
 	}, planEnv{})

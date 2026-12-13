@@ -38,7 +38,7 @@ type RunProfile struct {
 	// ask_each。只被 start_flow 消费（写进 flow_runs.net_policy）；普通 run 不感知。
 	NetworkMode string
 	Resolver    ModelResolver
-	conns       []*mcpServerConn
+	conns       []*McpServerConn
 }
 
 func (p *RunProfile) Close() {
@@ -48,8 +48,8 @@ func (p *RunProfile) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, c := range p.conns {
-		if c != nil && c.session != nil {
-			_ = c.session.Close()
+		if c != nil && c.Session != nil {
+			_ = c.Session.Close()
 		}
 	}
 	p.conns = nil
@@ -223,10 +223,10 @@ func (s *Server) assembleRun(ctx context.Context, p principal, agentID string, s
 	return prof, nil
 }
 
-func closeMCP(conns []*mcpServerConn) {
+func closeMCP(conns []*McpServerConn) {
 	for _, c := range conns {
-		if c != nil && c.session != nil {
-			_ = c.session.Close()
+		if c != nil && c.Session != nil {
+			_ = c.Session.Close()
 		}
 	}
 }
@@ -290,7 +290,7 @@ func (s *Server) devFlowMount(c *gin.Context) {
 
 // connectRunMCP 把系统 mcp.json 和租户 mcpServers 合成一份。同名时租户盖住系统，盖住的那条算自定义。
 // 自定义连不上就整场失败；系统连不上就少它的工具，run 还能继续。
-func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConfig, secrets map[string]string) ([]*mcpServerConn, []tool.BaseTool, *assembleError) {
+func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConfig, secrets map[string]string) ([]*McpServerConn, []tool.BaseTool, *assembleError) {
 	sys, err := loadMcpConfig(s.mcpConfPath)
 	if err != nil {
 		log.Printf("mcp: 系统配置拒载，本场没有系统 MCP: %v", err)
@@ -304,7 +304,7 @@ func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConf
 	if connect == nil {
 		connect = connectMcpServer
 	}
-	var conns []*mcpServerConn
+	var conns []*McpServerConn
 	var tools []tool.BaseTool
 	tenantRoot := TenantStorageRoot(s.mediaRoot, p.TenantID)
 	for _, srv := range mergeServers(sys.McpServers, tenantServers) {
@@ -318,10 +318,10 @@ func (s *Server) connectRunMCP(ctx context.Context, p principal, cfg runtimeConf
 			continue
 		}
 		conns = append(conns, conn)
-		for _, t := range conn.tools {
+		for _, t := range conn.Tools {
 			tools = append(tools, WrapToolErrors(t))
 		}
-		log.Printf("mcp: connected %s custom=%v tools=%d", srv.name, srv.custom, len(conn.toolNames))
+		log.Printf("mcp: connected %s custom=%v tools=%d", srv.name, srv.custom, len(conn.ToolNames))
 	}
 	return conns, tools, nil
 }

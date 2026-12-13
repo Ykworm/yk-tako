@@ -64,7 +64,7 @@ func WrapToolErrors(t tool.BaseTool) tool.BaseTool {
 	// 错误路径同样打得到：error handler 已把 error 变成「错误：…」文本结果，那也是成功返回。
 	// （挂在「每个工具自己内侧」会漏掉 MCP 工具——那是最不可信的一路，见 doc/41 §3.2。）
 	if _, ok := wrapped.(tool.InvokableTool); ok {
-		return piiToolWrapper{inner: wrapped}
+		return wrapPIITool(wrapped)
 	}
 	return wrapped
 }

@@ -392,7 +392,14 @@ func newFlowTestIdentity(t *testing.T, coreStore *runengine.Store) flowTestIdent
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := runengine.NewRouter(coreStore, 200, false, nil, 0, auth, "")
+	srv := runengine.NewServer(coreStore, 200, false, nil, 0, auth, "")
+	if runengine.OpenProductRoutes == nil {
+		t.Fatal("OpenProductRoutes 未装配（flow/product_link_test 的 init 应装上）")
+	}
+	oldRoutes := runengine.TenantRoutes
+	runengine.TenantRoutes = runengine.OpenProductRoutes(coreStore, srv)
+	t.Cleanup(func() { runengine.TenantRoutes = oldRoutes })
+	router := srv.RouterFor()
 	email := fmt.Sprintf("flowdelete_%d@example.test", time.Now().UnixNano())
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/signup",

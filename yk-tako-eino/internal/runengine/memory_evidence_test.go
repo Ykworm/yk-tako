@@ -25,6 +25,9 @@ import (
 // 写口在这里单独登记——它们走的是各自的 handler。
 func memoryEvidenceCall(t *testing.T, s *Server, method, url, body string, p principal) *httptest.ResponseRecorder {
 	t.Helper()
+	if AttachMemoryHost != nil {
+		AttachMemoryHost(s.store, s)
+	}
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

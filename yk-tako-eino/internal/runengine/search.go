@@ -30,9 +30,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -121,19 +118,19 @@ func newSearchHistoryTool(store *Store, workspace string) (tool.BaseTool, error)
 			if window > searchWindowMax {
 				window = searchWindowMax
 			}
-			ok, err := store.runlogHasSeq(ctx, box.session, in.AroundSeq)
+			ok, err := store.RunlogHasSeq(ctx, box.session, in.AroundSeq)
 			if err != nil {
 				return "", err
 			}
 			if !ok {
 				return searchNoSeqText(in.AroundSeq), nil
 			}
-			rows, err := store.searchRunlogWindow(ctx, box.session, in.AroundSeq-int64(window), in.AroundSeq+int64(window))
+			rows, err := store.SearchRunlogWindow(ctx, box.session, in.AroundSeq-int64(window), in.AroundSeq+int64(window))
 			if err != nil {
 				return "", err
 			}
 			inline, full, truncated := renderSearchWindow(rows, in.AroundSeq, window)
-			return spillIfTruncated(ctx, inline, full, truncated, activeRoot(ctx, workspace), box), nil
+			return spillIfTruncated(ctx, inline, full, truncated, ActiveRoot(ctx, workspace), box), nil
 		}
 		words := strings.Fields(in.Query)
 		switch {
@@ -162,69 +159,15 @@ func newSearchHistoryTool(store *Store, workspace string) (tool.BaseTool, error)
 		for i, w := range words {
 			patterns[i] = ilikePattern(w)
 		}
-		hits, err := store.searchRunlog(ctx, box.session, box.Run, roles, patterns, limit)
+		hits, err := store.SearchRunlog(ctx, box.session, box.Run, roles, patterns, limit)
 		if err != nil {
 			return "", err
 		}
 		inline, full, truncated := renderSearchHits(hits, words[0])
-		return spillIfTruncated(ctx, inline, full, truncated, activeRoot(ctx, workspace), box), nil
+		return spillIfTruncated(ctx, inline, full, truncated, ActiveRoot(ctx, workspace), box), nil
 	})
 }
 
-// spillIfTruncated 是截断落盘出口（H3，doc/21 §3.2）：真丢行时把不设上限的全文写进
-// 运行资源区（项目 runtime/tmp/search 或纯会话 .tako/search）的 <runId>_<n>.md，内联结果在
-// 「其余命中已截断。」之后加一行路径；写失败静默退化（不加路径行，其余字节与落盘机制存在前相同）。
-// 无截断 = 原样返回，不碰文件系统。
-func spillIfTruncated(ctx context.Context, inline, full string, truncated bool, workspace string, box *noteBox) string {
-	if !truncated {
-		return inline
-	}
-	rel, ok := spillSearchResult(ctx, workspace, box, full)
-	if !ok {
-		return inline
-	}
-	return inline + "\n完整结果已写入 " + rel + "。"
-}
-
-// spillSearchResult 把完整渲染写进运行资源区的 search/ 下（n = noteBox 每 run 计数器顺编；
-// 主/子代理共用同一份 noteBox = 同序列天然不撞）。一次一写：O_EXCL 撞名即视为写失败；
-// 路径闸复用 resolveInWorkspace，MkdirAll / 打开 / 写入任一步失败都返回 ok=false
-// （doc/21 §3.2：写失败不报错，退化为纯截断行为）。
-func spillSearchResult(ctx context.Context, workspace string, box *noteBox, full string) (string, bool) {
-	return spillNote(ctx, workspace, box, ".tako/search", full)
-}
-
-// spillNote 是两类落盘的共同实现（doc/21 的搜索截断、doc/57 的整页抓取）：subdir 是逻辑
-// 路径（.tako/search、.tako/fetch），物理落点由 runtimeOutputDir 决定（doc/76 §6.1）。
-func spillNote(ctx context.Context, workspace string, box *noteBox, subdir, full string) (string, bool) {
-	kind := strings.TrimPrefix(subdir, ".tako/")
-	physDir, relDir := runtimeOutputDir(ctx, workspace, kind)
-	name := fmt.Sprintf("%s_%d.md", box.Run, box.tickSpill())
-	fullPath, err := resolveInWorkspace(physDir, name)
-	if err != nil {
-		log.Printf("spillNote: resolve %s/%s: %v", relDir, name, err)
-		return "", false
-	}
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
-		log.Printf("spillNote: mkdir %s: %v", physDir, err)
-		return "", false
-	}
-	f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		log.Printf("spillNote: open %s: %v", fullPath, err)
-		return "", false
-	}
-	if _, err := f.WriteString(full); err != nil {
-		f.Close()
-		log.Printf("spillNote: write %s: %v", fullPath, err)
-		return "", false
-	}
-	if err := f.Close(); err != nil {
-		log.Printf("spillNote: close %s: %v", fullPath, err)
-		return "", false
-	}
-	return relDir + "/" + name, true
-}
 
 // parseSearchRoles 解析 roles 参数：空 = 默认三档；按逗号拆、逐项去空白，任一项不在四个
 // role 取值域内 → ok=false（调用方返回非法句、不查库）。
@@ -434,47 +377,4 @@ func absInt64(v int64) int64 {
 		return -v
 	}
 	return v
-}
-
-// searchRunlog 是 search_history 的读路径（词模式，只读 runlog_entries）：session 等值、
-// run_id 排除本场（抢闸时入库的本场 user 行不能占名额）、role 在名单里、每个词一个 ILIKE
-// 条件（全 AND）、seq 从新到旧取 limit 条。不建新索引（doc/21 §3.2：扫描量 = 本会话里本场
-// 之前的行数，行数大到查询变慢再单独立项）。
-func (s *Store) searchRunlog(ctx context.Context, sessionID SessionID, excludeRunID RunID, roles, patterns []string, limit int) ([]RunlogEntry, error) {
-	q := s.db.WithContext(ctx).Model(&RunlogEntry{}).
-		Where("session_id = ? AND run_id <> ?", sessionID, excludeRunID).
-		Where("role IN ?", roles)
-	for _, p := range patterns {
-		q = q.Where(`text ILIKE ? ESCAPE '\'`, p)
-	}
-	var rows []RunlogEntry
-	if err := q.Order("seq DESC").Limit(limit).Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
-}
-
-// runlogHasSeq 是窗口模式的前置存在性查询（§3-F 第三条 SQL）：本会话没有这个 seq 时
-// 整段结果 = 「本会话没有 seq=N。」（planning L9），也就不必再查窗口。
-func (s *Store) runlogHasSeq(ctx context.Context, sessionID SessionID, seq int64) (bool, error) {
-	var n int64
-	if err := s.db.WithContext(ctx).Model(&RunlogEntry{}).
-		Where("session_id = ? AND seq = ?", sessionID, seq).
-		Count(&n).Error; err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// searchRunlogWindow 是窗口模式的取数（§3-F 第二条 SQL）：本会话 seq 落在 [lo, hi] 的行、
-// 按 seq 升序。**不排除本场 run**（doc/21 §3.3 字面）：调用方从上一笔结果拿到的 seq，
-// 相邻的本场 user 行 / tool_call 行正是上下文。
-func (s *Store) searchRunlogWindow(ctx context.Context, sessionID SessionID, lo, hi int64) ([]RunlogEntry, error) {
-	var rows []RunlogEntry
-	if err := s.db.WithContext(ctx).Model(&RunlogEntry{}).
-		Where("session_id = ? AND seq BETWEEN ? AND ?", sessionID, lo, hi).
-		Order("seq ASC").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
 }

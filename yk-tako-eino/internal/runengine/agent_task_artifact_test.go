@@ -28,7 +28,7 @@ func seedIsolatedSubmitted(t *testing.T, s *Store, agentName, key string) (projD
 	if err := os.WriteFile(filepath.Join(projDir, "report.md"), []byte("原始"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: key, WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "改报告", Agent: agentName, WorkspaceMode: "isolated",
 	}, planEnv{})
@@ -36,14 +36,14 @@ func seedIsolatedSubmitted(t *testing.T, s *Store, agentName, key string) (projD
 		t.Fatalf("创建 isolated 单件: %v", err)
 	}
 	c = claimOne(t, s, resp.OrchestrationID)
-	work, _, err = s.prepareTaskWork(ctx, c.TaskID)
+	work, _, err = s.Orch().PrepareTaskWork(ctx, c.TaskID)
 	if err != nil {
 		t.Fatalf("prepareTaskWork: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(work.Root, "report.md"), []byte("结果v1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rev, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
+	rev, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
 		TaskResult{Summary: "完成", Artifacts: []TaskArtifact{{Path: "report.md", Kind: "report"}}}, work.Root)
 	if err != nil || rev != 1 {
 		t.Fatalf("提交 rev = %d, %v; want 1, nil", rev, err)
@@ -60,7 +60,7 @@ func blockPublication(t *testing.T, s *Store, projDir string, c agentTaskClaim) 
 		t.Fatal(err)
 	}
 	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatalf("ReconcileRun: %v", err)
 	}
 	var task AgentTask
@@ -98,13 +98,13 @@ func TestTaskArtifactRead(t *testing.T) {
 	projDir, c, _ := seedIsolatedSubmitted(t, s, "researcher", "k1")
 
 	// 成功：逐字命中清单，读回不可变结果字节。
-	b, err := s.TaskArtifact(ctx, testOwner, c.TaskID, "report.md")
+	b, err := s.Orch().TaskArtifact(ctx, testOwner, c.TaskID, "report.md")
 	if err != nil || string(b) != "结果v1" {
 		t.Fatalf("TaskArtifact = %q, %v; want 结果v1", b, err)
 	}
 	// 逐字匹配：不做 clean 后再匹配，清单外路径一律拒绝。
 	for _, p := range []string{"./report.md", "report.md ", "../report.md", "/etc/passwd", "missing.md", ""} {
-		if _, err := s.TaskArtifact(ctx, testOwner, c.TaskID, p); !errors.Is(err, errArtifactUnreadable) {
+		if _, err := s.Orch().TaskArtifact(ctx, testOwner, c.TaskID, p); !errors.Is(err, errArtifactUnreadable) {
 			t.Fatalf("path %q err = %v, want errArtifactUnreadable", p, err)
 		}
 	}
@@ -113,17 +113,17 @@ func TestTaskArtifactRead(t *testing.T) {
 		{UserID: "u_other", TenantID: testOwner.TenantID, Role: "owner"},
 		{UserID: testOwner.UserID, TenantID: "t_other", Role: "owner"},
 	} {
-		if _, err := s.TaskArtifact(ctx, p, c.TaskID, "report.md"); !errors.Is(err, errTaskNotFound) {
+		if _, err := s.Orch().TaskArtifact(ctx, p, c.TaskID, "report.md"); !errors.Is(err, errTaskNotFound) {
 			t.Fatalf("principal %+v err = %v, want errTaskNotFound", p, err)
 		}
 	}
-	if _, err := s.TaskArtifact(ctx, testOwner, "at_missing", "report.md"); !errors.Is(err, errTaskNotFound) {
+	if _, err := s.Orch().TaskArtifact(ctx, testOwner, "at_missing", "report.md"); !errors.Is(err, errTaskNotFound) {
 		t.Fatalf("未知 id err = %v, want errTaskNotFound", err)
 	}
 
 	// 发布成功后读面仍是不可变结果，不用主项目同路径文件代替。
 	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := taskStatus(t, s, c.TaskID); st != agentTaskStatusSucceeded {
@@ -132,7 +132,7 @@ func TestTaskArtifactRead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "report.md"), []byte("项目当前版"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err = s.TaskArtifact(ctx, testOwner, c.TaskID, "report.md")
+	b, err = s.Orch().TaskArtifact(ctx, testOwner, c.TaskID, "report.md")
 	if err != nil || string(b) != "结果v1" {
 		t.Fatalf("发布后读面被项目文件顶替：%q, %v", b, err)
 	}
@@ -144,7 +144,7 @@ func TestTaskArtifactSharedAndLost(t *testing.T) {
 
 	// shared 组也有不可变结果（doc/76 §4），产物读口与 isolated 同一条。
 	wsID, sessID := seedTaskEnv(t, s, "researcher")
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k-shared", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "shared 件", Agent: "researcher",
 	}, planEnv{})
@@ -152,18 +152,18 @@ func TestTaskArtifactSharedAndLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := claimOne(t, s, resp.OrchestrationID)
-	sharedWork, _, err := s.prepareTaskWork(ctx, cs.TaskID)
+	sharedWork, _, err := s.Orch().PrepareTaskWork(ctx, cs.TaskID)
 	if err != nil {
 		t.Fatalf("prepareTaskWork: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(sharedWork.Root, "a.txt"), []byte("共享结果"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SubmitTaskResult(ctx, cs.TaskID, cs.RunID, cs.Epoch,
+	if _, err := s.Orch().SubmitTaskResult(ctx, cs.TaskID, cs.RunID, cs.Epoch,
 		TaskResult{Summary: "完成", Artifacts: []TaskArtifact{{Path: "a.txt", Kind: "file"}}}, sharedWork.Root); err != nil {
 		t.Fatalf("shared 提交: %v", err)
 	}
-	if b, err := s.TaskArtifact(ctx, testOwner, cs.TaskID, "a.txt"); err != nil || string(b) != "共享结果" {
+	if b, err := s.Orch().TaskArtifact(ctx, testOwner, cs.TaskID, "a.txt"); err != nil || string(b) != "共享结果" {
 		t.Fatalf("shared 读产物 = %q, %v; want 共享结果", b, err)
 	}
 
@@ -173,7 +173,7 @@ func TestTaskArtifactSharedAndLost(t *testing.T) {
 	if err := s.db.Where("id = ?", ci.TaskID).Take(&fresh).Error; err != nil {
 		t.Fatal(err)
 	}
-	resp2, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp2, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k-noresult", WorkspaceID: fresh.WorkspaceID, SourceSessionID: sessIDOf(t, s, fresh),
 		Content: "未提交件", Agent: "researcher-iso", WorkspaceMode: "isolated",
 	}, planEnv{})
@@ -181,7 +181,7 @@ func TestTaskArtifactSharedAndLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	cn := claimOne(t, s, resp2.OrchestrationID)
-	if _, err := s.TaskArtifact(ctx, testOwner, cn.TaskID, "report.md"); !errors.Is(err, errArtifactUnreadable) {
+	if _, err := s.Orch().TaskArtifact(ctx, testOwner, cn.TaskID, "report.md"); !errors.Is(err, errArtifactUnreadable) {
 		t.Fatalf("未提交 err = %v, want errArtifactUnreadable", err)
 	}
 
@@ -190,14 +190,14 @@ func TestTaskArtifactSharedAndLost(t *testing.T) {
 	if err := s.db.Where("id = ?", ci.OrchestrationID).Take(&o).Error; err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.workspaceGroupHandle(o)
+	g, err := s.Orch().WorkspaceGroupHandle(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(g.resultDir(ci.TaskID, 1)); err != nil {
+	if err := os.RemoveAll(g.ResultDir(ci.TaskID, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TaskArtifact(ctx, testOwner, ci.TaskID, "report.md"); !errors.Is(err, errArtifactUnreadable) {
+	if _, err := s.Orch().TaskArtifact(ctx, testOwner, ci.TaskID, "report.md"); !errors.Is(err, errArtifactUnreadable) {
 		t.Fatalf("结果丢失 err = %v, want errArtifactUnreadable", err)
 	}
 }
@@ -226,7 +226,7 @@ func TestRetryTaskPublicationFullLoop(t *testing.T) {
 	recoveryNote := before.ErrorMessage
 
 	// 202 半：新建处理 run，Task 回 running，组发布状态复位。
-	view, claim, err := s.RetryTaskPublication(ctx, testOwner, c.TaskID)
+	view, claim, err := s.Orch().RetryTaskPublication(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatalf("RetryTaskPublication: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestRetryTaskPublicationFullLoop(t *testing.T) {
 	}
 
 	// 双击：已有当前处理 run 活着 → 回现状，不新建。
-	view2, claim2, err := s.RetryTaskPublication(ctx, testOwner, c.TaskID)
+	view2, claim2, err := s.Orch().RetryTaskPublication(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatalf("幂等 retry: %v", err)
 	}
@@ -335,13 +335,13 @@ func TestRetryTaskPublicationFullLoop(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "report.md"), []byte("原始"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rev, err := s.SubmitTaskResult(ctx, c.TaskID, claim.RunID, claim.Epoch,
+	rev, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, claim.RunID, claim.Epoch,
 		TaskResult{Summary: "冲突已裁决", Artifacts: []TaskArtifact{{Path: "report.md", Kind: "report"}}}, work.Root)
 	if err != nil || rev != 2 {
 		t.Fatalf("处理 run 重提 rev = %d, %v; want 2", rev, err)
 	}
 	setRunStatus(t, s, claim.RunID, "complete")
-	if err := s.ReconcileRun(ctx, claim.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, claim.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, code := taskStatus(t, s, c.TaskID); st != agentTaskStatusSucceeded || code != "" {
@@ -357,7 +357,7 @@ func TestRetryTaskPublicationFullLoop(t *testing.T) {
 		t.Fatalf("项目未写成结果：%q", b)
 	}
 	// 发布成功后再点 retry：状态已收口，拒绝。
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, c.TaskID); !errors.Is(err, errTaskNotRepublishable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, c.TaskID); !errors.Is(err, errTaskNotRepublishable) {
 		t.Fatalf("published 后 retry err = %v, want errTaskNotRepublishable", err)
 	}
 }
@@ -375,7 +375,7 @@ func TestRetryTaskPublicationShared(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "shared.md"), []byte("原始"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k-shared-full", WorkspaceID: wsID, SourceSessionID: sessID,
 		Content: "改共享报告", Agent: "researcher-shared-full",
 	}, planEnv{})
@@ -383,14 +383,14 @@ func TestRetryTaskPublicationShared(t *testing.T) {
 		t.Fatalf("创建 shared 单件: %v", err)
 	}
 	c := claimOne(t, s, resp.OrchestrationID)
-	work, _, err := s.prepareTaskWork(ctx, c.TaskID)
+	work, _, err := s.Orch().PrepareTaskWork(ctx, c.TaskID)
 	if err != nil {
 		t.Fatalf("prepareTaskWork: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(work.Root, "shared.md"), []byte("结果v1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, c.RunID, c.Epoch,
 		TaskResult{Summary: "完成", Artifacts: []TaskArtifact{{Path: "shared.md", Kind: "report"}}}, work.Root); err != nil {
 		t.Fatalf("shared 提交: %v", err)
 	}
@@ -399,14 +399,14 @@ func TestRetryTaskPublicationShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	setRunStatus(t, s, c.RunID, "complete")
-	if err := s.ReconcileRun(ctx, c.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, c.RunID); err != nil {
 		t.Fatalf("ReconcileRun: %v", err)
 	}
 	if st, code := taskStatus(t, s, c.TaskID); st != agentTaskStatusBlocked || code != taskErrWorkspaceChanged {
 		t.Fatalf("shared 发布受阻后 task = %s/%s, want blocked/workspace_changed", st, code)
 	}
 
-	view, claim, err := s.RetryTaskPublication(ctx, testOwner, c.TaskID)
+	view, claim, err := s.Orch().RetryTaskPublication(ctx, testOwner, c.TaskID)
 	if err != nil {
 		t.Fatalf("shared retry: %v", err)
 	}
@@ -421,12 +421,12 @@ func TestRetryTaskPublicationShared(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work.Root, "shared.md"), []byte("结果v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SubmitTaskResult(ctx, c.TaskID, claim.RunID, claim.Epoch,
+	if _, err := s.Orch().SubmitTaskResult(ctx, c.TaskID, claim.RunID, claim.Epoch,
 		TaskResult{Summary: "冲突已裁决", Artifacts: []TaskArtifact{{Path: "shared.md", Kind: "report"}}}, work.Root); err != nil {
 		t.Fatalf("shared 重提: %v", err)
 	}
 	setRunStatus(t, s, claim.RunID, "complete")
-	if err := s.ReconcileRun(ctx, claim.RunID); err != nil {
+	if err := s.Orch().ReconcileRun(ctx, claim.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if st, code := taskStatus(t, s, c.TaskID); st != agentTaskStatusSucceeded || code != "" {
@@ -447,13 +447,13 @@ func TestRetryTaskPublicationRejections(t *testing.T) {
 	s.SetWorkspaceRoot(root)
 	cmd := mkTwoLayerCmd(wsID, sessID, "k-2layer")
 	cmd.WorkspaceMode = "isolated"
-	resp, err := s.CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
+	resp, err := s.Orch().CreateAgentOrchestration(ctx, testOwner, cmd, planEnv{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	claims := claimAll(t, s, resp.OrchestrationID)
 	ca := pickClaim(t, claims, "A")
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, ca.TaskID); !errors.Is(err, errTaskNotRepublishable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, ca.TaskID); !errors.Is(err, errTaskNotRepublishable) {
 		t.Fatalf("非最终 err = %v, want errTaskNotRepublishable", err)
 	}
 
@@ -463,14 +463,14 @@ func TestRetryTaskPublicationRejections(t *testing.T) {
 		agentTaskStatusBlocked, taskErrDependencyFailed, cd.TaskID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, cd.TaskID); !errors.Is(err, errTaskNotRepublishable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, cd.TaskID); !errors.Is(err, errTaskNotRepublishable) {
 		t.Fatalf("依赖 blocked err = %v, want errTaskNotRepublishable", err)
 	}
 
 	// running 但当前 run 已死（interrupted 语义）：走 resume 不走 retry。
 	_, cr, _ := seedIsolatedSubmitted(t, s, "researcher-dead", "k-dead")
 	setRunStatus(t, s, cr.RunID, "complete")
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, cr.TaskID); !errors.Is(err, errTaskNotRepublishable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, cr.TaskID); !errors.Is(err, errTaskNotRepublishable) {
 		t.Fatalf("死 run err = %v, want errTaskNotRepublishable", err)
 	}
 
@@ -478,7 +478,7 @@ func TestRetryTaskPublicationRejections(t *testing.T) {
 	// 不再按模式拒绝（残留的 mode 闸会让「需要我处理」里的发布项永远点不动）。
 	// 这里只钉「没有可复用结果时不冒充创建处理 run」；正循环见 TestRetryTaskPublicationShared。
 	wsID2, sessID2 := seedTaskEnv(t, s, "researcher-shared")
-	resp2, err := s.CreateAgentTask(ctx, testOwner, CreateTaskCommand{
+	resp2, err := s.Orch().CreateAgentTask(ctx, testOwner, CreateTaskCommand{
 		IdempotencyKey: "k-shared", WorkspaceID: wsID2, SourceSessionID: sessID2,
 		Content: "shared 件", Agent: "researcher-shared",
 	}, planEnv{})
@@ -486,7 +486,7 @@ func TestRetryTaskPublicationRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	csh := claimOne(t, s, resp2.OrchestrationID)
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, csh.TaskID); !errors.Is(err, errArtifactUnreadable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, csh.TaskID); !errors.Is(err, errArtifactUnreadable) {
 		t.Fatalf("shared 未提交 err = %v, want errArtifactUnreadable", err)
 	}
 
@@ -495,11 +495,11 @@ func TestRetryTaskPublicationRejections(t *testing.T) {
 		{UserID: "u_other", TenantID: testOwner.TenantID, Role: "owner"},
 		{UserID: testOwner.UserID, TenantID: "t_other", Role: "owner"},
 	} {
-		if _, _, err := s.RetryTaskPublication(ctx, p, cd.TaskID); !errors.Is(err, errTaskNotFound) {
+		if _, _, err := s.Orch().RetryTaskPublication(ctx, p, cd.TaskID); !errors.Is(err, errTaskNotFound) {
 			t.Fatalf("principal %+v err = %v, want errTaskNotFound", p, err)
 		}
 	}
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, "at_missing"); !errors.Is(err, errTaskNotFound) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, "at_missing"); !errors.Is(err, errTaskNotFound) {
 		t.Fatalf("未知 id err = %v, want errTaskNotFound", err)
 	}
 }
@@ -514,14 +514,14 @@ func TestRetryTaskPublicationResultLost(t *testing.T) {
 	if err := s.db.Where("id = ?", c.OrchestrationID).Take(&o).Error; err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.workspaceGroupHandle(o)
+	g, err := s.Orch().WorkspaceGroupHandle(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(g.resultDir(c.TaskID, 1)); err != nil {
+	if err := os.RemoveAll(g.ResultDir(c.TaskID, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RetryTaskPublication(ctx, testOwner, c.TaskID); !errors.Is(err, errArtifactUnreadable) {
+	if _, _, err := s.Orch().RetryTaskPublication(ctx, testOwner, c.TaskID); !errors.Is(err, errArtifactUnreadable) {
 		t.Fatalf("结果丢失 err = %v, want errArtifactUnreadable", err)
 	}
 	// 拒绝后状态不动：仍是 blocked，没有铸出处理 run。

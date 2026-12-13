@@ -25,7 +25,7 @@ import (
 // 行（滑动过期）；curl / 未来原生 App 走 Bearer JWT + refresh 轮换，两者按「请求是否带
 // Authorization 头」区分，Bearer 路径字节与行为原样保留。
 type Auth struct {
-	store      *Store
+	store      AuthStore
 	dev        bool
 	issuer     *tokenIssuer
 	refreshTTL time.Duration
@@ -310,7 +310,7 @@ func (a *Auth) fail(c *gin.Context, status, code int, message string, err error)
 }
 
 // NewAuth 读签发配置。密钥短于 32 字节、TTL 非法，都在这里失败，调用方启动即退。
-func NewAuth(store *Store, dev bool) (*Auth, error) {
+func NewAuth(store AuthStore, dev bool) (*Auth, error) {
 	secret := strings.TrimSpace(os.Getenv("TAKO_JWT_SECRET"))
 	if len(secret) < 32 {
 		return nil, errors.New("TAKO_JWT_SECRET 长度不足 32 字节（未设置算 0）")
@@ -943,6 +943,9 @@ func normalizeEmail(raw string) (string, bool) {
 	}
 	return email, true
 }
+
+// NormalizeEmail 是给身份面（internal/tenant）用的薄封装：校验规则只有这一份。
+func NormalizeEmail(raw string) (string, bool) { return normalizeEmail(raw) }
 
 // normalizeIdentifier 把登录名分成两类：带 @ 的按邮箱校验，其余按用户名校验。
 // 格式不合法与查不到都回同一句凭据错误，不把「这个账号存不存在」泄漏给调用方。

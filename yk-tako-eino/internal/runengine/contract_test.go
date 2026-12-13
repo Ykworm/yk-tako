@@ -715,12 +715,12 @@ func TestContractWorkspaceViewBytes(t *testing.T) {
 // 单件 taskId → orchestrationId → status → currentRunId；
 // 整组 orchestrationId → status → finalTaskId（finalTaskId 只追加在末尾，旧字段顺序不变）。
 func TestContractTaskCreateRespBytes(t *testing.T) {
-	got := mustJSON(t, createTaskResp{TaskID: "at_1", OrchestrationID: "or_1", Status: "ready", CurrentRunID: ""})
+	got := mustJSON(t, CreateTaskResp{TaskID: "at_1", OrchestrationID: "or_1", Status: "ready", CurrentRunID: ""})
 	const wantTask = `{"taskId":"at_1","orchestrationId":"or_1","status":"ready","currentRunId":""}`
 	if got != wantTask {
 		t.Fatalf("创建 Task 字节 = %s\nwant %s", got, wantTask)
 	}
-	got = mustJSON(t, createOrchestrationResp{OrchestrationID: "or_1", Status: "active", FinalTaskID: "at_1"})
+	got = mustJSON(t, CreateOrchestrationResp{OrchestrationID: "or_1", Status: "active", FinalTaskID: "at_1"})
 	const wantOrch = `{"orchestrationId":"or_1","status":"active","finalTaskId":"at_1"}`
 	if got != wantOrch {
 		t.Fatalf("创建编排组字节 = %s\nwant %s", got, wantOrch)
@@ -933,16 +933,16 @@ func TestContractAttentionItemBytes(t *testing.T) {
 // flowId 是 doc/85 §12.1 追加的末位字段（2026-11-21）：仅 flow_finished 带，其他通知恒空串。
 func TestContractNotificationDetailBytes(t *testing.T) {
 	first := time.Unix(9, 0).UTC()
-	got := mustJSON(t, agentNotificationView{
+	got := mustJSON(t, AgentNotificationView{
 		NotificationID: "an_1", OrchestrationID: "or_1", TaskID: "at_1",
 		Kind: NotifKindOrchFinished, Status: notifStatusFailed, RunID: "r_1", Attempt: 1,
 		ErrorCode: deliveryErrRunError,
-		Result: &notificationResultView{
+		Result: &NotificationResultView{
 			FinalTaskID: "at_1", ResultRevision: 1, Summary: "交付摘要正文", Artifacts: []TaskArtifact{},
 		},
 		CreatedAt: time.Unix(0, 0).UTC(), ClaimedAt: ptrTime(time.Unix(1, 0).UTC()),
 		FailedAt: ptrTime(time.Unix(2, 0).UTC()), UpdatedAt: time.Unix(2, 0).UTC(),
-		Attempts: []notificationAttemptView{{RunID: "r_1", Attempt: 1, Status: "error", CreatedAt: first}},
+		Attempts: []NotificationAttemptView{{RunID: "r_1", Attempt: 1, Status: "error", CreatedAt: first}},
 	})
 	const want = `{"notificationId":"an_1","orchestrationId":"or_1","taskId":"at_1","kind":"orchestration_finished","status":"failed","runId":"r_1","attempt":1,"errorCode":"delivery_run_error",` +
 		`"result":{"finalTaskId":"at_1","resultRevision":1,"summary":"交付摘要正文","artifacts":[]},` +
@@ -951,11 +951,11 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 	if got != want {
 		t.Fatalf("通知详情字节 = %s\nwant %s", got, want)
 	}
-	got = mustJSON(t, agentNotificationView{
+	got = mustJSON(t, AgentNotificationView{
 		NotificationID: "an_2", OrchestrationID: "or_1", TaskID: "at_1",
 		Kind: "task_failed", Status: notifStatusPending,
 		CreatedAt: time.Unix(0, 0).UTC(), UpdatedAt: time.Unix(0, 0).UTC(),
-		Attempts: []notificationAttemptView{},
+		Attempts: []NotificationAttemptView{},
 	})
 	const wantPending = `{"notificationId":"an_2","orchestrationId":"or_1","taskId":"at_1","kind":"task_failed","status":"pending","runId":"","attempt":0,"errorCode":"",` +
 		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"","flowId":""}`
@@ -964,11 +964,11 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 	}
 	// bash 来源（doc/82 §6.5）：orchestrationId 与 taskId 为空串，末位 backgroundJobId 带命令号，
 	// 前端据此打开命令详情；result 恒 null（结果走 job 的输出端点，不走 Task 结果视图）。
-	got = mustJSON(t, agentNotificationView{
+	got = mustJSON(t, AgentNotificationView{
 		NotificationID: "an_3", Kind: "bash_job_finished", Status: notifStatusPending,
 		BackgroundJobID: "bj_1",
 		CreatedAt:       time.Unix(0, 0).UTC(), UpdatedAt: time.Unix(0, 0).UTC(),
-		Attempts: []notificationAttemptView{},
+		Attempts: []NotificationAttemptView{},
 	})
 	const wantBash = `{"notificationId":"an_3","orchestrationId":"","taskId":"","kind":"bash_job_finished","status":"pending","runId":"","attempt":0,"errorCode":"",` +
 		`"result":null,"createdAt":"1970-01-01T00:00:00Z","claimedAt":null,"failedAt":null,"consumedAt":null,"updatedAt":"1970-01-01T00:00:00Z","attempts":[],"backgroundJobId":"bj_1","flowId":""}`
@@ -981,14 +981,14 @@ func TestContractNotificationDetailBytes(t *testing.T) {
 // 202 新尝试 / 200 已有处理中的 run：notificationId → runId → status → attempt；
 // 404 117003、409 117109／117110／112101、403 111203 的文案逐字。
 func TestContractNotificationRetryBytes(t *testing.T) {
-	got := mustJSON(t, notificationRetryView{
+	got := mustJSON(t, NotificationRetryView{
 		NotificationID: "an_1", RunID: "r_2", Status: NotifStatusClaimed, Attempt: 2,
 	})
 	const wantNew = `{"notificationId":"an_1","runId":"r_2","status":"claimed","attempt":2}`
 	if got != wantNew {
 		t.Fatalf("重试新尝试字节 = %s\nwant %s", got, wantNew)
 	}
-	got = mustJSON(t, notificationRetryView{
+	got = mustJSON(t, NotificationRetryView{
 		NotificationID: "an_1", RunID: "r_1", Status: NotifStatusClaimed, Attempt: 1,
 	})
 	const wantExisting = `{"notificationId":"an_1","runId":"r_1","status":"claimed","attempt":1}`

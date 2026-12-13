@@ -101,6 +101,11 @@ func newTestStoreWithDSN(t *testing.T, leaseTTL, ttl time.Duration) (*Store, str
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
+	if runengine.OpenAuthIdentity != nil {
+		id := runengine.OpenAuthIdentity(coreStore.Postgres())
+		runengine.AuthIdentity = id
+		coreStore.UseAuthIdentity(id)
+	}
 	// flow 族 schema：core 不得 import flow，表只能由 flow 侧建。
 	if err := MigrateSchema(ctx, coreStore.Postgres()); err != nil {
 		t.Fatalf("flow MigrateSchema: %v", err)

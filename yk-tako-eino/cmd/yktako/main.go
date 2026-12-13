@@ -412,6 +412,8 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		// 身份面要在播种之前装上：SeedDurableOperator 会 Signup。
+		app.WireTenantIdentity(store)
 		if err = store.SeedDurableOperator(ctx, email, password); err != nil {
 			log.Fatalf("durable operator: %v", err)
 		}
@@ -425,6 +427,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		app.WireTenantIdentity(store)
 		if err := store.SeedAgentDefaults(ctx, *agentsDir); err != nil {
 			log.Fatalf("agent defaults: %v", err)
 		}
@@ -443,7 +446,7 @@ func main() {
 		log.Printf("model call log: 保留 %d 天，每天清一次", calllog.RetentionDays)
 	}
 	// 密钥缺失在这里退，不让后面的抽取循环先跑起来再被 Fatal 掐掉。
-	auth, err := runengine.NewAuth(store, *dev)
+	auth, err := runengine.NewAuth(runengine.AuthIdentity, *dev)
 	if err != nil {
 		log.Fatalf("auth: %v", err)
 	}
@@ -496,7 +499,7 @@ func main() {
 		log.Fatalf("system-skills-dir %q 创建: %v", sysSkillsAbs, err)
 	}
 	log.Printf("system skills %s", sysSkillsAbs)
-	if n, err := runengine.ClearSessionMedia(wsAbs); err != nil {
+	if n, err := app.ClearSessionMedia(wsAbs); err != nil {
 		log.Fatalf("清理会话旧媒体: %v", err)
 	} else if n > 0 {
 		log.Printf("清理了 %d 个会话 .media 目录", n)
@@ -678,6 +681,13 @@ func main() {
 	// T3：agentsDir 只是规格目录位置（装载是 run 起手扫盘、失败降级为 log）——目录不存在不算启动错误。
 	mediaSend := envOn("TAKO_MEDIA_SEND")
 	log.Printf("media: send=%v", mediaSend)
+	// NewWorker 装配期就要技能工具与编排根池工具，而 Wire* 要等 *Server 造出来——先装这两个注入点
+	// （WireSkills 后面还会用 *Server 的目录再走一遍同一条，值不变）。编排 Store 第一次打开
+	// （AppendOrchPoolToolsAt 里）会把 workspaceRoot 缓存住，所以先把作业根注进 store；
+	// NewServer 随后会再设同一个值（worker.Workspace() 就是 wsAbs）。
+	store.SetWorkspaceRoot(wsAbs)
+	app.WireSkillsTools(store, wsAbs, sysSkillsAbs)
+	app.WireOrchestration(store, nil)
 	worker, err := runengine.NewWorker(store, opened.Chat, runengine.TranslatorFor(string(opened.Protocol)), config.SystemPrompt(), wsAbs, *agentsDir, *leaseRenew, *compactWindow, opened.Ref, maxOutput, *subagentConcurrency, *subagentReturnCap, modelRegistryResolver{modelRegistry}, counter, mediaSend, *archiveTTL)
 	if err != nil {
 		log.Fatalf("agent 装配: %v", err)
@@ -694,12 +704,29 @@ func main() {
 	// 正确性由 PG 行锁、条件更新与唯一索引承担。interval <= 0 只关**循环**，装配仍挂上：
 	// 人工重试端点要借它的装配口真正启动一场恢复 run（doc/73 §4.2），循环关掉不该让它 500。
 	srv := runengine.NewServer(store, *batch, *dev, worker, *resumeMax, auth, sysSkillsAbs)
+	// 沙箱与工具根：围栏 / PATH / PII 在 app init 已装；这里装工具根 3 条路由与 dev PII 探针。
+	app.WireSandbox(store, srv)
+	// 技能域：目录 / 安装 / 预览 / 重扫 9 条 + 工具与恢复注入。
+	app.WireSkills(store, srv)
+	// 子代理域：档案列表 / 清扫过期判据；装载 handler 在 app init 已装。
+	app.WireAgents(store, srv)
+	// 记忆宿主：评测三 POST + 宿主 helpers（viewer/runlog/文件面）；init 已装 helpers。
+	app.WireMemoryHost(store, srv)
+	// MCP：连接 / 配置加载 / 工具中间件；init 已装注入点。
+	app.WireMCP(store, srv)
+	app.WireNettools(store, srv)
+	// 模型宿主：7 条模型格路由 + 租户代配要的 ModelSlots / SlotPusher。
+	slots, push := app.WireModelHost(store, srv)
+	// 租户域 HTTP：密钥面 12 条 + 身份面 13 条。供应商读口与身份面在 WireTenantIdentity 已装。
+	app.WireTenant(store, srv, slots, push)
 	if dialogueStore != nil {
 		app.WireDialogueHTTP(srv, store, dialogueStore)
 	}
 	srv.SetTaskInputTimeout(*taskInputTimeout)
+	// 编排反向接缝 + HTTP/装配面（第 13 步；生产文件仍在 runengine，跨包见交接）。
+	app.WireOrchestration(store, srv)
 	// ts 提到外层：拆包第 1 拆后 flow 装配段（同在 !durable 下）要给它挂 flow 对账钩子。
-	var ts *runengine.TaskScheduler
+	var ts runengine.TaskSchedulerHandle
 	if !*durable {
 		ts = runengine.NewTaskScheduler(store, worker, *taskInterval)
 		srv.AttachTaskScheduler(ts)
@@ -721,7 +748,7 @@ func main() {
 	if *durable {
 		log.Printf("durable: job supervisor off")
 	} else if *jobReconcileInterval > 0 {
-		stopJobs := store.StartJobSupervisor(ctx)
+		stopJobs := store.OrchAPIOf().StartJobSupervisor(ctx)
 		_ = stopJobs
 		log.Printf("job supervisor: reconcile %s, foreground wait %s, wait window %s", *jobReconcileInterval, *bashForegroundWait, *waitWindow)
 	} else {
