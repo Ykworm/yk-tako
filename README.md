@@ -1,202 +1,204 @@
 # tako
 
-tako 是一个 **AI Agent 特性探索项目**。它研究的是一个 Agent 从「能对话」走到「能独立把一件长活干完」，中间每一类问题该怎么解：工具怎么安全地用、上下文不够怎么压、一件活太长怎么拆给多个 Agent、进程崩了怎么接着跑、说过的话怎么记住。
+> **中文版本：[README.zh-CN.md](README.zh-CN.md)**
 
-每一类问题都做成能真跑的实现，不停在方案上：特性有落地的代码和写清取舍的方案文档（`doc/`），关键链路另有对着真实引擎可重跑的验收脚本（`scripts/acceptance/`）。本文先讲探索了哪些特性，再讲背后定了哪些技术决策。
+tako is an **AI Agent feature exploration project**. It studies the path from an agent that "can hold a conversation" to one that "can independently finish a long piece of work" — and how each class of problem along that path should be solved: how to use tools safely, how to compress when context runs out, how to split one long job across multiple agents, how to keep running after a process crash, and how to remember what was said.
 
-例如你说：「调研两个方案，修改这个项目，跑完构建，最后给我一份报告；构建期间我还要问别的问题。」主 Agent 可以直接修改文件，让两件调研 Task 按依赖推进，把长构建留在后台；需要结果时主动等待，完成后验证并发布报告。页面上能看到工具调用、任务进展和改动文件，而不是只看到一句「正在处理」。
+Every class of problem is built as an implementation that actually runs, not left as a design: each feature has landed code and design documents that spell out the trade-offs (`doc/`), and the critical paths additionally have acceptance scripts that can be re-run against a real engine (`scripts/acceptance/`). This document first covers which features have been explored, then which technical decisions stand behind them.
 
-如果目标本身是一套确定的编排——「A、B 并行调研，都完成后交给 C 汇总」——可以用 `/flow`：模型把编排写成一段 Starlark 程序，引擎起独立子代理进程按程序执行，面板实时可见；某个环节失败后先收尾、再等人回会话，由主 Agent 决定修完还是重开，不会悄悄自动重试。
+For example, you say: "Research two options, modify this project, run the build, and finally give me a report; I may ask other questions while the build is running." The main agent can modify files directly, advance two research Tasks according to their dependencies, leave the long build in the background; actively wait when results are needed, then verify and publish the report when they arrive. The page shows tool calls, task progress, and changed files — not just a single "processing…" message.
 
-技术栈：**Go 1.27 + [Eino](https://github.com/cloudwego/eino) + Gin + PostgreSQL/pgvector + Redis**，前端 **Vue 3 + Vite**；LLM 网关是 Bifrost，`pipeline` 记忆模式另用 Redpanda 派送作业。唯一服务入口是 `yk-tako-eino/cmd/yktako`。
+If the goal itself is a fixed orchestration — "A and B research in parallel, and when both finish, hand off to C to summarize" — use `/flow`: the model writes the orchestration as a Starlark program, the engine starts a separate subagent process to execute it, and the panel shows it in real time; when one step fails, it first wraps up and then waits for a person to return to the session, and the main agent decides whether to fix it or start over — it never silently auto-retries.
 
-## 项目特性
+Tech stack: **Go 1.27 + [Eino](https://github.com/cloudwego/eino) + Gin + PostgreSQL/pgvector + Redis**, frontend **Vue 3 + Vite**; the LLM gateway is Bifrost, and the `pipeline` memory mode additionally uses Redpanda to dispatch jobs. The single service entry point is `yk-tako-eino/cmd/yktako`.
 
-### 先分清这些对象
+## Features
 
-下文反复出现这几个词。注意「任务」有两个意思，不要混：**看板任务**是一场 run 内部的步骤清单，**Task**（大写）是能独立在后台跑的长活。
+### First, keep these objects straight
 
-| 对象 | 调用方是否等待 | 身份与记录在哪里 | 主要用途 |
+These words recur throughout. Note that "task" has two meanings — don't mix them up: a **kanban task** is a step list inside one run, while a **Task** (capitalized) is a long-running job that can run independently in the background.
+
+| Object | Does the caller wait? | Where its identity and records live | Main purpose |
 |---|---|---|---|
-| `session`（会话） | 不是执行单元 | PostgreSQL `sessions`；另有会话目录 | 一串对话或一件 Task 的执行归属 |
-| `run` | HTTP 创建后立即返回，页面随后观察 | `runs`、runlog、journal、Redis 临时帧 | 一条用户消息触发的一场执行：模型循环「调工具 → 看结果 → 再决定」，直到给出回答 |
-| 直接工具 | 等本次工具结果 | 调用与结果进入 run 帧和历史 | 当前上下文能完成的动作 |
-| 同步子代理 | 父 Agent 等独立上下文的结果 | 独立模型上下文；会话 `.tako/subagents/` wire | 隔离中间过程，并立即拿结果继续 |
-| 看板任务 | 不是独立执行单元 | PostgreSQL `run_tasks` | 展示当前 run 的步骤与结果，不参与 DAG 调度 |
-| 持久 Task | 可离开，也可 `wait_task` | PG Task/依赖/通知 + 独立 session/run | 后台推进、依赖、独立恢复与整组交付 |
-| Flow | 提交后离开，面板与通知中心看进展 | PG `flow_*` 表；Driver 与每个子代理是独立 OS 进程 | 一段 Starlark 程序确定性地编排多个子代理 |
-| 后台 bash | 等待窗口后可离开，也可 `bash_output` | PG `background_jobs` + runtime 输出 + owner 进程 | 长构建、长测试与持续输出 |
+| `session` | Not an execution unit | PostgreSQL `sessions`; plus a session directory | The owning conversation or execution for one Task |
+| `run` | HTTP create returns immediately; the page observes afterwards | `runs`, runlog, journal, Redis ephemeral frames | One execution triggered by one user message: the model loops "call tool → see result → decide again" until it produces an answer |
+| Direct tool | Waits for this tool's result | Calls and results go into run frames and history | Actions completable in the current context |
+| Synchronous subagent | The parent agent waits for a result from an independent context | Independent model context; session `.tako/subagents/` wire | Isolate intermediate steps, and get the result immediately to continue |
+| Kanban task | Not an independent execution unit | PostgreSQL `run_tasks` | Show the current run's steps and results; not part of DAG scheduling |
+| Persistent Task | You can leave, or `wait_task` | PG Task/dependencies/notifications + independent session/run | Background progress, dependencies, independent recovery, and whole-group delivery |
+| Flow | Leave after submitting; watch progress in the panel and notification center | PG `flow_*` tables; the Driver and each subagent are independent OS processes | Deterministically orchestrate multiple subagents with a Starlark program |
+| Background bash | Leave after the wait window, or `bash_output` | PG `background_jobs` + runtime output + owner process | Long builds, long tests, and continuous output |
 
-### 模型—工具循环与沙箱
+### Model–tool loop and sandbox
 
-主 Agent 在一场 run 里可以跑 bash、读写项目文件、搜网络、抓网页、翻同会话历史、调用 MCP 工具（stdio 本地 server）。产出以帧流式回给页面。
+Within a run, the main agent can run bash, read and write project files, search the web, fetch pages, browse same-session history, and call MCP tools (stdio local servers). Output is streamed back to the page as frames.
 
-- **沙箱**：模型能跑命令、能改文件，越界动作由操作系统级沙箱直接拒绝——macOS 用 seatbelt，Linux 用 bwrap；MCP 进程套同一款围栏。读项目外的文件、写别人的目录，在系统调用那一层就失败，不靠模型自觉，也不靠事后审计。Linux 实现已落地，活体脚本待在 Linux 机器上实跑。
-- **PII 脱敏**：工具返回值、模型输入、记忆入库前三处统一过一遍——密钥类整条拒收，证件类打码。
-- **同文件并发写**：写之前在锁内比对文件指纹；文件没读过、或读过之后被别人改过，就拒绝写入让模型重读。真正落盘走「同目录临时文件 + rename」的原子替换。两个并行任务改同一个文件，后写的不会拿旧版整份盖掉先写的。
-- **可见性**：页面上每次工具调用都画成一张卡——一行摘要，展开看参数与回执；模型的思考过程单独成块、可折叠。
+- **Sandbox**: the model can run commands and change files; out-of-bounds actions are rejected directly by an OS-level sandbox — seatbelt on macOS, bwrap on Linux; MCP processes get the same fence. Reading files outside the project or writing into someone else's directory fails at the system-call layer — not by relying on the model's discipline, nor on after-the-fact auditing. The Linux implementation has landed; its live script still needs a real run on a Linux machine.
+- **PII redaction**: a single pass before three sinks — tool return values, model input, and memory ingestion. Secret-like values are rejected whole; ID-like values are masked.
+- **Concurrent writes to the same file**: before writing, file fingerprints are compared inside a lock; if the file was never read, or was modified by someone else after it was read, the write is refused so the model re-reads it. Actual disk writes go through atomic replace ("temp file in the same directory + rename"). When two parallel tasks edit the same file, the later write cannot blanket-overwrite the earlier one with a stale version.
+- **Visibility**: every tool call on the page is drawn as a card — a one-line summary, expandable for arguments and receipt; the model's thinking appears in its own collapsible block.
 
-### 长命令：前台等不到就转后台
+### Long commands: when the foreground wait runs out, move to the background
 
-构建、测试动辄几分钟。bash 的前台等待窗口（默认 30 秒，可配置）超时后，进程不被杀，转成后台任务；模型拿到一个 `bj_…` 句柄，之后可以读输出、有限等待、停止整个进程组。后台任务有 owner 租约与失联对账：引擎重启后不重放命令，状态是 `interrupted` 只表示「断了」，不表示「还在跑」。
+Builds and tests routinely take minutes. When bash's foreground wait window (default 30 seconds, configurable) times out, the process is not killed — it becomes a background job; the model gets a `bj_…` handle, with which it can later read output, wait with limits, and stop the whole process group. Background jobs have an owner lease with loss-of-contact reconciliation: after an engine restart, commands are not replayed; status `interrupted` only means "the connection broke", not "still running".
 
-### 上下文管理：长对话跑得下去
+### Context management: making long conversations survivable
 
-- **压缩**：一场 run 结束后把历史折叠成摘要，下一枪从摘要开始（compact）；一场 run 内太久也会就地折叠（mid-run fold）；折叠完仍超长，还有一层溢出救援继续收。压缩只改「模型看到什么」，页面上的历史一字不动。
-- **大东西不进上下文**：图片落盘、对话里只存路径，模型需要看时才还原成图片；`read_file` 分页读，长文件读得到中间；bash 长输出只留尾部，全文落盘并回路径。
-- **技能正文用完让位**：见下面「技能」一节。
+- **Compaction**: after a run ends, the history is folded into a summary and the next run starts from it (compact); within a run, long stretches also fold in place (mid-run fold); if it is still too long after folding, a further overflow-rescue layer keeps collecting. Compaction only changes "what the model sees" — the history on the page does not change by a single character.
+- **Big things don't enter context**: images are written to disk and only their path is kept in the conversation, restored to an image when the model needs to see it; `read_file` reads in pages, so long files are readable in the middle; long bash output keeps only the tail, with the full text written to disk and its path returned.
+- **Skill bodies step aside once used**: see the "Skills" section below.
 
-### 子代理：把会撑爆上下文的活派出去
+### Subagents: delegate work that would blow up the context
 
-读大文档、翻一堆文件，这类活在主 Agent 的上下文里做会把它撑爆。主 Agent 可以把活委派给**子代理**：子代理有自己独立的模型上下文，跑完后只把最终答复回给父 Agent，中间的工具调用不回传，折叠成一条记录。父 Agent 在原地等结果——这是上下文隔离，不是后台任务。
+Reading large documents, sweeping through piles of files — doing that inside the main agent's context would blow it up. The main agent can delegate the work to a **subagent**: the subagent has its own independent model context, and when it finishes, only the final answer comes back to the parent agent; intermediate tool calls are not returned, folded into a single record. The parent agent waits in place for the result — this is context isolation, not a background task.
 
-出厂两个规格，权限边界不同：`coder` 能改代码，但工具白名单挡掉搜历史与搜网；`researcher` 能搜，但不能跑 bash。每个子代理实例有一份追加式的完整记录，跑完后还能接着问。
+Two factory specs ship with different permission boundaries: `coder` can change code, but its tool whitelist blocks history search and web search; `researcher` can search, but cannot run bash. Each subagent instance keeps a full append-only record, so you can keep asking it questions after it finishes.
 
-### 持久 Task 与多 Agent 编排：长活拆成有依赖的几件
+### Persistent Tasks and multi-agent orchestration: split long work into dependent pieces
 
-「调研 A、调研 B，都完成后写报告」这种活，靠一场 run 从头跑到尾，会在中途撞上上下文上限和页面关闭。主 Agent 用 `delegate_task` 派发一件，或用 `create_orchestration` 整组建一个带依赖关系的 Task 组：
+Work like "research A, research B, and write a report when both are done" will hit the context ceiling and close the page if pushed through a single run start to finish. The main agent dispatches one piece with `delegate_task`, or builds a whole dependency-linked Task group at once with `create_orchestration`:
 
-- **依赖推进**：每个 Task 有自己独立的会话与 run；上游全部完成才启动下游，一个失败就阻断下游，整组只向来源会话交付一次。执行历程可以从持久记录里回看。
-- **人在环里**：Task 执行中可以向人提问，问答落库。
-- **有界修订**：计划可以在限定范围内修订，不是一次写死。
-- **工作区隔离**：并行的 Task 各有一份工作现场（Git worktree 或目录副本），结果先固化成不可变版本，验证后才发布回项目 `content/`。当前同组内 shared 串行、isolated 最多两件并行。
-- **重规划**：目标做不下去时——最终节点还没开始，就在同组内修订；原组已交付、且判定目标仍可行，才建继任组，复用上一组的结果并留一份交接说明给它。
+- **Dependency-driven progress**: each Task has its own session and run; downstream starts only after all upstream work finishes, one failure blocks downstream, and the group delivers exactly once to the originating session. The execution history can be reviewed from persistent records.
+- **Human-in-the-loop**: a Task can ask the person questions mid-execution; the Q&A is persisted.
+- **Bounded revision**: the plan can be revised within limits — not written once in stone.
+- **Workspace isolation**: parallel Tasks each get their own work site (a Git worktree or a directory copy); results are first frozen into an immutable version, and only after verification published back to the project's `content/`. Currently within a group, `shared` runs serially and `isolated` runs up to two in parallel.
+- **Replanning**: when the goal can no longer proceed — if the final node hasn't started, revise within the same group; only if the original group has delivered and the goal is judged still feasible, create a successor group that reuses the previous group's results and receives a handoff note.
 
-不承诺外部副作用只发生一次。
+External side effects are not promised to happen exactly once.
 
-### Flow 工作流：把编排写成一段程序
+### Flow workflows: write the orchestration as a program
 
-编排本身是确定的——「A、B 并行调研，都完成后交给 C 汇总」——用 `/flow`：模型把编排写成一段 Starlark 程序，引擎起一个独立的 Driver 进程按程序执行，每个子代理是一个独立操作系统进程；子代理与 Driver 之间通过 PostgreSQL 里的一块共享数据区（项目文档里叫「黑板」）传结果与进度。面板实时可见，等待与终态进通知中心。
+When the orchestration itself is deterministic — "A and B research in parallel, and when both finish, hand off to C to summarize" — use `/flow`: the model writes the orchestration as a Starlark program, the engine starts a separate Driver process to execute it, and each subagent is an independent OS process; subagents and the Driver exchange results and progress through a shared data area in PostgreSQL (called the "blackboard" in the project docs). Progress is visible in the panel in real time; waits and terminal states go to the notification center.
 
-- **联网策略三档**：联网前确认 / 自主模式 / 完全访问，由用户在发起时选；需要审批的出网调用挂起等人点。
-- **输出约束**：脚本可以给调用声明 JSON 输出结构，请求带上 `response_format`，模型用 Markdown 围栏包 JSON 时先剥围栏再校验。
-- **失败处理**：任一环节失败后，先等在途的兄弟环节结束、清掉进程组，再进入 `waiting_user` 等人；之后由主 Agent 决定怎么接手（见技术决策 10）。
-- **结果**：发布成项目 `content/` 里可读的 Markdown。
+- **Three-tier network policy**: confirm before network access / autonomous mode / full access, chosen by the user at launch; outbound calls needing approval hang and wait for a click.
+- **Output constraints**: a script can declare a JSON output structure for a call; the request carries `response_format`, and when the model wraps JSON in a Markdown fence, the fence is stripped before validation.
+- **Failure handling**: when any step fails, it first waits for in-flight sibling steps to end, clears the process group, then enters `waiting_user` to wait for a person; after that, the main agent decides how to take over (see technical decision 10).
+- **Results**: published as readable Markdown in the project's `content/`.
 
-macOS 上契约与活体验收全部通过；Linux 只完成交叉编译，真机上的资源限制（cgroup）未实跑。不做同脚本回放，也不在引擎内恢复。
+On macOS, contract and live acceptance both pass; on Linux only cross-compilation is done — resource limits (cgroup) on real hardware have not been exercised. No same-script replay, and no recovery inside the engine.
 
-### 记忆：记住结论，也找得回原话
+### Memory: remember conclusions, and find the original words
 
-两份分开管：
+Two separately managed pieces:
 
-- **长期记忆**（结论与偏好，例如「这个项目用 pnpm」）：模型把对话里值得记的抽成条目落库，分两层——**常驻层**每场全量进系统提示，**召回层**用到才检索。检索候选取词面与向量两路的并集，按名次合并。两种运行模式启动时二选一：`pipeline`（PG 两层 + 异步抽取作业 + BM25 召回，可用 `search_memory` 查时点与历史链）与 `markdown`（同步直写用户 `USER.md` 与项目 `MEMORY.md`，不依赖消息队列）。
-- **对话原文检索**（「当时具体怎么说的」）：每轮对话落成检索块，词法 + 向量混合检索——默认 PG 词法，可切 ES 词法 + Milvus 向量，RRF 合并。它不是每轮自动塞给模型，而是模型判断需要时调 `search_dialogue`；命中必须带来源与「仅供参考」说明，向量一路零命中就不注入。
+- **Long-term memory** (conclusions and preferences, e.g. "this project uses pnpm"): the model extracts worth-keeping items from the conversation into records, split into two layers — the **resident layer** goes fully into the system prompt every run, the **recall layer** is retrieved only when needed. Retrieval candidates are the union of a lexical and a vector channel, merged by rank. At startup you pick one of two run modes: `pipeline` (PG two-layer + async extraction jobs + BM25 recall; `search_memory` can query points in time and history chains) and `markdown` (synchronously writes the user's `USER.md` and the project's `MEMORY.md`, no message queue needed).
+- **Dialogue verbatim retrieval** ("what exactly was said at the time"): every turn of dialogue is stored as retrieval chunks, retrieved with hybrid lexical + vector search — PG lexical by default, switchable to ES lexical + Milvus vector, merged with RRF. It is not injected into the model every turn; instead the model calls `search_dialogue` when it judges it needs it; hits must carry their source and a "for reference only" note, and if the vector channel returns zero hits, nothing is injected.
 
-记忆内核、模型配置与调用日志在 git 子仓库 `third_party/yk-tako-mem`。
+The memory kernel, model configuration, and call logs live in the git submodule `third_party/yk-tako-mem`.
 
-### 人工参与：模型主动问人
+### Human participation: the model asks a person
 
-三个入口：`ask_user` 追问（可带快捷选项）；Plan 审核（模型进入计划模式后，写文件与执行被硬挡，方案交人审批，通过才放行）；技能安装确认。问答现场落库，进程被 `kill -9` 后重启也能接回继续等。
+Three entry points: `ask_user` follow-ups (with optional quick options); Plan review (once the model enters plan mode, file writes and execution are hard-blocked, the plan goes to a person for approval, and only a pass unblocks them); skill-installation confirmation. The Q&A scene is persisted, so after the process is `kill -9`ed and restarted, it can reconnect and keep waiting.
 
-### 技能（Agent Skills）：Markdown 写的说明书
+### Skills (Agent Skills): manuals written in Markdown
 
-技能是一个带 frontmatter 的 `SKILL.md` 包，可以上传本地包、给 GitHub 来源串，或贴一条 `npx skills add …` 命令（只解析、不执行）。run 装配时，可用技能的名字与描述拼成一份目录给主 Agent；主 Agent 用 `use_skill` 读正文、自己执行，并把正文里的步骤拆成看板任务。任务一建好，正文整块换成一行占位——压缩时正文可折、任务不折。普通子代理看不到技能；技能可声明依赖（如 ffmpeg），缺了在回执里提示上传。
+A skill is a `SKILL.md` package with frontmatter; you can upload a local package, give a GitHub source URL, or paste an `npx skills add …` command (parsed, not executed). At run assembly, available skills' names and descriptions are composed into a catalog for the main agent; the main agent reads the body with `use_skill`, executes it itself, and breaks the body's steps into kanban tasks. Once the tasks are created, the whole body is swapped for a single placeholder line — on compaction the body can fold, the tasks don't. Ordinary subagents can't see skills; skills can declare dependencies (e.g. ffmpeg), and a missing one is called out in the receipt asking for an upload.
 
-### 任务看板与崩溃续跑
+### Task kanban and crash recovery
 
-- **任务看板**：模型用建、改、列、查四把工具，把一件活的步骤记进数据库表 `run_tasks`，页面显示看板。进程被 `kill -9` 再续跑，崩前建的行一条不丢。
-- **崩溃续跑**：每场 run 持有租约与执行代次，每一步的意图与结果写 journal。进程崩了，页面提示「继续这一轮」；续跑时旧执行者写不进来，已拿到结果的工具调用直接回放，只有意图、没有结果的标成中断交给模型判断。
+- **Task kanban**: the model uses four tools — create, edit, list, query — to record a job's steps into the database table `run_tasks`, and the page shows the board. After a `kill -9` and resume, not a single row created before the crash is lost.
+- **Crash recovery**: every run holds a lease and an execution generation; each step's intent and result are written to the journal. If the process dies, the page offers "continue this round"; on resume the old executor can no longer write in — tool calls that already got results are replayed directly, and calls with only an intent and no result are marked interrupted and handed to the model to judge.
 
-## 系统结构
+## System Architecture
 
 ```mermaid
 flowchart LR
-    U[用户] --> WEB[Vue 工作台]
-    WEB --> API[Gin 接入与身份]
+    U[User] --> WEB[Vue Workbench]
+    WEB --> API[Gin access & identity]
     API --> WORKER[run worker]
-    WORKER --> LOOP[Eino 模型—工具循环]
-    LOOP --> MODEL[模型厂商]
-    LOOP --> TOOLS[工具与同步子代理]
-    LOOP -->|创建持久工作| SCHED[Task 调度与通知]
-    SCHED --> TRUN[独立 Task session/run]
+    WORKER --> LOOP[Eino model-tool loop]
+    LOOP --> MODEL[Model provider]
+    LOOP --> TOOLS[Tools & sync subagents]
+    LOOP -->|create persistent work| SCHED[Task scheduling & notification]
+    SCHED --> TRUN[Independent Task session/run]
     TRUN --> LOOP
-    SCHED --> PROVIDER[工作现场与结果发布]
-    PROVIDER --> FS[(共享持久卷<br/>content / runtime / sessions / users)]
-    LOOP -->|/flow 提交脚本| FLOWENG[Flow 引擎<br/>调度 Claim 与 supervisor]
-    FLOWENG --> DRV[Driver 进程<br/>脚本宿主 + 子代理进程]
+    SCHED --> PROVIDER[Work site & result publishing]
+    PROVIDER --> FS[(Shared persistent volume<br/>content / runtime / sessions / users)]
+    LOOP -->|/flow submit script| FLOWENG[Flow engine<br/>scheduling Claims & supervisor]
+    FLOWENG --> DRV[Driver process<br/>script host + subagent processes]
     DRV --> PG
     DRV --> FS
     FLOWENG --> PG
-    WORKER --> PG[(PostgreSQL<br/>权威业务记录)]
-    WORKER --> REDIS[(Redis<br/>过程帧 / epoch / Streams)]
+    WORKER --> PG[(PostgreSQL<br/>authoritative business records)]
+    WORKER --> REDIS[(Redis<br/>process frames / epoch / Streams)]
     SCHED --> PG
     SCHED --> FS
-    LOOP --> MEMORY[记忆双模式]
+    LOOP --> MEMORY[Memory dual-mode]
     MEMORY --> PG
-    MEMORY --> RP[Redpanda<br/>记忆 pipeline 派送 / 对话索引投递]
+    MEMORY --> RP[Redpanda<br/>memory pipeline dispatch / dialogue index delivery]
     MEMORY --> FS
     WORKER --> OTEL[OTel<br/>APMPlus]
-    REDIS -->|过程帧与变更通知| WEB
-    PG -->|重拉权威状态| WEB
-    FS -->|最终文件与输出| WEB
+    REDIS -->|process frames & change notifications| WEB
+    PG -->|re-pull authoritative state| WEB
+    FS -->|final files & output| WEB
 ```
 
-进程内不保存权威运行状态。PostgreSQL 负责业务事实与事务协调，Redis 负责临时过程帧、执行代次和变更通知，共享持久卷负责真实文件，Redpanda 只负责 `pipeline` 记忆派送与对话索引投递。普通 run 崩溃后由用户显式 resume；Task、Flow、后台命令和记忆作业各有自己的恢复规则，不能统称「另一副本自动重放」。
+No authoritative run state lives in a process. PostgreSQL owns business facts and transaction coordination, Redis owns ephemeral process frames, execution generations, and change notifications, the shared persistent volume owns real files, and Redpanda only handles `pipeline` memory dispatch and dialogue index delivery. A normal run after a crash is explicitly resumed by the user; Tasks, Flows, background commands, and memory jobs each have their own recovery rules — they cannot be lumped together as "another replica auto-replays".
 
-## 技术决策
+## Technical Decisions
 
-下面这些不是「某个功能怎么做」，而是做每个功能时都得守的规矩。每条写了三样：定了什么、不这样会出什么事、代价是什么。
+These are not "how a particular feature works" but the rules every feature must obey. Each item states three things: what was decided, what goes wrong without it, and what it costs.
 
-### 状态与恢复：换成两个副本还成立吗
+### State and recovery: does it still hold with two replicas?
 
-**1. 权威状态不留在进程里。** 哪场 run 在跑、哪件 Task 依赖谁、人答了什么，这些事实都在 PostgreSQL；真实文件在共享持久卷；Redis 里只有丢了能追回的临时态——进行中的帧、执行代次、变更通知。不这样做：进程内加的互斥锁、用 `chan` 挂着的等待者、内存里的事件缓存，部署第二个副本就全部失效，A 副本加的锁拦不住 B 副本。代价是每次状态变化都要落库。
+**1. Authoritative state never lives in a process.** Which run is executing, which Task depends on what, what a person answered — these facts are all in PostgreSQL; real files are on the shared persistent volume; Redis holds only ephemeral state that can be rebuilt if lost — in-flight frames, execution generations, change notifications. Without this: mutexes added inside a process, waiters hung on a `chan`, in-memory event caches — all break the moment a second replica is deployed; a lock taken by replica A cannot stop replica B. The cost is that every state change must be written to the database.
 
-**2. 「能不能跑」由数据库裁决，不由应用层先数后放。** 同一会话同时只跑一场 run，靠 `runs` 表上的部分唯一索引保证：两个副本同时想给同一会话起 run，第二个插入直接失败。并发上限同理——计数与放行收在同一笔事务里，期间持一把所有副本共享的 advisory lock。不这样做：两个请求都读到「还没满」就都放行，实测上限 2 能进来 4 场。代价是放行时可能多一次锁等待。见 [doc/43](doc/43-租户并发闸入DB.md)、[doc/61](doc/61-并发控制设计.md)。
+**2. "Can it run?" is decided by the database, not by counting in the application layer first.** Only one run per session at a time is guaranteed by a partial unique index on the `runs` table: if two replicas both try to start a run for the same session, the second insert simply fails. Concurrency caps work the same way — counting and admission happen in one transaction, holding an advisory lock shared by all replicas during it. Without this: both requests read "not full yet" and both proceed; measured cap of 2 admitted 4. The cost is possibly one more lock wait at admission. See [doc/43](doc/43-租户并发闸入DB.md), [doc/61](doc/61-并发控制设计.md).
 
-**3. 页面历史、模型输入、恢复记录是三份数据，各管各的。** `runlog_entries` 存实际产出（页面显示的就是它），`run_model_messages` 存下一枪模型该看到什么，`run_journal` 存每一步的意图与结果。压缩只改第二份，续跑只用第三份。不这样做：要么用户刷新后发现自己说过的话被摘要替换了，要么恢复只能依赖一份已经被压缩过的聊天记录。代价是三份数据和一条写入纪律。见 [19v6-03](doc/19-v6/19v6-03-存储形态与生命周期.md)。
+**3. Page history, model input, and recovery records are three separate datasets, each with its own job.** `runlog_entries` stores what actually happened (that's what the page shows), `run_model_messages` stores what the model should see next, `run_journal` stores each step's intent and result. Compaction only touches the second; recovery only uses the third. Without this: either the user refreshes and finds their own words replaced by a summary, or recovery can only lean on a chat history that has already been compacted. The cost is three datasets and one write discipline. See [19v6-03](doc/19-v6/19v6-03-存储形态与生命周期.md).
 
-**4. 等人现场落库，不用进程内阻塞等。** 模型要问人（`ask_user`）或等人批准方案（`submit_plan`）时，先往 `run_questions` 写一行，再发一帧通知页面，worker 轮询这张表。不这样做：进程一崩，悬着的提问就没了，用户答了也没人接；两个副本下谁在等、人在哪个入口答，也对不上。代价是问答多一次落库与轮询。见 [doc/47](doc/47-Plan审核与追问澄清.md)。
+**4. Waiting-for-a-person scenes are persisted, not blocked in-process.** When the model wants to ask a person (`ask_user`) or wait for plan approval (`submit_plan`), it first inserts a row into `run_questions`, then emits a frame to notify the page, and the worker polls that table. Without this: crash the process and the pending question vanishes; the person answers and nobody receives it; with two replicas, who is waiting and where the person answers don't line up. The cost is one more write and poll per Q&A. See [doc/47](doc/47-Plan审核与追问澄清.md).
 
-**5. 崩溃后不盲目重做外部副作用；续跑由人显式触发。** 续跑时执行代次加一，旧执行者从此写不进来；已经拿到结果的工具调用直接回放，只有意图、没有结果的调用标成中断，由模型结合文件现状决定要不要重做。普通 run 崩了由页面提示、人点「继续这一轮」，服务端不做自动巡检接管。不这样做：自动重放一次「写文件」或「调外部接口」就是重复落盘或重复调用；自动接管则会在人不知情时继续烧额度。代价是那一次调用的副作用要人或模型判断。见 [doc/30](doc/30-崩溃续跑.md)。
+**5. After a crash, never blindly redo external side effects; resume is explicitly triggered by a person.** On resume the execution generation increments, and the old executor can no longer write; tool calls that already got results are replayed directly, and calls with only an intent are marked interrupted for the model to decide against the current state of the files whether to redo them. A crashed normal run is offered on the page and a person clicks "continue this round"; the server does no automatic patrol and takeover. Without this: auto-replaying a "write file" or "call an external API" once is a duplicate write or a duplicate call; auto-takeover keeps burning quota while nobody knows. The cost is that the side effects of that one call need a human or model judgment. See [doc/30](doc/30-崩溃续跑.md).
 
-**6. 中间结果与最终内容分开。** 项目目录拆成 `content/`（用户内容与最终发布结果）和 `runtime/`（工作现场、不可变结果、输出、媒体、项目记忆）。异步任务的中间产物只进 `runtime/`，最终结果经验证、在项目级事务锁内才发布进 `content/`。不这样做：用户打开文件，看到两个并行任务各写了一半的半成品，还以为是交付物。代价是每次交付多一步固化与发布。见 [doc/74](doc/74-并行任务工作区隔离.md)、[doc/76](doc/76-项目内容目录与运行资源容器.md)。
+**6. Intermediate results are separated from final content.** The project directory is split into `content/` (user content and final published results) and `runtime/` (work sites, immutable results, outputs, media, project memory). Intermediate products of async jobs go only into `runtime/`; final results are verified and, inside a project-level transaction lock, published into `content/`. Without this: the user opens a file and sees a half-finished piece each of two parallel tasks wrote half of, and takes it for a deliverable. The cost is one extra freeze-and-publish step per delivery. See [doc/74](doc/74-并行任务工作区隔离.md), [doc/76](doc/76-项目内容目录与运行资源容器.md).
 
-### Agent 怎么用它的能力
+### How the agent uses its capabilities
 
-**7. 越界由沙箱在系统调用层硬挡，不做「框架替模型拦、弹窗给人批」的审批回路。** bash、文件、MCP 进程的越界动作直接失败，所以没有需要挂起问人的场景。人在环里走另一条线：模型自己判断该问时调 `ask_user`，或进计划模式把方案交人审批。不这样做（越界靠弹窗问人，而不是沙箱拒绝）：审批弹窗变成噪音，而且拦不拦要靠命令规则去猜，漏一条就是越权读写。见 [doc/41](doc/41-任务看板与人工审批.md)。
+**7. Out-of-bounds actions are hard-blocked by the sandbox at the system-call layer; no "framework intercepts for the model, popup asks the person" approval loop.** Out-of-bounds actions of bash, files, and MCP processes simply fail, so there are no scenes that need to hang and ask a person. Human-in-the-loop goes a different route: the model calls `ask_user` when it judges it should ask, or enters plan mode to hand the plan to a person for approval. Without this (asking a person via popup instead of sandbox rejection): approval popups become noise, and whether to block has to be guessed from command rules — miss one rule and there's an over-privileged read or write. See [doc/41](doc/41-任务看板与人工审批.md).
 
-**8. 工具定义按需装载。** 模型只能调用当前请求里声明了的工具，而每个声明都要占上下文、还会稀释注意力。所以工具分两档：常用工具每次模型调用都声明；MCP 工具默认不声明，模型用 `tool_search`（BM25 检索）搜到并激活后，才在本次 run 里进入声明——激活只活一场 run，新 run 或崩溃续跑都从零开始。不这样做：工具一多，光定义就吃掉一大块窗口。代价是可能多一次检索调用。见 [19v6-05](doc/19-v6/19v6-05-tool-loop.md)、[19v6-06](doc/19-v6/19v6-06-deferred-tools与缓存机制.md)。
+**8. Tool definitions are loaded on demand.** The model can only call tools declared in the current request, and every declaration costs context and dilutes attention. So tools come in two tiers: commonly used tools are declared on every model call; MCP tools are not declared by default — only after the model finds and activates them with `tool_search` (BM25 retrieval) do they enter the declaration for this run; activation lives only for one run, and a new run or crash-resume starts from zero. Without this: with enough tools, the definitions alone eat a large chunk of the window. The cost is possibly one extra retrieval call. See [19v6-05](doc/19-v6/19v6-05-tool-loop.md), [19v6-06](doc/19-v6/19v6-06-deferred-tools与缓存机制.md).
 
-**9. 技能不设专门的「技能代理」，主 Agent 自己读正文、自己执行。** 技能是一份说明书，不是一类特殊任务；知识该留在能用它的上下文里。正文里的步骤由主 Agent 拆成看板任务，任务建好后正文整块换成一行占位。不这样做：读和用被一次委派切开，中间多一道委派、一份大回传，还会带上「不能问人、不能再委派」两条限制。见 [doc/52](doc/52-技能.md)。
+**9. Skills have no dedicated "skill agent"; the main agent reads the body and executes it itself.** A skill is a manual, not a special class of task; knowledge belongs in the context that can use it. The body's steps are broken into kanban tasks by the main agent, and once the tasks are created the whole body is swapped for a single placeholder line. Without this: reading and using are split by one delegation, adding an extra hop and a large return payload, plus two constraints — "can't ask a person, can't delegate again". See [doc/52](doc/52-技能.md).
 
-**10. Flow 失败先收尾再等人，不自动重试。** 任一环节失败后，先等在途的兄弟环节结束、清掉进程组，Flow 进入 `waiting_user`；之后不在引擎里重试、不再规划，等人回到父会话，由主 Agent 决定：用一件持久 Task 在会话里把剩余工作做完，还是开新 Flow 接手。不这样做：Flow 一进 `waiting_user` 就自动起一轮轮协调，用户不在场也在烧模型额度。见 [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)。
+**10. On Flow failure, wrap up first then wait for a person; no auto-retry.** When any step fails, it first waits for in-flight siblings to end, clears the process group, and Flow enters `waiting_user`; after that it does not retry or re-plan inside the engine — it waits for a person to return to the parent session, where the main agent decides: finish the remaining work in the session with a persistent Task, or open a new Flow to take over. Without this: the moment a Flow enters `waiting_user` it would auto-start a coordination round, burning model quota even when the user isn't there. See [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md).
 
-### 记忆与验证
+### Memory and verification
 
-**11. 记忆的结论与对话原话分开记；召回入口是工具，不是每轮自动注入。** 结论抽成条目，原话只做检索索引——索引是派生数据，坏了能从 `runlog_entries` 重建。找原话由模型调 `search_dialogue`：此前每轮自动注入，实测会把不相关的对话塞进上下文（问一位演员，混进另一场「Gin vs go-zero」的讨论）。见 [doc/65](doc/65-记忆两层方案.md)、[doc/84](doc/84-历史对话混合检索方案.md)、[doc/108](doc/108-对话召回改工具.md)。
+**11. Memory conclusions and dialogue verbatim are stored separately; the recall entry point is a tool, not per-turn auto-injection.** Conclusions are extracted into items; verbatim words are only a retrieval index — the index is derived data and can be rebuilt from `runlog_entries` if broken. Finding verbatim words is the model calling `search_dialogue`: previously every turn was auto-injected, and measurement showed irrelevant conversation being pushed into context (ask about an actor, and a different "Gin vs go-zero" discussion gets mixed in). See [doc/65](doc/65-记忆两层方案.md), [doc/84](doc/84-历史对话混合检索方案.md), [doc/108](doc/108-对话召回改工具.md).
 
-**12. 契约字节的期望有机器真源，验收能一句命令重跑。** 接口的请求、响应、帧格式的期望字节放在 `scripts/acceptance/expected.json`，断言器对着真实引擎逐条比对，红了退出码非零；`go test` 里另有一层不打模型的检查。不这样做：期望只以散文形式存在，改了契约没人发现文档已经不对。公开基准（GAIA L1 切片对照）只作口径参考、不作排名，见 [doc/56](doc/56-Agent测试与基准选型.md)。
+**12. Expected bytes for contracts have a machine-readable source of truth, and acceptance re-runs with one command.** Expected bytes for requests, responses, and frame formats live in `scripts/acceptance/expected.json`; the assertion script compares them against a real engine case by case and exits non-zero on red; `go test` carries another layer of checks that never calls a model. Without this: expectations exist only as prose, and when a contract changes nobody notices the docs are now wrong. Public benchmarks (GAIA L1 slice comparison) are only a reference point, not a ranking — see [doc/56](doc/56-Agent测试与基准选型.md).
 
-## 快速开始
+## Getting Started
 
-### 1. 启动开发环境
+### 1. Start the development environment
 
-前置条件：
+Prerequisites:
 
-- Go 1.27；脚本会把 `$HOME/sdk/go1.27.0/bin` 加进 PATH。
-- Node.js >= 20.19。
-- 本机可用的 Redis 与 PostgreSQL 工具；端口已有实例就复用，否则脚本会在本地创建开发实例。
-- 至少一个可用模型。可以在启动前配置平台默认模型，也可以注册后在配置页给当前租户安装模型密钥。租户没有可用密钥时，run 会按设计拒绝，而不是悄悄换用别人的 Key。
+- Go 1.27; the script adds `$HOME/sdk/go1.27.0/bin` to PATH.
+- Node.js >= 20.19.
+- Working local Redis and PostgreSQL tools; if a port already has an instance it is reused, otherwise the script creates a local development instance.
+- At least one usable model. You can configure a platform default model before startup, or register and then install a model key for the current tenant on the configuration page. When a tenant has no usable key, runs are rejected by design rather than quietly using someone else's key.
 
-在仓库根目录执行：
+From the repository root:
 
 ```bash
 ./scripts/dev.sh
 ```
 
-默认地址：
+Default addresses:
 
-- 前端：<http://127.0.0.1:5173>
-- 引擎：`127.0.0.1:8901`
-- Redis：`127.0.0.1:6390`
-- PostgreSQL：`127.0.0.1:5433/tako`
-- Bifrost（LLM 网关，doc/112）：<http://127.0.0.1:8080>——默认随 dev.sh 起（`TAKO_DEV_BIFROST=0` 关；`BIFROST_PORT` 换端口），setup token 在 `tmp/dev/bifrost-setup-token`（0600）
+- Frontend: <http://127.0.0.1:5173>
+- Engine: `127.0.0.1:8901`
+- Redis: `127.0.0.1:6390`
+- PostgreSQL: `127.0.0.1:5433/tako`
+- Bifrost (LLM gateway, doc/112): <http://127.0.0.1:8080> — started by dev.sh by default (`TAKO_DEV_BIFROST=0` to disable; `BIFROST_PORT` to change the port), setup token in `tmp/dev/bifrost-setup-token` (0600)
 
-`dev.sh` 会自动生成开发用的 `TAKO_JWT_SECRET` 和 `TAKO_DATA_KEY`。手动启动引擎时，需要自行提供至少 32 字节的这两个值。
+`dev.sh` generates development values for `TAKO_JWT_SECRET` and `TAKO_DATA_KEY` automatically. When starting the engine manually, you must supply both yourself, at least 32 bytes each.
 
-### 2. 注册并配置租户
+### 2. Register and configure a tenant
 
-第一次使用可以先用 API 注册；注册会创建个人租户，密码至少 8 位：
+On first use you can register via the API; registration creates a personal tenant, password at least 8 characters:
 
 ```bash
 curl -s -X POST http://127.0.0.1:8901/api/auth/signup \
@@ -204,25 +206,25 @@ curl -s -X POST http://127.0.0.1:8901/api/auth/signup \
   -d '{"email":"you@example.com","password":"changeme123"}'
 ```
 
-然后打开前端，在配置页为当前租户安装模型密钥，再登录并发送第一条消息。完整业务链是：**注册 → 配置当前租户模型 → 登录 → 发消息**。
+Then open the frontend, install a model key for the current tenant on the configuration page, log in, and send your first message. The full business chain is: **register → configure the current tenant's model → log in → send a message**.
 
-### 3. 选择记忆模式
+### 3. Choose a memory mode
 
-默认 `pipeline` 模式使用 PostgreSQL 两层记忆、Redpanda 异步抽取和 BM25 召回。若启用后台抽取，需要配置 `TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH`；不配 broker 也能启动引擎，但抽取作业会留在队列里等待，不能当作已经完成。
+The default `pipeline` mode uses PostgreSQL two-layer memory, Redpanda async extraction, and BM25 recall. Background extraction requires `TAKO_REDPANDA_BROKERS / USER / PASSWORD / MECH`; without a broker the engine still starts, but extraction jobs sit in the queue waiting — do not treat that as done.
 
-如果希望少一套 MQ 依赖，可在启动前设置：
+If you want one fewer MQ dependency, set before startup:
 
 ```bash
 export TAKO_MEMORY_MODE=markdown
 ```
 
-此模式同步维护用户 `USER.md` 与项目 `runtime/memory/MEMORY.md`，不启动 Redpanda 和 BM25。两种模式共用对话块召回。
+This mode synchronously maintains the user's `USER.md` and the project's `runtime/memory/MEMORY.md`, and starts neither Redpanda nor BM25. Both modes share dialogue-chunk recall.
 
-对话原文检索默认走 PG（`pg_search`），不依赖额外组件；要启用 ES 词法 + Milvus 向量的混合检索（doc/84），设置 `TAKO_DIALOGUE_RETRIEVAL=hybrid` 并配置 `TAKO_ES_* / TAKO_MILVUS_* / TAKO_DIALOGUE_EMBEDDING_*`，缺配置会在启动时明确拒绝而不是静默降级。
+Dialogue verbatim retrieval defaults to PG (`pg_search`) with no extra components; to enable hybrid ES lexical + Milvus vector retrieval (doc/84), set `TAKO_DIALOGUE_RETRIEVAL=hybrid` and configure `TAKO_ES_* / TAKO_MILVUS_* / TAKO_DIALOGUE_EMBEDDING_*` — missing config is a clear startup refusal, not a silent downgrade.
 
-**本机开发不走 docker**：Redpanda 用服务器上的 broker，配置在 `yk-tako-eino/.env` 的 `TAKO_REDPANDA_BROKERS`（引擎 godotenv 自读，连通性 2026-11-28 实测可达）；`dev.sh` 识别这份配置，本机没有 docker/podman 也能按 pipeline 模式正常启动。
+**Local development does not use docker**: Redpanda uses a broker on the server, configured via `TAKO_REDPANDA_BROKERS` in `yk-tako-eino/.env` (the engine reads it via godotenv; connectivity verified reachable on 2026-11-28); `dev.sh` recognizes this config, so pipeline mode starts normally even without docker/podman on the machine.
 
-### 常用开发命令
+### Common development commands
 
 ```bash
 ./scripts/dev.sh status
@@ -232,7 +234,7 @@ export TAKO_MEMORY_MODE=markdown
 ENGINE_PORT=8905 WEB_PORT=5180 REDIS_ADDR=127.0.0.1:6392 PG_PORT=5434 ./scripts/dev.sh
 ```
 
-### 测试与构建
+### Tests and build
 
 ```bash
 cd yk-tako-eino
@@ -245,126 +247,126 @@ npm run typecheck
 npm run build
 ```
 
-单元测试不调用模型，不需要 API Key。契约与活体验收见 [scripts/acceptance/README.md](scripts/acceptance/README.md)；请使用隔离引擎，不要拿开发库做全量重置。
+Unit tests never call a model and need no API key. For contract and live acceptance see [scripts/acceptance/README.md](scripts/acceptance/README.md); use an isolated engine, and never do a full reset against the development database.
 
-## 排查问题 SOP
+## Troubleshooting SOP
 
-排查任何「行为不对」，第一步永远是**确认你在跟哪个引擎进程、哪个库、哪个二进制说话**。本机经常同时跑多个引擎实例（开发 8901、验收 8943/8947…），而本仓库最高频的三类假故障恰好都是定位错误造成的：**改了代码没重启（引擎是旧的）**、**连错库/拿旧库状态复现新问题**、**测试数据没清理**。2026-11-28 排查 Flow 恢复链失败时，前两步差点把整场排查拐进「代码有 bug」的死胡同——实际代码已修、引擎没重启，最后靠二进制字符串比对才排除。
+When investigating any "behavior is wrong", the first step is always **confirming which engine process, which database, and which binary you are talking to**. It is common to have several engine instances running locally at once (dev on 8901, acceptance on 8943/8947…), and this repository's three most frequent false failures are exactly location errors: **changed code but didn't restart (running an old engine)**, **connected to the wrong database / reproduced a new problem against stale DB state**, **test data not cleaned up**. While debugging a Flow recovery-chain failure on 2026-11-28, the first two steps nearly steered the whole investigation into a "there's a bug in the code" dead end — the code was already fixed and the engine simply hadn't been restarted; a binary string comparison finally ruled it out.
 
-### 第 0 步：定位三件套——谁在跑、连的哪个库、端口上是谁
+### Step 0: locate the trio — who's running, which database, who owns the port
 
 ```bash
-ps aux | grep yktako | grep -v grep     # 所有引擎实例：PID、启动时刻、二进制路径、-pg 指向的库
-lsof -tiTCP:8901 -sTCP:LISTEN           # 你以为你在用的端口上到底是谁
+ps aux | grep yktako | grep -v grep     # all engine instances: PID, start time, binary path, the DB -pg points at
+lsof -tiTCP:8901 -sTCP:LISTEN           # who actually owns the port you think you're using
 ```
 
-- 从命令行的 `-pg dbname=…` 直接读出每个实例连的库。先钉死「现象发生在哪个库」，再看别的——在验收库上复现开发库的现象（或反过来），查一晚上代码，两边根本不是同一个世界。
-- 端口被占先 `lsof` 查是谁：可能是你自己留着的实例，换端口，不要杀别人的进程。
-- **重启用的是新 shell**：上一次启动的 export（如 `TAKO_MEMORY_MODE`）不会跟过来，环境断档本身就能让引擎「起不来」——先比对两次启动的环境，再怀疑代码。
+- The command line's `-pg dbname=…` directly tells you which database each instance is connected to. Pin down "which database does the phenomenon occur in" first, before anything else — reproducing a dev-database phenomenon on the acceptance database (or vice versa) leads to a night of code reading in two different worlds.
+- If a port is occupied, `lsof` it first: it may be an instance you left running yourself — switch ports, don't kill someone else's process.
+- **Restarts use a new shell**: exports from the last start (e.g. `TAKO_MEMORY_MODE`) don't carry over — a broken environment alone can make the engine "fail to start". Compare the two startups' environments before suspecting the code.
 
-### 第 1 步：引擎是不是旧的（改动没生效）
+### Step 1: is the engine stale (changes not in effect)?
 
 ```bash
-ls -l <ps 里抄来的二进制路径>                              # 二进制构建时刻
-ls -lt yk-tako-eino/internal/runengine/*.go | head -5      # 源码最近一次改动
+ls -l <binary path copied from ps>                              # binary build time
+ls -lt yk-tako-eino/internal/runengine/*.go | head -5           # most recent source changes
 ```
 
-- 二进制比源码旧 = 你在跑旧代码：`./scripts/dev.sh restart`（会重新构建）。`go run` 场景看父进程的启动时刻，同一判据。
-- 终手段（确认旧二进制里有没有某个特性）：`LC_ALL=C grep -a -c "<特征字符串>" <二进制>`，比如拿一条新错误文案当探针。
-- 没这一步会怎样：整场排查对着一份已经不存在的代码找 bug。
+- Binary older than source = you're running old code: `./scripts/dev.sh restart` (which rebuilds). For `go run`, look at the parent process's start time — same criterion.
+- Last resort (confirm whether a feature exists in the binary): `LC_ALL=C grep -a -c "<characteristic string>" <binary>`, e.g. use a new error message as a probe.
+- Without this step: the whole investigation hunts a bug in code that no longer exists.
 
-### 第 2 步：错误现场三查——DB、事件链、日志
+### Step 2: the error scene, three checks — DB, event chain, logs
 
-Flow 类问题（`host_protocol`／`agent_failed` 等错误码）按顺序查（`$PG` 指向你本机的 psql，不在 PATH 时用 PG bin 目录下的那份）：
+Flow-type problems (`host_protocol` / `agent_failed` and similar error codes) are checked in order (`$PG` points at your local psql; if it's not in PATH use the copy in the PG bin directory):
 
 ```bash
-$PG -h 127.0.0.1 -p 5433 -d <库> -c "SELECT id,status,error_code,left(error_message,120),created_at
+$PG -h 127.0.0.1 -p 5433 -d <db> -c "SELECT id,status,error_code,left(error_message,120),created_at
   FROM flow_executions WHERE flow_id='<flowId>' ORDER BY created_at;"
 $PG … -c "SELECT kind,text,payload,created_at FROM flow_events
-  WHERE flow_id='<flowId>' ORDER BY event_seq;"                    # 事件链：死前最后一帧是什么
+  WHERE flow_id='<flowId>' ORDER BY event_seq;"                    # event chain: what was the last frame before it died
 $PG … -c "SELECT count(*) FROM flow_agent_calls WHERE flow_id='<flowId>';"
 ```
 
-- `error_message` 是唯一真源。像 `record not found` 这种裸 gorm 文本说明错误没被包装，只能反推：零调用行 = 受理事务回滚（死在受理段）；事件链里「死前最后一帧 + 下一帧缺失」框定死在哪两帧之间。
-- 引擎日志：`dev.sh` 起的实例打到你的终端（终端关了日志就没了，重要实验用隔离实例，日志落 `tmp/<实例名>/*.log`）；run／会话类问题同理查 `runs`／`runlog_entries`／`run_questions`。
-- 事件与状态是同事务写入的（见 [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)），事件链不会说谎；终端里的印象会。
+- `error_message` is the single source of truth. Bare gorm text like `record not found` means the error wasn't wrapped and can only be inferred: zero call rows = the intake transaction rolled back (died in the intake phase); "last frame before death + missing next frame" in the event chain brackets which two frames it died between.
+- Engine logs: instances started by `dev.sh` print to your terminal (close the terminal and the logs are gone; for important experiments use an isolated instance with logs written to `tmp/<instance>/*.log`); for run/session problems likewise check `runs` / `runlog_entries` / `run_questions`.
+- Events and state are written in the same transaction (see [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)), so the event chain doesn't lie; your impression from the terminal does.
 
-### 第 3 步：数据状态——清没清、脏没脏、打的是哪个模型
+### Step 3: data state — cleaned or not, dirty or not, which model is being hit
 
-- **永远不调 `DELETE /api/dev/reset`**：全库 TRUNCATE、无认证、清不掉单个测试账号，会把开发库的会话历史、账号、租户配置一起清掉（2026-10-21 出过一次）。清自己的测试数据用表级 `DELETE`（连带子表，如 `flow_agent_calls` → `flow_executions` → `flow_runs`）。
-- 怀疑「现象是旧数据造成的」：把同一条请求打到**隔离实例的一次成型新库**上对照（起法见 `scripts/acceptance/README.md`）。新库没有历史迁移与残留，一次对照排除「库脏了」这一整类。
-- 确认实例连的是 fake model（`TAKO_MODEL=flowfake/fake-model`）还是真租户密钥。「以为在打 fake、实际在打真模型」既烧额度又污染对照。
+- **Never call `DELETE /api/dev/reset`**: it TRUNCATEs the whole database, has no auth, and can't delete a single test account — it wipes the development database's conversation history, accounts, and tenant configuration together (this happened on 2026-10-21). To clear your own test data use table-level `DELETE`s (along with child tables, e.g. `flow_agent_calls` → `flow_executions` → `flow_runs`).
+- Suspect "the phenomenon is caused by old data": fire the same request at a **fresh one-shot database on an isolated instance** to compare (how to start one: `scripts/acceptance/README.md`). A fresh database has no history or residue — one comparison rules out the whole "dirty database" class.
+- Confirm whether the instance is wired to the fake model (`TAKO_MODEL=flowfake/fake-model`) or real tenant keys. "Thought I was hitting the fake, actually hit the real model" both burns quota and pollutes the comparison.
 
-### 第 4 步：改最小、复现一次、再定位
+### Step 4: change one thing, reproduce once, then localize
 
-- 静态排查到「同码异果」（代码相同、两个环境一绿一红）时，别再猜数据——给可疑路径的裸错误加包装（`fmt.Errorf("accept: recovery root %w", err)`），或起一次性实例开 gorm debug 重放。下次失败，错误信息直接点名是哪张表哪一读。
-- 每次只改一个变量（二进制版本／库／模型路由），否则复现了也不知道是哪个变量起作用。
+- When static investigation reaches "same code, different outcome" (identical code, one green and one env one red), stop guessing at data — wrap the bare error on the suspicious path (`fmt.Errorf("accept: recovery root %w", err)`), or start a one-shot instance with gorm debug and replay. Next failure, the error names the exact table and read.
+- Change only one variable at a time (binary version / database / model route); otherwise even a successful reproduction won't tell you which variable did it.
 
-## 项目结构
+## Project Structure
 
 ```text
-yk-tako-eino/                  Go 引擎 + Vue 前端
-  cmd/yktako/                  唯一服务入口与工程参数
-  internal/app/                组合根：把下面的包装配成一个能跑的引擎
-  internal/httpapi/            响应信封 {code, message, data}
-  internal/runengine/          运行引擎：run 生命周期、模型—工具循环、压缩与折叠、问答、崩溃续跑、存储
-  internal/orchestration/      持久 Task、依赖图、后台命令、修订、交付、工作区隔离与重规划
-  internal/agents/             子代理：规格、委派、记录与 resume
-  internal/skills/             技能：扫描、读取、安装、作用域
-  internal/sandbox/            bash / MCP 沙箱与 PII 脱敏
-  internal/filetools/          文件工具：读分页、并发写防护、原子替换
-  internal/nettools/           网络搜索、抓取、PDF 文本与 tool_search
-  internal/media/              媒体落盘与按需还原
+yk-tako-eino/                  Go engine + Vue frontend
+  cmd/yktako/                  The single service entry point and engineering flags
+  internal/app/                Composition root: assembles the packages below into a runnable engine
+  internal/httpapi/            Response envelope {code, message, data}
+  internal/runengine/          Run engine: run lifecycle, model-tool loop, compaction & folding, Q&A, crash recovery, storage
+  internal/orchestration/      Persistent Tasks, dependency graph, background commands, revision, delivery, workspace isolation & replanning
+  internal/agents/             Subagents: specs, delegation, records & resume
+  internal/skills/             Skills: scanning, reading, installation, scoping
+  internal/sandbox/            bash / MCP sandbox & PII redaction
+  internal/filetools/          File tools: paged reads, concurrent-write protection, atomic replace
+  internal/nettools/           Web search, fetching, PDF text & tool_search
+  internal/media/              Media persistence & on-demand restore
   internal/mcp/                MCP client
-  internal/flow/               Flow：API、调度、状态、联网 HITL 与 v2 执行
-  internal/flowhost/           Flow Driver：脚本宿主、子代理进程与进程组
-  internal/flowdriver/         Driver 侧的平台相关代码（识别本机连接对端的进程）
-  internal/dialogue/           对话原文块、ES/Milvus 索引与 RRF 召回
-  internal/memoryhost/         记忆宿主端口（内核在子仓库）
-  internal/modelhost/          模型配置宿主端口
-  internal/tenant/             租户、身份、模型供应商、LLM 网关
-  internal/project/            项目容器迁移与清理
-  internal/config/             模型厂商目录、模型客户端与系统提示词
-  internal/observability/      OTel 装配
-  internal/testpg/             测试用的一次性 PostgreSQL 库
-  third_party/yk-tako-mem/     记忆内核 / 模型配置 / 调用日志（git 子仓库，独立模块）
-  agents/                      coder / researcher 出厂规格
-  web/src/                     Vue 工作台
+  internal/flow/               Flow: API, scheduling, state, network HITL & v2 execution
+  internal/flowhost/           Flow Driver: script host, subagent processes & process groups
+  internal/flowdriver/         Driver-side platform code (identify the peer process on the local machine)
+  internal/dialogue/           Dialogue verbatim chunks, ES/Milvus indexing & RRF recall
+  internal/memoryhost/         Memory host port (kernel in the submodule)
+  internal/modelhost/          Model configuration host port
+  internal/tenant/             Tenants, identity, model providers, LLM gateway
+  internal/project/            Project container migration & cleanup
+  internal/config/             Model provider catalog, model client & system prompts
+  internal/observability/      OTel assembly
+  internal/testpg/             One-shot PostgreSQL databases for tests
+  third_party/yk-tako-mem/     Memory kernel / model config / call logs (git submodule, standalone module)
+  agents/                      Factory specs: coder / researcher
+  web/src/                     Vue workbench
 doc/
-  19-v6/                       第六代运行引擎文档集
-  70-多Agent编排与Task/        持久 Task 与编排方案集
-  assets/                      系统说明页与总览海报
-  html/                        文档网页版（由 build-doc-html.py 从 md 生成）
-  robots.txt                   爬虫规则（sitemap 指向构建时生成的 sitemap.xml）
-  problems/                    设计决策档案
-  log/                         交接、施工记录与文章，不作施工真源
-  archive/                     被整代取代的旧线与旧引擎
+  19-v6/                       Sixth-generation run engine document set
+  70-多Agent编排与Task/        Persistent Task & orchestration design set
+  assets/                      System explainer pages & overview posters
+  html/                        Web versions of the docs (generated from md by build-doc-html.py)
+  robots.txt                   Crawler rules (sitemap points at the build-time sitemap.xml)
+  problems/                    Design decision archive
+  log/                         Handoffs, build records & articles — not a build source of truth
+  archive/                     Old lines & old engines superseded by a whole generation
 scripts/
-  dev.sh                       一键开发环境
-  sync-remotes.sh              先推 GitHub，成功后再推 AtomGit 镜像
-  acceptance/                  可机器重跑的契约与活体验收
-  bench/                       公开基准对照
-  check-*.sh / *.go / *.mjs    机器检查：包边界、行数、文档布局、总纲一致性、说明页链接
-  build-doc-html.py            doc/ 树转网页站（pandoc + 链接改道 + 每页 SEO meta）
-  build-sitemap.py             生成站点地图（构建时产出，不入库）
-  notify-indexnow.py           发布后通知 Bing 等索引器（IndexNow）
-  export-architecture-poster.sh 从总览 HTML 导出 PNG
-.github/workflows/pages.yml    把 doc/ 发布成 GitHub Pages
+  dev.sh                       One-command dev environment
+  sync-remotes.sh              Push GitHub first, then the AtomGit mirror
+  acceptance/                  Machine-re-runnable contract & live acceptance
+  bench/                       Public benchmark comparisons
+  check-*.sh / *.go / *.mjs    Machine checks: package boundaries, line counts, doc layout, master-plan consistency, explainer-page links
+  build-doc-html.py            doc/ tree → website (pandoc + link rewriting + per-page SEO meta)
+  build-sitemap.py             Generate the sitemap (build-time artifact, not committed)
+  notify-indexnow.py           Notify Bing and other indexers after publish (IndexNow)
+  export-architecture-poster.sh  Export PNG from the overview HTML
+.github/workflows/pages.yml    Publish doc/ as GitHub Pages
 ```
 
-## 文档与协作
+## Documentation and collaboration
 
-- **在线文档站**：<https://tako.docs.yktea.fun/>——五张可交互说明页，加上全部文档的网页版（每个 md 一页，由 `scripts/build-doc-html.py` 从 md 生成，内容以 md 为准）。本地入口是 `doc/index.html`（站点首页）与 `doc/html/index.html`（全部文档索引）；克隆后用浏览器打开 `doc/assets/` 下的同名 HTML 可离线看说明页。
-  - [系统架构总览](https://tako.docs.yktea.fun/assets/tako-architecture.html)（另有[总览海报](doc/assets/tako-architecture.png)）、[单场 run 生命周期](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html)、[长任务与多 Agent 编排](https://tako.docs.yktea.fun/assets/tako-orchestration.html)、[数据、状态与存储](https://tako.docs.yktea.fun/assets/tako-data-model.html)：谁把什么交给谁。
-  - [Flow 求值 step 驱动](https://tako.docs.yktea.fun/assets/tako-flow-driver.html)：v1 历史页；现行 Flow 的执行与恢复真源是 [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md)。
-  - 这些页面是现行文档的导读，不是另一份施工契约；冲突时以代码和专项文档为准。
-- **进度叙事**（面试／对外一页）：[`brief/`](brief/)——已做成／怎么做的／缺口与下一步，本地 `cd brief && python3 -m http.server 8765`。与 `doc/16` 冲突时以 `doc/16` 为准。
-- [doc/README.md](doc/README.md)：文档索引，区分现行真源、历史记录与归档。
-- [doc/16-能力复刻总规划.md](doc/16-能力复刻总规划.md)：能力总表、现状快照与下一步。
-- [doc/19-v6/19-运行引擎架构-v6.md](doc/19-v6/19-运行引擎架构-v6.md)：第六代运行引擎架构入口；v6 是代际编号，不是服务版本。
-- [doc/53-模块地图.md](doc/53-模块地图.md)：模块职责与真实代码落点。
-- [doc/56-Agent测试与基准选型.md](doc/56-Agent测试与基准选型.md)：公开基准的对照口径。
-- [doc/83-场景化Eval方案/README.md](doc/83-场景化Eval方案/README.md)：场景化 Eval（回答「活有没有真正干完」）。
-- [doc/problems/README.md](doc/problems/README.md)：设计问题、候选与取舍档案。
-- [AGENTS.md](AGENTS.md)：施工、验收与文档协作规范。
-- [LICENSE](LICENSE)：MIT 协议。
+- **Online documentation site**: <https://tako.docs.yktea.fun/> — five interactive explainer pages, plus web versions of every doc (one page per md, generated from md by `scripts/build-doc-html.py`; the md is authoritative). Local entry points are `doc/index.html` (site home) and `doc/html/index.html` (all-docs index); after cloning, open the same-named HTML under `doc/assets/` in a browser to view the explainers offline.
+  - [System architecture overview](https://tako.docs.yktea.fun/assets/tako-architecture.html) (also an [overview poster](doc/assets/tako-architecture.png)), [Single-run lifecycle](https://tako.docs.yktea.fun/assets/tako-run-lifecycle.html), [Long tasks & multi-agent orchestration](https://tako.docs.yktea.fun/assets/tako-orchestration.html), [Data, state & storage](https://tako.docs.yktea.fun/assets/tako-data-model.html): who hands what to whom.
+  - [Flow evaluation step driving](https://tako.docs.yktea.fun/assets/tako-flow-driver.html): a v1 historical page; the current source of truth for Flow execution and recovery is [doc/92](doc/92-动态工作流Flow-项目进程与用户触发恢复.md).
+  - These pages are guided tours of the current docs, not a second build contract; on conflict, the code and the dedicated docs win.
+- **Progress narrative** (one page for interviews / external audiences): [`brief/`](brief/) — what's done / how / gaps and next steps; locally `cd brief && python3 -m http.server 8765`. On conflict with `doc/16`, `doc/16` wins.
+- [doc/README.md](doc/README.md): documentation index — current source of truth vs. historical records vs. archive.
+- [doc/16-能力复刻总规划.md](doc/16-能力复刻总规划.md): capability master table, status snapshot, and next steps.
+- [doc/19-v6/19-运行引擎架构-v6.md](doc/19-v6/19-运行引擎架构-v6.md): entry point for the sixth-generation run engine architecture; v6 is a generation number, not a service version.
+- [doc/53-模块地图.md](doc/53-模块地图.md): module responsibilities and real code locations.
+- [doc/56-Agent测试与基准选型.md](doc/56-Agent测试与基准选型.md): comparison methodology for public benchmarks.
+- [doc/83-场景化Eval方案/README.md](doc/83-场景化Eval方案/README.md): scenario-based Eval (answering "was the work actually finished").
+- [doc/problems/README.md](doc/problems/README.md): design problems, candidates, and trade-off archive.
+- [AGENTS.md](AGENTS.md): build, acceptance, and documentation collaboration rules.
+- [LICENSE](LICENSE): MIT license.
